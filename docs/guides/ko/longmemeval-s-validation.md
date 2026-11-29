@@ -110,3 +110,88 @@ judge 결과가 없으면 retrieval은 실행하되 task completion은 `judge_re
 ## 2026-11-28 운영 경로 첫 측정 (#1850)
 
 운영 검색 경로(`--production`, `hybridSearchEngine.search`)를 처음으로 이 데이터셋에 돌렸다. revision `98d7416c…`, 채점 470문항(abstention 30문항 제외), 적재 문서 23,867개, `top_k=10`. 문서 임베딩이 `tfidf`이면 recall@10 0.936, MRR 0.894로 `fts_only`(0.951, 0.916)보다 낮다. 벡터 점수가 문턱 0.38을 넘은 쿼리가 1개뿐이라 사실상 텍스트 레인 값이다. 운영 기본 제공자 `minilm`(multilingual-e5-small-ko-v2, 384차원)이면 recall@10 0.969, MRR 0.938, nDCG@10 0.932로 `fts_only`를 넘고 `production_vs_fts` 게이트 네 항목을 통과한다. 469문항에서 벡터 후보가 문턱을 넘었고, 텍스트 후보와의 합집합 recall이 0.973에서 0.990으로 오른다. `fts_only`와의 차이는 multi-session(0.906에서 0.956)과 temporal-reasoning(0.920에서 0.938)에서 나고 나머지 네 유형은 같다. p95 지연은 `tfidf` 236 ms, `minilm` 615 ms(예산 1,000 ms)로 LoCoMo보다 크다. 문서 평균 10,358자를 창 여러 개로 나눠 임베딩하므로 적재와 질의를 합친 측정에 4시간 40분이 걸렸다. 품질과 지연 모두 1회 측정이다.
+
+## 2026-11-29 정답률 측정 (#1857)
+
+검색 결과를 문맥으로 넣어 답을 만들고, LongMemEval 공식 판정 프롬프트로 채점했다. 500문항 전체(abstention 30문항 포함), 1회 측정이다.
+
+- LongMemEval 공식 설정(검색 상위 10개 세션 전체를 문맥으로) 정답률 **87.6%**(438/500), 유형 평균 87.8%, abstention 83.3%(25/30).
+- 벤치마크 주입 예산(4,096 토큰)으로 자르면 정답률 24.0%(120/500), 유형 평균 28.9%, abstention 90.0%(27/30).
+- 검색 지표는 위 #1850 과 같다: 근거 세션이 있는 470문항 recall@10 0.969, MRR 0.938.
+
+### 측정 조건
+
+| 항목 | 값 |
+| --- | --- |
+| 날짜 | 2026-11-29 |
+| 운영 코드 | main `d49d75a5`(`packages/` 변경 없음) |
+| 검색 경로 | `hybridSearchEngine.search`, `top_k=10`, 질문별 scope |
+| 임베딩 | `minilm`(multilingual-e5-small-ko-v2, 384차원), 문서 23,867개와 질의 500개 모두 e5, tfidf 대체 0건 |
+| dataset | `longmemeval_s_cleaned.json`, revision `98d7416c…` |
+| 답 생성 모델 | `claude-haiku-5-5`, adaptive thinking, effort medium, `max_tokens` 8,000 |
+| 판정 모델 | `claude-haiku-5-5`, 같은 설정, `max_tokens` 2,000 |
+| 판정 방식 | 공식 `evaluate_qa.py`(코드 revision `9e0b455f`)의 유형별 프롬프트를 그대로 옮김. abstention 문항은 공식 unanswerable 프롬프트. 출력에 `yes` 가 들어 있으면 정답 |
+| 도구 | `scripts/longmemeval-qa.ts`, `scripts/lib/longmemeval-qa-protocol.ts` |
+
+두 조건의 문맥:
+
+| 조건 | 문맥 | 문항당 세션 | 문항당 답 생성 입력 토큰(평균, 중앙값) | 근거 세션 포함 비율(470문항) |
+| --- | --- | --- | --- | --- |
+| 상위 10개 전체 | 검색 상위 10개 세션 | 10 | 45,933, 46,033 | 0.969 |
+| 예산 4,096 | 상위부터 예산 안에 드는 세션(`selectWithinTokenBudget`, 글자 수 / 3 어림) | 1.13 | 3,361, 3,601 | 0.253 |
+
+### 유형별 정답률
+
+| 유형 | 문항 | 상위 10개 전체 | 예산 4,096 | 예산 조건 근거 포함 비율 |
+| --- | --- | --- | --- | --- |
+| single-session-user | 70 | 95.7% | 28.6% | 0.219 |
+| single-session-assistant | 56 | 100.0% | 100.0% | 1.000 |
+| single-session-preference | 30 | 73.3% | 3.3% | 0.033 |
+| multi-session | 133 | 77.4% | 9.8% | 0.172 |
+| temporal-reasoning | 133 | 89.5% | 9.8% | 0.104 |
+| knowledge-update | 78 | 91.0% | 21.8% | 0.194 |
+| 전체 | 500 | 87.6% | 24.0% | 0.253 |
+| 유형 평균 | | 87.8% | 28.9% | |
+| abstention | 30 | 83.3% | 90.0% | |
+
+문항 수는 abstention 문항을 포함한 유형별 수다. 근거 포함 비율은 abstention 을 뺀 470문항에서 잰다.
+
+### 예산 조건이 낮은 이유
+
+LongMemEval-S 의 문서 하나는 대화 세션 하나 전체다. 문서 평균은 10,358자(약 3,450 토큰)이고, 4,096 토큰 예산에는 문항당 세션이 평균 1.13개만 들어간다. 선택은 상위부터 넣다가 예산을 넘는 세션은 건너뛴다. 19문항은 상위 10개 세션이 하나씩도 예산을 넘어 문맥이 비었다. 근거 세션이 상위 10개 안에 드는 비율은 0.969 인데, 예산 안에 드는 비율은 0.253 이다. 유형별로도 근거 포함 비율이 낮을수록 정답률이 낮다(preference 0.033 에 3.3%, temporal-reasoning 0.104 에 9.8%). single-session-assistant 는 세션이 짧아 평균 1.55개가 들어가고 근거가 모두 들어가 100% 다. 이 조건의 정답률은 검색 순위보다 세션 크기와 예산의 비율에 좌우된다.
+
+### 공식 절차와 다른 점
+
+1. 판정 모델은 공식의 GPT-4o 대신 `claude-haiku-5-5` 다. 판정 프롬프트와 라벨 규칙(`'yes' in output.lower()`)은 같다.
+2. 공식 판정은 `temperature=0`, `max_tokens=10` 이다. Haiku 5.5 는 기본값이 아닌 temperature 를 받지 않아 보내지 않았다. adaptive thinking 이 토큰을 쓰므로 `max_tokens` 는 2,000 이다. 한 낱말(yes, no)이 아닌 판정 출력은 예산 조건 4건, 상위 10개 조건 0건이다. 판정 호출 실패는 두 조건 모두 0건이다.
+3. 답 생성 프롬프트는 공식 CoT 형식(세션을 날짜순으로, 질문 날짜, 단계별 답)을 따른다. 세션 본문은 공식의 json 이나 자연어 형식이 아니라 memento 에 저장한 `[role] content` 줄이다. `has_answer` 표시는 넣지 않았다. 답 생성 `max_tokens` 는 thinking 때문에 8,000 이고, 500건 모두 `end_turn` 으로 끝났다.
+4. 문맥은 공식 retriever 가 아니라 memento 운영 검색 결과다.
+5. 답 생성 모델과 판정 모델이 같다. 같은 회사 모델로 판정한 값이라 GPT-4o 판정 값과 직접 비교하지 않는다.
+
+### 비용과 시간
+
+| 단계 | 입력 토큰 | 출력 토큰 | 비용(USD) | 시간 |
+| --- | --- | --- | --- | --- |
+| 예산 조건 답 생성 | 1,680,331 | 258,612 | 0.297 | 6분 |
+| 예산 조건 판정 | 286,719 | 12,663 | 0.035 | 1분 30초 |
+| 상위 10개 답 생성 | 22,966,358 | 327,219 | 2.460 | 10분 40초 |
+| 상위 10개 판정 | 298,185 | 26,551 | 0.043 | 1분 50초 |
+| 합계 | 25,231,593 | 625,045 | 2.836 | |
+
+Haiku 5.5 단가(입력 0.10, 출력 0.50 USD / 백만 토큰)로 계산했다. 비용 어림용 20문항 표본에 0.11 USD 를 더 썼다. 검색 단계(적재와 질의)는 로컬에서 4시간 45분 걸렸다. 표본 값(상위 10개 0.95, 예산 0.30)과 500문항 값의 차이는 20문항 표준오차(0.074, 0.095) 안이다.
+
+### 다시 재기
+
+```bash
+D=.local/longmemeval/longmemeval_s_cleaned.json
+W=/tmp/lme-qa
+npx tsx scripts/longmemeval-qa.ts retrieve --dataset $D --work-dir $W \
+  --dataset-revision 98d7416c24c778c2fee6e6f3006e7a073259d48f
+for arm in top10 budget; do
+  for stage in answer judge report; do
+    npx tsx scripts/longmemeval-qa.ts $stage --dataset $D --work-dir $W --context $arm --concurrency 4
+  done
+done
+```
+
+`answer` 와 `judge` 는 `ANTHROPIC_API_KEY` 를 환경 변수로 받는다. 각 단계는 끝난 문항을 건너뛰므로 중간에 멈춰도 다시 실행하면 이어진다. 원자료(답, 판정 출력)는 작업 폴더에만 남기고 저장소에 넣지 않는다.
