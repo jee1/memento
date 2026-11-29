@@ -102,7 +102,8 @@ export function summarizeJudgements(rows: JudgeRow[]): {
     }),
   ) as Record<QuestionType, { accuracy: number; count: number }>;
   const abstention = rows.filter((row) => row.abstention).map((row) => row.label);
-  // 공식 print_qa_metrics.py 처럼 문항이 있는 유형만 평균한다.
+  // 공식 print_qa_metrics.py 는 6개 유형을 모두 평균해 빈 유형이 있으면 nan 이 된다.
+  // 여기서는 빈 유형을 빼고 평균한다. 6개 유형이 모두 있으면 공식 값과 같다.
   const present = QUESTION_TYPES.filter((type) => byType[type].count > 0);
   return {
     overall_accuracy: mean(rows.map((row) => row.label)),
@@ -149,4 +150,25 @@ export function currentJudgements(rows: JudgeRow[], answers: Map<string, { hypot
     }
   }
   return [...latest.values()];
+}
+
+export interface SessionDateSource {
+  question_id: string;
+  haystack_dates: string[];
+}
+
+/**
+ * 문맥 세션의 날짜를 찾는다. 문서 id 는 `<_abs 를 뗀 question_id>:<세션 순번>:<session id>` 라
+ * X 와 X_abs 가 앞부분을 같이 쓰고 haystack 은 서로 다르다. 그래서 문서 id 앞부분이 아니라
+ * 문맥을 고른 문항의 전체 question_id 로 날짜 목록을 찾고, 순번만 문서 id 에서 읽는다.
+ */
+export function buildSessionDateLookup(records: SessionDateSource[]): (questionId: string, documentId: string) => string {
+  const datesByQuestion = new Map(records.map((record) => [record.question_id, record.haystack_dates]));
+  return (questionId, documentId) => {
+    const date = datesByQuestion.get(questionId)?.[Number(documentId.split(':')[1])];
+    if (!date) {
+      throw new Error('session date missing');
+    }
+    return date;
+  };
 }

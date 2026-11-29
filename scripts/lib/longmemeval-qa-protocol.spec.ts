@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildJudgePrompt,
   buildReaderPrompt,
+  buildSessionDateLookup,
   costUsd,
+  currentJudgements,
   parseJudgeLabel,
+  sha256,
   summarizeJudgements,
   type JudgeRow,
   type QuestionType,
@@ -73,5 +76,28 @@ describe('LongMemEval QA protocol', () => {
   it('prices Haiku 5.5 usage per million tokens', () => {
     expect(costUsd('claude-haiku-5-5', { input_tokens: 1_000_000, output_tokens: 1_000_000 })).toBeCloseTo(0.6);
     expect(costUsd('unknown-model', { input_tokens: 1, output_tokens: 1 })).toBeNull();
+  });
+
+  it('finds session dates by the full question id, so X and X_abs do not share dates', () => {
+    // X 와 X_abs 는 문서 id 앞부분(_abs 를 뗀 id)이 같고 haystack 날짜가 다르다. 데이터셋에서 X_abs 가 뒤에 온다.
+    const sessionDate = buildSessionDateLookup([
+      { question_id: 'q1', haystack_dates: ['2023/01/01 (Sun) 10:00', '2023/01/02 (Mon) 10:00'] },
+      { question_id: 'q1_abs', haystack_dates: ['2024/05/05 (Sun) 10:00', '2024/05/06 (Mon) 10:00'] },
+    ]);
+    expect(sessionDate('q1', 'q1:001:s-a2')).toBe('2023/01/02 (Mon) 10:00');
+    expect(sessionDate('q1_abs', 'q1:000:s-b1')).toBe('2024/05/05 (Sun) 10:00');
+    expect(() => sessionDate('q1', 'q1:009:s-a9')).toThrow('session date missing');
+  });
+
+  it('keeps only judgements whose hypothesis hash matches the current answer, latest first', () => {
+    const judged = (label: boolean, hypothesis: string): JudgeRow => ({
+      ...row('multi-session', label),
+      question_id: 'q1',
+      hypothesis_sha256: sha256(hypothesis),
+    });
+    const rows = [judged(false, 'old answer'), judged(true, 'new answer'), judged(false, 'new answer')];
+    expect(currentJudgements(rows, new Map([['q1', { hypothesis: 'new answer' }]]))).toEqual([rows[2]]);
+    expect(currentJudgements(rows, new Map([['q1', { hypothesis: 'other answer' }]]))).toEqual([]);
+    expect(currentJudgements(rows, new Map())).toEqual([]);
   });
 });

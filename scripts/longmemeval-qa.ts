@@ -26,6 +26,7 @@ import { aggregateJudgeResults, type LongMemEvalJudgeResult } from './longmemeva
 import {
   buildJudgePrompt,
   buildReaderPrompt,
+  buildSessionDateLookup,
   costUsd,
   currentJudgements,
   parseJudgeLabel,
@@ -35,6 +36,7 @@ import {
   type CallUsage,
   type JudgeRow,
   type QuestionType,
+  type SessionDateSource,
 } from './lib/longmemeval-qa-protocol.js';
 
 const DEFAULT_MODEL = 'claude-haiku-5-5';
@@ -69,10 +71,6 @@ interface AnswerRow {
   usage: CallUsage;
 }
 
-interface SessionTurnSource {
-  haystack_dates: string[];
-}
-
 interface Options {
   stage: 'retrieve' | 'answer' | 'judge' | 'report';
   datasetPath: string;
@@ -84,7 +82,10 @@ interface Options {
   context: ContextArm;
 }
 
-/** budget: 상위 10개 중 토큰 예산 안 주입분(벤치마크 주입 지표와 같은 자르기). top10: 상위 10개 세션 전체(공식 reader topk_context 10). */
+/**
+ * budget: 상위 10개 중 토큰 예산 안 주입분(벤치마크 주입 지표와 같은 자르기).
+ * top10: 검색 상위 10개 세션 전체. 10 은 검색 top_k 와 맞춘 우리 값이다(공식 run_generation.py 의 TOPK 는 실행 인자).
+ */
 const CONTEXT_ARMS = ['budget', 'top10'] as const;
 type ContextArm = (typeof CONTEXT_ARMS)[number];
 
@@ -305,18 +306,14 @@ async function forEachPending<T extends { id: string }>(
   return failures;
 }
 
-// 문서 id 앞부분은 _abs 를 뗀 id 라 X 와 X_abs 가 겹친다(haystack 은 서로 다르다). 날짜는 전체 question_id 로 찾는다.
-function loadSessionDates(datasetPath: string): Map<string, string[]> {
-  const records = JSON.parse(readFileSync(datasetPath, 'utf8')) as Array<SessionTurnSource & { question_id: string }>;
-  return new Map(records.map((record) => [record.question_id, record.haystack_dates]));
-}
-
 async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): Promise<void> {
   const retrieval = new Map(
     readJsonl<RetrievalRow>(join(options.workDir, 'retrieval.jsonl')).map((row) => [row.question_id, row]),
   );
   const contentById = new Map(dataset.documents.map((document) => [document.id, document.content]));
-  const datesByQuestion = loadSessionDates(options.datasetPath);
+  const sessionDate = buildSessionDateLookup(
+    JSON.parse(readFileSync(options.datasetPath, 'utf8')) as SessionDateSource[],
+  );
   const answersPath = armPath(options, 'answers', 'jsonl');
   const done = new Set(readJsonl<AnswerRow>(answersPath).map((row) => row.question_id));
   const client = new Anthropic({ maxRetries: 0 });
@@ -327,13 +324,8 @@ async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): P
     }
     const sessions = contextIds(row, options.context).map((documentId) => {
       // 검색은 question_id scope 안에서만 돌아 문맥 세션은 늘 이 문항의 haystack 이다.
-      const index = documentId.split(':')[1];
-      const date = datesByQuestion.get(testCase.id)?.[Number(index)];
-      if (!date) {
-        throw new Error('session date missing');
-      }
       return {
-        date,
+        date: sessionDate(testCase.id, documentId),
         content: contentById.get(documentId) ?? '',
       };
     });
