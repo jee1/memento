@@ -165,7 +165,7 @@ LongMemEval-S 의 문서 하나는 대화 세션 하나 전체다. 문서 평균
 1. 판정 모델은 공식의 GPT-4o 대신 `claude-haiku-5-5` 다. 판정 프롬프트와 라벨 규칙(`'yes' in output.lower()`)은 같다.
 2. 공식 판정은 `temperature=0`, `max_tokens=10` 이다. Haiku 5.5 는 기본값이 아닌 temperature 를 받지 않아 보내지 않았다. adaptive thinking 이 토큰을 쓰므로 `max_tokens` 는 2,000 이다. 한 낱말(yes, no)이 아닌 판정 출력은 예산 조건 4건, 상위 10개 조건 0건이다. 판정 호출 실패는 두 조건 모두 0건이다.
 3. 답 생성 프롬프트는 공식 CoT 형식(세션을 날짜순으로, 질문 날짜, 단계별 답)을 따른다. 세션 본문은 공식의 json 이나 자연어 형식이 아니라 memento 에 저장한 `[role] content` 줄이다. `has_answer` 표시는 넣지 않았다. 답 생성 `max_tokens` 는 thinking 때문에 8,000 이고, 500건 모두 `end_turn` 으로 끝났다.
-4. 문맥은 공식 retriever 가 아니라 memento 운영 검색 결과다.
+4. 문맥은 공식 retriever 가 아니라 memento 운영 검색 결과다. 공식 `run_generation.py` 에서 문맥 세션 수(`TOPK`)는 실행 인자이고, 10 은 검색 `top_k` 와 맞춘 값이다. 공식은 reader 문맥 길이에서 생성 길이와 1,000 토큰을 뺀 만큼 자른다. 이번 답 생성 입력은 최대 59,077 토큰으로 Haiku 5.5 문맥 안이라 자르지 않았다.
 5. 답 생성 모델과 판정 모델이 같다. 같은 회사 모델로 판정한 값이라 GPT-4o 판정 값과 직접 비교하지 않는다.
 
 ### 비용과 시간
