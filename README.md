@@ -136,6 +136,12 @@ const results = await client.callTool({
 
 망각 TTL·임베딩·보안 등 설정값은 README에 숫자를 두지 않습니다. [env.example](env.example)가 기준입니다.
 
+## 벤치마크 (LongMemEval-S)
+
+- **검색**: recall@10 0.969. 근거 세션이 있는 470문항, 운영 검색 경로, 로컬 임베딩 multilingual-e5-small-ko-v2, 2026-11-29, 커밋 `d49d75a5`.
+- **정답률**: 88.0%. 500문항, 문맥은 검색 상위 10개 세션 전체(상위 개수 10 은 우리가 정한 값으로, recall@10 과 같은 범위), 문항당 평균 문맥 약 46,000 토큰, 답 생성과 판정 모두 `claude-haiku-5-5`, 2026-11-29, 커밋 `d49d75a5`. LongMemEval 공식에서 그대로 쓴 것은 판정 프롬프트뿐이고, 판정 모델은 공식의 GPT-4o 대신 Claude 입니다.
+- 벤치마크 주입 예산(4,096 토큰)으로 자르면 이 벤치마크에서는 세션 하나가 커서 정답률이 24.0% 로 낮게 나옵니다. 값과 이유는 [LongMemEval-S 검증 문서](docs/guides/ko/longmemeval-s-validation.md#2026-11-29-정답률-측정-1857)에 있습니다.
+
 ## HTTP 보안 (관리 서버)
 
 **HTTP 서버는 브라우저 세션과 헤더 기반 신뢰 경계를 분리합니다.** `/auth/session`은 쿠키 기반 브라우저 세션을 시작하고, `/admin`과 `/api`는 브라우저 세션이 필요하며, `/api/v1/quality`, `/api/v1/maintenance`, `/tools`, `/mcp`는 `Authorization: Bearer` 또는 `X-API-Key`가 필요합니다. 자세한 내용: [docs/reference/ko/security.md](docs/reference/ko/security.md).

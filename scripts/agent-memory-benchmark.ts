@@ -1150,7 +1150,7 @@ function estimateTokens(content: string): number {
   return Math.max(1, Math.ceil(content.length / 3));
 }
 
-function selectWithinTokenBudget(
+export function selectWithinTokenBudget(
   ranked: RankedDocument[],
   tokenBudget: number,
 ): RankedDocument[] {

@@ -133,6 +133,12 @@ More connection paths (MCP SDK, `@jee1/memento-client`, external-assistant SDK):
 
 Forgetting TTLs, embeddings, and security settings are not restated as numbers here. [env.example](env.example) is the source of truth.
 
+## Benchmark (LongMemEval-S)
+
+- **Retrieval**: recall@10 0.969 on the 470 questions that have evidence sessions. Production search path, local embedding multilingual-e5-small-ko-v2, 2026-11-29, commit `d49d75a5`.
+- **Answer accuracy**: 88.0% on all 500 questions. The context is all top-10 retrieved sessions (10 is our own choice, the same range as recall@10), about 46,000 context tokens per question. Reader and judge are both `claude-haiku-5-5`. 2026-11-29, commit `d49d75a5`. The only part taken as-is from LongMemEval is the judge prompts, and the judge model is Claude instead of the official GPT-4o.
+- Cut to the benchmark injection budget (4,096 tokens), accuracy on this benchmark falls to 24.0% because each session is large. Numbers and reasons: [LongMemEval-S validation (Korean)](docs/guides/ko/longmemeval-s-validation.md#2026-11-29-정답률-측정-1857).
+
 ## HTTP security (admin server)
 
 The **HTTP server splits browser-session and header-based trust**. `/auth/session` starts the cookie-backed browser flow; `/admin` and `/api` require a browser session; `/api/v1/quality`, `/api/v1/maintenance`, `/tools`, and `/mcp` require `Authorization: Bearer` or `X-API-Key`. See [docs/reference/en/security.md](docs/reference/en/security.md).
