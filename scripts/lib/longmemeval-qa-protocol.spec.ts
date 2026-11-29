@@ -16,6 +16,7 @@ function row(question_type: QuestionType, label: boolean, abstention = false): J
     abstention,
     label,
     single_word: true,
+    hypothesis_sha256: '',
     model: 'claude-haiku-5-5',
     usage: { input_tokens: 0, output_tokens: 0 },
   };
@@ -71,6 +72,6 @@ describe('LongMemEval QA protocol', () => {
 
   it('prices Haiku 5.5 usage per million tokens', () => {
     expect(costUsd('claude-haiku-5-5', { input_tokens: 1_000_000, output_tokens: 1_000_000 })).toBeCloseTo(0.6);
-    expect(() => costUsd('unknown-model', { input_tokens: 1, output_tokens: 1 })).toThrow();
+    expect(costUsd('unknown-model', { input_tokens: 1, output_tokens: 1 })).toBeNull();
   });
 });

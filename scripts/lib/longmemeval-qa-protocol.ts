@@ -29,6 +29,8 @@ export interface JudgeRow {
   label: boolean;
   /** 판정 출력이 yes/no 한 낱말이었는가. 아니면 공식 규칙('yes' 포함)으로 읽은 값이다. */
   single_word: boolean;
+  /** 판정한 답(hypothesis)의 sha256. 답을 다시 만들면 옛 판정을 쓰지 않는다. */
+  hypothesis_sha256: string;
   model: string;
   usage: CallUsage;
 }
@@ -110,10 +112,11 @@ export function summarizeJudgements(rows: JudgeRow[]): {
   };
 }
 
-export function costUsd(model: string, usage: CallUsage): number {
+/** 단가를 모르는 모델은 null. 집계를 막지 않는다. */
+export function costUsd(model: string, usage: CallUsage): number | null {
   const price = PRICE_PER_MTOK[model];
   if (!price) {
-    throw new Error(`No price for ${model}`);
+    return null;
   }
   return (usage.input_tokens * price.input + usage.output_tokens * price.output) / 1_000_000;
 }
