@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asQuestionType,
   buildJudgePrompt,
   buildReaderPrompt,
   buildSessionDateLookup,
@@ -99,5 +100,10 @@ describe('LongMemEval QA protocol', () => {
     expect(currentJudgements(rows, new Map([['q1', { hypothesis: 'new answer' }]]))).toEqual([rows[2]]);
     expect(currentJudgements(rows, new Map([['q1', { hypothesis: 'other answer' }]]))).toEqual([]);
     expect(currentJudgements(rows, new Map())).toEqual([]);
+  });
+
+  it('rejects a question type the official judge has no template for', () => {
+    expect(asQuestionType('multi-session')).toBe('multi-session');
+    expect(() => asQuestionType('renamed-type')).toThrow('Unknown question type renamed-type');
   });
 });

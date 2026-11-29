@@ -172,3 +172,15 @@ export function buildSessionDateLookup(records: SessionDateSource[]): (questionI
     return date;
   };
 }
+
+export function asQuestionType(value: string): QuestionType {
+  if (!(QUESTION_TYPES as readonly string[]).includes(value)) {
+    throw new Error(`Unknown question type ${value}`);
+  }
+  return value as QuestionType;
+}
+
+/** 답이 어떤 문맥에서 나왔는지 가리키는 값. 검색을 다시 돌려 문맥이 바뀌면 옛 답을 쓰지 않는다. */
+export function contextSha256(documentIds: string[]): string {
+  return sha256(documentIds.join('\n'));
+}

@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
+import { callClaude, forEachPending } from './lib/longmemeval-qa-claude.js';
 import {
   adaptLongMemEvalS,
   type AgentMemoryBenchmarkDataset,
@@ -24,10 +25,12 @@ import {
 } from './agent-memory-production-adapter.js';
 import { aggregateJudgeResults, type LongMemEvalJudgeResult } from './longmemeval-validation.js';
 import {
+  asQuestionType,
   buildJudgePrompt,
   buildReaderPrompt,
   buildSessionDateLookup,
   costUsd,
+  contextSha256,
   currentJudgements,
   parseJudgeLabel,
   sha256,
@@ -42,8 +45,6 @@ import {
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 const READER_MAX_TOKENS = 8_000;
 const JUDGE_MAX_TOKENS = 2_000;
-const REQUEST_TIMEOUT_MS = 180_000;
-const MAX_ATTEMPTS = 6;
 const KNOWN_FLAGS = new Set([
   '--dataset',
   '--work-dir',
@@ -68,6 +69,8 @@ interface AnswerRow {
   hypothesis: string;
   model: string;
   stop_reason: string | null;
+  /** 답을 만든 문맥(문서 id 목록)의 sha256. */
+  context_sha256: string;
   usage: CallUsage;
 }
 
@@ -146,7 +149,8 @@ function parseContextArm(value: string): ContextArm {
   return value as ContextArm;
 }
 
-function readJsonl<T>(path: string): T[] {
+/** repair 는 그 파일에 append 하는 단계만 켠다. 다른 단계가 쓰는 도중의 파일을 고쳐 쓰지 않는다. */
+function readJsonl<T>(path: string, repair = false): T[] {
   if (!existsSync(path)) {
     return [];
   }
@@ -160,8 +164,10 @@ function readJsonl<T>(path: string): T[] {
       if (index < lines.length - 1) {
         throw error;
       }
-      writeFileSync(path, lines.slice(0, -1).map((kept) => `${kept}\n`).join(''));
-      log(`removed truncated last line of ${path}`);
+      if (repair) {
+        writeFileSync(path, lines.slice(0, -1).map((kept) => `${kept}\n`).join(''));
+      }
+      log(`${repair ? 'removed' : 'skipped'} truncated last line of ${path}`);
       return [];
     }
   });
@@ -244,90 +250,78 @@ async function retrieve(options: Options, dataset: AgentMemoryBenchmarkDataset):
   log(`retrieval done: ${rows.length} questions, recall@10 ${metrics.recall_at_10.toFixed(3)}, injected recall ${injectedRecall.toFixed(3)}, empty context ${summary.empty_context_count}`);
 }
 
-async function callClaude(
-  client: Anthropic,
-  model: string,
-  prompt: string,
-  maxTokens: number,
-): Promise<{ text: string; stop_reason: string | null; usage: CallUsage }> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      // 운영 어댑터(AnthropicChatLlm)와 같은 설정: temperature 없음, thinking adaptive, effort medium.
-      const response = await client.messages.create(
-        {
-          model,
-          max_tokens: maxTokens,
-          messages: [{ role: 'user', content: prompt }],
-          thinking: { type: 'adaptive' },
-          output_config: { effort: 'medium' },
-        },
-        { timeout: REQUEST_TIMEOUT_MS },
-      );
-      return {
-        text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
-        stop_reason: response.stop_reason,
-        usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
-      };
-    } catch (error) {
-      const retryable =
-        error instanceof Anthropic.RateLimitError ||
-        error instanceof Anthropic.APIConnectionError ||
-        (error instanceof Anthropic.APIError && typeof error.status === 'number' && error.status >= 500);
-      if (!retryable || attempt >= MAX_ATTEMPTS) {
-        throw error;
-      }
-      await new Promise((done) => setTimeout(done, Math.min(60_000, 2_000 * 2 ** attempt)));
+function readRetrieval(options: Options): Map<string, RetrievalRow> {
+  const path = join(options.workDir, 'retrieval.jsonl');
+  if (!existsSync(path)) {
+    throw new Error(`${path} is missing; run retrieve first`);
+  }
+  return new Map(readJsonl<RetrievalRow>(path).map((row) => [row.question_id, row]));
+}
+
+/**
+ * 지금 검색 결과로 만든 답만, 문항마다 마지막 것. 작업 폴더에 다른 실행(검색, 데이터셋)의 답이 남아도
+ * 문맥 hash 가 다르거나 task case 가 아니면 쓰지 않는다.
+ */
+function currentAnswers(
+  rows: AnswerRow[],
+  retrieval: Map<string, RetrievalRow>,
+  options: Options,
+  taskIds: Set<string>,
+): Map<string, AnswerRow> {
+  const latest = new Map<string, AnswerRow>();
+  for (const row of rows) {
+    const context = retrieval.get(row.question_id);
+    if (taskIds.has(row.question_id) && context && row.context_sha256 === contextSha256(contextIds(context, options.context))) {
+      latest.set(row.question_id, row);
     }
+  }
+  return latest;
+}
+
+/** 한 보고서에는 한 모델의 행만 넣는다. 섞이면 모델 이름과 단가가 틀린다. */
+function singleModel(rows: Array<{ model: string }>, fallback: string, what: string): string {
+  const models = new Set(rows.map((row) => row.model));
+  if (models.size > 1) {
+    throw new Error(`${what} rows mix models: ${[...models].join(', ')}`);
+  }
+  return rows[0]?.model ?? fallback;
+}
+
+function failIfAny(failures: number, stage: string): void {
+  if (failures > 0) {
+    throw new Error(`${stage}: ${failures} items failed; rerun to retry them`);
   }
 }
 
-async function forEachPending<T extends { id: string }>(
-  items: T[],
-  doneIds: Set<string>,
-  concurrency: number,
-  work: (item: T) => Promise<void>,
-): Promise<number> {
-  const pending = items.filter((item) => !doneIds.has(item.id));
-  let next = 0;
-  let failures = 0;
-  const worker = async (): Promise<void> => {
-    while (next < pending.length) {
-      const item = pending[next++]!;
-      try {
-        await work(item);
-      } catch (error) {
-        failures++;
-        const reason = error instanceof Anthropic.APIError ? `status ${error.status}` : (error as Error).name;
-        log(`failed ${item.id}: ${reason}`);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
-  return failures;
-}
-
 async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): Promise<void> {
-  const retrieval = new Map(
-    readJsonl<RetrievalRow>(join(options.workDir, 'retrieval.jsonl')).map((row) => [row.question_id, row]),
-  );
+  const retrieval = readRetrieval(options);
+  const taskCases = dataset.taskCases ?? [];
   const contentById = new Map(dataset.documents.map((document) => [document.id, document.content]));
   const sessionDate = buildSessionDateLookup(
     JSON.parse(readFileSync(options.datasetPath, 'utf8')) as SessionDateSource[],
   );
   const answersPath = armPath(options, 'answers', 'jsonl');
-  const done = new Set(readJsonl<AnswerRow>(answersPath).map((row) => row.question_id));
+  const existing = currentAnswers(
+    readJsonl<AnswerRow>(answersPath, true),
+    retrieval,
+    options,
+    new Set(taskCases.map((testCase) => testCase.id)),
+  );
+  const done = new Set([...existing.values()].filter((row) => row.model === options.model).map((row) => row.question_id));
   const client = new Anthropic({ maxRetries: 0 });
-  const failures = await forEachPending(dataset.taskCases ?? [], done, options.concurrency, async (testCase) => {
+  const failures = await forEachPending(taskCases, done, options.concurrency, async (testCase) => {
     const row = retrieval.get(testCase.id);
     if (!row) {
       throw new Error('retrieval row missing');
     }
-    const sessions = contextIds(row, options.context).map((documentId) => {
+    const ids = contextIds(row, options.context);
+    const sessions = ids.map((documentId) => {
+      const content = contentById.get(documentId);
+      if (content === undefined) {
+        throw new Error('context document missing from dataset');
+      }
       // 검색은 question_id scope 안에서만 돌아 문맥 세션은 늘 이 문항의 haystack 이다.
-      return {
-        date: sessionDate(testCase.id, documentId),
-        content: contentById.get(documentId) ?? '',
-      };
+      return { date: sessionDate(testCase.id, documentId), content };
     });
     const result = await callClaude(
       client,
@@ -343,28 +337,38 @@ async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): P
       hypothesis: result.text.trim(),
       model: options.model,
       stop_reason: result.stop_reason,
+      context_sha256: contextSha256(ids),
       usage: result.usage,
     };
     appendFileSync(answersPath, `${JSON.stringify(out)}\n`);
   });
-  log(`answer done: ${readJsonl<AnswerRow>(answersPath).length} rows, ${failures} failures this run`);
+  log(`answer done: ${failures} failures this run`);
+  failIfAny(failures, 'answer');
 }
 
 async function judge(options: Options, dataset: AgentMemoryBenchmarkDataset): Promise<void> {
-  const answers = new Map(
-    readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl')).map((row) => [row.question_id, row]),
+  const taskCases = dataset.taskCases ?? [];
+  const answers = currentAnswers(
+    readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl')),
+    readRetrieval(options),
+    options,
+    new Set(taskCases.map((testCase) => testCase.id)),
   );
   const judgePath = armPath(options, 'judge', 'jsonl');
-  const done = new Set(currentJudgements(readJsonl<JudgeRow>(judgePath), answers).map((row) => row.question_id));
+  const done = new Set(
+    currentJudgements(readJsonl<JudgeRow>(judgePath, true), answers)
+      .filter((row) => row.model === options.model)
+      .map((row) => row.question_id),
+  );
   const client = new Anthropic({ maxRetries: 0 });
-  const cases = (dataset.taskCases ?? []).filter((testCase) => answers.has(testCase.id));
+  const cases = taskCases.filter((testCase) => answers.has(testCase.id));
   const failures = await forEachPending(cases, done, options.concurrency, async (testCase) => {
     const hypothesis = answers.get(testCase.id)!.hypothesis;
     const result = await callClaude(
       client,
       options.model,
       buildJudgePrompt(
-        testCase.questionType as QuestionType,
+        asQuestionType(testCase.questionType),
         testCase.question,
         testCase.expectedAnswer,
         hypothesis,
@@ -378,7 +382,7 @@ async function judge(options: Options, dataset: AgentMemoryBenchmarkDataset): Pr
     const parsed = parseJudgeLabel(result.text);
     const out: JudgeRow = {
       question_id: testCase.id,
-      question_type: testCase.questionType as QuestionType,
+      question_type: asQuestionType(testCase.questionType),
       abstention: testCase.abstention,
       label: parsed.label,
       single_word: parsed.single_word,
@@ -388,17 +392,19 @@ async function judge(options: Options, dataset: AgentMemoryBenchmarkDataset): Pr
     };
     appendFileSync(judgePath, `${JSON.stringify(out)}\n`);
   });
-  log(`judge done: ${readJsonl<JudgeRow>(judgePath).length} rows, ${failures} failures this run`);
+  log(`judge done: ${failures} failures this run`);
+  failIfAny(failures, 'judge');
 }
 
 function report(options: Options, dataset: AgentMemoryBenchmarkDataset): void {
   const taskCases = new Map((dataset.taskCases ?? []).map((testCase) => [testCase.id, testCase]));
-  const retrieval = new Map(
-    readJsonl<RetrievalRow>(join(options.workDir, 'retrieval.jsonl')).map((row) => [row.question_id, row]),
-  );
-  // 문항마다 마지막 답만 쓴다. 다시 만든 답이 옛 답과 함께 남아도 건수와 비용을 두 번 세지 않는다.
-  const answersById = new Map(
-    readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl')).map((row) => [row.question_id, row]),
+  const retrieval = readRetrieval(options);
+  // 지금 검색과 task case 에 맞는 답만, 문항마다 마지막 것. 옛 답이 남아도 건수와 비용을 두 번 세지 않는다.
+  const answersById = currentAnswers(
+    readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl')),
+    retrieval,
+    options,
+    new Set(taskCases.keys()),
   );
   const answers = [...answersById.values()];
   const judgements = currentJudgements(readJsonl<JudgeRow>(armPath(options, 'judge', 'jsonl')), answersById);
@@ -429,8 +435,8 @@ function report(options: Options, dataset: AgentMemoryBenchmarkDataset): void {
   );
   const answerUsage = sumUsage(answers);
   const judgeUsage = sumUsage(judgements);
-  const model = answers[0]?.model ?? options.model;
-  const judgeModel = judgements[0]?.model ?? options.model;
+  const model = singleModel(answers, options.model, 'answer');
+  const judgeModel = singleModel(judgements, options.model, 'judge');
   const result = {
     git_sha: gitSha(),
     context: options.context,
