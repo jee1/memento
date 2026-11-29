@@ -9,7 +9,6 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
@@ -28,7 +27,9 @@ import {
   buildJudgePrompt,
   buildReaderPrompt,
   costUsd,
+  currentJudgements,
   parseJudgeLabel,
+  sha256,
   summarizeJudgements,
   sumUsage,
   type CallUsage,
@@ -41,6 +42,15 @@ const READER_MAX_TOKENS = 8_000;
 const JUDGE_MAX_TOKENS = 2_000;
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_ATTEMPTS = 6;
+const KNOWN_FLAGS = new Set([
+  '--dataset',
+  '--work-dir',
+  '--model',
+  '--concurrency',
+  '--embedding',
+  '--dataset-revision',
+  '--context',
+]);
 
 interface RetrievalRow {
   question_id: string;
@@ -98,6 +108,9 @@ function parseOptions(argv: string[]): Options {
     if (!key?.startsWith('--') || value === undefined) {
       throw new Error(`Invalid argument near ${key ?? '<end>'}`);
     }
+    if (!KNOWN_FLAGS.has(key)) {
+      throw new Error(`Unknown flag ${key}`);
+    }
     values.set(key, value);
   }
   const datasetPath = values.get('--dataset');
@@ -125,10 +138,6 @@ function parseConcurrency(value: string): number {
   return concurrency;
 }
 
-function sha256(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
-}
-
 function parseContextArm(value: string): ContextArm {
   if (!(CONTEXT_ARMS as readonly string[]).includes(value)) {
     throw new Error(`--context must be one of ${CONTEXT_ARMS.join(', ')}`);
@@ -146,10 +155,12 @@ function readJsonl<T>(path: string): T[] {
       return [JSON.parse(line) as T];
     } catch (error) {
       // 중단된 append 가 남긴 마지막 한 줄만 버린다. 중간 줄이 깨졌으면 멈춘다.
+      // 파일에서도 지워야 다음 append 가 깨진 줄 뒤에 붙지 않는다.
       if (index < lines.length - 1) {
         throw error;
       }
-      log(`skipped truncated last line of ${path}`);
+      writeFileSync(path, lines.slice(0, -1).map((kept) => `${kept}\n`).join(''));
+      log(`removed truncated last line of ${path}`);
       return [];
     }
   });
@@ -317,8 +328,12 @@ async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): P
     const sessions = contextIds(row, options.context).map((documentId) => {
       // 검색은 question_id scope 안에서만 돌아 문맥 세션은 늘 이 문항의 haystack 이다.
       const index = documentId.split(':')[1];
+      const date = datesByQuestion.get(testCase.id)?.[Number(index)];
+      if (!date) {
+        throw new Error('session date missing');
+      }
       return {
-        date: datesByQuestion.get(testCase.id)?.[Number(index)] ?? '',
+        date,
         content: contentById.get(documentId) ?? '',
       };
     });
@@ -328,6 +343,9 @@ async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): P
       buildReaderPrompt(sessions, testCase.questionDate, testCase.question),
       READER_MAX_TOKENS,
     );
+    if (result.stop_reason === 'max_tokens' || result.text.trim().length === 0) {
+      throw new Error('answer empty or truncated');
+    }
     const out: AnswerRow = {
       question_id: testCase.id,
       hypothesis: result.text.trim(),
@@ -381,29 +399,25 @@ async function judge(options: Options, dataset: AgentMemoryBenchmarkDataset): Pr
   log(`judge done: ${readJsonl<JudgeRow>(judgePath).length} rows, ${failures} failures this run`);
 }
 
-/** 지금 답과 hash 가 맞는 판정만, 문항마다 마지막 것. */
-function currentJudgements(rows: JudgeRow[], answers: Map<string, AnswerRow>): JudgeRow[] {
-  const latest = new Map<string, JudgeRow>();
-  for (const row of rows) {
-    const answerRow = answers.get(row.question_id);
-    if (answerRow && row.hypothesis_sha256 === sha256(answerRow.hypothesis)) {
-      latest.set(row.question_id, row);
-    }
-  }
-  return [...latest.values()];
-}
-
 function report(options: Options, dataset: AgentMemoryBenchmarkDataset): void {
   const taskCases = new Map((dataset.taskCases ?? []).map((testCase) => [testCase.id, testCase]));
   const retrieval = new Map(
     readJsonl<RetrievalRow>(join(options.workDir, 'retrieval.jsonl')).map((row) => [row.question_id, row]),
   );
-  const answers = readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl'));
-  const answersById = new Map(answers.map((row) => [row.question_id, row]));
+  // 문항마다 마지막 답만 쓴다. 다시 만든 답이 옛 답과 함께 남아도 건수와 비용을 두 번 세지 않는다.
+  const answersById = new Map(
+    readJsonl<AnswerRow>(armPath(options, 'answers', 'jsonl')).map((row) => [row.question_id, row]),
+  );
+  const answers = [...answersById.values()];
   const judgements = currentJudgements(readJsonl<JudgeRow>(armPath(options, 'judge', 'jsonl')), answersById);
   const stale = judgements.filter((row) => !taskCases.has(row.question_id) || !retrieval.has(row.question_id));
   if (stale.length > 0) {
     throw new Error(`${stale.length} judge rows have no task case or retrieval row; the work dir mixes runs`);
+  }
+  // 실패한 문항을 분모에서 빼면 정답률이 부풀므로, 판정이 빠진 문항이 있으면 집계하지 않는다.
+  const missing = taskCases.size - judgements.length;
+  if (missing > 0) {
+    throw new Error(`${missing} questions have no current judgement; rerun answer and judge first`);
   }
   const sessionOf = (documentId: string): string => documentId.split(':').slice(2).join(':');
   const judgeResults: LongMemEvalJudgeResult[] = judgements.map((row) => {
@@ -442,6 +456,7 @@ function report(options: Options, dataset: AgentMemoryBenchmarkDataset): void {
     evidence_coverage: aggregateJudgeResults(
       judgeResults.filter((row) => !taskCases.get(row.question_id)!.abstention),
     ).evidence_coverage,
+    usage_basis: 'latest row per question (discarded calls are not counted)',
     usage: {
       answer: { ...answerUsage, cost_usd: costUsd(model, answerUsage) },
       judge: { ...judgeUsage, cost_usd: costUsd(judgeModel, judgeUsage) },

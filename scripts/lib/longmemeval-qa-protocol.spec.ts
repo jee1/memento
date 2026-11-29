@@ -56,7 +56,7 @@ describe('LongMemEval QA protocol', () => {
     expect(prompt.endsWith('Current Date: 2023/06/01 (Thu) 12:00\nQuestion: What happened?\nAnswer (step by step):')).toBe(true);
   });
 
-  it('reports overall, task-averaged and abstention accuracy separately', () => {
+  it('reports overall, task-averaged (present types only) and abstention accuracy separately', () => {
     const summary = summarizeJudgements([
       row('multi-session', true),
       row('multi-session', true),
@@ -65,7 +65,7 @@ describe('LongMemEval QA protocol', () => {
     ]);
     expect(summary.overall_accuracy).toBe(0.5);
     expect(summary.by_type['multi-session']).toEqual({ accuracy: 2 / 3, count: 3 });
-    expect(summary.task_averaged_accuracy).toBeCloseTo((2 / 3) / 6);
+    expect(summary.task_averaged_accuracy).toBeCloseTo((2 / 3 + 0) / 2);
     expect(summary.abstention_accuracy).toBe(0);
     expect(summary.abstention_count).toBe(1);
   });

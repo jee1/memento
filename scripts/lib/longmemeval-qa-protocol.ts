@@ -2,6 +2,8 @@
  * LongMemEval 공식 QA 절차(#1857). 프롬프트는 xiaowu0162/LongMemEval 9e0b455f 의
  * src/generation/run_generation.py 와 src/evaluation/evaluate_qa.py, 지표는 print_qa_metrics.py 를 옮겼다.
  */
+import { createHash } from 'node:crypto';
+
 export const QUESTION_TYPES = [
   'single-session-user',
   'single-session-preference',
@@ -100,10 +102,12 @@ export function summarizeJudgements(rows: JudgeRow[]): {
     }),
   ) as Record<QuestionType, { accuracy: number; count: number }>;
   const abstention = rows.filter((row) => row.abstention).map((row) => row.label);
+  // 공식 print_qa_metrics.py 처럼 문항이 있는 유형만 평균한다.
+  const present = QUESTION_TYPES.filter((type) => byType[type].count > 0);
   return {
     overall_accuracy: mean(rows.map((row) => row.label)),
     task_averaged_accuracy:
-      QUESTION_TYPES.reduce((sum, type) => sum + byType[type].accuracy, 0) / QUESTION_TYPES.length,
+      present.reduce((sum, type) => sum + byType[type].accuracy, 0) / Math.max(1, present.length),
     abstention_accuracy: mean(abstention),
     abstention_count: abstention.length,
     by_type: byType,
@@ -131,3 +135,18 @@ export function sumUsage(rows: Array<{ usage: CallUsage }>): CallUsage {
   );
 }
 
+export function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** 지금 답과 hash 가 맞는 판정만, 문항마다 마지막 것. */
+export function currentJudgements(rows: JudgeRow[], answers: Map<string, { hypothesis: string }>): JudgeRow[] {
+  const latest = new Map<string, JudgeRow>();
+  for (const row of rows) {
+    const answerRow = answers.get(row.question_id);
+    if (answerRow && row.hypothesis_sha256 === sha256(answerRow.hypothesis)) {
+      latest.set(row.question_id, row);
+    }
+  }
+  return [...latest.values()];
+}
