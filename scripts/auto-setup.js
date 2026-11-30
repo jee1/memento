@@ -101,10 +101,13 @@ async function createDataDirectory() {
 
 async function initializeDatabase() {
   logStep('데이터베이스 초기화', 'SQLite 데이터베이스 설정 중...');
-  // #860: tarball 에 packages/ 가 없으므로 @memento/core 공개 API 사용.
-  // 실패를 삼키면 "설치 성공·DB 없음" 위장이 된다 → 호출부로 전파해 비0 종료.
-  await runPostinstallDbInit();
-  logSuccess('데이터베이스 초기화 완료');
+  // #860: 실패를 삼키면 "설치 성공·DB 없음" 위장이 된다 → 호출부로 전파해 비0 종료.
+  if (await runPostinstallDbInit()) {
+    logSuccess('데이터베이스 초기화 완료');
+    return;
+  }
+  log('저장소 체크아웃이라 DB 를 초기화하지 않습니다 (#1861).');
+  log('  DB_PATH 의 DB 를 만들려면: npm run build && npm run db:init (서버 기동 때도 초기화됩니다)');
 }
 
 /**

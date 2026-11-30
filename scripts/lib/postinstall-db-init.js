@@ -1,14 +1,14 @@
 /**
- * postinstall / auto-setup DB 초기화 (#860).
+ * postinstall / auto-setup DB 초기화.
  *
- * - 설치 패키지(tarball): `packages/` 없음 → `@memento/core` 공개 API. 실패 시 throw(비0).
- * - 모노레포 체크아웃: `packages/.../init.ts` 존재 → `tsx`로 소스 초기화.
- *   (`npm ci` 직후엔 `@memento/core` dist 가 아직 없어 import 가 깨진다.)
+ * - 설치 패키지(tarball): 번들된 `@memento/core` 로 초기화한다. 실패하면 throw(#860, #1038).
+ * - 저장소 체크아웃: 초기화하지 않는다(#1861). 의존성 설치는 아무 때나 여러 번 도는 명령이라
+ *   `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)가 쓰는 중인 DB 여도 고를 기회가 없다.
+ *   체크아웃의 DB 는 `npm run db:init` 이나 서버 기동이 만든다.
  */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execSync } from 'node:child_process';
 
 const REPO_INIT_TS =
   'packages/memento-core/src/infrastructure/database/sqlite/init.ts';
@@ -30,38 +30,23 @@ function defaultProjectRoot() {
  *     initializeDatabase: (path?: string) => Promise<unknown>,
  *     closeDatabase: (db: unknown) => void
  *   }>,
- *   runMonorepoInit?: (projectRoot: string) => void,
  * }} [options]
+ * @returns {Promise<boolean>} DB 를 초기화했으면 true, 체크아웃이라 건너뛰었으면 false
  */
 export async function runPostinstallDbInit(options = {}) {
   const projectRoot = options.projectRoot ?? defaultProjectRoot();
 
   // Injectable loadCore always means published-style path (unit tests).
-  if (options.loadCore) {
-    const { initializeDatabase, closeDatabase } = await options.loadCore();
-    const db = await initializeDatabase(options.dbPath);
-    closeDatabase(db);
-    return;
-  }
-
-  if (isMonorepoCheckout(projectRoot)) {
-    const run =
-      options.runMonorepoInit ??
-      ((root) => {
-        execSync(`npx tsx ${REPO_INIT_TS}`, {
-          cwd: root,
-          stdio: 'inherit',
-        });
-      });
-    run(projectRoot);
-    return;
+  if (!options.loadCore && isMonorepoCheckout(projectRoot)) {
+    return false;
   }
 
   // #1038: 발행 tarball 에서 @memento/core 는 dist/node_modules 아래에 번들된다.
   // 이 파일은 scripts/lib 에 있어 상위 탐색으로는 거기에 닿지 못하므로 경로로 직접 로드한다.
   const coreEntry = join(projectRoot, 'dist/node_modules/@memento/core/dist/index.js');
-  const loadCore = () => import(pathToFileURL(coreEntry).href);
+  const loadCore = options.loadCore ?? (() => import(pathToFileURL(coreEntry).href));
   const { initializeDatabase, closeDatabase } = await loadCore();
   const db = await initializeDatabase(options.dbPath);
   closeDatabase(db);
+  return true;
 }

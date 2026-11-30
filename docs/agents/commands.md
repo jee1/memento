@@ -246,7 +246,7 @@ triple 컬럼이 없는 중복 행은 재렌더할 근거가 없어 대상에서
 
 ### 배포판·저장소 공통 — 마이그레이션 048·049 (#1139, #1156)
 
-마이그레이션 `048-repair-duplicate-semantic-content` 가 postinstall 과 서버 시작 양쪽에서 자동으로
+마이그레이션 `048-repair-duplicate-semantic-content` 가 서버 시작(배포판은 postinstall 에서도)에서 자동으로
 돌고, 판정 로직은 `migration-repair-helpers.buildDuplicatePlan` 이 단일 출처입니다.
 
 **048 은 임베딩을 다시 만들지 않습니다.** 임베딩 모델을 마이그레이션 트랜잭션 안에서 로드하면
