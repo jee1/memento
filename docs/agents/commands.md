@@ -277,9 +277,8 @@ DB_PATH=/절대/경로/memory.db node dist/scripts/reindex-embeddings.js
 ```
 
 이 진입점은 `packages/memento-server/src/scripts/reindex-embeddings.ts` 가 빌드된 것이고, `dist` 는
-`files` 에 들어가므로 설치본에 그대로 실립니다. 저장소용 `npm run reindex-embeddings` 는 `tsx` 를,
-`regenerate:embeddings` 는 `scripts/regenerate-embeddings.js` 를 쓰는데 둘 다 `files` 에 없어
-설치본에서는 돌지 않습니다.
+`files` 에 들어가므로 설치본에 그대로 실립니다. 저장소용 `npm run reindex-embeddings` 는 `tsx` 와
+`scripts/reindex-embeddings.ts` 를 쓰는데 둘 다 설치본에 없어 거기서는 돌지 않습니다.
 
 컨테이너는 경로가 다릅니다. `Dockerfile` 이 루트 `dist/` 가 아니라 `packages/memento-server/dist` 를
 복사하므로 이렇게 부릅니다:
