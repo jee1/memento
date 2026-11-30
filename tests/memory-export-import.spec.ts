@@ -198,6 +198,61 @@ describe('memory export/import JSONL round-trip', () => {
     });
   });
 
+  it('applies the 068 soft-delete invariant to a real 2.3.10 export (#1872)', () => {
+    const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-2.3.10.jsonl'), 'utf8');
+    const before = new Date().toISOString();
+
+    importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
+
+    const row = (id: string) =>
+      DatabaseUtils.get(target, 'SELECT is_deleted, deleted_at, pinned FROM memory_item WHERE id = ?', [id]) as {
+        is_deleted: number;
+        deleted_at: string | null;
+        pinned: number;
+      };
+    expect(row('fx-deleted-no-time')).toMatchObject({ is_deleted: 1, pinned: 0 });
+    expect(row('fx-deleted-no-time').deleted_at! >= before).toBe(true);
+    expect(row('fx-deleted-with-time')).toEqual({ is_deleted: 1, deleted_at: '2026-11-01T00:00:00.000Z', pinned: 0 });
+    expect(row('fx-live')).toEqual({ is_deleted: 0, deleted_at: null, pinned: 0 });
+  });
+
+  it.each(['export-1.36.0.jsonl', 'export-2.3.10.jsonl'])(
+    'leaves no migration post-condition broken beyond a fresh DB after importing %s (#1872)',
+    async (fixture) => {
+      const failing = async (db: Database.Database) => {
+        const out: string[] = [];
+        for (const { migration } of await new MigrationDetector().detectAllMigrations()) {
+          try {
+            await migration.validateAfter?.(db);
+          } catch {
+            out.push(migration.version);
+          }
+        }
+        return out;
+      };
+      const baseline = await failing(target);
+
+      importMemoryJsonl(target, readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl', fixture), 'utf8'), {
+        allowLegacySchema: true,
+      });
+
+      expect((await failing(target)).filter((v) => !baseline.includes(v))).toEqual([]);
+    },
+  );
+
+  it('normalizes space-format timestamps of imported rows only (#1872)', async () => {
+    createTestMemory(source, { content: 'old timestamp format', type: 'semantic', id: 'ts-imported' });
+    DatabaseUtils.run(source, `UPDATE memory_item SET created_at = '2026-01-02 03:04:05' WHERE id = 'ts-imported'`);
+    createTestMemory(target, { content: 'existing target row', type: 'semantic', id: 'ts-existing' });
+    DatabaseUtils.run(target, `UPDATE memory_item SET created_at = '2026-01-02 03:04:05' WHERE id = 'ts-existing'`);
+
+    importMemoryJsonl(target, await exportMemoryJsonl(source));
+
+    const createdAt = (id: string) => (DatabaseUtils.get(target, 'SELECT created_at FROM memory_item WHERE id = ?', [id]) as { created_at: string }).created_at;
+    expect(createdAt('ts-imported')).toBe('2026-01-02T03:04:05.000Z');
+    expect(createdAt('ts-existing')).toBe('2026-01-02 03:04:05');
+  });
+
   it('refuses an older export into a DB that already holds those memories', () => {
     const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-1.36.0.jsonl'), 'utf8');
     importMemoryJsonl(target, jsonl, { allowLegacySchema: true });

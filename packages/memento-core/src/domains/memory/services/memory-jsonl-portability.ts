@@ -5,6 +5,7 @@
 import { createHash } from 'crypto';
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { backfillSoftDeletedRows, normalizeMemoryItemTimestamps } from '../../../shared/utils/memory-item-row-invariants.js';
 
 const MEMORY_JSONL_FORMAT_VERSION = 1;
 
@@ -451,9 +452,14 @@ export function importMemoryJsonl(
 
   const writeMemory = createRowWriter(db, 'memory_item');
   const writeRelation = createRowWriter(db, 'memory_relation', ['id']);
+  const importedIds = memoryRecords.map(({ row }) => String(row['id']));
   const importTx = db.transaction(() => {
     for (const record of memoryRecords) writeMemory(record.row);
     for (const record of relationRecords) writeRelation(record.row);
+    // 번호 마이그레이션을 거치지 않은 행에 데이터 마이그레이션 047, 068 의 불변식을 맞춘다 (#1872).
+    // 048, 049 는 050 이 지운 triple 컬럼에 기대어 지금 스키마에서 다시 돌릴 수 없다.
+    normalizeMemoryItemTimestamps(db, importedIds);
+    backfillSoftDeletedRows(db, importedIds);
   });
 
   importTx();

@@ -6,6 +6,7 @@
 
 import type Database from 'better-sqlite3';
 import { logger } from '../../../../../shared/utils/logger.js';
+import { normalizeMemoryItemTimestamps } from '../../../../../shared/utils/memory-item-row-invariants.js';
 import { normalizeReflectionNotes } from '../../../../../shared/utils/reflection-notes-normalize.js';
 import type { Migration } from '../types.js';
 
@@ -51,33 +52,10 @@ export class NormalizeTimestampFormatMigration implements Migration {
   async up(db: Database.Database): Promise<void> {
     registerNormalizeFunction(db);
 
-    const createdResult = db
-      .prepare(
-        `
-      UPDATE memory_item
-         SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at)
-       WHERE created_at LIKE '% %'
-         AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at) IS NOT NULL
-    `,
-      )
-      .run();
-    logger.info('normalize-timestamp-format: created_at rows updated', {
-      changes: createdResult.changes,
-    });
-
-    const lastAccessedResult = db
-      .prepare(
-        `
-      UPDATE memory_item
-         SET last_accessed_at = strftime('%Y-%m-%dT%H:%M:%fZ', last_accessed_at)
-       WHERE last_accessed_at LIKE '% %'
-         AND strftime('%Y-%m-%dT%H:%M:%fZ', last_accessed_at) IS NOT NULL
-    `,
-      )
-      .run();
-    logger.info('normalize-timestamp-format: last_accessed_at rows updated', {
-      changes: lastAccessedResult.changes,
-    });
+    // memory:import 도 같은 보정을 가져온 행에 쓴다 (#1872).
+    const changes = normalizeMemoryItemTimestamps(db);
+    logger.info('normalize-timestamp-format: created_at rows updated', { changes: changes.createdAt });
+    logger.info('normalize-timestamp-format: last_accessed_at rows updated', { changes: changes.lastAccessedAt });
   }
 
   async down(db: Database.Database): Promise<void> {

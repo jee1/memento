@@ -8,6 +8,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import { backfillSoftDeletedRows } from '../../../../../shared/utils/memory-item-row-invariants.js';
 import type { Migration } from '../types.js';
 
 export class BackfillDeletedAtMigration implements Migration {
@@ -18,11 +19,8 @@ export class BackfillDeletedAtMigration implements Migration {
   async validateBefore(_db: Database.Database): Promise<void> {}
 
   async up(db: Database.Database): Promise<void> {
-    db.prepare(
-      `UPDATE memory_item SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE COALESCE(is_deleted, 0) = 1 AND (deleted_at IS NULL OR deleted_at = '')`,
-    ).run();
-    db.prepare(`UPDATE memory_item SET pinned = 0 WHERE COALESCE(is_deleted, 0) = 1 AND COALESCE(pinned, 0) = 1`).run();
+    // memory:import 도 같은 보정을 가져온 행에 쓴다 (#1872).
+    backfillSoftDeletedRows(db);
   }
 
   async down(db: Database.Database): Promise<void> {
