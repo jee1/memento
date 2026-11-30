@@ -17,8 +17,8 @@ git clone https://github.com/jee1/memento.git
 cd memento
 npm install
 cp env.example .env   # 선택 — 기본값으로도 동작
-npm run db:init
 npm run build
+npm run db:init
 npm run dev           # MCP stdio (핫 리로드)
 ```
 

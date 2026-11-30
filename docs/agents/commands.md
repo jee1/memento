@@ -4,6 +4,8 @@
 
 저장소를 처음 클론했거나 의존성이 맞지 않을 때는 아래 순서로 초기화합니다. `npm install`로 의존성을 설치한 뒤 `npm run build`로 core → server → client 순서로 전체 빌드를 돌립니다. SQLite 스키마가 아직 없으면 `npm run db:init`으로 초기화하고, 보류 중인 마이그레이션은 `npm run db:migrate`로 적용합니다.
 
+`npm run db:init` 은 루트 `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)에 초기화와 마이그레이션을 실제로 돌립니다. `.env` 가 쓰는 중인 DB(운영 컨테이너가 마운트한 파일 등)를 가리키는 체크아웃에서는 그 DB 를 고칠 의도가 있을 때만 실행합니다. `npm install` 과 `npm ci` 는 체크아웃에서 DB 를 만들지 않습니다 (#1861).
+
 ```bash
 npm install          # 의존성 설치
 npm run build        # 전체 빌드 (core → server → client)

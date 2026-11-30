@@ -20,6 +20,7 @@ cp env.example .env
 `.env`를 열어 필요한 값을 채운 뒤 데이터베이스를 초기화합니다.
 
 ```bash
+npm run build        # db:init 은 빌드된 core 를 실행한다
 npm run db:init      # SQLite 스키마 생성
 npm run db:migrate   # 보류 중인 마이그레이션 실행
 ```
