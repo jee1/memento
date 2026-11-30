@@ -32,8 +32,13 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
 ];
 
 function env(dir: string, dbPath: string): NodeJS.ProcessEnv {
-  const result: NodeJS.ProcessEnv = { ...process.env, HOME: dir, DB_PATH: dbPath, EMBEDDING_PROVIDER: 'tfidf' };
-  delete result.NODE_ENV;
+  const result: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: 'test',
+    HOME: dir,
+    DB_PATH: dbPath,
+    EMBEDDING_PROVIDER: 'tfidf',
+  };
   delete result.MEMENTO_CONFIG_DIR;
   return result;
 }
@@ -110,6 +115,19 @@ describe.each(COMMANDS)('query-only CLI %s %s (#1874)', (...command) => {
     expect(existsSync(dbPath)).toBe(false);
   }, 90_000);
 });
+
+it('a mistyped quality-thresholds command leaves an outdated DB as it was (#1874)', () => {
+  const { dir, dbPath } = caseDir();
+  const seed = new Database(dbPath);
+  seed.prepare(`DELETE FROM memento_schema_version WHERE version = '70.0'`).run();
+  seed.close();
+  const before = sha(dbPath);
+
+  const result = run(['scripts/quality-thresholds.ts', 'lsit'], dir, dbPath);
+
+  expect(result.status, result.output).toBe(1);
+  expect(sha(dbPath)).toBe(before);
+}, 90_000);
 
 /** 조회 모드만 읽기 전용이다. 같은 진입점의 쓰기 모드는 전처럼 대기 중인 마이그레이션을 적용한다. */
 const WRITE_MODES: ReadonlyArray<readonly [string, ...string[]]> = [

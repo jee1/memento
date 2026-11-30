@@ -103,4 +103,8 @@ async function main(): Promise<void> {
   await writeResultAndExit(output);
 }
 
-void main();
+main().catch((error: unknown) => {
+  // 낡거나 없는 DB 거절(#1874)은 예상한 실패라 안내문만 남긴다.
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+});

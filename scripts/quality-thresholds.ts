@@ -144,9 +144,9 @@ function printThresholds(thresholds: any[], options: CliOptions): void {
   console.log('');
 }
 
-/** list, get 은 조회다. 나머지 명령만 스키마를 초기화한다 (#1874). */
+/** set, delete, init 만 쓴다. 조회와 잘못 친 명령은 DB 를 고치지 않는다 (#1874). */
 function openDatabaseFor(command: string) {
-  return command === 'list' || command === 'get' ? openReadonlyDatabase(mementoConfig.dbPath) : initializeDatabase();
+  return ['set', 'delete', 'init'].includes(command) ? initializeDatabase() : openReadonlyDatabase(mementoConfig.dbPath);
 }
 
 /**

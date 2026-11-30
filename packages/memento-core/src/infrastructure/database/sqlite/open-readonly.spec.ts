@@ -34,6 +34,13 @@ describe('openReadonlyDatabase (#1874)', () => {
     expect(existsSync(dbPath)).toBe(false);
   });
 
+  it('explains a database without the schema version table instead of failing on a write', async () => {
+    const dbPath = dbPathInTempDir();
+    writeFileSync(dbPath, '');
+
+    await expect(openReadonlyDatabase(dbPath)).rejects.toThrow('스키마 버전 테이블이 없습니다');
+  });
+
   it('reports a file that is not a database as that, not as a pending migration', async () => {
     const dbPath = dbPathInTempDir();
     writeFileSync(dbPath, 'not a database '.repeat(100));
