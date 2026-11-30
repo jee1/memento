@@ -1,0 +1,2 @@
+Fixed
+- 손상 복구 스크립트(`scripts/restore-memory-db-from-corrupt.mjs`)는 옮길 빈 DB 에 없는 컬럼과 표를 아무 말 없이 버렸다(빈 DB 를 만든 schema.sql 이 마이그레이션에 뒤처졌거나 옛 버전일 때). 운영 DB 는 2026-06-15 복구 때 이렇게 `core_memory.version` 을 잃었다. 이제 원본과 대상 DB 의 마이그레이션 버전이 다르거나 원본에만 있는 표, 컬럼이 있으면 아무것도 쓰지 않고 이름을 보이며 멈춘다(exit 2). 대상 DB 가 없으면 새로 만들지 않고 멈춘다. `memory_embedding` 을 옮긴 뒤 vec 표를 다시 채우고 vec 트리거 3개를 다시 만들어, 복구 뒤에도 벡터 검색이 된다. 대상 DB 의 `-wal` 은 더 지우지 않는다. 복구 절차 문서에 같은 버전으로 빈 DB 만들기와 교체 전 `compare-db-schema.ts` 대조를 더했다 (#1886)

@@ -270,16 +270,21 @@ docker compose up -d memento-mcp-server
 ### 권장 복구
 
 1. 손상본을 **이름 변경으로 보존** (`memory.db.pre-recover-<timestamp>.db`)
-2. `scripts/restore-memory-db-from-corrupt.mjs`로 깨끗한 DB에 **테이블별 복사**
+2. 손상본과 **같은 memento 버전**으로 빈 셸 DB 를 만든다. 셸 스키마에 원본의 컬럼이 없으면(셸을 만든 schema.sql 이 마이그레이션에 뒤처졌거나 셸이 옛 버전) 그 컬럼이 사라지고 기록만 남는다(#1883). 스크립트는 원본과 셸의 마이그레이션 버전이 다르거나 원본에만 있는 표, 컬럼이 있으면 아무것도 쓰지 않고 exit 2 로 멈춘다(#1886).
+3. `scripts/restore-memory-db-from-corrupt.mjs`로 셸에 **테이블별 복사**. vec 표와 vec 트리거도 다시 맞춘다.
+4. 교체 전에 `npx tsx scripts/compare-db-schema.ts <복구본>` 으로 새 DB 와 스키마를 대조한다(차이 0, 또는 [허용 차이](../../../tests/upgrade-from-releases.spec.ts)만).
 
 ```bash
 docker compose stop memento-mcp-server
+
+DB_PATH=~/.memento/data/memory-restored.db npm run db:init   # 손상본과 같은 버전의 코드에서
 
 node scripts/restore-memory-db-from-corrupt.mjs \
   --source ~/.memento/data/memory.db.pre-recover-<timestamp>.db \
   --target ~/.memento/data/memory-restored.db
 
 sqlite3 ~/.memento/data/memory-restored.db "PRAGMA quick_check;"
+npx tsx scripts/compare-db-schema.ts ~/.memento/data/memory-restored.db
 
 # 확인 후 교체
 cp ~/.memento/data/memory.db ~/.memento/data/memory.db.before-restore-$(date -u +%Y%m%dT%H%M%SZ).db
@@ -297,7 +302,7 @@ node scripts/restore-memory-db-from-corrupt.mjs \
   --only-tables memory_embedding
 ```
 
-`memory_embedding` 복구 시 vec0 트리거가 없는 환경에서는 스크립트가 트리거를 DROP한 뒤 복사합니다. 서버 재기동 시 마이그레이션·vec 인덱스가 다시 맞춰집니다.
+`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 스크립트 출력의 `vec(refill, triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다).
 
 손상본은 `~/.memento/data/quarantine/`에도 복사될 수 있습니다. crash loop 시 **15분 내 동일 크기 파일은 한 번만** quarantine에 저장됩니다.
 

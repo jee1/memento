@@ -2,6 +2,19 @@
 import { parseArgs as parseCliArgs, openDb } from './lib/cli-runtime.js';
 /**
  * Copy readable rows from a corrupt-but-queryable memory.db into a clean schema shell.
+ *
+ * The shell must already exist and be made by the same memento version as the source
+ * (`DB_PATH=<target> npm run db:init` from that version). Before anything is written the script
+ * refuses, with a non-zero exit, when (#1886):
+ * - the source and the shell do not record the same migration versions. Rows of an older source
+ *   would skip the shell's newer data migrations, and copying the source's version records made
+ *   the next start rerun migrations on a schema that already had them (048 failed);
+ * - the source has a table or column the shell lacks. Those used to be dropped without a word,
+ *   which is how production lost `core_memory.version` while keeping its 10.0 record (#1883).
+ * The shell keeps its own version records. After `memory_embedding` is copied, the vec tables
+ * are refilled and the vec triggers are rebuilt, so vector search works on the next start.
+ * Check the result with `npx tsx scripts/compare-db-schema.ts <target>` before swapping it in.
+ *
  * Usage (host):
  *   docker run --rm -v "$HOME/.memento/data:/data" memento-memento-mcp-server:latest \
  *     node /app/scripts/restore-memory-db-from-corrupt.mjs \
@@ -11,6 +24,13 @@ import { parseArgs as parseCliArgs, openDb } from './lib/cli-runtime.js';
 import fs from 'fs';
 import path from 'path';
 import { normalizeReflectionNotes } from '../packages/memento-core/dist/shared/utils/reflection-notes-normalize.js';
+import {
+  evictNonMembers,
+  listExistingVecTables,
+  recreateVecTriggers,
+  repopulateVecTable,
+} from '../packages/memento-core/dist/infrastructure/database/sqlite/vec-schema.js';
+import * as sqliteVec from 'sqlite-vec';
 
 function parseArgs(argv) {
   const out = { source: '', target: '', onlyTables: null };
@@ -73,8 +93,20 @@ function shouldSkipTable(name) {
   return (
     name.startsWith('memory_item_vec') ||
     name.startsWith('memory_item_fts') ||
-    name === 'sqlite_sequence'
+    name === 'sqlite_sequence' ||
+    // The shell keeps its own records; the preflight requires them to equal the source's.
+    name === 'memento_schema_version'
   );
+}
+
+function refuse(lines) {
+  console.error(['restore refused, nothing was written:', ...lines.map((line) => `  ${line}`)].join('\n'));
+  process.exit(2);
+}
+
+function versionsOf(db, schema) {
+  const rows = db.prepare(`SELECT version FROM ${schema}.memento_schema_version`).all();
+  return new Set(rows.map((row) => String(row.version)));
 }
 
 const { source, target, onlyTables } = parseArgs(parseCliArgs().args);
@@ -85,14 +117,16 @@ if (onlyTables && !fs.existsSync(target)) {
   throw new Error(`Merge target not found: ${target}`);
 }
 
-const onlyTableSet = onlyTables ? new Set(onlyTables) : null;
-
-for (const suffix of ['-wal', '-shm']) {
-  const sidecar = target + suffix;
-  if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+if (!fs.existsSync(target)) {
+  throw new Error(
+    `Target shell not found: ${target}. Create it with the source's memento version first: DB_PATH=<target> npm run db:init`
+  );
 }
 
-const tgt = openDb(target);
+const onlyTableSet = onlyTables ? new Set(onlyTables) : null;
+
+// The target's -wal holds committed rows (a fresh shell, or the live DB with --only-tables), so it is never deleted.
+const tgt = openDb(target, { fileMustExist: true });
 tgt.function('normalize_reflection_notes', { deterministic: true }, (value) =>
   normalizeReflectionNotes(value)
 );
@@ -105,6 +139,44 @@ const srcTables = new Set(
     .all()
     .map((row) => row.name)
 );
+
+// Preflight (#1886): refuse before any DELETE when the shell cannot hold the source as it is.
+{
+  const shellTables = new Set(tableNames(tgt));
+  if (shellTables.size === 0) refuse([`target has no tables; make the shell first: DB_PATH=${target} npm run db:init`]);
+  let srcVersions;
+  try {
+    srcVersions = versionsOf(tgt, 'src');
+  } catch (error) {
+    refuse([`cannot read src.memento_schema_version: ${error instanceof Error ? error.message : String(error)}`]);
+  }
+  const shellVersions = versionsOf(tgt, 'main');
+  const onlySource = [...srcVersions].filter((v) => !shellVersions.has(v)).sort((a, b) => Number(a) - Number(b));
+  const onlyShell = [...shellVersions].filter((v) => !srcVersions.has(v)).sort((a, b) => Number(a) - Number(b));
+  const problems = [];
+  if (onlySource.length || onlyShell.length) {
+    problems.push(
+      `migration versions differ (source only: ${onlySource.join(', ') || '-'}; shell only: ${onlyShell.join(', ') || '-'}).`,
+      'make the shell with the same memento version as the source, restore, then start the newer version to migrate.'
+    );
+  }
+  for (const table of [...srcTables].sort()) {
+    if (shouldSkipTable(table) || (onlyTableSet && !onlyTableSet.has(table))) continue;
+    if (!shellTables.has(table)) {
+      problems.push(`table only in source: ${table}`);
+      continue;
+    }
+    const shellColumns = new Set(columns(tgt, table));
+    for (const col of columns(tgt, table, 'src')) {
+      if (!shellColumns.has(col)) problems.push(`column only in source: ${table}.${col}`);
+    }
+  }
+  if (problems.length) {
+    tgt.close();
+    refuse(problems);
+  }
+}
+
 
 function dropVecTriggers(db, table) {
   if (table !== 'memory_embedding') return;
@@ -148,6 +220,27 @@ for (const table of tablesToCopy) {
 
 tgt.exec('DETACH src');
 
+// The vec triggers were dropped for the bulk copy and nothing at startup recreates them (#1886).
+// Refill the vec tables from memory_embedding and rebuild the triggers.
+if (tablesToCopy.includes('memory_embedding')) {
+  try {
+    sqliteVec.load(tgt);
+    const vecTables = listExistingVecTables(tgt);
+    for (const table of vecTables) {
+      evictNonMembers(tgt, table);
+      repopulateVecTable(tgt, table);
+    }
+    recreateVecTriggers(tgt, vecTables);
+    results.push({ table: 'vec(refill, triggers)', status: 'ok', tables: vecTables.map((t) => t.name) });
+  } catch (error) {
+    results.push({
+      table: 'vec(refill, triggers)',
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 // Rebuild FTS shadow index from memory_item rows.
 if (!onlyTableSet || onlyTableSet.has('memory_item')) {
 try {
@@ -176,3 +269,4 @@ const summary = {
 
 console.log(JSON.stringify({ source, target, results, summary }, null, 2));
 tgt.close();
+if (results.some((r) => r.status === 'error') || summary.quick_check !== 'ok') process.exitCode = 1;
