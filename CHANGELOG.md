@@ -9,6 +9,11 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
+### Fixed
+
+- 설치: 저장소 체크아웃의 `npm install`, `npm ci`, `npm run setup` 이 DB 를 초기화하지 않는다. 전에는 postinstall 이 `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)에 초기화와 마이그레이션을 돌려 쓰는 중인 DB 를 건드렸다. 체크아웃의 DB 는 `npm run db:init` 이나 서버 기동이 만든다. npm 패키지 설치는 전과 같이 postinstall 이 DB 를 만든다 (#1861).
+- DB: `npm run db:init` 이 실제로 DB 를 초기화한다. 전에는 빌드된 `init.js` 가 진입 조건(`init.ts` 로 끝나는 경로)에 걸리지 않아 아무 일 없이 exit 0 으로 끝났다. 루트에서 실행하므로 루트 `.env` 의 `DB_PATH` 를 따른다. 워크스페이스 스크립트 `npm run db:init -w @memento/core` 는 지운다. cwd 가 패키지 폴더라 루트 `.env` 를 읽지 못하고 기본 DB 로 갔다 (#1861).
+
 ## [2.3.12] - 2026-11-30
 
 ### Added
@@ -55,11 +60,6 @@
 
 - 품질 리포트의 HTML 형식. `GET /api/v1/quality/report?format=html` 은 이제 400 `{ "error": "Unsupported report format", "supported": ["markdown", "json"] }` 로 답하고, 모르는 `format` 값도 같다(이전에는 500). `npm run quality:report -- --format html` 은 종료 코드 1 로 거부하고, 모르는 형식도 같다(이전에는 조용히 markdown). markdown 과 json 응답, `getReportData`, `/api/v1/quality/history`, 대시보드는 그대로다 (#1807)
 - 품질 리포트를 만들 때마다 `logs/quality-report-<시각>.json` 을 남기던 자동 사본. 읽는 곳이 없었다. 일일 품질 측정 배치는 이제 리포트를 만들지 않고 측정과 기록만 하며, 배치 결과의 `details.reportFilePath` 도 없어졌다. 이미 쌓인 `logs/quality-report-*.json` 은 지우지 않으니 필요하면 직접 정리한다 (#1807)
-
-### Fixed
-
-- 설치: 저장소 체크아웃의 `npm install`, `npm ci`, `npm run setup` 이 DB 를 초기화하지 않는다. 전에는 postinstall 이 `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)에 초기화와 마이그레이션을 돌려 쓰는 중인 DB 를 건드렸다. 체크아웃의 DB 는 `npm run db:init` 이나 서버 기동이 만든다. npm 패키지 설치는 전과 같이 postinstall 이 DB 를 만든다 (#1861).
-- DB: `npm run db:init` 이 실제로 DB 를 초기화한다. 전에는 빌드된 `init.js` 가 진입 조건(`init.ts` 로 끝나는 경로)에 걸리지 않아 아무 일 없이 exit 0 으로 끝났다. 루트에서 실행하므로 루트 `.env` 의 `DB_PATH` 를 따른다. 워크스페이스 스크립트 `npm run db:init -w @memento/core` 는 지운다. cwd 가 패키지 폴더라 루트 `.env` 를 읽지 못하고 기본 DB 로 갔다 (#1861).
 
 ## [2.3.11] - 2026-11-23
 
