@@ -6,16 +6,19 @@ import { parseArgs as parseCliArgs, openDb } from './lib/cli-runtime.js';
  * The shell must already exist and be made by the same memento version as the source
  * (`DB_PATH=<target> npm run db:init` from that version). Before anything is written the script
  * refuses, with a non-zero exit, when (#1886):
- * - the source and the shell do not record the same migration versions. Rows of an older source
+ * - (full restore only) the source and the shell do not record the same migration versions. Rows of an older source
  *   would skip the shell's newer data migrations, and copying the source's version records made
  *   the next start rerun migrations on a schema that already had them (048 failed);
  * - the source has a table or column the shell lacks. Those used to be dropped without a word,
  *   which is how production lost `core_memory.version` while keeping its 10.0 record (#1883).
- * The shell keeps its own version records. After `memory_embedding` is copied, the vec tables
+ * With --only-tables only the selected tables' columns are checked, so a table can be merged into a
+ * live DB that has migrated further. The shell keeps its own version records. After `memory_embedding` is copied, the vec tables
  * are refilled and the vec triggers are rebuilt, so vector search works on the next start.
  * Check the result with `npx tsx scripts/compare-db-schema.ts <target>` before swapping it in.
  *
- * Usage (host):
+ * Usage (host), with the image of the source's version:
+ *   docker run --rm -v "$HOME/.memento/data:/data" -e DB_PATH=/data/memory-restored-final.db \
+ *     memento-memento-mcp-server:latest npm run db:init
  *   docker run --rm -v "$HOME/.memento/data:/data" memento-memento-mcp-server:latest \
  *     node /app/scripts/restore-memory-db-from-corrupt.mjs \
  *     --source /data/memory.db.pre-recover-20260615T120932Z.db \
@@ -25,7 +28,6 @@ import fs from 'fs';
 import path from 'path';
 import { normalizeReflectionNotes } from '../packages/memento-core/dist/shared/utils/reflection-notes-normalize.js';
 import {
-  evictNonMembers,
   listExistingVecTables,
   recreateVecTriggers,
   repopulateVecTable,
@@ -66,6 +68,12 @@ function columnInfo(db, table, schema = 'main') {
 
 function columns(db, table, schema = 'main') {
   return columnInfo(db, table, schema).map((row) => row.name);
+}
+
+// SQLite column names are case-insensitive.
+function hasColumn(names, col) {
+  const lower = col.toLowerCase();
+  return names.some((name) => name.toLowerCase() === lower);
 }
 
 function selectExpr(targetCol, targetInfo) {
@@ -144,16 +152,21 @@ const srcTables = new Set(
 {
   const shellTables = new Set(tableNames(tgt));
   if (shellTables.size === 0) refuse([`target has no tables; make the shell first: DB_PATH=${target} npm run db:init`]);
-  let srcVersions;
-  try {
-    srcVersions = versionsOf(tgt, 'src');
-  } catch (error) {
-    refuse([`cannot read src.memento_schema_version: ${error instanceof Error ? error.message : String(error)}`]);
-  }
-  const shellVersions = versionsOf(tgt, 'main');
+  const readVersions = (schema) => {
+    try {
+      return versionsOf(tgt, schema);
+    } catch (error) {
+      tgt.close();
+      return refuse([`cannot read ${schema}.memento_schema_version: ${error instanceof Error ? error.message : String(error)}`]);
+    }
+  };
+  const problems = [];
+  // A full restore copies every row into a shell of the source's version. A merge (--only-tables) into a live DB
+  // that migrated further is allowed; only the selected tables' columns are checked below.
+  const srcVersions = onlyTableSet ? new Set() : readVersions('src');
+  const shellVersions = onlyTableSet ? new Set() : readVersions('main');
   const onlySource = [...srcVersions].filter((v) => !shellVersions.has(v)).sort((a, b) => Number(a) - Number(b));
   const onlyShell = [...shellVersions].filter((v) => !srcVersions.has(v)).sort((a, b) => Number(a) - Number(b));
-  const problems = [];
   if (onlySource.length || onlyShell.length) {
     problems.push(
       `migration versions differ (source only: ${onlySource.join(', ') || '-'}; shell only: ${onlyShell.join(', ') || '-'}).`,
@@ -166,9 +179,9 @@ const srcTables = new Set(
       problems.push(`table only in source: ${table}`);
       continue;
     }
-    const shellColumns = new Set(columns(tgt, table));
+    const shellColumns = columns(tgt, table);
     for (const col of columns(tgt, table, 'src')) {
-      if (!shellColumns.has(col)) problems.push(`column only in source: ${table}.${col}`);
+      if (!hasColumn(shellColumns, col)) problems.push(`column only in source: ${table}.${col}`);
     }
   }
   if (problems.length) {
@@ -197,17 +210,19 @@ const tablesToCopy = tableNames(tgt).filter((table) => {
 });
 
 for (const table of tablesToCopy) {
-  const common = columns(tgt, table).filter((col) => columns(tgt, table, 'src').includes(col));
+  const sourceColumns = columns(tgt, table, 'src');
+  const common = columns(tgt, table).filter((col) => hasColumn(sourceColumns, col));
   if (common.length === 0) continue;
   const targetInfo = columnInfo(tgt, table);
   const colList = common.map((col) => `"${col}"`).join(', ');
   const selectList = common.map((col) => selectExpr(col, targetInfo)).join(', ');
   try {
     dropVecTriggers(tgt, table);
-    tgt.exec(`DELETE FROM "${table}"`);
-    const info = tgt
-      .prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"`)
-      .run();
+    // One transaction per table: a failed INSERT leaves the table's old rows in place (the live DB with --only-tables).
+    const info = tgt.transaction(() => {
+      tgt.exec(`DELETE FROM "${table}"`);
+      return tgt.prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"`).run();
+    })();
     results.push({ table, status: 'ok', rows: info.changes });
   } catch (error) {
     results.push({
@@ -226,8 +241,9 @@ if (tablesToCopy.includes('memory_embedding')) {
   try {
     sqliteVec.load(tgt);
     const vecTables = listExistingVecTables(tgt);
+    // memory_embedding ids may now point at other vectors (a merge into a live DB), so rebuild each vec table whole.
     for (const table of vecTables) {
-      evictNonMembers(tgt, table);
+      tgt.exec(`DELETE FROM ${table.name}`);
       repopulateVecTable(tgt, table);
     }
     recreateVecTriggers(tgt, vecTables);

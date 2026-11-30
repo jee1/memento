@@ -277,6 +277,7 @@ docker compose up -d memento-mcp-server
 ```bash
 docker compose stop memento-mcp-server
 
+# 같은 경로에 남은 memory-restored.db-wal, -shm 이 있으면 먼저 치운다(새 셸에 옛 WAL 이 덮인다)
 DB_PATH=~/.memento/data/memory-restored.db npm run db:init   # 손상본과 같은 버전의 코드에서
 
 node scripts/restore-memory-db-from-corrupt.mjs \
@@ -302,7 +303,7 @@ node scripts/restore-memory-db-from-corrupt.mjs \
   --only-tables memory_embedding
 ```
 
-`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 스크립트 출력의 `vec(refill, triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다).
+`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 스크립트 출력의 `vec(refill, triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다). `--only-tables` 합치기는 고른 표의 컬럼만 대조하므로, 더 올라간 운영 DB 에도 합칠 수 있다.
 
 손상본은 `~/.memento/data/quarantine/`에도 복사될 수 있습니다. crash loop 시 **15분 내 동일 크기 파일은 한 번만** quarantine에 저장됩니다.
 

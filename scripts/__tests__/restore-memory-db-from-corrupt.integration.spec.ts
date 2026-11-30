@@ -41,12 +41,12 @@ function caseFiles() {
   return { source, target };
 }
 
-function seedSource(path: string) {
+function seedSource(path: string, fill = 0.01) {
   const db = new Database(path);
   sqliteVec.load(db);
   db.function('normalize_reflection_notes', { deterministic: true }, (value) => normalizeReflectionNotes(value as string | null));
   db.prepare(`INSERT INTO memory_item (id, type, content, created_at) VALUES ('m-1', 'episodic', 'synthetic row', '2026-11-30T00:00:00.000Z')`).run();
-  const vector = Buffer.from(new Float32Array(512).fill(0.01).buffer);
+  const vector = Buffer.from(new Float32Array(512).fill(fill).buffer);
   db.prepare(
     `INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, dimensions) VALUES ('m-1', 'tfidf', 'native', ?, 512, 512)`,
   ).run(vector);
@@ -124,6 +124,26 @@ describe('restore-memory-db-from-corrupt (#1886)', () => {
     expect(result.output).toContain('migration versions differ');
     expect(sha(target)).toBe(before);
   }, 60_000);
+
+  it('merges memory_embedding into a live DB that migrated further and replaces the vectors of reused ids', () => {
+    const { source, target } = caseFiles();
+    seedSource(target, 0.01);
+    seedSource(source, 0.02);
+    const live = new Database(target);
+    live.prepare(`INSERT INTO memento_schema_version (version, migration_name, checksum) VALUES ('999.0', 'newer-than-source', 'test')`).run();
+    live.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_embedding');
+
+    expect(result.status, result.output).toBe(0);
+    expect(triggers(target)).toEqual(VEC_TRIGGERS);
+    const db = new Database(target, { readonly: true });
+    sqliteVec.load(db);
+    const row = db.prepare('SELECT embedding FROM memory_item_vec_tfidf').all() as Array<{ embedding: Buffer }>;
+    db.close();
+    expect(row).toHaveLength(1);
+    expect(new Float32Array(row[0]!.embedding.buffer, row[0]!.embedding.byteOffset, 1)[0]).toBeCloseTo(0.02);
+  }, 120_000);
 
   it('does not create a missing target', () => {
     const { source } = caseFiles();
