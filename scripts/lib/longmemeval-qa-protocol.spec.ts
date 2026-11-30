@@ -7,6 +7,7 @@ import {
   costUsd,
   currentJudgements,
   parseJudgeLabel,
+  rowsCostUsd,
   sha256,
   summarizeJudgements,
   type JudgeRow,
@@ -77,6 +78,12 @@ describe('LongMemEval QA protocol', () => {
   it('prices Haiku 5.5 usage per million tokens', () => {
     expect(costUsd('claude-haiku-5-5', { input_tokens: 1_000_000, output_tokens: 1_000_000 })).toBeCloseTo(0.6);
     expect(costUsd('unknown-model', { input_tokens: 1, output_tokens: 1 })).toBeNull();
+  });
+
+  it('prices Message Batches rows at half and older realtime rows at full price', () => {
+    const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000 };
+    expect(rowsCostUsd('claude-haiku-5-5', [{ usage, pricing: 'batch' }, { usage }])).toBeCloseTo(0.9);
+    expect(rowsCostUsd('unknown-model', [{ usage }])).toBeNull();
   });
 
   it('finds session dates by the full question id, so X and X_abs do not share dates', () => {
