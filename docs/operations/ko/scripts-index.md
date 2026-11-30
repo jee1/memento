@@ -17,6 +17,7 @@
 | generate-ground-truth.ts | ground truth 생성 | `npm run quality:ground-truth:generate` |
 | quality-benchmark-category-report.ts | 카테고리 상대 MRR 게이트 | `npm run quality -- benchmark category-report` |
 | quality-benchmark-perf-smoke.ts | 1만 행 검색 p95·RSS 스모크 | `npm run quality -- benchmark perf-smoke` |
+| compare-db-schema.ts | DB 스키마를 지금 코드의 새 DB 와 비교(읽기 전용, 스키마 이름과 버전 기록 줄만, 차이 없으면 exit 0) | `npx tsx scripts/compare-db-schema.ts <db 경로>` |
 | compare-weight-profiles.ts | 랭킹 프로파일 A/B 비교 (MRR·NDCG·permutation test) | `npm run quality -- benchmark compare-profiles` |
 | tune-weights.ts | 랭킹 가중치 자동 튜닝 (후보 생성·평가·게이트) | `npm run quality -- benchmark tune-weights` |
 | ranking-preview.ts | 랭킹 가중치 변경 미리보기 (현재 값과 변경 값을 benchmark-v3 split 의 dev 쿼리로 비교, held-out 미실행) | `npm run ranking:preview -- --changes '{"relevance_signal.scale":2.2}'` |

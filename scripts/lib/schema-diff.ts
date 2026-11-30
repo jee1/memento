@@ -3,6 +3,8 @@
  * 표, 컬럼(이름, 타입, NOT NULL, 기본값, 기본 키), 인덱스(컬럼, 정렬 방향, unique, 부분 인덱스 조건), 트리거(이름, 표),
  * 가상 표(FTS5, vec0)의 이름을 본다. 가상 표의 부속 표와 sqlite_ 내부 객체는 뺀다.
  * 컬럼 순서는 보지 않는다(ALTER ADD 는 끝에 붙는다).
+ * 보지 않는 것: CHECK, 표 수준 UNIQUE 와 FK, 트리거 본문, 가상 표의 DDL. ALTER 로 붙은 컬럼 때문에 표의 원문은
+ * 새 DB 와 늘 다르므로 원문 비교로 잡지 못한다. 이것들의 회귀는 이 비교로 드러나지 않는다.
  */
 import type Database from 'better-sqlite3';
 

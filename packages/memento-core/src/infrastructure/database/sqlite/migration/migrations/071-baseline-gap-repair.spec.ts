@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +35,16 @@ describe('071 baseline gap repair (#1883)', () => {
 
     expect(schema(db)).toEqual(before);
     expect(warn.mock.calls.filter(([m]) => String(m).includes('#1883'))).toHaveLength(0);
+  });
+
+  it('fails, so 71.0 is not recorded, when vec tables are missing and sqlite-vec is not loaded', async () => {
+    const plain = new Database(':memory:');
+    try {
+      await expect(new BaselineGapRepairMigration().up(plain)).rejects.toThrow(/sqlite-vec .*memory_item_vec_mock/);
+      expect(plain.prepare(`SELECT count(*) AS n FROM sqlite_master`).get()).toEqual({ n: 0 });
+    } finally {
+      plain.close();
+    }
   });
 
   it('recreates an index or trigger that is missing while its table exists', async () => {
