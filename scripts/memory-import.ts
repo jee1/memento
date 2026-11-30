@@ -69,8 +69,13 @@ Usage:
 Options:
   --input, -i <path>    Source JSONL export file (required)
   --target, -t <path>   Target SQLite DB path (default: DB_PATH env or config default)
-  --allow-legacy        Accept exports from older schema_version values
+  --allow-legacy        Accept an export older than the target DB. Columns that migrations
+                        dropped are discarded and listed. An export newer than the target
+                        DB is refused even with this flag.
   --help, -h            Show this help
+
+Not a full restore: only memory_item and memory_relation are imported.
+Use a db:backup file to restore the whole database. Import into a new, empty DB.
 
 Environment:
   DB_PATH               Target database when --target is omitted
@@ -118,6 +123,7 @@ async function main(): Promise<void> {
       },
       // 원본에 있었지만 이 형식이 옮기지 않은 사용자 데이터(표 이름과 행 수). 전체 복원은 db:backup 파일로 한다.
       not_imported_user_data: result.excludedUserData,
+      dropped_columns: result.droppedColumns,
     }, null, 2));
   } catch (error) {
     const payload: Record<string, unknown> = {

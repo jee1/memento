@@ -60,6 +60,9 @@ Options:
 
 Environment:
   DB_PATH               Source SQLite database path
+
+Not a full backup: only memory_item and memory_relation are exported. Other user data
+tables are listed with row counts. Use db:backup to back up the whole database.
 `);
 }
 

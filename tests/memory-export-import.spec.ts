@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
@@ -27,6 +27,20 @@ function withManifestVersion(jsonl: string, version: string): string {
   const manifest = JSON.parse(first!);
   manifest.schema_version = version;
   return [JSON.stringify(manifest), ...rest].join('\n');
+}
+
+/** memory_item 이나 memory_relation 을 FK 로 참조하는 모든 표의 행 수. */
+function dependentRowCounts(db: Database.Database): Record<string, number> {
+  const tables = (DatabaseUtils.all(db, `SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'`) as Array<{ name: string }>)
+    .map((t) => t.name)
+    .filter((name) =>
+      (DatabaseUtils.all(db, `SELECT "table" AS parent FROM pragma_foreign_key_list(?)`, [name]) as Array<{ parent: string }>).some(
+        (fk) => fk.parent === 'memory_item' || fk.parent === 'memory_relation',
+      ),
+    );
+  return Object.fromEntries(
+    tables.map((t) => [t, (DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM "${t}"`) as { n: number }).n]),
+  );
 }
 
 function allMemoryRows(db: Database.Database): unknown[] {
@@ -146,6 +160,50 @@ describe('memory export/import JSONL round-trip', () => {
     const result = importMemoryJsonl(target, [JSON.stringify(manifest), ...rest].join('\n'));
 
     expect(result.excludedUserData).toBeNull();
+  });
+
+  it('keeps every FK-dependent row of the target when the same export is imported twice (#1872)', async () => {
+    const a = createTestMemory(source, { content: 'linked A', type: 'semantic' });
+    const b = createTestMemory(source, { content: 'linked B', type: 'semantic' });
+    DatabaseUtils.run(source, `INSERT INTO memory_relation (source_id, target_id, relation_type) VALUES (?, ?, 'REFERENCES')`, [a, b]);
+    const jsonl = await exportMemoryJsonl(source, { includeRelations: true });
+    importMemoryJsonl(target, jsonl);
+    DatabaseUtils.run(target, `INSERT INTO memory_link (source_id, target_id, relation_type) VALUES (?, ?, 'derived_from')`, [a, b]);
+    DatabaseUtils.run(target, `INSERT INTO feedback_event (memory_id, event) VALUES (?, 'used')`, [a]);
+    DatabaseUtils.run(target, `INSERT INTO memory_embedding (memory_id, dim) VALUES (?, 0)`, [b]);
+    const before = dependentRowCounts(target);
+    expect(Object.values(before).reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(4);
+
+    importMemoryJsonl(target, jsonl);
+
+    expect(dependentRowCounts(target)).toEqual(before);
+    expect(allMemoryRows(target)).toEqual(allMemoryRows(source));
+  });
+
+  it('imports a real 1.36.0 export with allowLegacySchema and reports the columns migrations 050 and 051 dropped', () => {
+    const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-1.36.0.jsonl'), 'utf8');
+
+    expect(() => importMemoryJsonl(target, jsonl)).toThrow(/older than the target/);
+    const result = importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
+
+    expect(result).toMatchObject({ memoryItems: 2, memoryRelations: 1, schemaVersion: '2.0' });
+    expect(result.droppedColumns).toEqual(
+      ['consolidation_score', 'g_value', 'object', 'predicate', 'subject', 'triple_extracted', 'triple_extracted_status', 'triple_extraction_metadata'].map(
+        (c) => `memory_item.${c}`,
+      ),
+    );
+    expect(DatabaseUtils.get(target, `SELECT content, importance FROM memory_item WHERE id = 'fx-a'`)).toEqual({
+      content: 'fixture memory alpha',
+      importance: 0.7,
+    });
+  });
+
+  it('still refuses a column dropped by a migration when the export is not older than the target', async () => {
+    createTestMemory(source, { content: 'same version, old column', type: 'semantic' });
+    source.exec('ALTER TABLE memory_item ADD COLUMN g_value REAL');
+    const jsonl = await exportMemoryJsonl(source);
+
+    expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/lacks columns present in the export: g_value/);
   });
 
   it('refuses a target DB without a recorded schema version', async () => {

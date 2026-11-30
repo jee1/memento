@@ -107,6 +107,8 @@ export interface MemoryImportResult {
   schemaVersion: string;
   /** 원본에 있었지만 이 형식이 옮기지 않은 표와 행 수. 옛 export 는 이 정보가 없어 null. */
   excludedUserData: Record<string, number> | null;
+  /** 옛 export 에서 마이그레이션이 지운 컬럼이라 버린 것(`표.컬럼`). 없으면 빈 배열. */
+  droppedColumns: string[];
 }
 
 export class MemoryJsonlSchemaError extends Error {
@@ -143,10 +145,41 @@ function countExcludedUserData(db: Database.Database): Record<string, number> {
   return counts;
 }
 
-function buildInsertStatement(table: string, columns: string[]): string {
+/**
+ * 가져온 행이 이미 있으면 그 행을 고친다. `INSERT OR REPLACE` 는 행을 지웠다 다시 넣어
+ * ON DELETE CASCADE 로 그 기억의 링크, 태그, 피드백, 임베딩을 함께 지웠다 (#1872).
+ */
+const IMPORT_CONFLICT_COLUMNS = {
+  memory_item: ['id'],
+  memory_relation: ['source_id', 'target_id', 'relation_type'],
+} as const satisfies Record<MemoryJsonlRecordType, readonly string[]>;
+
+function buildUpsertStatement(table: MemoryJsonlRecordType, columns: string[]): string {
   const placeholders = columns.map(() => '?').join(', ');
-  return `INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
+  const conflict: readonly string[] = IMPORT_CONFLICT_COLUMNS[table];
+  const updates = columns.filter((c) => !conflict.includes(c)).map((c) => `${c} = excluded.${c}`);
+  const onConflict = updates.length > 0 ? `DO UPDATE SET ${updates.join(', ')}` : 'DO NOTHING';
+  return `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ON CONFLICT(${conflict.join(', ')}) ${onConflict}`;
 }
+
+/**
+ * 번호 마이그레이션이 지운 export 표 컬럼. 옛 export 를 `--allow-legacy` 로 넣을 때만 이 컬럼을 버리고 결과에 알린다.
+ * 목록에 없는 모르는 컬럼은 계속 거부한다. 새 마이그레이션이 이 표들의 컬럼을 지우면
+ * memory-jsonl-portability.spec.ts 가 이 목록에 넣으라고 실패한다.
+ */
+export const COLUMNS_DROPPED_BY_MIGRATIONS: Record<MemoryJsonlRecordType, Record<string, string>> = {
+  memory_item: {
+    triple_extracted: '050',
+    triple_extracted_status: '050',
+    triple_extraction_metadata: '050',
+    subject: '050',
+    predicate: '050',
+    object: '050',
+    consolidation_score: '051',
+    g_value: '051',
+  },
+  memory_relation: {},
+};
 
 const SCHEMA_VERSION_PATTERN = /^\d+(\.\d+)?$/;
 
@@ -258,11 +291,12 @@ function parseMemoryJsonl(content: string): {
   return { manifest, records };
 }
 
+/** @returns 대상보다 옛 export 를 `--allow-legacy` 로 받는 경우 true */
 function validateSchemaVersion(
   exported: string,
   target: string,
   options: MemoryImportOptions,
-): void {
+): boolean {
   if (typeof exported !== 'string' || !SCHEMA_VERSION_PATTERN.test(exported)) {
     throw new MemoryJsonlSchemaError(`Unsupported schema_version ${String(exported)}`);
   }
@@ -278,6 +312,7 @@ function validateSchemaVersion(
       `schema_version ${exported} is older than the target database (${target}); pass --allow-legacy to import it`,
     );
   }
+  return exportedNumber < targetNumber;
 }
 
 function validateManifest(
@@ -285,14 +320,14 @@ function validateManifest(
   records: MemoryJsonlRecord[],
   targetSchemaVersion: string,
   options: MemoryImportOptions,
-): void {
+): boolean {
   if (manifest.format_version !== MEMORY_JSONL_FORMAT_VERSION) {
     throw new MemoryJsonlSchemaError(
       `Unsupported format_version ${manifest.format_version}; expected ${MEMORY_JSONL_FORMAT_VERSION}`,
     );
   }
 
-  validateSchemaVersion(manifest.schema_version, targetSchemaVersion, options);
+  const legacy = validateSchemaVersion(manifest.schema_version, targetSchemaVersion, options);
 
   const recordLines = records.map(r => JSON.stringify(r));
   const checksum = createHash('sha256').update(recordLines.join('\n')).digest('hex');
@@ -312,11 +347,12 @@ function validateManifest(
       `memory_relation count mismatch: manifest=${manifest.record_counts.memory_relation}, actual=${relationCount}`,
     );
   }
+  return legacy;
 }
 
 function insertRow(
   db: Database.Database,
-  table: string,
+  table: MemoryJsonlRecordType,
   row: Record<string, unknown>,
   omitColumns: string[] = [],
 ): void {
@@ -328,14 +364,20 @@ function insertRow(
     return;
   }
   const values = columns.map(col => row[col]);
-  db.prepare(buildInsertStatement(table, columns)).run(...values);
+  db.prepare(buildUpsertStatement(table, columns)).run(...values);
 }
 
 /**
  * 버전이 같아도 중간 마이그레이션이 빠진 DB 는 컬럼이 다르다. insertRow 는 대상에 없는 컬럼을 버리므로,
  * export 의 컬럼이 대상 표에 모두 있는지 먼저 확인한다 (#1869). 오류에는 컬럼 이름만 적는다.
+ * 옛 export 는 마이그레이션이 지운 것으로 알려진 컬럼만 버리고, 버린 이름(`표.컬럼`)을 돌려준다.
  */
-function assertTargetHasColumns(db: Database.Database, table: string, rows: MemoryJsonlRecord[]): void {
+function checkTargetColumns(
+  db: Database.Database,
+  table: MemoryJsonlRecordType,
+  rows: MemoryJsonlRecord[],
+  legacy: boolean,
+): string[] {
   const allowed = new Set(tableColumns(db, table));
   const missing = new Set<string>();
   for (const { row } of rows) {
@@ -343,11 +385,15 @@ function assertTargetHasColumns(db: Database.Database, table: string, rows: Memo
       if (!allowed.has(column)) missing.add(column);
     }
   }
-  if (missing.size > 0) {
+  const dropped = COLUMNS_DROPPED_BY_MIGRATIONS[table];
+  const unknown = [...missing].filter((c) => !(legacy && c in dropped)).sort();
+  if (unknown.length > 0) {
     throw new MemoryJsonlSchemaError(
-      `The target ${table} table lacks columns present in the export: ${[...missing].sort().join(', ')}`,
+      `The target ${table} table lacks columns present in the export: ${unknown.join(', ')}. ` +
+        'Import into a database of the same Memento version, or use a db:backup file to move the whole database',
     );
   }
+  return [...missing].sort().map((c) => `${table}.${c}`);
 }
 
 /** manifest 의 excluded_user_data 는 체크섬 밖이라 알려진 표와 음이 아닌 정수만 결과로 넘긴다. */
@@ -369,12 +415,14 @@ export function importMemoryJsonl(
   options: MemoryImportOptions = {},
 ): MemoryImportResult {
   const { manifest, records } = parseMemoryJsonl(content);
-  validateManifest(manifest, records, recordedSchemaVersion(db, 'target'), options);
+  const legacy = validateManifest(manifest, records, recordedSchemaVersion(db, 'target'), options);
 
   const memoryRecords = records.filter(r => r.type === 'memory_item');
   const relationRecords = records.filter(r => r.type === 'memory_relation');
-  assertTargetHasColumns(db, 'memory_item', memoryRecords);
-  assertTargetHasColumns(db, 'memory_relation', relationRecords);
+  const droppedColumns = [
+    ...checkTargetColumns(db, 'memory_item', memoryRecords, legacy),
+    ...checkTargetColumns(db, 'memory_relation', relationRecords, legacy),
+  ];
 
   const importTx = db.transaction(() => {
     for (const record of memoryRecords) {
@@ -392,5 +440,6 @@ export function importMemoryJsonl(
     memoryRelations: relationRecords.length,
     schemaVersion: manifest.schema_version,
     excludedUserData: readExcludedUserData(manifest),
+    droppedColumns,
   };
 }
