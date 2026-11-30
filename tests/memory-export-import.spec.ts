@@ -198,6 +198,77 @@ describe('memory export/import JSONL round-trip', () => {
     });
   });
 
+  it('applies the 068 soft-delete invariant to a real 2.3.10 export (#1872)', () => {
+    const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-2.3.10.jsonl'), 'utf8');
+    const before = new Date().toISOString();
+
+    const result = importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
+
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 1, unpinned: 1 });
+    const row = (id: string) =>
+      DatabaseUtils.get(target, 'SELECT is_deleted, deleted_at, pinned FROM memory_item WHERE id = ?', [id]) as {
+        is_deleted: number;
+        deleted_at: string | null;
+        pinned: number;
+      };
+    expect(row('fx-deleted-no-time')).toMatchObject({ is_deleted: 1, pinned: 0 });
+    expect(row('fx-deleted-no-time').deleted_at! >= before).toBe(true);
+    expect(row('fx-deleted-with-time')).toEqual({ is_deleted: 1, deleted_at: '2026-11-01T00:00:00.000Z', pinned: 0 });
+    expect(row('fx-live')).toEqual({ is_deleted: 0, deleted_at: null, pinned: 0 });
+  });
+
+  it.each(['export-1.36.0.jsonl', 'export-2.3.10.jsonl'])(
+    'leaves no migration post-condition broken beyond a fresh DB after importing %s (#1872)',
+    async (fixture) => {
+      const failing = async (db: Database.Database) => {
+        const out: string[] = [];
+        for (const { migration } of await new MigrationDetector().detectAllMigrations()) {
+          try {
+            await migration.validateAfter?.(db);
+          } catch {
+            out.push(migration.version);
+          }
+        }
+        return out;
+      };
+      const baseline = await failing(target);
+      expect(baseline).not.toContain('47.0');
+      expect(baseline).not.toContain('68.0');
+
+      importMemoryJsonl(target, readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl', fixture), 'utf8'), {
+        allowLegacySchema: true,
+      });
+
+      expect((await failing(target)).filter((v) => !baseline.includes(v))).toEqual([]);
+    },
+  );
+
+  it('unpins a deleted row that already has deleted_at, without touching the deletion time (#1872)', async () => {
+    createTestMemory(source, { content: 'deleted and pinned', type: 'semantic', id: 'pinned-deleted' });
+    DatabaseUtils.run(source, `UPDATE memory_item SET is_deleted = 1, deleted_at = '2026-11-01T00:00:00.000Z', pinned = 1 WHERE id = 'pinned-deleted'`);
+
+    const result = importMemoryJsonl(target, await exportMemoryJsonl(source));
+
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 0, unpinned: 1 });
+    expect(DatabaseUtils.get(target, `SELECT deleted_at, pinned FROM memory_item WHERE id = 'pinned-deleted'`)).toEqual({
+      deleted_at: '2026-11-01T00:00:00.000Z',
+      pinned: 0,
+    });
+  });
+
+  it('normalizes space-format timestamps of imported rows only (#1872)', async () => {
+    createTestMemory(source, { content: 'old timestamp format', type: 'semantic', id: 'ts-imported' });
+    DatabaseUtils.run(source, `UPDATE memory_item SET created_at = '2026-01-02 03:04:05' WHERE id = 'ts-imported'`);
+    createTestMemory(target, { content: 'existing target row', type: 'semantic', id: 'ts-existing' });
+    DatabaseUtils.run(target, `UPDATE memory_item SET created_at = '2026-01-02 03:04:05' WHERE id = 'ts-existing'`);
+
+    importMemoryJsonl(target, await exportMemoryJsonl(source));
+
+    const createdAt = (id: string) => (DatabaseUtils.get(target, 'SELECT created_at FROM memory_item WHERE id = ?', [id]) as { created_at: string }).created_at;
+    expect(createdAt('ts-imported')).toBe('2026-01-02T03:04:05.000Z');
+    expect(createdAt('ts-existing')).toBe('2026-01-02 03:04:05');
+  });
+
   it('refuses an older export into a DB that already holds those memories', () => {
     const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-1.36.0.jsonl'), 'utf8');
     importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
@@ -219,6 +290,25 @@ describe('memory export/import JSONL round-trip', () => {
     const jsonl = await exportMemoryJsonl(source);
 
     expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/lacks columns present in the export: g_value/);
+  });
+
+  it('overwrites target edits with the export values on a same-version re-import', async () => {
+    const a = createTestMemory(source, { content: 'export content', type: 'semantic' });
+    const b = createTestMemory(source, { content: 'other', type: 'semantic' });
+    DatabaseUtils.run(source, `INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES (?, ?, 'REFERENCES', 0.8)`, [a, b]);
+    const jsonl = await exportMemoryJsonl(source, { includeRelations: true });
+    importMemoryJsonl(target, jsonl);
+    DatabaseUtils.run(target, `UPDATE memory_item SET content = 'edited in target', is_deleted = 1, deleted_at = '2026-11-02T00:00:00.000Z' WHERE id = ?`, [a]);
+    DatabaseUtils.run(target, `UPDATE memory_relation SET confidence = 0.1 WHERE source_id = ? AND target_id = ?`, [a, b]);
+
+    importMemoryJsonl(target, jsonl);
+
+    expect(allMemoryRows(target)).toEqual(allMemoryRows(source));
+    const relation = (db: Database.Database) =>
+      DatabaseUtils.get(db, `SELECT * FROM memory_relation WHERE source_id = ? AND target_id = ?`, [a, b]) as Record<string, unknown>;
+    const { id: _targetId, ...targetRelation } = relation(target);
+    const { id: _sourceId, ...sourceRelation } = relation(source);
+    expect(targetRelation).toEqual(sourceRelation);
   });
 
   it('refuses a target DB without a recorded schema version', async () => {

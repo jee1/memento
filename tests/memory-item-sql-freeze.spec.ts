@@ -13,6 +13,7 @@ import ts from 'typescript';
  * 2026-11-15 앵커 다시 걸기 서비스 삭제로 71파일 (#1729).
  * 2026-11-17 기억 삭제 전이 파일을 더하고 wipe 도구가 빠져 71파일 그대로 (#1752).
  * 2026-11-30 옛 db:migrate 스크립트(sqlite/migrate.ts) 삭제로 70파일 (#1864).
+ * 2026-11-30 047, 068 의 행 보정을 import 와 나누는 파일을 더해 71파일 (#1872).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -290,6 +291,10 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '#1552: 텍스트·벡터 레인의 LIMIT 전 필터 및 #1551 직접 대체 유효성 SQL 단일 출처',
   },
   {
+    path: 'packages/memento-core/src/shared/utils/memory-item-row-invariants.ts',
+    rationale: '마이그레이션 047, 068 과 memory:import 가 같이 쓰는 행 불변식 보정 (#1872)',
+  },
+  {
     path: 'packages/memento-core/src/shared/utils/owned-ids.ts',
     rationale: '호출자 scope 판정과 별도 current-state ID 선택 조합 (#1552)',
   },
@@ -304,7 +309,7 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
 ] as const;
 
 /** 허용 목록 증가 방지 가드 — 리뷰 없이 올리지 않는다 (#1531). */
-const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 70;
+const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 71;
 
 /**
  * 문자열 리터럴 안의 `memory_item` 테이블 참조.
