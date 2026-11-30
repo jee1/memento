@@ -54,7 +54,7 @@
     "db:backup:cleanup": "node scripts/backup-memory-db.mjs --cleanup",
     "db:restore-from-corrupt": "node scripts/restore-memory-db-from-corrupt.mjs",
     "db:pre-docker-deploy": "node scripts/pre-docker-deploy.mjs",
-    "db:migrate": "npm run db:migrate -w @memento/core",
+    "db:migrate": "node packages/memento-core/dist/infrastructure/database/sqlite/init.js --existing",
     "db:check-migration": "tsx packages/memento-server/src/scripts/check-migration-status.ts",
     "db:check-trigger": "tsx scripts/check-and-fix-trigger.ts",
     "db:fix-trigger": "tsx scripts/check-and-fix-trigger.ts --fix",

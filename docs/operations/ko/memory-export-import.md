@@ -65,7 +65,7 @@ Import는:
 ## 마이그레이션(버전 업) 시
 
 1. 구 환경에서 JSONL export (`schema_version` 기록 확인)
-2. 신 환경 Memento 설치·`db:migrate`
+2. 신 환경 Memento 설치. 새 DB 는 따로 만들지 않는다. 다음 단계의 `memory:import` 가 `--target` DB 를 초기화한다(`db:migrate` 는 기존 DB 만 받는다)
 3. `memory:import` (동일 major migration line이면 `--allow-legacy` 없이 가능)
 4. 스키마 불일치 시 export를 신 버전에서 다시 수행
 

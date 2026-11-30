@@ -6,6 +6,7 @@
  * Usage: npm run telemetry [-- [options]]
  */
 
+import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import { loadEnv } from './cli/env-loader.js';
 import type {
   SearchQualityResult,
@@ -386,11 +387,7 @@ async function main(): Promise<void> {
   }
 }
 
-// CLI 직접 실행 여부 확인 (process.argv[1] 파일명 매칭)
-const isDirectRun = process.argv[1] &&
-  (process.argv[1].endsWith('telemetry-cli.ts') || process.argv[1].endsWith('telemetry-cli.js'));
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   main().catch((err) => {
     process.stderr.write(String(err?.message ?? err) + '\n');
     process.exit(1);

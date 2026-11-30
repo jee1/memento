@@ -2,11 +2,8 @@
  * #753 — embedding metadata repair once at bootstrap/migrate (legacy fixture)
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { LOCAL_EMBEDDING_MODEL } from '../../../../shared/config/embedding-models.js';
 import { ensureMemoryEmbeddingMetadataDefaults } from '../ensure-memory-embedding-metadata-defaults.js';
 
@@ -171,51 +168,5 @@ describe('ensureMemoryEmbeddingMetadataDefaults (#753)', () => {
     expect(row.dim).toBe(0);
     expect(row.dimensions).toBe(0);
     expect(row.created_by).toBe('legacy');
-  });
-
-  it('Given: legacy null metadata DB, When: migrateDatabase runs, Then: repair fills created_by=legacy', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'memento-meta-defaults-'));
-    const dbPath = join(dir, 'memory.db');
-    const seed = new Database(dbPath);
-    createModernSchemaWithNullMetadata(seed);
-    seed.close();
-
-    const previousDbPath = process.env.DB_PATH;
-    try {
-      vi.resetModules();
-      process.env.DB_PATH = dbPath;
-      const migrateModule = await import('../migrate.js');
-      migrateModule.migrateDatabase();
-
-      const verify = new Database(dbPath, { readonly: true });
-      try {
-        const row = verify
-          .prepare(
-            `SELECT embedding_provider, projection_type, created_by, dimensions, dim
-             FROM memory_embedding WHERE memory_id = ?`
-          )
-          .get(LEGACY_MEMORY_ID) as {
-          embedding_provider: string;
-          projection_type: string;
-          created_by: string;
-          dimensions: number;
-          dim: number;
-        };
-        expect(row.embedding_provider).toBe('tfidf');
-        expect(row.projection_type).toBe('native');
-        expect(row.created_by).toBe('legacy');
-        expect(row.dimensions).toBe(8);
-        expect(row.dim).toBe(8);
-      } finally {
-        verify.close();
-      }
-    } finally {
-      if (previousDbPath === undefined) {
-        delete process.env.DB_PATH;
-      } else {
-        process.env.DB_PATH = previousDbPath;
-      }
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

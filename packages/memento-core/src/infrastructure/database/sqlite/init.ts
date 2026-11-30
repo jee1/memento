@@ -7,12 +7,12 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import { dirname } from 'path';
-import { fileURLToPath } from 'url';
 import { CoreMemoryService } from '../../../domains/memory/services/core-memory-service.js';
 import { flushUsageAggregator } from '../../../domains/telemetry/usage/usage-registry.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { initializeMigrationStatusTable, loadMigrationStatusToConfig } from '../../../shared/utils/fts5-migration-status.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { isDirectRun } from '../../../shared/utils/is-direct-run.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { createCoreMemoryRepository } from '../factories/core-memory-repository.factory.js';
 import { runDatabaseIntegrityPreflight } from './db-integrity-preflight.js';
@@ -60,7 +60,7 @@ export async function initializeDatabase(overrideDbPath?: string): Promise<Datab
       await bootstrapNewDatabaseSchema(db);
     }
 
-    // #753: CLI migrate를 거치지 않는 기존 DB도 기동 시 1회 보정 (hot path 아님)
+    // #753: 기존 DB 도 기동과 db:init, db:migrate 때마다 1회 보정 (hot path 아님)
     ensureMemoryEmbeddingMetadataDefaults(db);
 
     try {
@@ -125,18 +125,12 @@ export function closeDatabase(db: Database.Database): void {
   }
 }
 
-// 확장자로 판정하면 빌드된 init.js(`npm run db:init`)가 아무 일 없이 끝난다 (#1861).
-// core 를 import 하는 모든 프로세스가 이 판정을 지나므로 argv[1] 이 파일이 아니어도(`node -`) 던지지 않는다.
-function isDirectRun(): boolean {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
+if (isDirectRun(import.meta.url)) {
+  // `npm run db:migrate` 는 --existing 을 넘긴다. 경로가 틀렸을 때 빈 DB 를 새로 만들고 성공으로 끝나지 않게 한다 (#1864).
+  if (process.argv.includes('--existing') && !fs.existsSync(mementoConfig.dbPath)) {
+    logger.error('[ERR] 마이그레이션할 DB 가 없습니다. DB_PATH 를 확인하거나 새 DB 는 npm run db:init 으로 만드세요.');
+    process.exit(1);
   }
-}
-
-if (isDirectRun()) {
   logger.info('[CLI] 데이터베이스 초기화 스크립트 시작');
   (async () => {
     try {

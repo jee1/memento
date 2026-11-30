@@ -6,6 +6,8 @@
 
 `npm run db:init` 은 루트 `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)에 초기화와 마이그레이션을 실제로 돌립니다. `.env` 가 쓰는 중인 DB(운영 컨테이너가 마운트한 파일 등)를 가리키는 체크아웃에서는 그 DB 를 고칠 의도가 있을 때만 실행합니다. `npm install` 과 `npm ci` 는 체크아웃에서 DB 를 만들지 않습니다 (#1861).
 
+`npm run db:migrate` 는 같은 DB 에 보류 중인 번호 마이그레이션(`sqlite/migration/migrations/`)을 적용합니다. `db:init` 과 같은 경로지만, DB 파일이 없으면 빈 DB 를 만들지 않고 실패합니다. 새 DB 는 `npm run db:init` 으로 만듭니다. 서버 기동도 같은 마이그레이션을 돕니다 (#1864).
+
 ```bash
 npm install          # 의존성 설치
 npm run build        # 전체 빌드 (core → server → client)
