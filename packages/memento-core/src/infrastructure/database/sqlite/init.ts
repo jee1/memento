@@ -7,6 +7,7 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import { dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { CoreMemoryService } from '../../../domains/memory/services/core-memory-service.js';
 import { flushUsageAggregator } from '../../../domains/telemetry/usage/usage-registry.js';
 import { mementoConfig } from '../../../shared/config/index.js';
@@ -124,8 +125,18 @@ export function closeDatabase(db: Database.Database): void {
   }
 }
 
-// CLI에서 직접 실행할 때
-if (process.argv[1] && process.argv[1].endsWith('init.ts')) {
+// 확장자로 판정하면 빌드된 init.js(`npm run db:init`)가 아무 일 없이 끝난다 (#1861).
+// core 를 import 하는 모든 프로세스가 이 판정을 지나므로 argv[1] 이 파일이 아니어도(`node -`) 던지지 않는다.
+function isDirectRun(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
   logger.info('[CLI] 데이터베이스 초기화 스크립트 시작');
   (async () => {
     try {
