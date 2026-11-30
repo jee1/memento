@@ -10,9 +10,15 @@ import { fileURLToPath } from 'node:url';
  */
 export function isDirectRun(moduleUrl: string, argv1: string | undefined = process.argv[1]): boolean {
   if (!argv1) return false;
+  const modulePath = fileURLToPath(moduleUrl);
+  // `node dist/server/index` 처럼 확장자 없이 실행해도 Node 는 `.js` 를 찾아 연다. 같은 후보를 본다.
+  return [argv1, `${argv1}.js`].some((candidate) => realPathOf(candidate) === modulePath);
+}
+
+function realPathOf(path: string): string | null {
   try {
-    return realpathSync(argv1) === fileURLToPath(moduleUrl);
+    return realpathSync(path);
   } catch {
-    return false;
+    return null;
   }
 }

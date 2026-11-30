@@ -15,6 +15,10 @@ describe('isDirectRun (#1861, #1864)', () => {
     expect(isDirectRun(entryUrl, entry)).toBe(true);
   });
 
+  it('is true when argv[1] omits the .js extension, as node resolves it', () => {
+    expect(isDirectRun(entryUrl, entry.replace(/\.js$/, ''))).toBe(true);
+  });
+
   it('is true through a symlinked entry path', () => {
     const link = join(dir, 'linked-migrate.js');
     symlinkSync(entry, link);

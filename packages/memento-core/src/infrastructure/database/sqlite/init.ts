@@ -60,7 +60,7 @@ export async function initializeDatabase(overrideDbPath?: string): Promise<Datab
       await bootstrapNewDatabaseSchema(db);
     }
 
-    // #753: CLI migrate를 거치지 않는 기존 DB도 기동 시 1회 보정 (hot path 아님)
+    // #753: 기존 DB 도 기동과 db:init, db:migrate 때마다 1회 보정 (hot path 아님)
     ensureMemoryEmbeddingMetadataDefaults(db);
 
     try {
