@@ -8,6 +8,8 @@
 
 `npm run db:migrate` 는 같은 DB 에 보류 중인 번호 마이그레이션(`sqlite/migration/migrations/`)을 적용합니다. `db:init` 과 같은 경로지만, DB 파일이 없으면 빈 DB 를 만들지 않고 실패합니다. 새 DB 는 `npm run db:init` 으로 만듭니다. 서버 기동도 같은 마이그레이션을 돕니다 (#1864).
 
+DB 스키마가 지금 코드로 새로 만든 DB 와 같은지는 `npx tsx scripts/compare-db-schema.ts <db 경로>` 로 본다. 대상은 읽기 전용으로 열고 스키마 이름(빠진 것, 더 있는 것, 다른 것)과, 빠진 것을 만들었어야 할 마이그레이션의 버전 기록 줄(`record`: 버전, 체크섬, 적용 시각)만 출력한다. 행 데이터는 읽지 않는다. 차이가 없으면 exit 0 이다 (#1883).
+
 ```bash
 npm install          # 의존성 설치
 npm run build        # 전체 빌드 (core → server → client)
