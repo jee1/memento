@@ -78,7 +78,6 @@
     "quality:agent-memory:production": "npm run build -w @memento/core && tsx scripts/agent-memory-benchmark.ts --production",
     "quality:agent-integration:release-gate": "tsx scripts/agent-integration-release-gate.ts",
     "quality:agent-smoke": "node --import tsx scripts/agent-smoke-matrix.ts",
-    "migrate:embedding": "node scripts/migrate-embedding-data.js migrate",
     "test:log-issue-monitor": "vitest run scripts/log-issue-monitor/",
     "setup": "node scripts/auto-setup.js",
     "postinstall": "node scripts/auto-setup.js",

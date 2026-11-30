@@ -17,10 +17,20 @@ import { listRepoFiles } from './lib/repo-files.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * #1237 / #1244 removed npm scripts — pin file+script only (no blanket specs/ or AGENTS.md).
+ * #1237 / #1244 / #1879 removed npm scripts — pin file+script only (no blanket specs/ or AGENTS.md).
  * New active docs citing these scripts must still fail.
  */
 export const HISTORICAL_NPM_SCRIPT_CITATIONS = [
+  {
+    file: 'specs/060-chore-tech-debt-2026-08/plan.md',
+    script: 'migrate:embedding',
+    reason: '#1879 removed; frozen spec (#750)',
+  },
+  {
+    file: 'specs/060-chore-tech-debt-2026-08/tasks.md',
+    script: 'migrate:embedding',
+    reason: '#1879 removed; frozen spec (#750)',
+  },
   {
     file: 'AGENTS.md',
     script: 'memory:repair-triple-sentences',

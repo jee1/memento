@@ -22,7 +22,6 @@
 | tune-weights.ts | 랭킹 가중치 자동 튜닝 (후보 생성·평가·게이트) | `npm run quality -- benchmark tune-weights` |
 | ranking-preview.ts | 랭킹 가중치 변경 미리보기 (현재 값과 변경 값을 benchmark-v3 split 의 dev 쿼리로 비교, held-out 미실행) | `npm run ranking:preview -- --changes '{"relevance_signal.scale":2.2}'` |
 | tune-report.ts | 튜닝 run 결과 리포트 출력 | `npm run quality -- benchmark tune-report` |
-| migrate-embedding-data.js | 임베딩 데이터 마이그레이션 | `npm run migrate:embedding`, `node scripts/migrate-embedding-data.js analyze`, `node scripts/migrate-embedding-data.js rollback` |
 | backup-memory-db.mjs | memory.db online backup (무인자 계약 유지) 및 backup backlog cleanup preview/apply | `npm run db:backup`, `npm run db:backup:cleanup`, `npm run db:backup:cleanup -- --apply` |
 | backup-in-docker.sh | 컨테이너 안에서 online backup 실행, 출력은 호스트 소유 백업 디렉터리 | `npm run db:backup:docker` |
 | pre-docker-deploy.mjs | 배포 전 백업 + integrity_check; 호스트가 DB 디렉터리에 못 쓰면 바로 컨테이너 백업 | `npm run db:pre-docker-deploy` |
@@ -38,12 +37,11 @@
 
 ## 직접 실행 가능한 스크립트 (검증·분석)
 
-다음은 주로 품질·검증·마이그레이션 보조용이며, 필요 시 `tsx scripts/<파일명>` 또는 `node scripts/<파일명>`으로 실행합니다.
+다음은 주로 품질·검증 보조용이며, 필요 시 `tsx scripts/<파일명>` 또는 `node scripts/<파일명>`으로 실행합니다.
 
 | 유형 | 예시 | 비고 |
 |------|------|------|
-| 검증 | check-db-integrity.js, check-embedding-dimensions.ts, check-sql-injection.ts, check-magic-numbers.ts, count-console-logs.ts 등 | CI 또는 수동 품질 검사 |
-| 마이그레이션/레거시 | run-migration.js, fix-migration.js, safe-migration.js, migrate-embedding-data.js | DB/임베딩 마이그레이션 |
+| 검증 | check-sql-injection.ts, check-magic-numbers.ts, count-console-logs.ts 등 | CI 또는 수동 품질 검사 |
 | 문서·리포트 생성 | generate-relation-report.ts, generate-file-audit-table.cjs, update-file-audit-doc.cjs | 문서·감사 테이블 생성 |
 | 백업 | backup-daily.bat | 운영용. PRD 0019 등에서 참조. 미사용 시 제거 검토. |
 | check-retry-usage.ts | 재시도 구현 정책 검증 | CI 또는 `npx tsx scripts/check-retry-usage.ts --ci` |

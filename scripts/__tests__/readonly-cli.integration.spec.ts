@@ -29,7 +29,6 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['scripts/check-and-fix-trigger.ts'],
   ['scripts/quality-thresholds.ts', 'list'],
   ['scripts/quality-report.ts', '--skip-measure'],
-  ['scripts/migrate-embedding-data.js', 'analyze'],
 ];
 
 function env(dir: string, dbPath: string): NodeJS.ProcessEnv {
@@ -170,18 +169,6 @@ it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)
   expect(versions(dbPath)).toContainEqual({ version: '70.0' });
 }, 90_000);
 
-// migrate 는 연결 뒤 단계가 main 에서부터 실패한다(ESM 의 require, 기다리지 않는 backup). 연결 때의 적용만 본다.
-it('write mode migrate-embedding-data migrate still applies a pending migration on connect (#1874)', () => {
-  const { dir, dbPath } = caseDir();
-  const seed = new Database(dbPath);
-  seed.prepare(`DELETE FROM memento_schema_version WHERE version = '70.0'`).run();
-  seed.close();
-
-  run(['scripts/migrate-embedding-data.js', 'migrate'], dir, dbPath);
-
-  expect(versions(dbPath)).toContainEqual({ version: '70.0' });
-}, 90_000);
-
 /**
  * `initializeDatabase`, `createMementoCore` 는 스키마를 고친다. 새 호출처는 아래 목록에 넣기 전에 판단한다.
  * 조회만 하면 `openReadonlyDatabase` 를 쓰고 위 COMMANDS 에 넣는다.
@@ -198,7 +185,6 @@ const MAY_CHANGE_THE_DB = [
   // 조회 모드는 openReadonlyDatabase, 쓰기 모드만 초기화
   'packages/memento-server/src/scripts/reindex-embeddings.ts',
   'scripts/check-and-fix-trigger.ts',
-  'scripts/migrate-embedding-data.js',
   'scripts/quality-report.ts',
   'scripts/quality-thresholds.ts',
   'scripts/reindex-embeddings.ts',
