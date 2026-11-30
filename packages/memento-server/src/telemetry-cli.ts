@@ -332,58 +332,27 @@ async function main(): Promise<void> {
   }
 
   // 동적 import (env 로드 이후)
-  const { createMementoCore, closeDatabase, mementoConfig, expandHomeDirPath } = await import('@memento/core');
+  const { openReadonlyDatabase, TelemetryRepository, TelemetryService, mementoConfig, expandHomeDirPath } =
+    await import('@memento/core');
 
   const dbPath = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath);
 
-  let db: import('better-sqlite3').Database | null = null;
-  let runtimeDiagnosticsSamplerCleanup: (() => Promise<void>) | undefined;
-
-  const cleanup = async (): Promise<void> => {
-    if (runtimeDiagnosticsSamplerCleanup) {
-      try {
-        await runtimeDiagnosticsSamplerCleanup();
-      } catch (_) { /* intentional: cleanup errors ignored on exit */ }
-      runtimeDiagnosticsSamplerCleanup = undefined;
-    }
-
-    if (db) {
-      try {
-        closeDatabase(db);
-      } catch (_) { /* intentional: close errors ignored on exit */ }
-      db = null;
-    }
-  };
-
-  process.on('exit', () => {
-    void cleanup();
-  });
-  process.on('uncaughtException', () => { void cleanup(); process.exit(1); });
-  process.on('SIGINT', () => { void cleanup(); process.exit(130); });
-  process.on('SIGTERM', () => { void cleanup(); process.exit(143); });
-
+  // 조회만 하므로 core 를 띄우지 않는다. 띄우면 마이그레이션과 배치가 대상 DB 를 고친다 (#1874).
+  let db: import('better-sqlite3').Database | undefined;
   try {
-    const core = await createMementoCore({ dbPath });
-    db = core.db;
-    runtimeDiagnosticsSamplerCleanup = core.services.runtimeDiagnosticsSamplerCleanup;
-
-    const telService = core.services.telemetryService;
-    if (!telService) {
-      process.stderr.write('TelemetryService를 초기화할 수 없습니다.\n');
-      cleanup();
-      process.exit(1);
-    }
+    db = await openReadonlyDatabase(dbPath);
+    const telService = new TelemetryService(new TelemetryRepository(db));
 
     const result = executeTelemetry(telService as unknown as TelemetryRunner, options);
     if (result.stderr) process.stderr.write(result.stderr + '\n');
     if (result.stdout) process.stdout.write(result.stdout);
-    cleanup();
-    process.exit(result.exitCode);
+    process.exitCode = result.exitCode;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(`DB 경로: ${dbPath}\n${msg}\n`);
-    cleanup();
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    db?.close();
   }
 }
 

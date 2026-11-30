@@ -16,6 +16,8 @@ JSONL export는 **스키마 버전·체크섬 manifest**가 1행째에 포함되
 
 ## Export
 
+export 는 DB 를 읽기 전용으로 엽니다(#1874). DB 가 없거나 마이그레이션이 대기 중이면 내보내지 않고 exit 1 로 끝납니다.
+
 ```bash
 # 기본 (memory_item만)
 DB_PATH=./data/memory.db npm run memory:export -- --output ./backup/memories.jsonl

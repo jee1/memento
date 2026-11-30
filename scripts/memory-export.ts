@@ -10,7 +10,7 @@ import { parseArgs as parseCliArgs } from './lib/cli.js';
 
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
-import { closeDatabase, initializeDatabase, exportMemoryJsonl } from '@memento/core';
+import { exportMemoryJsonl, mementoConfig, openReadonlyDatabase } from '@memento/core';
 
 interface CliOptions {
   output: string;
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   let db = null;
 
   try {
-    db = await initializeDatabase();
+    db = await openReadonlyDatabase(mementoConfig.dbPath);
     const hasMemoryItem = db
       .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='memory_item'`)
       .get();
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   } finally {
     if (db) {
-      closeDatabase(db);
+      db.close();
     }
   }
 }

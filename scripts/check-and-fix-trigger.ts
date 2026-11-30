@@ -12,6 +12,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 import {
   initializeDatabase,
+  openReadonlyDatabase,
   listExistingVecTables,
   mementoConfig,
   recreateVecTriggers,
@@ -139,7 +140,8 @@ async function main() {
   let db: CliDatabase | null = null;
 
   try {
-    db = await initializeDatabase();
+    // 확인만 할 때는 읽기 전용이다. initializeDatabase 는 확인하려는 트리거와 스키마를 고친다 (#1874).
+    db = shouldFix ? await initializeDatabase() : await openReadonlyDatabase(mementoConfig.dbPath);
 
     // 마이그레이션 버전 확인
     checkMigrationVersion(db);
@@ -150,12 +152,14 @@ async function main() {
 
     if (!insertTrigger) {
       console.log('❌ memory_embedding_vec_insert 트리거가 존재하지 않습니다.');
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
 
     if (!updateTrigger) {
       console.log('❌ memory_embedding_vec_update 트리거가 존재하지 않습니다.');
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
 
     console.log('📊 트리거 상태:');
@@ -187,23 +191,23 @@ async function main() {
 
         if (fixedOk) {
           console.log('✅ 트리거가 성공적으로 수정되었습니다!');
-          process.exit(0);
+          process.exitCode = 0;
         } else {
           console.log('❌ 트리거 수정에 실패했습니다.');
-          process.exit(1);
+          process.exitCode = 1;
         }
       } else {
         console.log('💡 트리거를 수정하려면 --fix 플래그를 사용하세요:');
         console.log('   npx tsx scripts/check-and-fix-trigger.ts --fix\n');
-        process.exit(1);
+        process.exitCode = 1;
       }
     } else {
       console.log('✅ 모든 트리거가 올바르게 설정되어 있습니다!');
-      process.exit(0);
+      process.exitCode = 0;
     }
   } catch (error) {
     console.error('❌ 오류 발생:', error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    process.exitCode = 1;
   } finally {
     if (db) {
       db.close();

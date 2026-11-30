@@ -17,7 +17,10 @@
  */
 
 import {
+  applyStoredSettingOverrides,
   createMementoCore,
+  MemoryEmbeddingService,
+  openReadonlyDatabase,
   EmbeddingReindexService,
   expandHomeDirPath,
   listActiveMemoryIdAndContent,
@@ -59,18 +62,20 @@ async function main(): Promise<void> {
   // #907 기본값 off. 켜면 재색인에 성공한 기억의 다른 provider native 임베딩을 지운다.
   const pruneForeignProviders = args.includes('--prune-foreign-providers');
 
-  const core = await createMementoCore({
-    dbPath: expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath),
-  });
+  const dbPath = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath);
+  // --dry-run 은 조회다. core 를 띄우면 마이그레이션과 배치가 대상 DB 를 고친다 (#1874).
+  const core = dryRun ? undefined : await createMementoCore({ dbPath });
+  const db = core?.db ?? (await openReadonlyDatabase(dbPath));
   let output: string;
 
   try {
-    const service = new EmbeddingReindexService(core.db, core.services.embeddingService);
+    if (!core) applyStoredSettingOverrides(db);
+    const service = new EmbeddingReindexService(db, core?.services.embeddingService ?? new MemoryEmbeddingService());
 
     if (onlyTruncated) {
       // #1013 으로 벡터가 실제로 달라지는 기억만 고른다. 한 윈도(510토큰)에 들어가고
       // 예전 문자 컷(1024자)에도 걸리지 않았던 기억은 재색인해도 같은 벡터가 나온다.
-      const rows = listActiveMemoryIdAndContent(core.db);
+      const rows = listActiveMemoryIdAndContent(db);
       const ids = rows
         .filter((row) => row.content.trim().replace(/\s+/g, ' ').length > 800)
         .map((row) => row.id);
@@ -91,11 +96,15 @@ async function main(): Promise<void> {
   } finally {
     // createMementoCore 가 띄운 배치 스케줄러·워커를 멈추지 않으면 프로세스가 끝나지 않고
     // 닫힌 DB 에 계속 붙는다.
-    await shutdownServices(core.services);
-    core.db.close();
+    if (core) await shutdownServices(core.services);
+    db.close();
   }
 
   await writeResultAndExit(output);
 }
 
-void main();
+main().catch((error: unknown) => {
+  // 낡거나 없는 DB 거절(#1874)은 예상한 실패라 안내문만 남긴다.
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+});
