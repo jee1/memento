@@ -57,7 +57,7 @@ describe('upgrade a DB created by an older release (#1876)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it.each(['1.23.0', '1.29.0', '2.3.10'])('upgrades a DB created by %s to the newest migration', async (release) => {
+  it.each(['1.23.0', '1.29.0', '1.30.0-c', '2.3.10'])('upgrades a DB created by %s to the newest migration', async (release) => {
     const path = restoreFixture(dir, release);
 
     closeDatabase(await initializeDatabase(path));
@@ -65,8 +65,8 @@ describe('upgrade a DB created by an older release (#1876)', () => {
     expect(highestApplied(path)).toBe(newest);
   });
 
-  it('gives a 1.29.0 DB the same audit_log as a DB whose upgrade really ran 040', async () => {
-    const repaired = restoreFixture(dir, '1.29.0');
+  it.each(['1.29.0', '1.30.0-c'])('gives a %s DB the same audit_log as a DB whose upgrade really ran 040', async (release) => {
+    const repaired = restoreFixture(dir, release);
     const reference = restoreFixture(dir, '1.23.0');
 
     closeDatabase(await initializeDatabase(repaired));

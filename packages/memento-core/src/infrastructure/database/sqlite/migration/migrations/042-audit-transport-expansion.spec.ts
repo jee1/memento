@@ -24,7 +24,22 @@ describe('042 when the schema.sql baseline recorded 040 without audit_log (#1876
     db.exec(SCHEMA_VERSION_TABLE);
   });
 
-  afterEach(() => db.close());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    db.close();
+  });
+
+  async function referenceAuditObjects(): Promise<unknown[]> {
+    const reference = new Database(':memory:');
+    try {
+      reference.exec('CREATE TABLE memory_item (id TEXT PRIMARY KEY)');
+      await new AuditHashChainMigration().up(reference);
+      await new AuditTransportExpansionMigration().up(reference);
+      return auditObjects(reference);
+    } finally {
+      reference.close();
+    }
+  }
 
   it('creates audit_log with 040 DDL, logs one line, and ends like a DB where 040 really ran', async () => {
     db.prepare(`INSERT INTO memento_schema_version (version, migration_name, checksum) VALUES ('40.0', 'audit-hash-chain', 'bundled-schema-sql')`).run();
@@ -36,28 +51,31 @@ describe('042 when the schema.sql baseline recorded 040 without audit_log (#1876
     await migration.validateAfter(db);
 
     expect(warn.mock.calls.filter(([message]) => String(message).includes('#1876'))).toHaveLength(1);
-    const reference = new Database(':memory:');
-    reference.exec('CREATE TABLE memory_item (id TEXT PRIMARY KEY)');
-    await new AuditHashChainMigration().up(reference);
-    await migration.up(reference);
-    expect(auditObjects(db)).toEqual(auditObjects(reference));
-    reference.close();
-    warn.mockRestore();
+    expect(auditObjects(db)).toEqual(await referenceAuditObjects());
+  });
+
+  it('still stops when 040 really ran (not a baseline record) and audit_log was dropped later', async () => {
+    db.prepare(`INSERT INTO memento_schema_version (version, migration_name, checksum) VALUES ('40.0', 'audit-hash-chain', 'real-run-checksum')`).run();
+    await expect(new AuditTransportExpansionMigration().validateBefore(db)).rejects.toThrow('audit_log table does not exist');
+  });
+
+  it('down() returns quietly when a failed repair was rolled back and audit_log is gone again', async () => {
+    await expect(new AuditTransportExpansionMigration().down(db)).resolves.toBeUndefined();
   });
 
   it('still stops when audit_log is missing and 040 is not recorded', async () => {
     await expect(new AuditTransportExpansionMigration().validateBefore(db)).rejects.toThrow('audit_log table does not exist');
   });
 
-  it('changes nothing in audit_log DDL handling when the table already exists', async () => {
-    db.prepare(`INSERT INTO memento_schema_version (version, migration_name) VALUES ('40.0', 'audit-hash-chain')`).run();
+  it('takes the normal path, with the same resulting DDL, when audit_log already exists', async () => {
+    db.prepare(`INSERT INTO memento_schema_version (version, migration_name, checksum) VALUES ('40.0', 'audit-hash-chain', 'bundled-schema-sql')`).run();
     await new AuditHashChainMigration().up(db);
     const warn = vi.spyOn(logger, 'warn');
 
     await new AuditTransportExpansionMigration().up(db);
 
     expect(warn.mock.calls.filter(([message]) => String(message).includes('#1876'))).toHaveLength(0);
-    warn.mockRestore();
+    expect(auditObjects(db)).toEqual(await referenceAuditObjects());
   });
 });
 
