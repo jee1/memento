@@ -63,7 +63,7 @@ ADR은 되돌리기 어렵고, 맥락 없이 보면 놀랍고, 실제 대안을 
 - **CHANGELOG 조각 (#1780)**: PR 은 `CHANGELOG.md` 를 고치지 않고 `changelog.d/<이슈번호>-<짧은이름>.md` 조각(첫 줄 절 이름 + `- ` 항목)을 더한다. 형식은 `changelog.d/README.md`, 릴리스 준비 PR 이 `npm run release:changelog -- --version <x.y.z>` 로 합쳐 지운다. 아래 `병렬 HTTP 보안 PR` 의 CHANGELOG 충돌 예상은 옛 방식 이야기다
 - **graphify**: 코드 수정 후 재빌드 필수 (명령은 [agent-workflow.md](./docs/agents/agent-workflow.md))
 - **graphify 생성물**: `graphify-out/` 전체는 로컬 생성물 — 재빌드해서 사용하고 커밋 금지
-- **docs npm script 참조 (`docs:verify-npm-scripts`)**: 새 root npm script 는 `docs/`·`scripts/`·`.github/workflows/`·루트 `.md` 중 한 곳에서 **줄 시작 `npm run <name>`** 또는 **인라인 백틱 `` `npm run <name>` ``** 으로 언급돼야 CI 통과. 코드펜스 안에서 `DB_PATH=... npm run <name>` 처럼 앞에 env 를 붙이면 **안 잡힌다**; `참조 범위`는 `isReferenceSource`(`scripts/verify-doc-npm-scripts.mjs` 243–249행), 매처는 `collectMarkdownScriptNames`(156–169행). `packages/**` 문자열은 참조로 세지 않는다
+- **docs npm script 참조 (`docs:verify-npm-scripts`)**: 새 root npm script 는 `docs/`·`scripts/`·`.github/workflows/`·루트 `.md` 중 한 곳에서 **줄 시작 `npm run <name>`** 또는 **인라인 백틱 `` `npm run <name>` ``** 으로 언급돼야 CI 통과. 코드펜스 안에서 `DB_PATH=... npm run <name>` 처럼 앞에 env 를 붙이면 **안 잡힌다**; `참조 범위`는 `isReferenceSource`(`scripts/verify-doc-npm-scripts.mjs`), 매처는 `collectMarkdownScriptNames`. `packages/**` 문자열은 참조로 세지 않는다
 - **파일 500줄 (#1835)**: `packages`, `apps`, `scripts` 의 TypeScript 파일(시험 제외)은 lint `max-lines` 500 을 넘으면 실패한다. 넘던 파일의 허용 목록은 `eslint.config.js` 에 있다. 줄이면 목록에서 빼고, 새 파일은 넣지 않는다
 - **debt markers**: BUG/TODO 판단은 `npm run check-debt-markers -- --production-only` 우선 (`tech-debt-analyzer`는 `debug` 등 false positive)
 - **@deprecated**: merge 전 `docs/architecture/core-deprecated-inventory.md` 갱신
