@@ -22,6 +22,16 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
  */
 export const HISTORICAL_NPM_SCRIPT_CITATIONS = [
   {
+    file: 'specs/060-chore-tech-debt-2026-08/plan.md',
+    script: 'migrate:embedding',
+    reason: '#1879 removed; frozen spec (#750)',
+  },
+  {
+    file: 'specs/060-chore-tech-debt-2026-08/tasks.md',
+    script: 'migrate:embedding',
+    reason: '#1879 removed; frozen spec (#750)',
+  },
+  {
     file: 'AGENTS.md',
     script: 'memory:repair-triple-sentences',
     reason: '#1237 removed; user-owned gotcha text preserved',
@@ -164,7 +174,7 @@ export function collectMarkdownScriptNames(text) {
     const name = match[1];
     if (/^[a-z0-9][a-z0-9:-]*$/i.test(name)) names.add(name);
   }
-  for (const match of text.matchAll(/`((?:quality:benchmark|migrate:embedding):[a-z0-9][a-z0-9:-]*)`/gi)) {
+  for (const match of text.matchAll(/`(quality:benchmark:[a-z0-9][a-z0-9:-]*)`/gi)) {
     names.add(match[1]);
   }
   return names;

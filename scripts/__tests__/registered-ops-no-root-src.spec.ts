@@ -11,7 +11,7 @@ describe('T018 registered ops scripts — no root src imports (#750)', () => {
   it('discovers at least one registered ops entry under scripts/', () => {
     const entries = listRegisteredOpsScriptEntries();
     expect(entries.length).toBeGreaterThan(0);
-    expect(entries.some((e) => e.entryRel.includes('migrate-embedding-data'))).toBe(true);
+    expect(entries.some((e) => e.entryRel.includes('debug-embeddings'))).toBe(true);
   });
 
   it('has zero ../src/ (or equivalent) imports in registered ops entry graph', () => {

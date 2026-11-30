@@ -307,7 +307,6 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 - `npm run db:check-trigger` (`db:fix-trigger` 는 씁니다)
 - `npm run quality:thresholds list`, `get` / `npm run quality:report -- --skip-measure`
 - `npm run quality -- benchmark export`
-- `node scripts/migrate-embedding-data.js analyze` (`npm run migrate:embedding` 은 `migrate` 가 이미 붙어 DB 를 씁니다)
 - `reindex-embeddings` 의 `--dry-run` (저장소용과 배포판 모두)
 
 WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다. ground truth 와 검색 후보 생성은 아직 DB 를 초기화합니다.

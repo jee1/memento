@@ -1,0 +1,2 @@
+Removed
+- 늘 exit 1 로 끝나 동작하지 않던 npm 스크립트 `migrate:embedding` 과 `scripts/migrate-embedding-data.js`(`migrate`, `analyze`, `rollback`)를 지웠다. npm 설치본에는 실린 적이 없고 저장소 체크아웃과 Docker 이미지에만 있었다. 대신: 임베딩 메타데이터 컬럼과 빈 값 채우기는 서버 기동과 `npm run db:migrate` 가 하고, 임베딩 분포 확인은 `npm run debug:embeddings`, 백업은 `npm run db:backup` 이다. 본문이나 모델이 바뀐 임베딩을 다시 만드는 일(구현된 적 없던 `--regenerate`)은 서버의 `embedding_reconciliation` 배치와 `npm run reindex-embeddings` 가 한다 (#1879)
