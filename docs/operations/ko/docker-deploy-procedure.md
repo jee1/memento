@@ -270,16 +270,22 @@ docker compose up -d memento-mcp-server
 ### 권장 복구
 
 1. 손상본을 **이름 변경으로 보존** (`memory.db.pre-recover-<timestamp>.db`)
-2. `scripts/restore-memory-db-from-corrupt.mjs`로 깨끗한 DB에 **테이블별 복사**
+2. 손상본과 **같은 memento 버전**으로 빈 셸 DB 를 만든다. 셸 스키마에 원본의 컬럼이 없으면(셸을 만든 schema.sql 이 마이그레이션에 뒤처졌거나 셸이 옛 버전) 그 컬럼이 사라지고 기록만 남는다(#1883). 스크립트는 원본과 셸의 마이그레이션 버전이 다르거나 원본에만 있는 표, 컬럼이 있으면 행을 바꾸지 않고 exit 2 로 멈춘다(#1886). 다른 연결 없이 `-wal` 이 남은 원본이나 대상은 스크립트가 닫을 때 checkpoint 되어 파일 바이트가 바뀌기도 한다(내용은 같다). 원본의 버전 표를 못 읽으면 마지막으로 돈 버전(이미지 태그, 배포 기록)을 찾아 그 버전으로 셸을 만들고 `--only-tables` 로 표를 골라 옮긴다. 이 길은 버전 검사를 건너뛰니 결과를 `compare-db-schema.ts` 로 대조한다.
+3. `scripts/restore-memory-db-from-corrupt.mjs`로 셸에 **테이블별 복사**. vec 표와 vec 트리거도 다시 맞춘다.
+4. 교체 전에 `npx tsx scripts/compare-db-schema.ts <복구본>` 으로 새 DB 와 스키마를 대조한다(차이 0, 또는 [허용 차이](../../../tests/upgrade-from-releases.spec.ts)만).
 
 ```bash
 docker compose stop memento-mcp-server
+
+# 같은 경로에 남은 memory-restored.db-wal, -shm 이 있으면 먼저 치운다(새 셸에 옛 WAL 이 덮인다)
+DB_PATH=~/.memento/data/memory-restored.db npm run db:init   # 손상본과 같은 버전의 코드에서
 
 node scripts/restore-memory-db-from-corrupt.mjs \
   --source ~/.memento/data/memory.db.pre-recover-<timestamp>.db \
   --target ~/.memento/data/memory-restored.db
 
 sqlite3 ~/.memento/data/memory-restored.db "PRAGMA quick_check;"
+npx tsx scripts/compare-db-schema.ts ~/.memento/data/memory-restored.db
 
 # 확인 후 교체
 cp ~/.memento/data/memory.db ~/.memento/data/memory.db.before-restore-$(date -u +%Y%m%dT%H%M%SZ).db
@@ -288,16 +294,20 @@ mv ~/.memento/data/memory-restored.db ~/.memento/data/memory.db
 docker compose up -d memento-mcp-server
 ```
 
-특정 테이블만 다시 합칠 때 (`memory_embedding` 등):
+특정 테이블만 다시 합칠 때 (`memory_embedding` 등). 고른 표는 원본 행으로 통째로 바뀐다. vec 표를 다시 채우는 동안 vec 트리거가 없으니 서버를 먼저 멈춘다:
 
 ```bash
+docker compose stop memento-mcp-server
+
 node scripts/restore-memory-db-from-corrupt.mjs \
   --source ~/.memento/data/memory.db.pre-recover-<timestamp>.db \
   --target ~/.memento/data/memory.db \
   --only-tables memory_embedding
+
+docker compose up -d memento-mcp-server
 ```
 
-`memory_embedding` 복구 시 vec0 트리거가 없는 환경에서는 스크립트가 트리거를 DROP한 뒤 복사합니다. 서버 재기동 시 마이그레이션·vec 인덱스가 다시 맞춰집니다.
+`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. vec 표마다 한 트랜잭션이라 실패한 표는 이전 행을 지키고, 길이가 맞지 않는 벡터 행은 건너뛰어 `skipped_wrong_length` 로 센다(그 표는 `partial`, exit 1). 트리거는 늘 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 출력의 `vec(triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다). `--only-tables` 합치기는 고른 표의 컬럼만 대조하므로, 더 올라간 운영 DB 에도 합칠 수 있다.
 
 손상본은 `~/.memento/data/quarantine/`에도 복사될 수 있습니다. crash loop 시 **15분 내 동일 크기 파일은 한 번만** quarantine에 저장됩니다.
 

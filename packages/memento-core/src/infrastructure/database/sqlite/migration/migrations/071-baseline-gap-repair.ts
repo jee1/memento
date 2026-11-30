@@ -2,17 +2,16 @@
  * Migration: 071 — 버전 기록은 있는데 스키마가 없는 것 보정 (#1883)
  * Version: 71.0
  *
- * 두 경로로 "적용됨" 기록만 남고 스키마가 빠진 DB 가 생겼다.
+ * 뿌리는 하나다. schema.sql 이 마이그레이션에 뒤처졌다(010 의 `core_memory.version` 과 인덱스는 2026-08-22 에야
+ * schema.sql 에 들어갔다). 그 schema.sql 로 만든 DB 가 두 경로로 "적용됨" 기록만 받았다.
  * - 기준선 기록: 1.23.0 ~ 1.30.0-c 의 새 DB 는 schema.sql 을 적용한 뒤 등록된 마이그레이션을 모두 적용됨으로 기록만 했다.
- *   그때 schema.sql 에는 아래 일부가 없었다.
- * - 복구 스크립트: `scripts/restore-memory-db-from-corrupt.mjs` 는 깨끗한 셸 DB 에 있는 표와 컬럼만 복사하고
- *   `memento_schema_version` 은 원본 행으로 덮는다. 셸을 원본보다 옛 코드로 만들면 셸에 없는 컬럼은 말없이 버려진다
- *   (운영 DB, 2026-06-15 복구). 스크립트 결함은 후속 이슈에서 고친다.
+ * - 복구 스크립트: `scripts/restore-memory-db-from-corrupt.mjs` 는 셸 DB 에 있는 표와 컬럼만 복사하고 버전 기록은
+ *   원본 행으로 덮었다. 운영 DB 는 2026-06-15 복구 때 그 schema.sql 로 만든 셸에 옮겨져 컬럼을 잃었다(#1886 에서 막음).
  * 보정 대상:
  * - 010 `core_memory.version` 과 `idx_core_memory_version`. 없으면 core 기억 저장이 실패한다.
  * - 009 `quality_metrics`, `quality_thresholds`, `quality_measurement_history` 와 인덱스 (1.23.0)
  * - 011 `meta_memory_stats` 와 인덱스, 트리거 (1.23.0)
- * - schema.sql 의 vec 표 가운데 없는 것(1.23.0 ~ 1.26.0 의 `memory_item_vec_mock`, #564 의 벤치마크 제공자).
+ * - schema.sql 의 vec 표 가운데 없는 것(1.28.0 보다 앞선 버전의 `memory_item_vec_mock`, #564 의 벤치마크 제공자).
  *   만든 뒤 vec 트리거를 다시 맞춘다. 빠진 vec 표가 있는데 sqlite-vec 를 쓸 수 없으면 실패해 기록을 남기지 않는다.
  *   다음 기동에서 다시 시도한다(새 DB 도 sqlite-vec 없이는 만들어지지 않는다).
  *
