@@ -13,9 +13,9 @@ mementoConfig,
 parseMcpEraMode,
 shutdownServices,
 validateConfig,
-isDirectRun,
 type ServerServices
 } from '@memento/core';
+import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import { serveStdio, type StdioServerHandle } from '@modelcontextprotocol/server/stdio';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';

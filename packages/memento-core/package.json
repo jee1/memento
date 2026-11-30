@@ -111,6 +111,18 @@
       "types": "./dist/infrastructure/database/sqlite/migration/backup-manager.d.ts",
       "import": "./dist/infrastructure/database/sqlite/migration/backup-manager.js",
       "default": "./dist/infrastructure/database/sqlite/migration/backup-manager.js"
+    },
+    "./shared/utils/is-direct-run.js": {
+      "types": "./dist/shared/utils/is-direct-run.d.ts",
+      "import": "./dist/shared/utils/is-direct-run.js",
+      "default": "./dist/shared/utils/is-direct-run.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "shared/utils/is-direct-run.js": [
+        "dist/shared/utils/is-direct-run.d.ts"
+      ]
     }
   },
   "scripts": {

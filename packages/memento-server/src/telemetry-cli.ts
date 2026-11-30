@@ -6,7 +6,7 @@
  * Usage: npm run telemetry [-- [options]]
  */
 
-import { isDirectRun } from '@memento/core';
+import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import { loadEnv } from './cli/env-loader.js';
 import type {
   SearchQualityResult,

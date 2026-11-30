@@ -21,9 +21,9 @@ import {
   MementoHttpSecurityStartupError,
   SqliteHybridAgentContextSource,
   validateConfig,
-  isDirectRun,
   type ServerServices,
 } from '@memento/core';
+import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import Database from 'better-sqlite3';
 import cors from 'cors';
 import express from 'express';

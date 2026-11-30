@@ -126,6 +126,11 @@ export function closeDatabase(db: Database.Database): void {
 }
 
 if (isDirectRun(import.meta.url)) {
+  // `npm run db:migrate` 는 --existing 을 넘긴다. 경로가 틀렸을 때 빈 DB 를 새로 만들고 성공으로 끝나지 않게 한다 (#1864).
+  if (process.argv.includes('--existing') && !fs.existsSync(mementoConfig.dbPath)) {
+    logger.error('[ERR] 마이그레이션할 DB 가 없습니다. DB_PATH 를 확인하거나 새 DB 는 npm run db:init 으로 만드세요.');
+    process.exit(1);
+  }
   logger.info('[CLI] 데이터베이스 초기화 스크립트 시작');
   (async () => {
     try {

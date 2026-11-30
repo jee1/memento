@@ -1,4 +1,5 @@
-import { getRetryOptions, isDirectRun, RetryManager } from '@memento/core';
+import { getRetryOptions, RetryManager } from '@memento/core';
+import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import {
   readServerInfo,
   resolveServerInfoConfigDir,
