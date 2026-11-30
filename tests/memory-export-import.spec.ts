@@ -198,6 +198,21 @@ describe('memory export/import JSONL round-trip', () => {
     });
   });
 
+  it('refuses an older export into a DB that already holds those memories', () => {
+    const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-1.36.0.jsonl'), 'utf8');
+    importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
+
+    expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/2 of 2 already exist/);
+  });
+
+  it('refuses a dropped column in an older export made after the migration that dropped it', async () => {
+    createTestMemory(source, { content: 'g_value came back by hand', type: 'semantic' });
+    source.exec('ALTER TABLE memory_item ADD COLUMN g_value REAL');
+    const jsonl = withManifestVersion(await exportMemoryJsonl(source), '60.0');
+
+    expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/lacks columns present in the export: g_value/);
+  });
+
   it('still refuses a column dropped by a migration when the export is not older than the target', async () => {
     createTestMemory(source, { content: 'same version, old column', type: 'semantic' });
     source.exec('ALTER TABLE memory_item ADD COLUMN g_value REAL');

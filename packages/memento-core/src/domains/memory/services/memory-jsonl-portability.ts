@@ -350,25 +350,29 @@ function validateManifest(
   return legacy;
 }
 
-function insertRow(
+/** 표마다 허용 컬럼과 준비된 upsert 문장을 한 번만 만들어 행마다 다시 컴파일하지 않는다. */
+function createRowWriter(
   db: Database.Database,
   table: MemoryJsonlRecordType,
-  row: Record<string, unknown>,
   omitColumns: string[] = [],
-): void {
+): (row: Record<string, unknown>) => void {
   const allowed = new Set(tableColumns(db, table));
-  const columns = Object.keys(row).filter(
-    key => allowed.has(key) && !omitColumns.includes(key),
-  );
-  if (columns.length === 0) {
-    return;
-  }
-  const values = columns.map(col => row[col]);
-  db.prepare(buildUpsertStatement(table, columns)).run(...values);
+  const statements = new Map<string, Database.Statement>();
+  return (row) => {
+    const columns = Object.keys(row).filter((key) => allowed.has(key) && !omitColumns.includes(key));
+    if (columns.length === 0) return;
+    const key = columns.join(',');
+    let statement = statements.get(key);
+    if (!statement) {
+      statement = db.prepare(buildUpsertStatement(table, columns));
+      statements.set(key, statement);
+    }
+    statement.run(...columns.map((col) => row[col]));
+  };
 }
 
 /**
- * 버전이 같아도 중간 마이그레이션이 빠진 DB 는 컬럼이 다르다. insertRow 는 대상에 없는 컬럼을 버리므로,
+ * 버전이 같아도 중간 마이그레이션이 빠진 DB 는 컬럼이 다르다. 행 쓰기는 대상에 없는 컬럼을 버리므로,
  * export 의 컬럼이 대상 표에 모두 있는지 먼저 확인한다 (#1869). 오류에는 컬럼 이름만 적는다.
  * 옛 export 는 마이그레이션이 지운 것으로 알려진 컬럼만 버리고, 버린 이름(`표.컬럼`)을 돌려준다.
  */
@@ -376,7 +380,7 @@ function checkTargetColumns(
   db: Database.Database,
   table: MemoryJsonlRecordType,
   rows: MemoryJsonlRecord[],
-  legacy: boolean,
+  legacyExportVersion: number | null,
 ): string[] {
   const allowed = new Set(tableColumns(db, table));
   const missing = new Set<string>();
@@ -385,8 +389,11 @@ function checkTargetColumns(
       if (!allowed.has(column)) missing.add(column);
     }
   }
-  const dropped = COLUMNS_DROPPED_BY_MIGRATIONS[table];
-  const unknown = [...missing].filter((c) => !(legacy && c in dropped)).sort();
+  const dropped: Record<string, string> = COLUMNS_DROPPED_BY_MIGRATIONS[table];
+  // 그 컬럼을 지운 마이그레이션보다 옛 export 일 때만 버린다. 지운 뒤 손으로 되살린 컬럼은 거부한다.
+  const droppable = (c: string) =>
+    legacyExportVersion !== null && c in dropped && legacyExportVersion < Number(dropped[c]);
+  const unknown = [...missing].filter((c) => !droppable(c)).sort();
   if (unknown.length > 0) {
     throw new MemoryJsonlSchemaError(
       `The target ${table} table lacks columns present in the export: ${unknown.join(', ')}. ` +
@@ -394,6 +401,21 @@ function checkTargetColumns(
     );
   }
   return [...missing].sort().map((c) => `${table}.${c}`);
+}
+
+/**
+ * 옛 export 는 지금 표의 컬럼을 다 갖지 않는다. 이미 있는 기억 위에 넣으면 export 에 없는 컬럼
+ * (deleted_at, superseded_by 등)은 대상 값이 남아 두 시점이 섞인 행이 된다. 그래서 옛 export 는
+ * 그 기억이 아직 없는 DB 에만 넣는다. 오류에는 건수만 적는다.
+ */
+function assertNoExistingMemories(db: Database.Database, rows: MemoryJsonlRecord[]): void {
+  const exists = db.prepare('SELECT 1 FROM memory_item WHERE id = ?');
+  const existing = rows.filter(({ row }) => exists.get(row['id']) !== undefined).length;
+  if (existing > 0) {
+    throw new MemoryJsonlSchemaError(
+      `--allow-legacy imports only into a database that does not hold these memories yet: ${existing} of ${rows.length} already exist. Import into a new, empty database`,
+    );
+  }
 }
 
 /** manifest 의 excluded_user_data 는 체크섬 밖이라 알려진 표와 음이 아닌 정수만 결과로 넘긴다. */
@@ -419,18 +441,19 @@ export function importMemoryJsonl(
 
   const memoryRecords = records.filter(r => r.type === 'memory_item');
   const relationRecords = records.filter(r => r.type === 'memory_relation');
+  const legacyExportVersion = legacy ? Number(manifest.schema_version) : null;
   const droppedColumns = [
-    ...checkTargetColumns(db, 'memory_item', memoryRecords, legacy),
-    ...checkTargetColumns(db, 'memory_relation', relationRecords, legacy),
+    ...checkTargetColumns(db, 'memory_item', memoryRecords, legacyExportVersion),
+    ...checkTargetColumns(db, 'memory_relation', relationRecords, legacyExportVersion),
   ];
 
+  if (legacy) assertNoExistingMemories(db, memoryRecords);
+
+  const writeMemory = createRowWriter(db, 'memory_item');
+  const writeRelation = createRowWriter(db, 'memory_relation', ['id']);
   const importTx = db.transaction(() => {
-    for (const record of memoryRecords) {
-      insertRow(db, 'memory_item', record.row);
-    }
-    for (const record of relationRecords) {
-      insertRow(db, 'memory_relation', record.row, ['id']);
-    }
+    for (const record of memoryRecords) writeMemory(record.row);
+    for (const record of relationRecords) writeRelation(record.row);
   });
 
   importTx();

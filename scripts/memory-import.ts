@@ -70,8 +70,9 @@ Options:
   --input, -i <path>    Source JSONL export file (required)
   --target, -t <path>   Target SQLite DB path (default: DB_PATH env or config default)
   --allow-legacy        Accept an export older than the target DB. Columns that migrations
-                        dropped are discarded and listed. An export newer than the target
-                        DB is refused even with this flag.
+                        dropped are discarded and listed. The target must not hold those
+                        memories yet. An export newer than the target DB is refused even
+                        with this flag.
   --help, -h            Show this help
 
 Not a full restore: only memory_item and memory_relation are imported.

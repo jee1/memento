@@ -13,17 +13,29 @@ import { COLUMNS_DROPPED_BY_MIGRATIONS, MEMORY_JSONL_TABLE_CLASS } from './memor
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../../../infrastructure/database/sqlite/migration/migrations');
 
-/** 번호 마이그레이션의 up() 이 지우는 memory_item, memory_relation 컬럼. */
-function columnsDroppedInUp(): Array<{ table: 'memory_item' | 'memory_relation'; column: string; file: string }> {
-  const found: Array<{ table: 'memory_item' | 'memory_relation'; column: string; file: string }> = [];
-  for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => /^\d{3}-.*\.ts$/.test(f) && !f.includes('.spec.'))) {
+type ExportedTable = 'memory_item' | 'memory_relation';
+
+/**
+ * 번호 마이그레이션(.ts 의 up(), .sql 전체)이 지우는 memory_item, memory_relation 컬럼.
+ * 표를 새로 만들어 옮기는 재구성은 어떤 컬럼이 빠지는지 글로 알 수 없어 `<rebuild>` 로 돌려준다.
+ * 재구성 마이그레이션이 생기면 지운 컬럼을 목록에 넣고 이 시험의 예외에 그 파일을 적는다.
+ */
+function columnsDroppedByMigrations(): Array<{ table: ExportedTable; column: string; file: string }> {
+  const found: Array<{ table: ExportedTable; column: string; file: string }> = [];
+  for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => /^\d{3}-.*\.(ts|sql)$/.test(f) && !f.includes('.spec.'))) {
     const source = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
-    const up = source.search(/async\s+up\s*\(/);
-    if (up < 0) continue;
-    const down = source.slice(up).search(/async\s+down\s*\(/);
-    const body = source.slice(up, down < 0 ? undefined : up + down);
+    let body = source;
+    if (file.endsWith('.ts')) {
+      const up = source.search(/async\s+up\s*\(/);
+      if (up < 0) continue;
+      const down = source.slice(up).search(/async\s+down\s*\(/);
+      body = source.slice(up, down < 0 ? undefined : up + down);
+    }
     for (const m of body.matchAll(/ALTER\s+TABLE\s+(memory_item|memory_relation)\s+DROP\s+COLUMN\s+(\w+)/gi)) {
-      found.push({ table: m[1]!.toLowerCase() as 'memory_item' | 'memory_relation', column: m[2]!, file });
+      found.push({ table: m[1]!.toLowerCase() as ExportedTable, column: m[2]!, file });
+    }
+    for (const m of body.matchAll(/(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(memory_item|memory_relation)_\w*new\b|RENAME\s+TO\s+(memory_item|memory_relation)\b)/gi)) {
+      found.push({ table: (m[1] ?? m[2])!.toLowerCase() as ExportedTable, column: '<rebuild>', file });
     }
   }
   return found;
@@ -59,9 +71,10 @@ describe('memory JSONL table classification (#1869)', () => {
   });
 
   it('knows every memory_item or memory_relation column a migration drops, so old exports stay importable', () => {
-    const unknown = columnsDroppedInUp().filter(({ table, column }) => !(column in COLUMNS_DROPPED_BY_MIGRATIONS[table]));
+    const found = columnsDroppedByMigrations();
+    const unknown = found.filter(({ table, column }) => !(column in COLUMNS_DROPPED_BY_MIGRATIONS[table]));
     expect(unknown).toEqual([]);
-    expect(columnsDroppedInUp().length).toBeGreaterThanOrEqual(8);
+    expect(found.length).toBeGreaterThanOrEqual(8);
   });
 
   it('lists no table that a fresh DB does not have', () => {

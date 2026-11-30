@@ -54,28 +54,30 @@ Import는:
   - export 가 대상 DB 보다 새 버전이면 `--allow-legacy` 가 있어도 거부합니다. 대상에 없는 컬럼이 조용히 버려지기 때문입니다. 더 새 Memento 에서 만든 export 이니 Memento 를 올린 뒤 가져옵니다.
   - 버전이 같아도 export 의 컬럼이 대상 표에 없으면 거부합니다. 오류에는 컬럼 이름만 나옵니다.
 - 비교하는 버전은 대상 DB 에 적용된 가장 높은 번호 마이그레이션입니다.
-- 옛 export 의 컬럼 가운데 번호 마이그레이션이 지운 것(050 의 triple 컬럼 6개, 051 의 `consolidation_score`, `g_value`)은 버리고 결과의 `dropped_columns` 에 적습니다. 목록에 없는 컬럼은 거부합니다.
-- `memory_item` → `memory_relation` 순으로 넣는다. 같은 id 의 기억, 같은 (source, target, type) 관계가 이미 있으면 지우지 않고 값을 고친다(#1872). 그래서 그 기억에 딸린 링크, 태그, 피드백, 임베딩이 남는다
+- 옛 export 의 컬럼 가운데 번호 마이그레이션이 지운 것(050 의 triple 컬럼 6개, 051 의 `consolidation_score`, `g_value`)은 그 마이그레이션보다 옛 export 일 때만 버리고 결과의 `dropped_columns` 에 적습니다. 목록에 없는 컬럼은 거부합니다.
+- 옛 export 는 그 기억이 아직 없는 DB 에만 넣습니다. 같은 id 가 하나라도 있으면 거부합니다. 옛 export 에 없는 컬럼(`deleted_at`, `superseded_by` 등)이 대상 값으로 남아 두 시점이 섞인 행이 되기 때문입니다.
+- `memory_item` → `memory_relation` 순으로 넣습니다. 같은 버전 export 를 같은 DB 에 다시 넣으면, 같은 id 의 기억과 같은 (source, target, type) 관계는 지우지 않고 export 의 값으로 고칩니다(#1872). 조회수 같은 카운터도 export 시점 값으로 돌아갑니다. 그 기억에 딸린 링크, 태그, 피드백, 임베딩은 남습니다.
+- 권장은 빈 새 DB 에 넣는 것입니다.
 
 **주의**: 임베딩·FTS·벡터 테이블은 포함하지 않습니다. 복원 후 `npm run regenerate:embeddings` 등으로 재생성이 필요할 수 있습니다.
 
 ## DR 워크플로 (권장)
 
 1. **배포 때**: `npm run deploy:docker` 가 정지 전 원본 무결성 검사, 정지 뒤 파일 백업, 기동과 나란히 사본 무결성 검사를 한다
-2. **기억 본문 사본**: `npm run memory:export -- --output ./backup/daily-$(date +%F).jsonl --include-relations`. 위 「전체 복원이 아닙니다」 의 표는 담지 않으므로 1번의 파일 백업을 대신하지 않는다
+2. **기억 본문 사본**: `npm run memory:export -- --output ./backup/daily-$(date +%F).jsonl --include-relations`. 위 「전체 복원이 아닙니다」 의 표는 담지 않으므로 1번의 파일 백업을 대신하지 않습니다
 3. **복구 연습** (스테이징):
    ```bash
    npm run memory:import -- --input ./backup/daily-YYYY-MM-DD.jsonl --target /tmp/restore.db
    npm run db:check-migration -- /tmp/restore.db
    ```
-4. **프로덕션 복원**: 전체 복원은 1번의 `db:backup` 파일로 한다. JSONL 로 되살릴 때는 MCP/HTTP 를 멈추고 **빈 새 DB 에** import 한 뒤 그 DB 로 기동하고 검색, 임베딩을 다시 만든다. 쓰던 DB 에 덮어 넣지 않는다(이 형식이 담지 않는 표가 섞여 남는다)
+4. **프로덕션 복원**: 전체 복원은 1번의 `db:backup` 파일로 합니다. JSONL 로 되살릴 때는 MCP/HTTP 를 멈추고 **빈 새 DB 에** import 한 뒤 그 DB 로 기동하고 검색, 임베딩을 다시 만듭니다. 쓰던 DB 에 덮어 넣지 않습니다(이 형식이 담지 않는 표가 섞여 남습니다)
 
 ## 마이그레이션(버전 업) 시
 
 1. 구 환경에서 JSONL export (`schema_version` 기록 확인)
-2. 신 환경 Memento 설치. 새 DB 는 따로 만들지 않는다. 다음 단계의 `memory:import` 가 `--target` DB 를 초기화한다(`db:migrate` 는 기존 DB 만 받는다)
-3. `memory:import -- --allow-legacy` (구 환경 export 는 신 환경보다 옛 버전이다. 위의 데이터 마이그레이션 주의를 본다)
-4. 데이터 마이그레이션까지 반영하려면 구 환경 DB 를 `db:backup` 파일로 옮겨 신 환경에서 기동하는 쪽이 낫다
+2. 신 환경 Memento 설치. 새 DB 는 따로 만들지 않습니다. 다음 단계의 `memory:import` 가 `--target` DB 를 초기화합니다(`db:migrate` 는 기존 DB 만 받습니다)
+3. 빈 새 DB 에 `memory:import -- --allow-legacy` (구 환경 export 는 신 환경보다 옛 버전입니다. 위의 데이터 마이그레이션 주의를 봅니다)
+4. 데이터 마이그레이션까지 반영하려면 구 환경 DB 를 `db:backup` 파일로 옮겨 신 환경에서 기동하는 편이 낫습니다
 
 ## 관련 명령
 
