@@ -292,6 +292,25 @@ describe('memory export/import JSONL round-trip', () => {
     expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/lacks columns present in the export: g_value/);
   });
 
+  it('overwrites target edits with the export values on a same-version re-import', async () => {
+    const a = createTestMemory(source, { content: 'export content', type: 'semantic' });
+    const b = createTestMemory(source, { content: 'other', type: 'semantic' });
+    DatabaseUtils.run(source, `INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES (?, ?, 'REFERENCES', 0.8)`, [a, b]);
+    const jsonl = await exportMemoryJsonl(source, { includeRelations: true });
+    importMemoryJsonl(target, jsonl);
+    DatabaseUtils.run(target, `UPDATE memory_item SET content = 'edited in target', is_deleted = 1, deleted_at = '2026-11-02T00:00:00.000Z' WHERE id = ?`, [a]);
+    DatabaseUtils.run(target, `UPDATE memory_relation SET confidence = 0.1 WHERE source_id = ? AND target_id = ?`, [a, b]);
+
+    importMemoryJsonl(target, jsonl);
+
+    expect(allMemoryRows(target)).toEqual(allMemoryRows(source));
+    const relation = (db: Database.Database) =>
+      DatabaseUtils.get(db, `SELECT * FROM memory_relation WHERE source_id = ? AND target_id = ?`, [a, b]) as Record<string, unknown>;
+    const { id: _targetId, ...targetRelation } = relation(target);
+    const { id: _sourceId, ...sourceRelation } = relation(source);
+    expect(targetRelation).toEqual(sourceRelation);
+  });
+
   it('refuses a target DB without a recorded schema version', async () => {
     const jsonl = await exportMemoryJsonl(source);
     const bare = await setupTestDatabase();

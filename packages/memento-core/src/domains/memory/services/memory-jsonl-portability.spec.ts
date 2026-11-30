@@ -18,6 +18,7 @@ type ExportedTable = 'memory_item' | 'memory_relation';
 /**
  * 번호 마이그레이션(.ts 의 up(), .sql 전체)이 지우는 memory_item, memory_relation 컬럼.
  * 표를 새로 만들어 옮기는 재구성은 어떤 컬럼이 빠지는지 글로 알 수 없어 `<rebuild>` 로 돌려준다.
+ * 컬럼 이름 바꾸기도 `<rename:옛이름>` 으로 돌려준다. 옛 export 의 옛 이름 컬럼이 거부되므로 import 가 새 이름으로 옮기게 고친 뒤 이 시험의 예외에 적는다.
  * 재구성 마이그레이션이 생기면 지운 컬럼을 목록에 넣고 이 시험의 예외에 그 파일을 적는다.
  */
 function columnsDroppedByMigrations(): Array<{ table: ExportedTable; column: string; file: string }> {
@@ -33,6 +34,9 @@ function columnsDroppedByMigrations(): Array<{ table: ExportedTable; column: str
     }
     for (const m of body.matchAll(/ALTER\s+TABLE\s+(memory_item|memory_relation)\s+DROP\s+COLUMN\s+(\w+)/gi)) {
       found.push({ table: m[1]!.toLowerCase() as ExportedTable, column: m[2]!, file });
+    }
+    for (const m of body.matchAll(/ALTER\s+TABLE\s+(memory_item|memory_relation)\s+RENAME\s+COLUMN\s+(\w+)/gi)) {
+      found.push({ table: m[1]!.toLowerCase() as ExportedTable, column: `<rename:${m[2]!}>`, file });
     }
     for (const m of body.matchAll(/(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(memory_item|memory_relation)_\w*new\b|RENAME\s+TO\s+(memory_item|memory_relation)\b)/gi)) {
       found.push({ table: (m[1] ?? m[2])!.toLowerCase() as ExportedTable, column: '<rebuild>', file });

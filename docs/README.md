@@ -99,7 +99,7 @@ Memento가 **왜 이렇게 나뉘어 있는지**를 이해하려면 아키텍처
 | Docker 배포 절차 (DB 백업 포함) | [docker-deploy-procedure.md](operations/ko/docker-deploy-procedure.md) | — |
 | 로컬 임베딩 모델 전환 (#1729) | [local-embedding-model-switch.md](operations/ko/local-embedding-model-switch.md) | — |
 | DB 보존 정책 | [db-retention-policy.md](operations/ko/db-retention-policy.md) | — |
-| 메모리 Export / Import (DR) | [memory-export-import.md](operations/ko/memory-export-import.md) | — |
+| 메모리 Export / Import (기억 본문과 관계만, 전체 복원은 `db:backup`) | [memory-export-import.md](operations/ko/memory-export-import.md) | — |
 | 로그 이슈 모니터 | [log-issue-monitor.md](operations/ko/log-issue-monitor.md) | [log-issue-monitor.md](operations/en/log-issue-monitor.md) |
 | 에이전트 통합 릴리스 게이트 | [agent-integration-release-gate.md](operations/ko/agent-integration-release-gate.md) · [스모크 매트릭스](operations/ko/agent-smoke-matrix.md) | — |
 | npm 패키지 제거 | [npm-unpublish-guide.md](operations/ko/npm-unpublish-guide.md) | [npm-unpublish-guide.md](operations/en/npm-unpublish-guide.md) |
