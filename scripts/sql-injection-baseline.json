@@ -45,5 +45,6 @@
   "packages/memento-core/src/infrastructure/database/sqlite/vec-schema.ts|where-template-literal|.prepare(`SELECT COUNT(*) AS count FROM memory_embedding WHERE ${table.filter}`)",
   "packages/memento-core/src/infrastructure/database/sqlite/vec-schema.ts|where-template-literal|`  WHERE ${triggerFilter};`",
   "packages/memento-core/src/infrastructure/database/sqlite/vec-schema.ts|where-template-literal|`SELECT id FROM memory_embedding WHERE ${table.filter})`",
-  "packages/memento-server/src/server/routes/admin/admin-graph-response.ts|where-template-literal|` WHERE (mr.source_id = memory_item.id OR mr.target_id = memory_item.id)${typeClause})`;"
+  "packages/memento-server/src/server/routes/admin/admin-graph-response.ts|where-template-literal|` WHERE (mr.source_id = memory_item.id OR mr.target_id = memory_item.id)${typeClause})`;",
+  "packages/memento-core/src/domains/memory/services/memory-jsonl-portability.ts|dynamic-table-name|const row = DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM ${table}`) as { n: number };"
 ]
