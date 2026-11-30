@@ -20,6 +20,7 @@ cp env.example .env
 Open `.env`, fill in the required values, and initialize the database.
 
 ```bash
+npm run build        # db:init runs the built core
 npm run db:init      # create SQLite schema
 npm run db:migrate   # run pending migrations
 ```

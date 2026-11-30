@@ -1,14 +1,35 @@
 /**
- * #860 — postinstall DB init: published → @memento/core (fail hard);
- * monorepo → tsx packages/.../init.ts (dist may be missing during npm ci).
+ * #860, #1861 — postinstall DB init: published → bundled @memento/core (fail hard);
+ * repository checkout → no DB init.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
+vi.mock('node:child_process', () => ({ execSync: vi.fn() }));
+
 const here = dirname(fileURLToPath(import.meta.url));
+
+const STUB_CORE = `import { writeFileSync } from 'node:fs';
+export async function initializeDatabase(dbPath) { writeFileSync(dbPath, ''); return {}; }
+export function closeDatabase() {}
+`;
+
+function makeLayout({ checkout }: { checkout: boolean }) {
+  const root = mkdtempSync(join(tmpdir(), checkout ? 'memento-mono-' : 'memento-pkg-'));
+  const coreDist = join(root, 'dist', 'node_modules', '@memento', 'core', 'dist');
+  mkdirSync(coreDist, { recursive: true });
+  writeFileSync(join(coreDist, 'index.js'), STUB_CORE);
+  if (checkout) {
+    const initDir = join(root, 'packages', 'memento-core', 'src', 'infrastructure', 'database', 'sqlite');
+    mkdirSync(initDir, { recursive: true });
+    writeFileSync(join(initDir, 'init.ts'), '// stub');
+  }
+  return root;
+}
 
 describe('runPostinstallDbInit (#860)', () => {
   it('calls initializeDatabase then closeDatabase via injectable loader', async () => {
@@ -43,26 +64,28 @@ describe('runPostinstallDbInit (#860)', () => {
     expect(closeDatabase).not.toHaveBeenCalled();
   });
 
-  it('uses monorepo tsx path when packages/.../init.ts exists', async () => {
+  it('leaves the DB untouched in a repository checkout (#1861)', async () => {
     const { runPostinstallDbInit, isMonorepoCheckout } = await import(
       './postinstall-db-init.js'
     );
-    const root = mkdtempSync(join(tmpdir(), 'memento-mono-'));
-    const initRel = join(
-      'packages',
-      'memento-core',
-      'src',
-      'infrastructure',
-      'database',
-      'sqlite'
-    );
-    mkdirSync(join(root, initRel), { recursive: true });
-    writeFileSync(join(root, initRel, 'init.ts'), '// stub');
+    const root = makeLayout({ checkout: true });
     expect(isMonorepoCheckout(root)).toBe(true);
+    const dbPath = join(root, 'memory.db');
 
-    const runMonorepoInit = vi.fn();
-    await runPostinstallDbInit({ projectRoot: root, runMonorepoInit });
-    expect(runMonorepoInit).toHaveBeenCalledWith(root);
+    await runPostinstallDbInit({ projectRoot: root, dbPath });
+
+    expect(existsSync(dbPath)).toBe(false);
+    expect(execSync).not.toHaveBeenCalled();
+  });
+
+  it('creates the DB through the bundled core in a published layout', async () => {
+    const { runPostinstallDbInit } = await import('./postinstall-db-init.js');
+    const root = makeLayout({ checkout: false });
+    const dbPath = join(root, 'memory.db');
+
+    await runPostinstallDbInit({ projectRoot: root, dbPath });
+
+    expect(existsSync(dbPath)).toBe(true);
   });
 
   it('uses @memento/core when packages/ source is absent (published layout)', async () => {

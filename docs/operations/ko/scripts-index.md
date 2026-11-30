@@ -6,7 +6,7 @@
 
 | 스크립트 | 용도 | 실행 방법 |
 |----------|------|-----------|
-| auto-setup.js | 개발 환경 자동 설정 | `npm run setup` 또는 `npm run postinstall` |
+| auto-setup.js | 설치 후 설정. DB 초기화는 npm 패키지 설치에서만 하고 저장소 체크아웃은 `npm run db:init` (#1861) | `npm run setup` 또는 `npm run postinstall` |
 | verify-bin.js | 빌드 산출물·바이너리 검증 | `npm run verify-bin` |
 | check-and-fix-trigger.ts | DB 트리거 상태 확인/수정 | `npm run db:check-trigger`, `npm run db:fix-trigger` |
 | check-migration-status | 마이그레이션 상태 확인 | `npm run db:check-migration` (구현: `packages/memento-server/src/scripts`) |

@@ -148,7 +148,7 @@ async function main(): Promise<void> {
         'Error: memory_item table not found. The database must be initialized first.\n' +
           '  - Use DB_PATH to point to an existing Memento database, e.g.:\n' +
           '    DB_PATH=./data/memory.db npm run quality -- benchmark export\n' +
-          '  - Or run "npm run db:init -w @memento/core" first (then export will have 0 memories until you add data).'
+          '  - Or run "npm run build && npm run db:init" first (then export will have 0 memories until you add data).'
       );
       process.exitCode = 1;
       return;
