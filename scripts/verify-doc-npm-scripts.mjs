@@ -263,14 +263,17 @@ export function collectPackageScriptReferences(scripts) {
 /**
  * Root script calls that point at nothing. `packages` is [{ dir, pkg }] for the workspaces.
  * `dist/` output is checked through its `src/` file so the check runs without a build.
+ * Not parsed: `npm test`/`npm start`, `npm -w x run y`, `--workspaces`, paths after `cd`.
  */
 export function findMissingScriptTargets(rootScripts, packages, exists) {
   const missing = [];
   for (const [script, command] of Object.entries(rootScripts)) {
-    for (const segment of command.split(/&&|\|\||[;|]/)) {
+    for (const segment of command.split(/[&|;()]+/)) {
       const tokens = segment.trim().split(/\s+/).map((token) => token.replace(/^["']|["']$/g, ''));
-      if (tokens[0] === 'npm' && tokens[1] === 'run') {
-        const own = tokens.includes('--') ? tokens.slice(0, tokens.indexOf('--')) : tokens;
+      const npm = tokens.indexOf('npm'); // env assignments or cross-env may come first
+      if (npm >= 0 && tokens[npm + 1] === 'run') {
+        const rest = tokens.slice(npm);
+        const own = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
         const name = own.slice(2).find((token, i) => !token.startsWith('-') && !/^(-w|--workspace)$/.test(own[i + 1]));
         const workspaces = own.flatMap((token, i) => {
           if (/^(-w|--workspace)$/.test(token)) return [own[i + 1]];
@@ -279,14 +282,15 @@ export function findMissingScriptTargets(rootScripts, packages, exists) {
         });
         if (workspaces.length === 0 && !rootScripts[name]) missing.push({ script, target: `npm run ${name}` });
         for (const workspace of workspaces) {
-          const found = packages.find(({ dir, pkg }) => pkg.name === workspace || dir === workspace);
+          const asDir = workspace?.replace(/^\.\/|\/$/g, '');
+          const found = packages.find(({ dir, pkg }) => pkg.name === workspace || dir === asDir);
           if (!found?.pkg.scripts?.[name]) missing.push({ script, target: `npm run ${name} -w ${workspace}` });
         }
         continue;
       }
       for (const token of tokens) {
         if (!/^(?:\.\/)?(?:scripts|tests|apps|packages|docker|static)\/[\w./-]*$/.test(token)) continue;
-        const source = token.replace(/^(\.\/)?(packages\/[^/]+)\/dist\/(.+)\.js$/, '$2/src/$3.ts');
+        const source = token.replace(/^(\.\/)?((?:packages|apps)\/[^/]+)\/dist\/(.+)\.js$/, '$2/src/$3.ts');
         if (!exists(source)) missing.push({ script, target: token });
       }
     }

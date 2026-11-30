@@ -82,12 +82,13 @@ describe('npm script reference verification', () => {
   it('reports root scripts whose workspace script, root script, or file is missing', () => {
     const missing = findMissingScriptTargets(
       {
-        ok: 'npm run build -w @x/core && npm run build --workspace=packages/core && npm run ok -- -w nope',
+        ok: 'npm run build -w @x/core && npm run build --workspace=./packages/core/ && npm run ok -- -w nope',
         files: 'node packages/core/dist/init.js && vitest --run scripts/ && eslint "{packages,tests}/**/*.ts"',
         noScript: 'npm run telemetry -w @x/core',
         noWorkspace: 'npm run build --workspace gone',
         noRoot: 'npm run build -w @x/core && npm run gone',
         noFile: 'tsx scripts/gone.ts; node packages/core/dist/gone.js',
+        prefixed: 'echo hi & (A=1 npm run gone2)',
       },
       [{ dir: 'packages/core', pkg: { name: '@x/core', scripts: { build: 'tsc' } } }],
       (relPath) => ['packages/core/src/init.ts', 'scripts/'].includes(relPath),
@@ -99,6 +100,7 @@ describe('npm script reference verification', () => {
       { script: 'noRoot', target: 'npm run gone' },
       { script: 'noFile', target: 'scripts/gone.ts' },
       { script: 'noFile', target: 'packages/core/dist/gone.js' },
+      { script: 'prefixed', target: 'npm run gone2' },
     ]);
   });
 
