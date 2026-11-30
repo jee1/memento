@@ -43,7 +43,7 @@ export class MigrationRunner {
     const dbDir = dbName && dbName !== ':memory:' ? dirname(dbName) : null;
     this.backupManager = dbDir ? new BackupManager(join(dbDir, 'backups')) : null;
     this.versionManager = new SchemaVersionManager(db);
-    this.logger = logger ?? new MigrationLogger(dbDir ? join(dbDir, 'logs') : null);
+    this.logger = logger ?? new MigrationLogger(dbDir ? join(dbDir, 'logs') : null, dbName ?? ':memory:');
   }
 
   /**

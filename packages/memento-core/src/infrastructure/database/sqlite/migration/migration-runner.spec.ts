@@ -17,12 +17,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /**
  * 테스트용 마이그레이션 구현
@@ -264,6 +265,18 @@ describe('MigrationRunner', () => {
         SELECT name FROM sqlite_master WHERE type='table' AND name='test_table'
       `).get();
       expect(table).toBeUndefined();
+    });
+
+    it('writes migration logs next to the opened file database (#1866)', async () => {
+      useFileDatabase();
+      const logsDir = join(dirname(db.name), 'logs');
+
+      const result = await runner.runMigration(testMigration, { createBackup: false });
+
+      expect(result.success).toBe(true);
+      const logs = readdirSync(logsDir);
+      expect(logs).toHaveLength(1);
+      expect(readFileSync(join(logsDir, logs[0]), 'utf8')).toContain(`데이터베이스 경로: ${db.name}`);
     });
 
     it('does not begin migration work when backup creation validation fails', async () => {
