@@ -1,108 +1,123 @@
 /**
- * JSONL memory export/import round-trip (Issue #668)
+ * JSONL memory export/import round-trip (#668, #1869)
+ *
+ * 실제 경로만 쓴다: initializeDatabase 로 만든 원본과 대상, exportMemoryJsonl, importMemoryJsonl.
+ * 옛 시험은 손으로 적은 버전 상수를 적는 sync export 를 써서, 037 뒤 모든 export 가 거부되는 것을 못 잡았다.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import {
-  exportMemoryJsonlSync,
+  closeDatabase,
+  exportMemoryJsonl,
   importMemoryJsonl,
-  MEMENTO_LATEST_SCHEMA_VERSION,
+  initializeDatabase,
+  MemoryJsonlSchemaError,
+  readCurrentSchemaVersion,
 } from '@memento/core';
-import {
-  cleanupTestDatabase,
-  createTestMemory,
-  setupTestDatabase,
-} from '../packages/memento-core/test/helpers/test-database.js';
+import { MigrationDetector } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migration-detector.js';
+import { createTestMemory, setupTestDatabase, cleanupTestDatabase } from '../packages/memento-core/test/helpers/test-database.js';
 import { DatabaseUtils } from '../packages/memento-core/src/shared/utils/database.js';
 
+function withManifestVersion(jsonl: string, version: string): string {
+  const [first, ...rest] = jsonl.split('\n');
+  const manifest = JSON.parse(first!);
+  manifest.schema_version = version;
+  return [JSON.stringify(manifest), ...rest].join('\n');
+}
+
+function allMemoryRows(db: Database.Database): unknown[] {
+  return DatabaseUtils.all(db, 'SELECT * FROM memory_item ORDER BY id');
+}
+
 describe('memory export/import JSONL round-trip', () => {
-  let db: Database.Database;
-  let tempDir: string;
+  let dir: string;
+  let source: Database.Database;
+  let target: Database.Database;
 
   beforeEach(async () => {
-    db = await setupTestDatabase();
-    tempDir = mkdtempSync(join(tmpdir(), 'memento-jsonl-'));
+    dir = mkdtempSync(join(tmpdir(), 'memento-jsonl-'));
+    source = await initializeDatabase(join(dir, 'source.db'));
+    target = await initializeDatabase(join(dir, 'target.db'));
   });
 
   afterEach(() => {
-    cleanupTestDatabase(db);
-    rmSync(tempDir, { recursive: true, force: true });
+    closeDatabase(source);
+    closeDatabase(target);
+    rmSync(dir, { recursive: true, force: true });
   });
 
-  it('exports and imports memory_item rows with manifest checksum', async () => {
-    const idA = createTestMemory(db, {
-      content: 'Round trip memory A',
-      type: 'semantic',
-      tags: ['export', 'test'],
-    });
-    const idB = createTestMemory(db, {
-      content: 'Round trip memory B',
-      type: 'episodic',
-      importance: 0.8,
-    });
+  it('restores every memory_item column and relations from a current export into a fresh DB', async () => {
+    const a = createTestMemory(source, { content: 'Round trip memory A', type: 'semantic', tags: ['export', 'test'] });
+    const b = createTestMemory(source, { content: 'Round trip memory B', type: 'episodic', importance: 0.8 });
+    DatabaseUtils.run(
+      source,
+      `INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES (?, ?, 'REFERENCES', 0.85)`,
+      [a, b],
+    );
 
-    const jsonl = exportMemoryJsonlSync(db, { includeRelations: false });
-    const manifest = JSON.parse(jsonl.split('\n')[0]!);
-    expect(manifest.type).toBe('manifest');
-    expect(manifest.schema_version).toBe(MEMENTO_LATEST_SCHEMA_VERSION);
-    expect(manifest.record_counts.memory_item).toBe(2);
+    const jsonl = await exportMemoryJsonl(source, { includeRelations: true });
+    const result = importMemoryJsonl(target, jsonl);
 
-    const targetDb = await setupTestDatabase();
-    try {
-      const result = importMemoryJsonl(targetDb, jsonl);
-      expect(result.memoryItems).toBe(2);
-
-      const rowA = DatabaseUtils.get(
-        targetDb,
-        'SELECT content, type FROM memory_item WHERE id = ?',
-        [idA],
-      ) as { content: string; type: string };
-      const rowB = DatabaseUtils.get(
-        targetDb,
-        'SELECT content, importance FROM memory_item WHERE id = ?',
-        [idB],
-      ) as { content: string; importance: number };
-
-      expect(rowA.content).toBe('Round trip memory A');
-      expect(rowA.type).toBe('semantic');
-      expect(rowB.content).toBe('Round trip memory B');
-      expect(rowB.importance).toBe(0.8);
-    } finally {
-      cleanupTestDatabase(targetDb);
-    }
+    expect(result).toMatchObject({ memoryItems: 2, memoryRelations: 1 });
+    expect(allMemoryRows(target)).toEqual(allMemoryRows(source));
+    expect(
+      DatabaseUtils.get(target, 'SELECT relation_type FROM memory_relation WHERE source_id = ? AND target_id = ?', [a, b]),
+    ).toEqual({ relation_type: 'REFERENCES' });
   });
 
-  it('includes optional memory_relation rows when requested', async () => {
-    const sourceId = createTestMemory(db, { content: 'Source', type: 'semantic' });
-    const targetId = createTestMemory(db, { content: 'Target', type: 'semantic' });
+  it('writes the version of the newest registered migration, so a new migration cannot break the round trip', async () => {
+    const newest = (await new MigrationDetector().detectAllMigrations())
+      .map(({ migration }) => Number(migration.version))
+      .reduce((max, v) => Math.max(max, v), 0);
 
-    DatabaseUtils.run(db, `
-      INSERT INTO memory_relation (source_id, target_id, relation_type, confidence)
-      VALUES (?, ?, 'REFERENCES', 0.85)
-    `, [sourceId, targetId]);
+    const manifest = JSON.parse((await exportMemoryJsonl(source)).split('\n')[0]!);
 
-    const jsonl = exportMemoryJsonlSync(db, { includeRelations: true });
+    expect(Number(manifest.schema_version)).toBe(newest);
+    expect(Number(readCurrentSchemaVersion(target))).toBe(newest);
+  });
+
+  it('reports user data the format does not carry, as table names and row counts only', async () => {
+    DatabaseUtils.run(source, `INSERT INTO core_memory (core_id, key, value) VALUES ('c1', 'k', 'secret value')`);
+
+    const jsonl = await exportMemoryJsonl(source);
     const manifest = JSON.parse(jsonl.split('\n')[0]!);
-    expect(manifest.record_counts.memory_relation).toBe(1);
+    const result = importMemoryJsonl(target, jsonl);
 
-    const targetDb = await setupTestDatabase();
+    expect(manifest.excluded_user_data.core_memory).toBe(1);
+    expect(manifest.excluded_user_data.knowledge_vault).toBe(0);
+    expect(result.excludedUserData).toEqual(manifest.excluded_user_data);
+    expect(jsonl).not.toContain('secret value');
+  });
+
+  it('refuses an export newer than the target DB even with allowLegacySchema', async () => {
+    createTestMemory(source, { content: 'from the future', type: 'semantic' });
+    const newer = String(Number(readCurrentSchemaVersion(target)) + 1);
+    const jsonl = withManifestVersion(await exportMemoryJsonl(source), `${newer}.0`);
+
+    expect(() => importMemoryJsonl(target, jsonl)).toThrow(MemoryJsonlSchemaError);
+    expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/newer than the target/);
+    expect(allMemoryRows(target)).toEqual([]);
+  });
+
+  it('imports an older export only with allowLegacySchema', async () => {
+    createTestMemory(source, { content: 'from an older install', type: 'semantic' });
+    const jsonl = withManifestVersion(await exportMemoryJsonl(source), '37.0');
+
+    expect(() => importMemoryJsonl(target, jsonl)).toThrow(/older than the target/);
+    expect(importMemoryJsonl(target, jsonl, { allowLegacySchema: true }).memoryItems).toBe(1);
+  });
+
+  it('refuses a target DB without a recorded schema version', async () => {
+    const jsonl = await exportMemoryJsonl(source);
+    const bare = await setupTestDatabase();
     try {
-      const result = importMemoryJsonl(targetDb, jsonl);
-      expect(result.memoryRelations).toBe(1);
-
-      const relation = DatabaseUtils.get(
-        targetDb,
-        `SELECT source_id, target_id, relation_type FROM memory_relation
-         WHERE source_id = ? AND target_id = ?`,
-        [sourceId, targetId],
-      );
-      expect(relation).toBeDefined();
+      expect(() => importMemoryJsonl(bare, jsonl)).toThrow(/no recorded schema version/);
     } finally {
-      cleanupTestDatabase(targetDb);
+      cleanupTestDatabase(bare);
     }
   });
 });

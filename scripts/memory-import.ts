@@ -116,6 +116,8 @@ async function main(): Promise<void> {
         memory_item: result.memoryItems,
         memory_relation: result.memoryRelations,
       },
+      // 원본에 있었지만 이 형식이 옮기지 않은 사용자 데이터(표 이름과 행 수). 전체 복원은 db:backup 파일로 한다.
+      not_imported_user_data: result.excludedUserData,
     }, null, 2));
   } catch (error) {
     const payload: Record<string, unknown> = {

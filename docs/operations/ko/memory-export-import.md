@@ -2,13 +2,15 @@
 
 Issue #668 — `memory_item` 행과 선택적 `memory_relation`을 JSONL로 내보내고, 새 DB에 복원하는 운영 워크플로입니다.
 
+**전체 복원이 아닙니다.** 이 형식은 `memory_item` 과 `memory_relation` 만 담습니다. 아래 사용자 데이터 표는 담지 않습니다: `core_memory`, `knowledge_vault`(remember 의 core, vault 타입), `feedback_event`, `anchor`, `memory_link`, `memory_item_tag`, `memory_provenance`, `memory_review_candidate`, `memory_supersede_candidate`, `memory_supersede_event`, `procedural_execution_evidence`, `setting_override`, `setting_override_event`, `agent_session`, `agent_observation`, `agent_memory_promotion_candidate`, `process_attribute`. export 와 import 결과에 이 표들의 행 수가 나옵니다(`not_exported_user_data`, `not_imported_user_data`). **DB 전체를 되살리려면 `npm run db:backup` 파일 백업을 씁니다.**
+
 ## 언제 사용하나
 
 | 시나리오 | 권장 도구 |
 |----------|-----------|
 | 동일 버전 DR / 스테이징 이전 | `npm run memory:export` → `npm run memory:import` |
 | 파일 단위 백업 (전체 SQLite) | `npm run db:backup` |
-| Admin UI/API 단건 내보내기 | `GET /admin/export?format=jsonl` (#672) |
+| Admin UI/API 단건 내보내기 | `GET /admin/export?format=jsonl` (#672). manifest 가 없는 다른 형식이라 `memory:import` 로 가져올 수 없습니다 |
 
 JSONL export는 **스키마 버전·체크섬 manifest**가 1행째에 포함되어 무결성 검증과 버전 호환 확인에 적합합니다.
 
@@ -26,10 +28,10 @@ DB_PATH=./data/memory.db npm run memory:export -- \
 
 출력 JSONL 형식:
 
-1. **1행 (manifest)**: `schema_version`, `checksum` (sha256), `record_counts`, `exported_at`
+1. **1행 (manifest)**: `schema_version`, `checksum` (sha256), `record_counts`, `exported_at`, `excluded_user_data`(담지 않은 사용자 데이터 표의 행 수. 표 이름과 건수만 적고 내용은 적지 않습니다)
 2. **이후 행**: `{ "type": "memory_item"|"memory_relation", "row": { ... } }`
 
-`schema_version`은 `@memento/core`의 `MEMENTO_LATEST_SCHEMA_VERSION`(현재 DB 마이그레이션 최신)과 일치해야 import 시 검증을 통과합니다.
+`schema_version` 은 원본 DB 에 적용된 번호 마이그레이션 버전입니다(`memento_schema_version`). 버전 기록이 없는 DB 는 export 하지 않습니다 (#1869).
 
 ## Import (fresh DB)
 
@@ -46,7 +48,10 @@ DB_PATH=./data/restored-memory.db npm run memory:import -- --input ./backup/memo
 Import는:
 
 - manifest `checksum` 검증
-- `schema_version` 검증 (구버전 export는 `--allow-legacy`로 완화 가능)
+- `schema_version` 을 대상 DB 에 적용된 버전과 숫자로 비교 (#1869)
+  - 같으면 가져온다.
+  - export 가 더 옛 버전이면 `--allow-legacy` 가 있어야 가져온다. 플래그는 버전 검사만 건너뜁니다. 그 사이의 데이터 마이그레이션(047 시각 형식, 048 와 049 중복 semantic 정리, 068 `deleted_at` 보정)은 가져온 행에 적용되지 않습니다. export 에 없는 새 컬럼은 기본값이 됩니다.
+  - export 가 대상 DB 보다 새 버전이면 `--allow-legacy` 가 있어도 거부합니다. 대상에 없는 컬럼이 조용히 버려지기 때문입니다. 대상 DB 를 먼저 같은 버전으로 올립니다.
 - `memory_item` → `memory_relation` 순으로 삽입
 
 **주의**: 임베딩·FTS·벡터 테이블은 포함하지 않습니다. 복원 후 `npm run regenerate:embeddings` 등으로 재생성이 필요할 수 있습니다.
@@ -66,8 +71,8 @@ Import는:
 
 1. 구 환경에서 JSONL export (`schema_version` 기록 확인)
 2. 신 환경 Memento 설치. 새 DB 는 따로 만들지 않는다. 다음 단계의 `memory:import` 가 `--target` DB 를 초기화한다(`db:migrate` 는 기존 DB 만 받는다)
-3. `memory:import` (동일 major migration line이면 `--allow-legacy` 없이 가능)
-4. 스키마 불일치 시 export를 신 버전에서 다시 수행
+3. `memory:import -- --allow-legacy` (구 환경 export 는 신 환경보다 옛 버전이다. 위의 데이터 마이그레이션 주의를 본다)
+4. 데이터 마이그레이션까지 반영하려면 구 환경 DB 를 `db:backup` 파일로 옮겨 신 환경에서 기동하는 쪽이 낫다
 
 ## 관련 명령
 

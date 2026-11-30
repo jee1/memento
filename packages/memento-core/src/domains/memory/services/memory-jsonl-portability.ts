@@ -4,11 +4,35 @@
 
 import { createHash } from 'crypto';
 import type Database from 'better-sqlite3';
-import { MEMENTO_LATEST_SCHEMA_VERSION } from '../../../shared/constants/schema-version.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { readCurrentSchemaVersion } from '../../../shared/utils/schema-version.js';
 
 const MEMORY_JSONL_FORMAT_VERSION = 1;
+
+/**
+ * 형식 v1 이 담지 않는 사용자 데이터 표 (#1869). export 와 import 결과에 표 이름과 행 수만 적어
+ * "전체 복원"으로 오해하지 않게 한다. 임베딩, FTS, vec 처럼 다시 만드는 표와 운영 기록은 넣지 않는다.
+ * 이 표들까지 옮기는 형식은 별도 이슈다. 전체 복원은 `npm run db:backup` 파일 백업으로 한다.
+ */
+const MEMORY_JSONL_EXCLUDED_USER_DATA_TABLES = [
+  'core_memory',
+  'knowledge_vault',
+  'feedback_event',
+  'anchor',
+  'memory_link',
+  'memory_item_tag',
+  'memory_provenance',
+  'memory_review_candidate',
+  'memory_supersede_candidate',
+  'memory_supersede_event',
+  'procedural_execution_evidence',
+  'setting_override',
+  'setting_override_event',
+  'agent_session',
+  'agent_observation',
+  'agent_memory_promotion_candidate',
+  'process_attribute',
+] as const;
 
 type MemoryJsonlRecordType = 'memory_item' | 'memory_relation';
 
@@ -23,6 +47,8 @@ export interface MemoryJsonlManifest {
     memory_relation: number;
   };
   checksum: string;
+  /** 담지 않은 사용자 데이터 표의 export 시점 행 수. 이 필드가 없는 옛 export 도 받는다. */
+  excluded_user_data?: Record<string, number>;
 }
 
 export interface MemoryJsonlRecord {
@@ -35,7 +61,11 @@ export interface MemoryExportOptions {
 }
 
 export interface MemoryImportOptions {
-  /** When true, accept exports from older schema versions (warn only). */
+  /**
+   * When true, accept an export whose schema version is older than the target DB.
+   * Only the version check is skipped: data migrations applied since that version do not touch the imported rows.
+   * An export newer than the target DB is always refused, because its extra columns would be dropped.
+   */
   allowLegacySchema?: boolean;
 }
 
@@ -43,6 +73,8 @@ export interface MemoryImportResult {
   memoryItems: number;
   memoryRelations: number;
   schemaVersion: string;
+  /** 원본에 있었지만 이 형식이 옮기지 않은 표와 행 수. 옛 export 는 이 정보가 없어 null. */
+  excludedUserData: Record<string, number> | null;
 }
 
 export class MemoryJsonlSchemaError extends Error {
@@ -64,19 +96,44 @@ function tableColumns(db: Database.Database, table: string): string[] {
   return rows.map(r => r.name);
 }
 
+function countExcludedUserData(db: Database.Database): Record<string, number> {
+  const existing = new Set(
+    (DatabaseUtils.all(db, `SELECT name FROM sqlite_master WHERE type = 'table'`) as Array<{ name: string }>).map(
+      (r) => r.name,
+    ),
+  );
+  const counts: Record<string, number> = {};
+  for (const table of MEMORY_JSONL_EXCLUDED_USER_DATA_TABLES) {
+    if (!existing.has(table)) continue;
+    const row = DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM ${table}`) as { n: number };
+    counts[table] = row.n;
+  }
+  return counts;
+}
+
 function buildInsertStatement(table: string, columns: string[]): string {
   const placeholders = columns.map(() => '?').join(', ');
   return `INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
 }
 
-function resolveExportSchemaVersion(db: Database.Database): string {
-  return readCurrentSchemaVersion(db) ?? MEMENTO_LATEST_SCHEMA_VERSION;
+/**
+ * 이 DB 에 적용된 스키마 버전. export 가 적고 import 가 대상 DB 와 맞춰 본다 (#1869).
+ * 손으로 적은 "최신 버전" 상수는 마이그레이션이 늘 때 따라가지 못해 037 뒤 모든 export 를 거부했다.
+ */
+function recordedSchemaVersion(db: Database.Database, role: 'source' | 'target'): string {
+  const version = readCurrentSchemaVersion(db);
+  if (version === null || !Number.isFinite(Number(version))) {
+    throw new MemoryJsonlSchemaError(
+      `The ${role} database has no recorded schema version; open it with initializeDatabase first`,
+    );
+  }
+  return version;
 }
 
 function buildMemoryJsonlContent(
   db: Database.Database,
-  options: MemoryExportOptions = {},
-  schemaVersion: string = MEMENTO_LATEST_SCHEMA_VERSION,
+  options: MemoryExportOptions,
+  schemaVersion: string,
 ): string {
   const includeRelations = options.includeRelations ?? false;
 
@@ -118,6 +175,7 @@ function buildMemoryJsonlContent(
       memory_relation: relationCount,
     },
     checksum,
+    excluded_user_data: countExcludedUserData(db),
   };
 
   return [JSON.stringify(manifest), ...recordLines].join('\n') + (records.length > 0 ? '\n' : '');
@@ -127,15 +185,7 @@ export async function exportMemoryJsonl(
   db: Database.Database,
   options: MemoryExportOptions = {},
 ): Promise<string> {
-  const schemaVersion = resolveExportSchemaVersion(db);
-  return buildMemoryJsonlContent(db, options, schemaVersion);
-}
-
-export function exportMemoryJsonlSync(
-  db: Database.Database,
-  options: MemoryExportOptions = {},
-): string {
-  return buildMemoryJsonlContent(db, options, MEMENTO_LATEST_SCHEMA_VERSION);
+  return buildMemoryJsonlContent(db, options, recordedSchemaVersion(db, 'source'));
 }
 
 function parseMemoryJsonl(content: string): {
@@ -163,9 +213,32 @@ function parseMemoryJsonl(content: string): {
   return { manifest, records };
 }
 
+function validateSchemaVersion(
+  exported: string,
+  target: string,
+  options: MemoryImportOptions,
+): void {
+  const exportedNumber = Number(exported);
+  const targetNumber = Number(target);
+  if (!Number.isFinite(exportedNumber)) {
+    throw new MemoryJsonlSchemaError(`Unsupported schema_version ${exported}`);
+  }
+  if (exportedNumber > targetNumber) {
+    throw new MemoryJsonlSchemaError(
+      `schema_version ${exported} is newer than the target database (${target}); migrate the target first`,
+    );
+  }
+  if (exportedNumber < targetNumber && !options.allowLegacySchema) {
+    throw new MemoryJsonlSchemaError(
+      `schema_version ${exported} is older than the target database (${target}); pass --allow-legacy to import it`,
+    );
+  }
+}
+
 function validateManifest(
   manifest: MemoryJsonlManifest,
   records: MemoryJsonlRecord[],
+  targetSchemaVersion: string,
   options: MemoryImportOptions,
 ): void {
   if (manifest.format_version !== MEMORY_JSONL_FORMAT_VERSION) {
@@ -174,14 +247,7 @@ function validateManifest(
     );
   }
 
-  if (
-    manifest.schema_version !== MEMENTO_LATEST_SCHEMA_VERSION &&
-    !options.allowLegacySchema
-  ) {
-    throw new MemoryJsonlSchemaError(
-      `Unsupported schema_version ${manifest.schema_version}; expected ${MEMENTO_LATEST_SCHEMA_VERSION}`,
-    );
-  }
+  validateSchemaVersion(manifest.schema_version, targetSchemaVersion, options);
 
   const recordLines = records.map(r => JSON.stringify(r));
   const checksum = createHash('sha256').update(recordLines.join('\n')).digest('hex');
@@ -226,7 +292,7 @@ export function importMemoryJsonl(
   options: MemoryImportOptions = {},
 ): MemoryImportResult {
   const { manifest, records } = parseMemoryJsonl(content);
-  validateManifest(manifest, records, options);
+  validateManifest(manifest, records, recordedSchemaVersion(db, 'target'), options);
 
   const memoryRecords = records.filter(r => r.type === 'memory_item');
   const relationRecords = records.filter(r => r.type === 'memory_relation');
@@ -246,5 +312,6 @@ export function importMemoryJsonl(
     memoryItems: memoryRecords.length,
     memoryRelations: relationRecords.length,
     schemaVersion: manifest.schema_version,
+    excludedUserData: manifest.excluded_user_data ?? null,
   };
 }
