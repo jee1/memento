@@ -3,6 +3,7 @@ import {
   collectMarkdownScriptNames,
   collectNpmRunScriptNames,
   findOrphanScriptNames,
+  findMissingScriptTargets,
   isReferenceSource,
   collectReferenceScriptNames,
   collectPackageScriptReferences,
@@ -76,6 +77,33 @@ describe('npm script reference verification', () => {
         new Set(['build']),
       ),
     ).toEqual(['unused']);
+  });
+
+  it('reports root scripts whose workspace script, root script, or file is missing', () => {
+    const missing = findMissingScriptTargets(
+      {
+        ok: 'npm run build -w @x/core && npm run build --workspace=packages/core && npm run ok -- -w nope',
+        files: 'node packages/core/dist/init.js && vitest --run scripts/ && eslint "{packages,tests}/**/*.ts"',
+        noScript: 'npm run telemetry -w @x/core',
+        noWorkspace: 'npm run build --workspace gone',
+        noRoot: 'npm run build -w @x/core && npm run gone',
+        noFile: 'tsx scripts/gone.ts; node packages/core/dist/gone.js',
+      },
+      [{ dir: 'packages/core', pkg: { name: '@x/core', scripts: { build: 'tsc' } } }],
+      (relPath) => ['packages/core/src/init.ts', 'scripts/'].includes(relPath),
+    );
+
+    expect(missing).toEqual([
+      { script: 'noScript', target: 'npm run telemetry -w @x/core' },
+      { script: 'noWorkspace', target: 'npm run build -w gone' },
+      { script: 'noRoot', target: 'npm run gone' },
+      { script: 'noFile', target: 'scripts/gone.ts' },
+      { script: 'noFile', target: 'packages/core/dist/gone.js' },
+    ]);
+  });
+
+  it('finds no missing targets in this repository', () => {
+    expect(verifyNpmScriptReferences().missingTargets).toEqual([]);
   });
 
   it('counts only workflows, documentation, and scripts as reverse references', () => {

@@ -5,6 +5,7 @@
  * Forward: every `npm run <name>` in markdown must exist in the root or a workspace.
  * Reverse: every root script must be referenced by docs, workflows, or another script,
  * unless it is an explicit npm lifecycle hook or developer convenience command.
+ * Targets: what a root script calls (`npm run x [-w pkg]`, repository paths) must exist.
  */
 
 import fs from 'node:fs';
@@ -259,6 +260,40 @@ export function collectPackageScriptReferences(scripts) {
   return references;
 }
 
+/**
+ * Root script calls that point at nothing. `packages` is [{ dir, pkg }] for the workspaces.
+ * `dist/` output is checked through its `src/` file so the check runs without a build.
+ */
+export function findMissingScriptTargets(rootScripts, packages, exists) {
+  const missing = [];
+  for (const [script, command] of Object.entries(rootScripts)) {
+    for (const segment of command.split(/&&|\|\||[;|]/)) {
+      const tokens = segment.trim().split(/\s+/).map((token) => token.replace(/^["']|["']$/g, ''));
+      if (tokens[0] === 'npm' && tokens[1] === 'run') {
+        const own = tokens.includes('--') ? tokens.slice(0, tokens.indexOf('--')) : tokens;
+        const name = own.slice(2).find((token, i) => !token.startsWith('-') && !/^(-w|--workspace)$/.test(own[i + 1]));
+        const workspaces = own.flatMap((token, i) => {
+          if (/^(-w|--workspace)$/.test(token)) return [own[i + 1]];
+          const inline = token.match(/^(?:-w|--workspace)=(.+)$/);
+          return inline ? [inline[1]] : [];
+        });
+        if (workspaces.length === 0 && !rootScripts[name]) missing.push({ script, target: `npm run ${name}` });
+        for (const workspace of workspaces) {
+          const found = packages.find(({ dir, pkg }) => pkg.name === workspace || dir === workspace);
+          if (!found?.pkg.scripts?.[name]) missing.push({ script, target: `npm run ${name} -w ${workspace}` });
+        }
+        continue;
+      }
+      for (const token of tokens) {
+        if (!/^(?:\.\/)?(?:scripts|tests|apps|packages|docker|static)\/[\w./-]*$/.test(token)) continue;
+        const source = token.replace(/^(\.\/)?(packages\/[^/]+)\/dist\/(.+)\.js$/, '$2/src/$3.ts');
+        if (!exists(source)) missing.push({ script, target: token });
+      }
+    }
+  }
+  return missing;
+}
+
 function collectReferences(packages, files) {
   const references = new Set();
   for (const { pkg } of packages) {
@@ -295,11 +330,21 @@ export function verifyNpmScriptReferences() {
   const referencedNames = collectReferences(packages, files);
   const orphanScripts = findOrphanScriptNames(rootScriptNames, referencedNames);
 
+  const missingTargets = findMissingScriptTargets(
+    packages[0].pkg.scripts ?? {},
+    packages.slice(1).map((entry) => ({
+      dir: path.relative(ROOT, path.dirname(entry.path)),
+      pkg: entry.pkg,
+    })),
+    (relPath) => fs.existsSync(path.join(ROOT, relPath)),
+  );
+
   return {
     knownCount: knownNames.size,
     markdownCount: markdownFiles.length,
     forwardProblems,
     orphanScripts,
+    missingTargets,
   };
 }
 
@@ -321,8 +366,17 @@ function main() {
     for (const script of result.orphanScripts) console.error(`  ${script}`);
   }
 
-  if (result.forwardProblems.length === 0 && result.orphanScripts.length === 0) {
-    console.log('All npm script references are valid in both directions.');
+  if (result.missingTargets.length > 0) {
+    console.error(`\nRoot npm scripts with missing targets (${result.missingTargets.length}):\n`);
+    for (const problem of result.missingTargets) {
+      console.error(`  ${problem.script}: ${problem.target}`);
+    }
+  }
+
+  const problemCount =
+    result.forwardProblems.length + result.orphanScripts.length + result.missingTargets.length;
+  if (problemCount === 0) {
+    console.log('All npm script references and targets are valid.');
     return 0;
   }
 
