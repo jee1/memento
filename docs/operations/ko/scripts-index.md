@@ -29,7 +29,7 @@
 | restore-memory-db-from-corrupt.mjs | 손상 DB 테이블별 복구 | `npm run db:restore-from-corrupt` (인자: `--source`, `--target`, 선택 `--only-tables`) |
 | db-residue-cleanup.ts | DB 잔재 report·dimensions=0 embedding cleanup·rule 관계 cleanup | `npm run db:residue -- report`, `npm run db:residue -- cleanup-embeddings`, `npm run db:residue -- cleanup-embeddings --apply`, `npm run db:residue -- cleanup-rule-relations`, `npm run db:residue -- cleanup-rule-relations --apply` |
 | db-vacuum.ts | DELETE 후 공간 회수 측정 | `npm run db:vacuum` |
-| reindex-embeddings | 임베딩 재색인: 전체 재생성, 모델 교체와 차원 불일치 보정, 마이그레이션 048·049 이후 stale 벡터 갱신 (다른 제공자 행 정리는 `--prune-foreign-providers`) | 저장소: `npm run reindex-embeddings` / 배포판·컨테이너: `node dist/scripts/reindex-embeddings.js` (구현: `packages/memento-server/src/scripts`) |
+| reindex-embeddings | 임베딩 재색인: 전체 재생성, 모델 교체와 차원 불일치 보정, 마이그레이션 048, 049 이후 stale 벡터 갱신 (다른 제공자 행 정리는 `--prune-foreign-providers`) | 저장소: `npm run reindex-embeddings` / npm 설치본: `node dist/scripts/reindex-embeddings.js` / 컨테이너: `node packages/memento-server/dist/scripts/reindex-embeddings.js` (구현: `packages/memento-server/src/scripts`) |
 | debug-embeddings.js | 임베딩 디버깅 | `npm run debug:embeddings` |
 
 ## 직접 실행 가능한 스크립트 (검증·분석)

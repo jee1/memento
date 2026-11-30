@@ -62,7 +62,13 @@ Import는:
 - `memory_item` → `memory_relation` 순으로 넣습니다. 같은 버전 export 를 같은 DB 에 다시 넣으면, 같은 id 의 기억과 같은 (source, target, type) 관계는 지우지 않고 export 의 값으로 고칩니다(#1872). 조회수 같은 카운터도 export 시점 값으로 돌아갑니다. 그 기억에 딸린 링크, 태그, 피드백, 임베딩은 남습니다.
 - 권장은 빈 새 DB 에 넣는 것입니다.
 
-**주의**: 임베딩·FTS·벡터 테이블은 포함하지 않습니다. 서버를 띄우면 `embedding_reconciliation` 배치가 임베딩 없는 기억을 채웁니다. 바로 만들려면 서버를 멈추고 `npm run reindex-embeddings` 를 돌립니다(설치본과 컨테이너의 명령은 [commands.md](../../agents/commands.md)).
+**주의**: 임베딩, FTS, 벡터 테이블은 포함하지 않습니다. 가져온 뒤 서버를 띄우기 전에 가져온 DB 를 지정해 임베딩을 만듭니다. 설치본과 컨테이너의 명령은 [commands.md](../../agents/commands.md) 에 있습니다.
+
+```bash
+DB_PATH=./data/restored-memory.db npm run reindex-embeddings
+```
+
+재색인하지 않고 서버만 띄우면 `embedding_reconciliation` 배치가 기동 때와 하루 한 번, 한 번에 최대 1,000건씩 채웁니다. `BATCH_SCHEDULER_ENABLED=false` 면 돌지 않습니다.
 
 ## DR 워크플로 (권장)
 

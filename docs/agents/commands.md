@@ -284,13 +284,34 @@ DB_PATH=/절대/경로/memory.db node dist/scripts/reindex-embeddings.js
 복사하므로 이렇게 부릅니다:
 
 ```bash
+# 조회(서버가 떠 있어도 됩니다)
 docker compose exec memento-mcp-server \
   node packages/memento-server/dist/scripts/reindex-embeddings.js --dry-run
+
+# 재색인: 서버를 멈추고 일회용 컨테이너에서 돌린 뒤 다시 띄웁니다
+docker compose stop memento-mcp-server
+docker compose run --rm --no-deps memento-mcp-server \
+  node packages/memento-server/dist/scripts/reindex-embeddings.js
+docker compose up -d memento-mcp-server
 ```
+
+일회용 컨테이너는 `start-container.sh` 를 거치지 않아 `*_FILE` secret 이 주입되지 않습니다. 로컬 임베딩 모델에는 상관없고, 원격 제공자 키를 `*_FILE` 로만 주는 설치는 키를 env 로 함께 넘깁니다.
 
 **서버를 멈추고 돌리세요.** 재색인은 임베딩 모델을 로드하고 `memory_embedding` 을 다시 씁니다.
 마이그레이션이 이 일을 하지 않는 이유도 같습니다 — 시작 경로에서 돌면 서버 기동이 블록되고
 쓰기 락이 길게 잡힙니다(`tests/shipped-embedding-reindex.spec.ts` 가 고정).
+
+### 지운 임베딩 명령을 돌렸던 DB (#1890)
+
+`regenerate:embeddings`, `fix:vector-dimensions`, `fix:tfidf-dimensions` 가 쓴 행은 위 재색인 한 번으로 지금 설정의 제공자 행으로 다시 만들어집니다.
+
+`tfidf` 행이 있던 DB 에서 `regenerate:embeddings` 를 돌렸다면 재색인 뒤에도 `memory_item_vec_tfidf` 에 주인 없는 행이 남아 벡터 검색 후보 자리를 차지합니다. 서버를 멈춘 채 저장소나 설치 디렉터리에서 한 번 지웁니다(출력은 지운 행 수):
+
+```bash
+DB_PATH=/절대/경로/memory.db node -e "const D=require('better-sqlite3');const db=new D(process.env.DB_PATH);require('sqlite-vec').load(db);console.log(db.prepare('DELETE FROM memory_item_vec_tfidf WHERE rowid NOT IN (SELECT id FROM memory_embedding)').run().changes)"
+```
+
+컨테이너에서는 `DB_PATH=...` 를 빼고 같은 `node -e` 를 `docker compose run --rm --no-deps memento-mcp-server` 뒤에 붙입니다.
 
 재색인은 결과 JSON 을 출력한 뒤 스스로 종료합니다 (#1165). 임베딩 런타임이 JS 에서 해제할 수 없는
 libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 않던 문제를, 결과를 다 흘려보낸 뒤
