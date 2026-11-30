@@ -117,6 +117,25 @@ describe.each(COMMANDS)('query-only CLI %s %s (#1874)', (...command) => {
   }, 90_000);
 });
 
+// compare-db-schema 는 위 명령 표에 넣지 않는다. 대기 중인 마이그레이션이 있거나 스키마가 빠진 DB 를 비교하는 것이
+// 목적이라 그런 DB 를 거부하지 않는다. 대신 대상 DB 를 바꾸지 않는다는 성질을 따로 고정한다 (#1883).
+it('compare-db-schema reads a read-only target without changing it and finds no difference on a fresh DB (#1883)', () => {
+  const { dir, dbPath } = caseDir();
+  chmodSync(dbPath, 0o444);
+  const before = sha(dbPath);
+
+  const child = spawnSync(process.execPath, ['--import', tsx, join(repoRoot, 'scripts/compare-db-schema.ts'), dbPath], {
+    cwd: dir,
+    env: env(dir, join(dir, 'must-not-be-used.db')),
+    encoding: 'utf8',
+  });
+
+  expect(child.status, `${child.stdout}${child.stderr}`).toBe(0);
+  expect(child.stdout).toContain('differences\t0');
+  expect(sha(dbPath)).toBe(before);
+  expect(dbFiles(dir)).toEqual(['m.db']);
+}, 90_000);
+
 it('a mistyped quality-thresholds command leaves an outdated DB as it was (#1874)', () => {
   const { dir, dbPath } = caseDir();
   const seed = new Database(dbPath);

@@ -1,7 +1,8 @@
 /**
  * 두 SQLite DB 의 스키마 이름만 비교한다(#1883). 행 데이터는 읽지 않는다.
- * 표, 컬럼(이름, 타입, NOT NULL, 기본값, 기본 키), 인덱스(컬럼, unique), 트리거(이름, 표)를 본다.
- * 가상 표(FTS5, vec0)와 그 부속 표, sqlite_ 내부 객체는 뺀다. 컬럼 순서는 보지 않는다(ALTER ADD 는 끝에 붙는다).
+ * 표, 컬럼(이름, 타입, NOT NULL, 기본값, 기본 키), 인덱스(컬럼, 정렬 방향, unique, 부분 인덱스 조건), 트리거(이름, 표),
+ * 가상 표(FTS5, vec0)의 이름을 본다. 가상 표의 부속 표와 sqlite_ 내부 객체는 뺀다.
+ * 컬럼 순서는 보지 않는다(ALTER ADD 는 끝에 붙는다).
  */
 import type Database from 'better-sqlite3';
 
@@ -14,6 +15,7 @@ interface ColumnShape {
 
 export interface SchemaShape {
   tables: Map<string, Map<string, ColumnShape>>;
+  virtualTables: Map<string, string>;
   indexes: Map<string, string>;
   triggers: Map<string, string>;
 }
@@ -30,7 +32,8 @@ export function readSchemaShape(db: Database.Database): SchemaShape {
     .all() as Array<{ type: string; name: string; tbl: string; sql: string | null }>;
   const virtual = objects.filter((o) => o.type === 'table' && /^CREATE VIRTUAL TABLE/i.test(o.sql ?? '')).map((o) => o.name);
   const isVirtualFamily = (name: string) => virtual.some((v) => name === v || name.startsWith(`${v}_`));
-  const shape: SchemaShape = { tables: new Map(), indexes: new Map(), triggers: new Map() };
+  const shape: SchemaShape = { tables: new Map(), virtualTables: new Map(), indexes: new Map(), triggers: new Map() };
+  for (const name of virtual) shape.virtualTables.set(name, name);
   for (const o of objects) {
     if (isVirtualFamily(o.tbl)) continue;
     if (o.type === 'table') {
@@ -46,11 +49,18 @@ export function readSchemaShape(db: Database.Database): SchemaShape {
       }
       shape.tables.set(o.name, columns);
     } else if (o.type === 'index') {
-      const columns = (db.prepare(`SELECT name FROM pragma_index_info(?) ORDER BY seqno`).all(o.name) as Array<{ name: string | null }>)
-        .map((c) => c.name ?? '<expr>')
+      const columns = (
+        db.prepare(`SELECT name, "desc", coll FROM pragma_index_xinfo(?) WHERE key = 1 ORDER BY seqno`).all(o.name) as Array<{
+          name: string | null;
+          desc: number;
+          coll: string;
+        }>
+      )
+        .map((c) => `${c.name ?? '<expr>'}${c.desc ? ' DESC' : ''}${c.coll && c.coll !== 'BINARY' ? ` COLLATE ${c.coll}` : ''}`)
         .join(',');
       const unique = /^CREATE UNIQUE INDEX/i.test(o.sql ?? '') ? 'unique ' : '';
-      shape.indexes.set(o.name, `${unique}${o.tbl}(${columns})`);
+      const where = /\)\s*WHERE\s+([\s\S]+)$/i.exec(o.sql ?? '')?.[1]?.replace(/\s+/g, ' ').trim();
+      shape.indexes.set(o.name, `${unique}${o.tbl}(${columns})${where ? ` WHERE ${where}` : ''}`);
     } else if (o.type === 'trigger') {
       shape.triggers.set(o.name, o.tbl);
     }
@@ -79,6 +89,7 @@ export function diffSchemas(reference: SchemaShape, target: SchemaShape): Schema
   const tableNames = new Map([...reference.tables.keys()].map((t) => [t, t]));
   const targetTableNames = new Map([...target.tables.keys()].map((t) => [t, t]));
   diffMap('table', tableNames, targetTableNames, () => true, out);
+  diffMap('table', reference.virtualTables, target.virtualTables, () => true, out);
   for (const [table, columns] of reference.tables) {
     const targetColumns = target.tables.get(table);
     if (!targetColumns) continue;

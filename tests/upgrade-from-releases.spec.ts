@@ -16,8 +16,9 @@ import { diffSchemas, readSchemaShape, type SchemaDifference } from '../scripts/
 /**
  * 올린 DB 와 새 DB 사이에 남아도 되는 차이 (#1882, #1883). 이 목록 밖의 차이는 시험이 실패한다.
  * - memory_item.created_at: 047(1.30.1) 이 schema.sql 의 기본값을 CURRENT_TIMESTAMP 에서 ISO strftime 으로 바꿨다.
- *   SQLite 는 표를 다시 만들지 않고 기본값을 바꿀 수 없다. 앱의 memory_item INSERT 는 모두 created_at 을 직접 넣어
- *   기본값을 쓰지 않는다(아래 시험이 고정).
+ *   SQLite 는 표를 다시 만들지 않고 기본값을 바꿀 수 없다. 앱 코드의 memory_item INSERT 는 모두 created_at 을 직접 넣고
+ *   (아래 시험이 고정), memory:import 는 export 행의 created_at 을 그대로 쓴다(export 는 모든 컬럼을 담는다).
+ *   손으로 만든 JSONL 에 created_at 이 없을 때만 옛 기본값이 쓰인다.
  */
 const ALLOWED_DIFFERENCES: Record<string, SchemaDifference[]> = {
   '1.23.0': [{ change: 'differs', object: 'column', name: 'memory_item.created_at' }],

@@ -7,6 +7,8 @@
  * - 010 `core_memory.version` 과 `idx_core_memory_version` (1.23.0 ~ 1.30.0-c). 없으면 core 기억 저장이 실패한다.
  * - 009 `quality_metrics`, `quality_thresholds`, `quality_measurement_history` 와 인덱스 (1.23.0)
  * - 011 `meta_memory_stats` 와 인덱스, 트리거 (1.23.0)
+ * - schema.sql 의 vec 표 가운데 없는 것(1.23.0 의 `memory_item_vec_mock`, #564 의 벤치마크 제공자). 만든 뒤 vec 트리거를 다시 맞춘다.
+ *   vec 확장을 쓸 수 없는 환경에서는 이 부분만 건너뛴다(기동을 막지 않는다).
  *
  * 042 사전 검사 방식은 이미 그 지점을 지난 DB(70 까지 올라간 DB)를 못 구하므로 새 마이그레이션으로 보정한다.
  * 정의는 지금 schema.sql 과 같다(새 DB 와 스키마가 같아지도록, tests/upgrade-from-releases.spec.ts 가 비교).
@@ -16,6 +18,13 @@
 import type Database from 'better-sqlite3';
 import { logger } from '../../../../../shared/utils/logger.js';
 import type { Migration } from '../types.js';
+import {
+  buildVecTableDdl,
+  listExistingVecTables,
+  recreateVecTriggers,
+  repopulateVecTable,
+  VEC_TABLES,
+} from '../../vec-schema.js';
 
 function tableExists(db: Database.Database, table: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
@@ -60,11 +69,27 @@ const GAPS: Gap[] = [
   threshold_value REAL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (metric_namespace, metric_key, context)
-);
-CREATE INDEX IF NOT EXISTS idx_quality_metrics_namespace_key ON quality_metrics(metric_namespace, metric_key);
-CREATE INDEX IF NOT EXISTS idx_quality_metrics_context ON quality_metrics(context);
-CREATE INDEX IF NOT EXISTS idx_quality_metrics_status ON quality_metrics(status);
-CREATE INDEX IF NOT EXISTS idx_quality_metrics_measured_at ON quality_metrics(measured_at);`,
+);`,
+  },
+  {
+    label: '009 idx_quality_metrics_namespace_key',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_metrics_namespace_key'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_metrics_namespace_key ON quality_metrics(metric_namespace, metric_key);',
+  },
+  {
+    label: '009 idx_quality_metrics_context',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_metrics_context'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_metrics_context ON quality_metrics(context);',
+  },
+  {
+    label: '009 idx_quality_metrics_status',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_metrics_status'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_metrics_status ON quality_metrics(status);',
+  },
+  {
+    label: '009 idx_quality_metrics_measured_at',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_metrics_measured_at'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_metrics_measured_at ON quality_metrics(measured_at);',
   },
   {
     label: '009 quality_thresholds',
@@ -78,9 +103,17 @@ CREATE INDEX IF NOT EXISTS idx_quality_metrics_measured_at ON quality_metrics(me
   description TEXT,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (metric_namespace, metric_key, context)
-);
-CREATE INDEX IF NOT EXISTS idx_quality_thresholds_namespace_key ON quality_thresholds(metric_namespace, metric_key);
-CREATE INDEX IF NOT EXISTS idx_quality_thresholds_context ON quality_thresholds(context);`,
+);`,
+  },
+  {
+    label: '009 idx_quality_thresholds_namespace_key',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_thresholds_namespace_key'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_thresholds_namespace_key ON quality_thresholds(metric_namespace, metric_key);',
+  },
+  {
+    label: '009 idx_quality_thresholds_context',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_thresholds_context'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_thresholds_context ON quality_thresholds(context);',
   },
   {
     label: '009 quality_measurement_history',
@@ -93,10 +126,22 @@ CREATE INDEX IF NOT EXISTS idx_quality_thresholds_context ON quality_thresholds(
   status TEXT NOT NULL CHECK (status IN ('success', 'warning', 'error')) DEFAULT 'success',
   warnings TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_measured_at ON quality_measurement_history(measured_at);
-CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_type ON quality_measurement_history(measurement_type);
-CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_status ON quality_measurement_history(status);`,
+);`,
+  },
+  {
+    label: '009 idx_quality_measurement_history_measured_at',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_measurement_history_measured_at'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_measured_at ON quality_measurement_history(measured_at);',
+  },
+  {
+    label: '009 idx_quality_measurement_history_type',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_measurement_history_type'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_type ON quality_measurement_history(measurement_type);',
+  },
+  {
+    label: '009 idx_quality_measurement_history_status',
+    missing: (db) => !objectExists(db, 'index', 'idx_quality_measurement_history_status'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_status ON quality_measurement_history(status);',
   },
   {
     label: '011 meta_memory_stats',
@@ -111,12 +156,32 @@ CREATE INDEX IF NOT EXISTS idx_quality_measurement_history_status ON quality_mea
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   FOREIGN KEY (memory_id) REFERENCES memory_item(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_recall_count ON meta_memory_stats(recall_count DESC);
-CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_avg_confidence ON meta_memory_stats(avg_confidence DESC);
-CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_last_recalled_at ON meta_memory_stats(last_recalled_at DESC);
-CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_failure_count ON meta_memory_stats(failure_count DESC);
-CREATE TRIGGER IF NOT EXISTS trigger_meta_memory_stats_updated_at
+);`,
+  },
+  {
+    label: '011 idx_meta_memory_stats_recall_count',
+    missing: (db) => !objectExists(db, 'index', 'idx_meta_memory_stats_recall_count'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_recall_count ON meta_memory_stats(recall_count DESC);',
+  },
+  {
+    label: '011 idx_meta_memory_stats_avg_confidence',
+    missing: (db) => !objectExists(db, 'index', 'idx_meta_memory_stats_avg_confidence'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_avg_confidence ON meta_memory_stats(avg_confidence DESC);',
+  },
+  {
+    label: '011 idx_meta_memory_stats_last_recalled_at',
+    missing: (db) => !objectExists(db, 'index', 'idx_meta_memory_stats_last_recalled_at'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_last_recalled_at ON meta_memory_stats(last_recalled_at DESC);',
+  },
+  {
+    label: '011 idx_meta_memory_stats_failure_count',
+    missing: (db) => !objectExists(db, 'index', 'idx_meta_memory_stats_failure_count'),
+    ddl: 'CREATE INDEX IF NOT EXISTS idx_meta_memory_stats_failure_count ON meta_memory_stats(failure_count DESC);',
+  },
+  {
+    label: '011 trigger_meta_memory_stats_updated_at',
+    missing: (db) => !objectExists(db, 'trigger', 'trigger_meta_memory_stats_updated_at'),
+    ddl: `CREATE TRIGGER IF NOT EXISTS trigger_meta_memory_stats_updated_at
   AFTER UPDATE ON meta_memory_stats
   FOR EACH ROW
   WHEN NEW.updated_at = OLD.updated_at
@@ -128,6 +193,19 @@ END;`,
   },
 ];
 
+function vecAvailable(db: Database.Database): boolean {
+  try {
+    db.prepare('SELECT vec_version()').get();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function missingVecTables(db: Database.Database) {
+  return vecAvailable(db) ? VEC_TABLES.filter((table) => !tableExists(db, table.name)) : [];
+}
+
 export class BaselineGapRepairMigration implements Migration {
   version = '71.0';
   name = 'baseline-gap-repair';
@@ -138,8 +216,15 @@ export class BaselineGapRepairMigration implements Migration {
   async up(db: Database.Database): Promise<void> {
     const repaired = GAPS.filter((gap) => gap.missing(db));
     for (const gap of repaired) db.exec(gap.ddl);
-    if (repaired.length > 0) {
-      logger.warn(`071: schema.sql 기준선이 만들지 않은 스키마를 보정했다 (#1883): ${repaired.map((g) => g.label).join(', ')}`);
+    const vecTables = missingVecTables(db);
+    for (const table of vecTables) {
+      db.exec(buildVecTableDdl(table));
+      repopulateVecTable(db, table);
+    }
+    if (vecTables.length > 0) recreateVecTriggers(db, listExistingVecTables(db));
+    const labels = [...repaired.map((g) => g.label), ...vecTables.map((t) => `vec ${t.name}`)];
+    if (labels.length > 0) {
+      logger.warn(`071: schema.sql 기준선이 만들지 않은 스키마를 보정했다 (#1883): ${labels.join(', ')}`);
     }
   }
 
@@ -150,7 +235,7 @@ export class BaselineGapRepairMigration implements Migration {
   }
 
   async validateAfter(db: Database.Database): Promise<void> {
-    const left = GAPS.filter((gap) => gap.missing(db)).map((g) => g.label);
+    const left = [...GAPS.filter((gap) => gap.missing(db)).map((g) => g.label), ...missingVecTables(db).map((t) => `vec ${t.name}`)];
     if (left.length > 0) throw new Error(`Migration 071 left baseline gaps: ${left.join(', ')}`);
   }
 }
