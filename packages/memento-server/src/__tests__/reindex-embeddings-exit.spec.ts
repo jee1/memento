@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closeDatabase, initializeDatabase } from '@memento/core';
 
 const SCRIPT_PATH = fileURLToPath(
   new URL('../../dist/scripts/reindex-embeddings.js', import.meta.url),
@@ -26,11 +27,13 @@ const SCRIPT_PATH = fileURLToPath(
 let workDir: string;
 let holderPath: string;
 
-beforeAll(() => {
+beforeAll(async () => {
   workDir = mkdtempSync(join(tmpdir(), 'memento-1165-'));
   holderPath = join(workDir, 'dangling-handle.mjs');
   // 임베딩 런타임이 남기는 해제 불가 핸들의 대역. unref 하지 않는다.
   writeFileSync(holderPath, 'setInterval(() => {}, 60_000);\n');
+  // --dry-run 은 조회라 DB 를 만들지 않는다 (#1874).
+  closeDatabase(await initializeDatabase(join(workDir, 'memory.db')));
 });
 
 afterAll(() => {

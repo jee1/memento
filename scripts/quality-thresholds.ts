@@ -21,7 +21,7 @@ import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
  */
 
 import { join } from 'path';
-import { QualityThresholdManager, initializeDatabase } from '@memento/core';
+import { QualityThresholdManager, initializeDatabase, mementoConfig, openReadonlyDatabase } from '@memento/core';
 
 /**
  * CLI 옵션
@@ -144,6 +144,11 @@ function printThresholds(thresholds: any[], options: CliOptions): void {
   console.log('');
 }
 
+/** list, get 은 조회다. 나머지 명령만 스키마를 초기화한다 (#1874). */
+function openDatabaseFor(command: string) {
+  return command === 'list' || command === 'get' ? openReadonlyDatabase(mementoConfig.dbPath) : initializeDatabase();
+}
+
 /**
  * 메인 함수
  */
@@ -157,7 +162,7 @@ async function main(): Promise<void> {
 
   try {
     // 데이터베이스 초기화
-    const db = await initializeDatabase();
+    const db = await openDatabaseFor(command);
     const thresholdManager = new QualityThresholdManager(db);
 
     const context = options.context || 'default';

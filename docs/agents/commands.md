@@ -297,6 +297,18 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 
 048 적용 후 content 가 바뀐 행은 아래 재색인 절차로 임베딩을 갱신합니다.
 
+## 조회 명령은 DB 를 고치지 않습니다 (#1874)
+
+아래 명령은 DB 를 읽기 전용으로 엽니다. 파일을 만들지 않고 마이그레이션도 돌리지 않습니다. DB 가 없거나 대기 중인 마이그레이션이 있으면 안내하고 exit 1 로 끝납니다. 서버를 멈추고 `npm run db:migrate` 를 실행하거나 새 버전 서버를 기동한 뒤 다시 실행합니다.
+
+- `npm run telemetry`, `npm run forgetting:events`, `npm run debug:embeddings`
+- `npm run db:check-trigger` (`db:fix-trigger` 는 씁니다)
+- `npm run quality:thresholds list`, `get` / `npm run quality:report -- --skip-measure`
+- `npm run quality -- benchmark export`, `npm run migrate:embedding` 의 `analyze`
+- `reindex-embeddings` 의 `--dry-run` (저장소용과 배포판 모두)
+
+WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다. `npm run memory:export` 와 ground truth, 검색 후보 생성은 아직 DB 를 초기화합니다.
+
 ## 파이프라인 템플릿 semantic 격리 (#804)
 
 triple 추출 파이프라인이 만든 템플릿 문장 semantic 기억을 `npm run memory:quarantine-065`로

@@ -8,7 +8,7 @@ import { parseArgs as parseCliArgs } from './lib/cli.js';
  *   npm run forgetting:events -- --memory-id mem_123 --action soft --limit 20
  */
 
-import { closeDatabase, initializeDatabase, listForgettingEvents } from '@memento/core';
+import { listForgettingEvents, mementoConfig, openReadonlyDatabase } from '@memento/core';
 import type { ForgettingEventAction } from '@memento/core';
 
 interface CliOptions {
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
 
   let db = null;
   try {
-    db = await initializeDatabase();
+    db = await openReadonlyDatabase(mementoConfig.dbPath);
     const table = db
       .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='memory_forgetting_event'`)
       .get();
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   } finally {
     if (db) {
-      closeDatabase(db);
+      db.close();
     }
   }
 }

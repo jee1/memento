@@ -5,14 +5,14 @@ import { isMain } from './lib/cli-runtime.js';
  * 임베딩 디버깅 스크립트
  * 현재 데이터베이스의 임베딩 상태를 상세히 분석
  * 
- * 리팩토링: 공통 모듈(initializeDatabase)을 사용하여 일관된 DB 초기화 보장
+ * DB 는 읽기 전용으로 연다. 스키마를 고치지 않는다 (#1874).
  * 
  * 사용법: 
  *   - 개발 환경: npx tsx scripts/debug-embeddings.js
  *   - 프로덕션: npm run build && node dist/scripts/debug-embeddings.js
  */
 
-import { initializeDatabase, closeDatabase } from '@memento/core';
+import { openReadonlyDatabase, mementoConfig } from '@memento/core';
 
 async function debugEmbeddings() {
   console.log('🔍 임베딩 상태 디버깅 시작...');
@@ -20,9 +20,7 @@ async function debugEmbeddings() {
   let db = null;
   
   try {
-    // 공통 모듈을 사용하여 데이터베이스 초기화
-    // initializeDatabase는 DB 파일이 없으면 자동으로 생성하고 초기화함
-    db = await initializeDatabase();
+    db = await openReadonlyDatabase(mementoConfig.dbPath);
     
     // 1. 전체 임베딩 통계
     console.log('\n📊 전체 임베딩 통계:');
@@ -148,7 +146,7 @@ async function debugEmbeddings() {
   } finally {
     // 데이터베이스 연결 종료
     if (db) {
-      closeDatabase(db);
+      db.close();
     }
   }
 }

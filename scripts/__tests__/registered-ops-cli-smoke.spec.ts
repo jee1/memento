@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { closeDatabase, initializeDatabase } from '@memento/core';
 
 type SmokeCase = {
   name: string;
@@ -44,12 +45,14 @@ afterEach(() => {
 });
 
 describe('T019 registered ops CLI spawn smoke (#750)', () => {
-  it.each(CASES)('$name', (c) => {
+  it.each(CASES)('$name', async (c) => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...(c.env ?? {}) };
     if (c.withTempDb) {
       const dir = mkdtempSync(join(tmpdir(), 'memento-ops-smoke-'));
       tempDirs.push(dir);
       env.DB_PATH = join(dir, 'memory.db');
+      // analyze 는 조회라 DB 를 만들지 않는다 (#1874).
+      closeDatabase(await initializeDatabase(env.DB_PATH));
     }
 
     const result = spawnSync(process.execPath, [c.script, ...c.args], {

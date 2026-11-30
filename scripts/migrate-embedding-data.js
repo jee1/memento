@@ -12,7 +12,7 @@ import { isMain, parseArgs as parseCliArgs } from './lib/cli-runtime.js';
  *   - 프로덕션: npm run build && node dist/scripts/migrate-embedding-data.js migrate
  */
 
-import { initializeDatabase, closeDatabase } from '@memento/core';
+import { initializeDatabase, closeDatabase, openReadonlyDatabase, mementoConfig } from '@memento/core';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { readFileSync, copyFileSync } from 'fs';
@@ -33,11 +33,10 @@ class EmbeddingMigration {
    * 데이터베이스 연결
    * 공통 모듈을 사용하여 일관된 초기화 보장
    */
-  async connect() {
+  async connect({ readonly = false } = {}) {
     try {
-      // 공통 모듈을 사용하여 데이터베이스 초기화
-      // initializeDatabase는 DB 파일이 없으면 자동으로 생성하고 초기화함
-      this.db = await initializeDatabase();
+      // analyze 는 조회라 읽기 전용으로 연다 (#1874). 그 밖은 initializeDatabase 가 DB 를 만들고 초기화한다.
+      this.db = readonly ? await openReadonlyDatabase(mementoConfig.dbPath) : await initializeDatabase();
       console.log('✅ 데이터베이스 연결 성공');
     } catch (error) {
       console.error('❌ 데이터베이스 연결 실패:', error);
@@ -358,17 +357,17 @@ if (isMain(import.meta.url)) {
       migration.rollback();
       break;
     case 'analyze':
-      migration.connect().then(() => {
+      migration.connect({ readonly: true }).then(() => {
         try {
           const analysis = migration.analyzeExistingData();
           console.log('📊 데이터 분석 결과:', JSON.stringify(analysis, null, 2));
           if (migration.db) {
-            closeDatabase(migration.db);
+            migration.db.close();
           }
         } catch (error) {
           console.error('❌ 분석 중 오류:', error);
           if (migration.db) {
-            closeDatabase(migration.db);
+            migration.db.close();
           }
           process.exit(1);
         }

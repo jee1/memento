@@ -37,6 +37,8 @@ export function closeDatabase(db: import('better-sqlite3').Database): void {
 }
 
 export { initializeDatabase } from './infrastructure/database/sqlite/init.js';
+export { openReadonlyDatabase } from './infrastructure/database/sqlite/open-readonly.js';
+export { applyStoredSettingOverrides } from './domains/settings/setting-override-service.js';
 export { createToolContext, createServerContext } from './context.js';
 export {
   getToolRegistry,

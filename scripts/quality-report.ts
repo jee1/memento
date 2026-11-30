@@ -21,7 +21,7 @@ import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
 
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
-import { QualityAssuranceService, REPORT_FORMATS, initializeDatabase, isReportFormat, sqliteRepositoryProvider, type ReportFormat } from '@memento/core';
+import { QualityAssuranceService, REPORT_FORMATS, initializeDatabase, isReportFormat, mementoConfig, openReadonlyDatabase, sqliteRepositoryProvider, type ReportFormat } from '@memento/core';
 
 interface ReportOptions {
   format?: ReportFormat;
@@ -125,7 +125,10 @@ async function main(): Promise<void> {
 
   try {
     // 데이터베이스 초기화
-    const db = await initializeDatabase();
+    // 측정을 건너뛰면 기록이 없는 조회다 (#1874).
+    const db = options.skipMeasure
+      ? await openReadonlyDatabase(mementoConfig.dbPath)
+      : await initializeDatabase();
     const qualityService = new QualityAssuranceService(db, sqliteRepositoryProvider);
 
     // 리포트 옵션 구성

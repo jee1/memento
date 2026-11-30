@@ -3,7 +3,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { basename, join, resolve } from 'path';
-import { initializeDatabase, closeDatabase, DatabaseUtils } from '@memento/core';
+import { openReadonlyDatabase, mementoConfig, DatabaseUtils } from '@memento/core';
 import {
   buildBenchmarkCorpus,
   type BenchmarkCorpusEntry,
@@ -138,7 +138,7 @@ async function main(): Promise<void> {
   let db: CliDatabase | null = null;
 
   try {
-    db = await initializeDatabase();
+    db = await openReadonlyDatabase(mementoConfig.dbPath);
 
     const hasMemoryItem = db
       .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='memory_item'`)
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
     console.log(`wrote: ${join(options.outputDir, 'manifest.json')}`);
   } finally {
     if (db) {
-      closeDatabase(db);
+      db.close();
     }
   }
 }
