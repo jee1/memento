@@ -12,7 +12,9 @@ import { pathToFileURL } from 'node:url';
 import { closeDatabase, initializeDatabase } from '@memento/core';
 
 const repoRoot = resolve(import.meta.dirname, '..', '..');
-const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+const require = createRequire(import.meta.url);
+const tsx = pathToFileURL(require.resolve('tsx')).href;
+const sqliteVec = pathToFileURL(require.resolve('sqlite-vec')).href;
 const coreDist = pathToFileURL(join(repoRoot, 'packages/memento-core/dist/index.js')).href;
 const root = mkdtempSync(join(tmpdir(), 'memento-write-cli-'));
 const MEMORY_ID = 'mem_write_cli';
@@ -27,15 +29,19 @@ function node(dir: string, dbPath: string, args: string[]) {
     HOME: dir,
     DB_PATH: dbPath,
     EMBEDDING_PROVIDER: 'minilm',
+    // CLI 가 띄우는 배치가 누락 임베딩을 대신 채우면 CLI 의 저장 경로를 보는 시험이 아니게 된다.
+    BATCH_SCHEDULER_ENABLED: 'false',
   };
   delete env.MEMENTO_CONFIG_DIR;
-  // cwd 는 저장소 루트다. -e 로 넘긴 모듈과 스크립트가 같은 node_modules 를 본다. 쓰기는 DB_PATH 와 HOME 으로만 간다.
-  return spawnSync(process.execPath, ['--import', tsx, ...args], { cwd: repoRoot, env, encoding: 'utf8', timeout: 120_000 });
+  // cwd 도 임시 폴더다. cwd/logs 에 쓰는 로거가 저장소를 건드리지 않는다.
+  const child = spawnSync(process.execPath, ['--import', tsx, ...args], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
+  const output = `${child.stdout}${child.stderr}\nsignal=${child.signal} error=${child.error?.message}`;
+  return { status: child.status, stdout: child.stdout, output };
 }
 
 function runCli(dir: string, dbPath: string, [file, ...args]: readonly string[]): void {
   const child = node(dir, dbPath, [join(repoRoot, file!), ...args]);
-  expect(child.status, `${file}\n${child.stdout}${child.stderr}`).toBe(0);
+  expect(child.status, `${file}\n${child.output}`).toBe(0);
 }
 
 /** 서버가 쓰는 검색 경로(MemoryEmbeddingService.searchBySimilarity)가 돌려주는 기억 id. */
@@ -43,18 +49,20 @@ function vectorSearch(dir: string, dbPath: string): string[] {
   const code = `
     const core = await import(${JSON.stringify(coreDist)});
     const db = await core.openReadonlyDatabase(process.env.DB_PATH);
-    (await import('sqlite-vec')).load(db);
+    (await import(${JSON.stringify(sqliteVec)})).load(db);
     const outcome = await new core.MemoryEmbeddingService().searchBySimilarity(db, ${JSON.stringify(TEXT)}, { limit: 5 });
     db.close();
-    process.stdout.write('\\nRESULT ' + JSON.stringify(outcome.results.map((r) => r.id)) + '\\n', () => process.exit(0));
+    const result = { ids: outcome.results.map((r) => r.id), providers: outcome.query_embedding_providers };
+    process.stdout.write('\\nRESULT ' + JSON.stringify(result) + '\\n', () => process.exit(0));
   `;
   const child = node(dir, dbPath, ['--input-type=module', '-e', code]);
   const found = /^RESULT (.*)$/m.exec(child.stdout);
-  const output = `${child.stdout}${child.stderr}`;
-  expect(found, output).not.toBeNull();
+  expect(found, child.output).not.toBeNull();
   // 검색은 실패해도 빈 결과를 돌려준다. 빈 결과를 기대하는 단언이 그 실패로 통과하지 않게 한다.
-  expect(output).not.toContain('벡터 검색 실패');
-  return JSON.parse(found![1]!) as string[];
+  expect(child.output).not.toContain('벡터 검색 실패');
+  const result = JSON.parse(found![1]!) as { ids: string[]; providers?: string[] };
+  expect(result.providers, child.output).toEqual(['minilm']);
+  return result.ids;
 }
 
 async function newDb({ withMemory }: { withMemory: boolean }) {
@@ -98,19 +106,37 @@ describe('write CLI results reach vector search (#1890)', () => {
     expect(vectorSearch(target.dir, target.dbPath)).toEqual([MEMORY_ID]);
   }, 300_000);
 
-  it('scripts/check-and-fix-trigger.ts --fix restores triggers that fill the vector table', async () => {
-    const { dir, dbPath } = await newDb({ withMemory: true });
-    const db = await initializeDatabase(dbPath);
-    for (const [name, event] of [['insert', 'INSERT'], ['update', 'UPDATE']]) {
-      db.exec(`DROP TRIGGER memory_embedding_vec_${name};
-        CREATE TRIGGER memory_embedding_vec_${name} AFTER ${event} ON memory_embedding BEGIN SELECT 1; END;`);
-    }
-    // initializeDatabase 는 열 때 트리거를 고칠 수 있어 여기서 닫고, CLI 가 처음으로 다시 연다.
-    closeDatabase(db);
+  // 임베딩 행이 없으면 재색인은 INSERT 트리거를, 있으면 UPSERT 의 UPDATE 트리거를 탄다.
+  it.each([
+    { trigger: 'insert', embedded: false },
+    { trigger: 'update', embedded: true },
+  ])(
+    'scripts/check-and-fix-trigger.ts --fix restores the $trigger trigger that fills the vector table',
+    async ({ embedded }) => {
+      async function brokenDb() {
+        const target = await newDb({ withMemory: true });
+        if (embedded) runCli(target.dir, target.dbPath, [REINDEX]);
+        const db = await initializeDatabase(target.dbPath);
+        db.exec('DELETE FROM memory_item_vec_minilm');
+        for (const [name, event] of [['insert', 'INSERT'], ['update', 'UPDATE']]) {
+          db.exec(`DROP TRIGGER memory_embedding_vec_${name};
+            CREATE TRIGGER memory_embedding_vec_${name} AFTER ${event} ON memory_embedding BEGIN SELECT 1; END;`);
+        }
+        closeDatabase(db);
+        return target;
+      }
 
-    runCli(dir, dbPath, ['scripts/check-and-fix-trigger.ts', '--fix']);
-    runCli(dir, dbPath, [REINDEX]);
+      // 대조: --fix 없이는 재색인해도 검색에 잡히지 않는다. 심은 고장이 실제로 막고, 복구하는 것은 --fix 다.
+      const control = await brokenDb();
+      runCli(control.dir, control.dbPath, [REINDEX]);
+      expect(vectorSearch(control.dir, control.dbPath)).toEqual([]);
 
-    expect(vectorSearch(dir, dbPath)).toEqual([MEMORY_ID]);
-  }, 300_000);
+      const { dir, dbPath } = await brokenDb();
+      runCli(dir, dbPath, ['scripts/check-and-fix-trigger.ts', '--fix']);
+      runCli(dir, dbPath, [REINDEX]);
+
+      expect(vectorSearch(dir, dbPath)).toEqual([MEMORY_ID]);
+    },
+    300_000,
+  );
 });
