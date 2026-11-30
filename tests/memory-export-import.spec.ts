@@ -202,8 +202,9 @@ describe('memory export/import JSONL round-trip', () => {
     const jsonl = readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl/export-2.3.10.jsonl'), 'utf8');
     const before = new Date().toISOString();
 
-    importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
+    const result = importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
 
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 1, unpinned: 1 });
     const row = (id: string) =>
       DatabaseUtils.get(target, 'SELECT is_deleted, deleted_at, pinned FROM memory_item WHERE id = ?', [id]) as {
         is_deleted: number;
@@ -231,6 +232,8 @@ describe('memory export/import JSONL round-trip', () => {
         return out;
       };
       const baseline = await failing(target);
+      expect(baseline).not.toContain('47.0');
+      expect(baseline).not.toContain('68.0');
 
       importMemoryJsonl(target, readFileSync(join(import.meta.dirname, 'fixtures/memory-jsonl', fixture), 'utf8'), {
         allowLegacySchema: true,
@@ -239,6 +242,19 @@ describe('memory export/import JSONL round-trip', () => {
       expect((await failing(target)).filter((v) => !baseline.includes(v))).toEqual([]);
     },
   );
+
+  it('unpins a deleted row that already has deleted_at, without touching the deletion time (#1872)', async () => {
+    createTestMemory(source, { content: 'deleted and pinned', type: 'semantic', id: 'pinned-deleted' });
+    DatabaseUtils.run(source, `UPDATE memory_item SET is_deleted = 1, deleted_at = '2026-11-01T00:00:00.000Z', pinned = 1 WHERE id = 'pinned-deleted'`);
+
+    const result = importMemoryJsonl(target, await exportMemoryJsonl(source));
+
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 0, unpinned: 1 });
+    expect(DatabaseUtils.get(target, `SELECT deleted_at, pinned FROM memory_item WHERE id = 'pinned-deleted'`)).toEqual({
+      deleted_at: '2026-11-01T00:00:00.000Z',
+      pinned: 0,
+    });
+  });
 
   it('normalizes space-format timestamps of imported rows only (#1872)', async () => {
     createTestMemory(source, { content: 'old timestamp format', type: 'semantic', id: 'ts-imported' });
