@@ -1,4 +1,4 @@
-import { getRetryOptions, RetryManager } from '@memento/core';
+import { getRetryOptions, isDirectRun, RetryManager } from '@memento/core';
 import {
   readServerInfo,
   resolveServerInfoConfigDir,
@@ -233,10 +233,7 @@ export async function runOpsReportCommand(argv: string[]): Promise<number> {
   return result.exitCode;
 }
 
-const isDirectRun =
-  process.argv[1]?.endsWith('ops-report-cli.ts') || process.argv[1]?.endsWith('ops-report-cli.js');
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   runOpsReportCommand(process.argv.slice(2))
     .then((code) => process.exit(code))
     .catch((err) => {

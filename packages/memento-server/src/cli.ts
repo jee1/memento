@@ -28,8 +28,7 @@ function writeStderr(message: string): Promise<void> {
   });
 }
 
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isDirectRun } from '@memento/core';
 
 import { loadEnv } from './cli/env-loader.js';
 import {
@@ -337,10 +336,7 @@ async function main(): Promise<number> {
   return callRunningServer(subcommand, toolParams);
 }
 
-const isDirectRun = process.argv[1] !== undefined
-  && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   void main().then((code) => {
     process.exit(code);
   }).catch((err) => {

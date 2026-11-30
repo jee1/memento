@@ -13,6 +13,7 @@ mementoConfig,
 parseMcpEraMode,
 shutdownServices,
 validateConfig,
+isDirectRun,
 type ServerServices
 } from '@memento/core';
 import { serveStdio, type StdioServerHandle } from '@modelcontextprotocol/server/stdio';
@@ -299,13 +300,8 @@ process.on('uncaughtException', (error: Error) => {
 });
 
 // Entry point
-import { realpathSync } from 'node:fs';
-import { fileURLToPath } from 'url';
 
-const currentFile = fileURLToPath(import.meta.url);
-const scriptPath = process.argv[1] || '';
-// eslint-disable-next-line security/detect-non-literal-fs-filename -- argv[1] 은 이 프로세스 진입 스크립트 경로
-const isMainModule = scriptPath !== '' && currentFile === realpathSync(scriptPath);
+const isMainModule = isDirectRun(import.meta.url);
 
 export function resolveServerStart(transportType = process.env.TRANSPORT_TYPE) {
   const normalizedType = transportType?.toLowerCase() || 'stdio';

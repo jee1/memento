@@ -116,8 +116,7 @@
   "scripts": {
     "build": "tsc && npm run copy:assets",
     "copy:assets": "node scripts/copy-assets.js",
-    "type-check": "tsc --declaration --emitDeclarationOnly",
-    "db:migrate": "node dist/infrastructure/database/sqlite/migrate.js"
+    "type-check": "tsc --declaration --emitDeclarationOnly"
   },
   "dependencies": {
     "zod": "^4.6.7"

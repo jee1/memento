@@ -17,7 +17,7 @@ export async function migrateExistingDatabaseIfNeeded(db: Database.Database): Pr
         db,
         detectionResult.pendingMigrations.map(d => d.migration),
         (failCount, detail) =>
-          `기존 DB 마이그레이션 실패 (${failCount}건). \`npm run db:migrate -w @memento/core\`로 점검하세요. ${detail} ${DOCTOR_REPORT_HINT}`
+          `기존 DB 마이그레이션 실패 (${failCount}건). \`npm run db:migrate\`로 다시 시도해 점검하세요. ${detail} ${DOCTOR_REPORT_HINT}`
       );
     } else {
       log('[OK] 실행해야 할 마이그레이션이 없습니다.');

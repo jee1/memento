@@ -50,4 +50,9 @@ describe('db:init CLI (#1861)', () => {
     const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
     expect(pkg.scripts['db:init']).toBe('node packages/memento-core/dist/infrastructure/database/sqlite/init.js');
   });
+
+  it('db:migrate runs the same numbered migrations as db:init (#1864)', () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+    expect(pkg.scripts['db:migrate']).toBe(pkg.scripts['db:init']);
+  });
 });

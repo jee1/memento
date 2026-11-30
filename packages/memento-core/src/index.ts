@@ -71,6 +71,7 @@ export {
   MementoHttpSecurityStartupError
 } from './shared/http/http-bind-policy.js';
 export { DatabaseUtils } from './shared/utils/database.js';
+export { isDirectRun } from './shared/utils/is-direct-run.js';
 export type {
   MemoryReviewStaleAnchorKind as StaleAnchorKind,
   MemoryReviewCandidateSourceRow as SourceRow,
