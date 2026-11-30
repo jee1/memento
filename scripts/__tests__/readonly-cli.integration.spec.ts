@@ -178,10 +178,7 @@ const MAY_CHANGE_THE_DB = [
   'packages/memento-server/src/cli/agent-ask/runtime.ts',
   'packages/memento-server/src/server/http-server.ts',
   'packages/memento-server/src/server/index.ts',
-  'scripts/fix-tfidf-dimensions.ts',
-  'scripts/fix-vector-dimensions.js',
   'scripts/memory-import.ts',
-  'scripts/regenerate-embeddings.js',
   // 조회 모드는 openReadonlyDatabase, 쓰기 모드만 초기화
   'packages/memento-server/src/scripts/reindex-embeddings.ts',
   'scripts/check-and-fix-trigger.ts',
