@@ -4,7 +4,7 @@ import { parseArgs as parseCliArgs, openDb } from './lib/cli-runtime.js';
  * Copy readable rows from a corrupt-but-queryable memory.db into a clean schema shell.
  *
  * The shell must already exist and be made by the same memento version as the source
- * (`DB_PATH=<target> npm run db:init` from that version). Before anything is written the script
+ * (`DB_PATH=<target> npm run db:init` from that version). Before any row is changed the script
  * refuses, with a non-zero exit, when (#1886):
  * - (full restore only) the source and the shell do not record the same migration versions. Rows of an older source
  *   would skip the shell's newer data migrations, and copying the source's version records made
@@ -30,7 +30,6 @@ import { normalizeReflectionNotes } from '../packages/memento-core/dist/shared/u
 import {
   listExistingVecTables,
   recreateVecTriggers,
-  repopulateVecTable,
 } from '../packages/memento-core/dist/infrastructure/database/sqlite/vec-schema.js';
 import * as sqliteVec from 'sqlite-vec';
 
@@ -108,7 +107,7 @@ function shouldSkipTable(name) {
 }
 
 function refuse(lines) {
-  console.error(['restore refused, nothing was written:', ...lines.map((line) => `  ${line}`)].join('\n'));
+  console.error(['restore refused, no rows were changed:', ...lines.map((line) => `  ${line}`)].join('\n'));
   process.exit(2);
 }
 
@@ -157,10 +156,23 @@ const srcTables = new Set(
       return versionsOf(tgt, schema);
     } catch (error) {
       tgt.close();
-      return refuse([`cannot read ${schema}.memento_schema_version: ${error instanceof Error ? error.message : String(error)}`]);
+      return refuse([
+        `cannot read ${schema}.memento_schema_version: ${error instanceof Error ? error.message : String(error)}`,
+        ...(schema === 'src'
+          ? [
+              'the source version cannot be checked. Find the version that last ran on it (image tag, deploy log), make the shell with that version,',
+              'then copy chosen tables with --only-tables <t1,t2,...>. That route skips the version check; run compare-db-schema on the result.',
+            ]
+          : []),
+      ]);
     }
   };
   const problems = [];
+  if (onlyTableSet) {
+    for (const name of [...onlyTableSet].sort()) {
+      if (!srcTables.has(name) || !shellTables.has(name)) problems.push(`--only-tables names a table missing in ${srcTables.has(name) ? 'target' : 'source'}: ${name}`);
+    }
+  }
   // A full restore copies every row into a shell of the source's version. A merge (--only-tables) into a live DB
   // that migrated further is allowed; only the selected tables' columns are checked below.
   const srcVersions = onlyTableSet ? new Set() : readVersions('src');
@@ -238,22 +250,49 @@ tgt.exec('DETACH src');
 // The vec triggers were dropped for the bulk copy and nothing at startup recreates them (#1886).
 // Refill the vec tables from memory_embedding and rebuild the triggers.
 if (tablesToCopy.includes('memory_embedding')) {
+  let vecTables = [];
   try {
     sqliteVec.load(tgt);
-    const vecTables = listExistingVecTables(tgt);
-    // memory_embedding ids may now point at other vectors (a merge into a live DB), so rebuild each vec table whole.
-    for (const table of vecTables) {
-      tgt.exec(`DELETE FROM ${table.name}`);
-      repopulateVecTable(tgt, table);
-    }
-    recreateVecTriggers(tgt, vecTables);
-    results.push({ table: 'vec(refill, triggers)', status: 'ok', tables: vecTables.map((t) => t.name) });
+    vecTables = listExistingVecTables(tgt); // names come from the VEC_TABLES allowlist
   } catch (error) {
-    results.push({
-      table: 'vec(refill, triggers)',
-      status: 'error',
-      error: error instanceof Error ? error.message : String(error),
-    });
+    results.push({ table: 'vec(load)', status: 'error', error: error instanceof Error ? error.message : String(error) });
+  }
+  // memory_embedding ids may now point at other vectors (a merge into a live DB), so rebuild each vec table whole.
+  // One transaction per vec table: a failure keeps that table's previous rows instead of leaving it empty.
+  // A corrupt source can hold vectors of the wrong length; those rows are skipped and counted.
+  for (const table of vecTables) {
+    const fits = `${table.filter} AND length(embedding) = ${table.dimension * 4}`;
+    try {
+      const outcome = tgt.transaction(() => {
+        tgt.exec(`DELETE FROM ${table.name}`);
+        const inserted = tgt
+          .prepare(`INSERT INTO ${table.name}(rowid, embedding) SELECT id, embedding FROM memory_embedding WHERE ${fits}`)
+          .run().changes;
+        const skipped = tgt
+          .prepare(`SELECT count(*) AS c FROM memory_embedding WHERE ${table.filter} AND NOT (length(embedding) = ${table.dimension * 4})`)
+          .get().c;
+        return { inserted, skipped };
+      })();
+      results.push({
+        table: `vec ${table.name}`,
+        status: outcome.skipped ? 'partial' : 'ok',
+        rows: outcome.inserted,
+        ...(outcome.skipped ? { skipped_wrong_length: outcome.skipped } : {}),
+      });
+    } catch (error) {
+      results.push({
+        table: `vec ${table.name}`,
+        status: 'error',
+        error: `${error instanceof Error ? error.message : String(error)} (previous rows kept)`,
+      });
+    }
+  }
+  // The triggers were dropped for the bulk copy. Recreate them whatever happened above.
+  try {
+    recreateVecTriggers(tgt, listExistingVecTables(tgt));
+    results.push({ table: 'vec(triggers)', status: 'ok' });
+  } catch (error) {
+    results.push({ table: 'vec(triggers)', status: 'error', error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -285,4 +324,5 @@ const summary = {
 
 console.log(JSON.stringify({ source, target, results, summary }, null, 2));
 tgt.close();
-if (results.some((r) => r.status === 'error') || summary.quick_check !== 'ok') process.exitCode = 1;
+// exit 1: a table failed or was only partly filled (see results), or quick_check is not ok.
+if (results.some((r) => r.status !== 'ok') || summary.quick_check !== 'ok') process.exitCode = 1;

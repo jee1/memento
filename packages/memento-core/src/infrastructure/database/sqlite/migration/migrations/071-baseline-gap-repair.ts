@@ -12,8 +12,8 @@
  * - 009 `quality_metrics`, `quality_thresholds`, `quality_measurement_history` 와 인덱스 (1.23.0)
  * - 011 `meta_memory_stats` 와 인덱스, 트리거 (1.23.0)
  * - schema.sql 의 vec 표 가운데 없는 것(1.28.0 보다 앞선 버전의 `memory_item_vec_mock`, #564 의 벤치마크 제공자).
- *   만든 뒤 vec 트리거를 다시 맞춘다. 빠진 vec 표가 있는데 sqlite-vec 를 쓸 수 없으면 validateBefore 에서 실패한다.
- *   백업도 기록도 남기지 않고 다음 기동에서 다시 시도한다(새 DB 도 sqlite-vec 없이는 만들어지지 않는다).
+ *   만든 뒤 vec 트리거를 다시 맞춘다. 빠진 vec 표가 있는데 sqlite-vec 를 쓸 수 없으면 실패해 기록을 남기지 않는다.
+ *   다음 기동에서 다시 시도한다(새 DB 도 sqlite-vec 없이는 만들어지지 않는다).
  *
  * 042 사전 검사 방식은 이미 그 지점을 지난 DB(70 까지 올라간 DB)를 못 구하므로 새 마이그레이션으로 보정한다.
  * 정의는 지금 schema.sql 과 같다(새 DB 와 스키마가 같아지도록, tests/upgrade-from-releases.spec.ts 가 비교).
@@ -211,29 +211,21 @@ function missingVecTables(db: Database.Database) {
   return VEC_TABLES.filter((table) => !tableExists(db, table.name));
 }
 
-function assertVecUsable(db: Database.Database): void {
-  const vecTables = missingVecTables(db);
-  if (vecTables.length > 0 && !vecAvailable(db)) {
-    throw new Error(
-      `071: sqlite-vec 를 불러오지 못해 빠진 vec 표를 만들 수 없다 (#1883): ${vecTables.map((t) => t.name).join(', ')}. ` +
-        'sqlite-vec 를 쓸 수 있게 한 뒤 다시 기동하면 071 이 다시 돈다.',
-    );
-  }
-}
-
 export class BaselineGapRepairMigration implements Migration {
   version = '71.0';
   name = 'baseline-gap-repair';
   description = 'Create schema that the schema.sql baseline recorded but never created: core_memory.version, quality and meta_memory_stats tables (#1883)';
 
-  // runner 는 validateBefore 를 백업 전에 부른다. 여기서 멈추면 기동마다 백업이 쌓이지 않는다.
-  async validateBefore(db: Database.Database): Promise<void> {
-    assertVecUsable(db);
-  }
+  async validateBefore(_db: Database.Database): Promise<void> {}
 
   async up(db: Database.Database): Promise<void> {
-    assertVecUsable(db); // validate 를 끈 실행도 같은 조건으로 멈춘다
     const vecTables = missingVecTables(db);
+    if (vecTables.length > 0 && !vecAvailable(db)) {
+      throw new Error(
+        `071: sqlite-vec 를 불러오지 못해 빠진 vec 표를 만들 수 없다 (#1883): ${vecTables.map((t) => t.name).join(', ')}. ` +
+          'sqlite-vec 를 쓸 수 있게 한 뒤 다시 기동하면 071 이 다시 돈다.',
+      );
+    }
     const repaired = GAPS.filter((gap) => gap.missing(db));
     for (const gap of repaired) db.exec(gap.ddl);
     for (const table of vecTables) {

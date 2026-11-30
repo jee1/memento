@@ -145,6 +145,43 @@ describe('restore-memory-db-from-corrupt (#1886)', () => {
     expect(new Float32Array(row[0]!.embedding.buffer, row[0]!.embedding.byteOffset, 1)[0]).toBeCloseTo(0.02);
   }, 120_000);
 
+  it('skips a wrong-length vector row, keeps the vec table filled, and still rebuilds the triggers', () => {
+    const { source, target } = caseFiles();
+    seedSource(target, 0.01);
+    seedSource(source, 0.02);
+    const src = new Database(source);
+    src.function('normalize_reflection_notes', { deterministic: true }, (value) => normalizeReflectionNotes(value as string | null));
+    src.exec('DROP TRIGGER memory_embedding_vec_insert'); // a corrupt source: the broken row never reached a vec table
+    src.prepare(`INSERT INTO memory_item (id, type, content, created_at) VALUES ('m-2', 'episodic', 'synthetic row 2', '2026-11-30T00:00:00.000Z')`).run();
+    src.prepare(
+      `INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, dimensions) VALUES ('m-2', 'tfidf', 'native', ?, 512, 512)`,
+    ).run(Buffer.alloc(100));
+    src.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_item,memory_embedding');
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('"skipped_wrong_length": 1');
+    expect(triggers(target)).toEqual(VEC_TRIGGERS);
+    const db = new Database(target, { readonly: true });
+    sqliteVec.load(db);
+    const rows = db.prepare('SELECT embedding FROM memory_item_vec_tfidf').all() as Array<{ embedding: Buffer }>;
+    db.close();
+    expect(rows).toHaveLength(1);
+    expect(new Float32Array(rows[0]!.embedding.buffer, rows[0]!.embedding.byteOffset, 1)[0]).toBeCloseTo(0.02);
+  }, 120_000);
+
+  it('refuses an --only-tables name that is not in the source and leaves the target unchanged', () => {
+    const { source, target } = caseFiles();
+    const before = sha(target);
+
+    const result = restore(source, target, '--only-tables', 'memory_embeding');
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('--only-tables names a table missing in source: memory_embeding');
+    expect(sha(target)).toBe(before);
+  }, 60_000);
+
   it('does not create a missing target', () => {
     const { source } = caseFiles();
     const target = join(root, 'missing-target.db');
