@@ -2,7 +2,7 @@
 
 Issue #668 — `memory_item` 행과 선택적 `memory_relation`을 JSONL로 내보내고, 새 DB에 복원하는 운영 워크플로입니다.
 
-**전체 복원이 아닙니다.** 이 형식은 `memory_item` 과 `memory_relation` 만 담습니다. 아래 사용자 데이터 표는 담지 않습니다: `core_memory`, `knowledge_vault`(remember 의 core, vault 타입), `feedback_event`, `anchor`, `memory_link`, `memory_item_tag`, `memory_provenance`, `memory_review_candidate`, `memory_supersede_candidate`, `memory_supersede_event`, `procedural_execution_evidence`, `setting_override`, `setting_override_event`, `agent_session`, `agent_observation`, `agent_memory_promotion_candidate`, `process_attribute`. export 와 import 결과에 이 표들의 행 수가 나옵니다(`not_exported_user_data`, `not_imported_user_data`). **DB 전체를 되살리려면 `npm run db:backup` 파일 백업을 씁니다.**
+**전체 복원이 아닙니다.** 이 형식은 `memory_item` 과 `memory_relation` 만 담습니다. 아래 사용자 데이터 표는 담지 않습니다: `core_memory`, `knowledge_vault`(remember 의 core, vault 타입), `feedback_event`, `anchor`, `memory_link`, `memory_tag`, `memory_item_tag`, `memory_provenance`, `memory_review_candidate`, `memory_supersede_candidate`, `memory_supersede_event`, `procedural_execution_evidence`, `setting_override`, `setting_override_event`, `agent_session`, `agent_observation`, `agent_memory_promotion_candidate`, `process_attribute`. export 와 import 결과에 이 표들의 행 수가 나옵니다(`not_exported_user_data`, `not_imported_user_data`). **DB 전체를 되살리려면 `npm run db:backup` 파일 백업을 씁니다.**
 
 ## 언제 사용하나
 
@@ -31,7 +31,7 @@ DB_PATH=./data/memory.db npm run memory:export -- \
 1. **1행 (manifest)**: `schema_version`, `checksum` (sha256), `record_counts`, `exported_at`, `excluded_user_data`(담지 않은 사용자 데이터 표의 행 수. 표 이름과 건수만 적고 내용은 적지 않습니다)
 2. **이후 행**: `{ "type": "memory_item"|"memory_relation", "row": { ... } }`
 
-`schema_version` 은 원본 DB 에 적용된 번호 마이그레이션 버전입니다(`memento_schema_version`). 버전 기록이 없는 DB 는 export 하지 않습니다 (#1869).
+`schema_version` 은 원본 DB 에 적용된 가장 높은 번호 마이그레이션입니다(`memento_schema_version`). 행, 관계, 제외 표 행 수는 한 시점에서 읽습니다. 버전 기록이 없는 DB 는 export 하지 않습니다 (#1869).
 
 ## Import (fresh DB)
 
@@ -51,7 +51,9 @@ Import는:
 - `schema_version` 을 대상 DB 에 적용된 버전과 숫자로 비교 (#1869)
   - 같으면 가져온다.
   - export 가 더 옛 버전이면 `--allow-legacy` 가 있어야 가져온다. 플래그는 버전 검사만 건너뜁니다. 그 사이의 데이터 마이그레이션(047 시각 형식, 048 와 049 중복 semantic 정리, 068 `deleted_at` 보정)은 가져온 행에 적용되지 않습니다. export 에 없는 새 컬럼은 기본값이 됩니다.
-  - export 가 대상 DB 보다 새 버전이면 `--allow-legacy` 가 있어도 거부합니다. 대상에 없는 컬럼이 조용히 버려지기 때문입니다. 대상 DB 를 먼저 같은 버전으로 올립니다.
+  - export 가 대상 DB 보다 새 버전이면 `--allow-legacy` 가 있어도 거부합니다. 대상에 없는 컬럼이 조용히 버려지기 때문입니다. 더 새 Memento 에서 만든 export 이니 Memento 를 올린 뒤 가져옵니다.
+  - 버전이 같아도 export 의 컬럼이 대상 표에 없으면 거부합니다. 오류에는 컬럼 이름만 나옵니다.
+- 비교하는 버전은 대상 DB 에 적용된 가장 높은 번호 마이그레이션입니다.
 - `memory_item` → `memory_relation` 순으로 삽입
 
 **주의**: 임베딩·FTS·벡터 테이블은 포함하지 않습니다. 복원 후 `npm run regenerate:embeddings` 등으로 재생성이 필요할 수 있습니다.

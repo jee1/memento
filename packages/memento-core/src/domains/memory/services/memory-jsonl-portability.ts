@@ -5,34 +5,66 @@
 import { createHash } from 'crypto';
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
-import { readCurrentSchemaVersion } from '../../../shared/utils/schema-version.js';
 
 const MEMORY_JSONL_FORMAT_VERSION = 1;
 
 /**
- * 형식 v1 이 담지 않는 사용자 데이터 표 (#1869). export 와 import 결과에 표 이름과 행 수만 적어
- * "전체 복원"으로 오해하지 않게 한다. 임베딩, FTS, vec 처럼 다시 만드는 표와 운영 기록은 넣지 않는다.
- * 이 표들까지 옮기는 형식은 별도 이슈다. 전체 복원은 `npm run db:backup` 파일 백업으로 한다.
+ * 저장 표마다 이 형식에서의 처지 (#1869). 새 표를 더하면 여기에 분류해야 시험이 통과한다
+ * (memory-jsonl-portability.spec.ts). 손으로 고른 목록이 마이그레이션을 놓치지 않게 한다.
+ *
+ * - exported: 이 형식이 담는다.
+ * - excluded_user_data: 사용자 데이터지만 v1 은 담지 않는다. export 와 import 결과에 표 이름과 행 수만 적는다.
+ *   전체 복원은 `npm run db:backup` 파일 백업으로 한다. 옮기는 형식은 #1871.
+ * - not_user_data: 다시 만드는 표, 운영 기록, 시드 설정, 쓰는 코드가 없는 표.
  */
-const MEMORY_JSONL_EXCLUDED_USER_DATA_TABLES = [
-  'core_memory',
-  'knowledge_vault',
-  'feedback_event',
-  'anchor',
-  'memory_link',
-  'memory_item_tag',
-  'memory_provenance',
-  'memory_review_candidate',
-  'memory_supersede_candidate',
-  'memory_supersede_event',
-  'procedural_execution_evidence',
-  'setting_override',
-  'setting_override_event',
-  'agent_session',
-  'agent_observation',
-  'agent_memory_promotion_candidate',
-  'process_attribute',
-] as const;
+export const MEMORY_JSONL_TABLE_CLASS = {
+  memory_item: 'exported',
+  memory_relation: 'exported',
+  core_memory: 'excluded_user_data',
+  knowledge_vault: 'excluded_user_data',
+  feedback_event: 'excluded_user_data',
+  anchor: 'excluded_user_data',
+  memory_link: 'excluded_user_data',
+  memory_tag: 'excluded_user_data',
+  memory_item_tag: 'excluded_user_data',
+  memory_provenance: 'excluded_user_data',
+  memory_review_candidate: 'excluded_user_data',
+  memory_supersede_candidate: 'excluded_user_data',
+  memory_supersede_event: 'excluded_user_data',
+  procedural_execution_evidence: 'excluded_user_data',
+  setting_override: 'excluded_user_data',
+  setting_override_event: 'excluded_user_data',
+  agent_session: 'excluded_user_data',
+  agent_observation: 'excluded_user_data',
+  agent_memory_promotion_candidate: 'excluded_user_data',
+  process_attribute: 'excluded_user_data',
+  memory_embedding: 'not_user_data',
+  embedding_model_registry: 'not_user_data',
+  meta_memory_stats: 'not_user_data',
+  relation_type_registry: 'not_user_data',
+  wm_buffer: 'not_user_data',
+  memento_schema_version: 'not_user_data',
+  fts5_migration_status: 'not_user_data',
+  quality_metrics: 'not_user_data',
+  quality_thresholds: 'not_user_data',
+  quality_measurement_history: 'not_user_data',
+  telemetry_events: 'not_user_data',
+  telemetry_daily_metrics: 'not_user_data',
+  memory_review_queue_health_snapshot: 'not_user_data',
+  memory_forgetting_event: 'not_user_data',
+  audit_log: 'not_user_data',
+  job_run: 'not_user_data',
+  job_run_log: 'not_user_data',
+  llm_usage_attempt: 'not_user_data',
+  llm_usage_logical: 'not_user_data',
+  ranking_weight_proposal: 'not_user_data',
+  rejection_gate_baseline: 'not_user_data',
+  usage_daily_count: 'not_user_data',
+} as const satisfies Record<string, 'exported' | 'excluded_user_data' | 'not_user_data'>;
+
+const EXCLUDED_USER_DATA_TABLES = Object.entries(MEMORY_JSONL_TABLE_CLASS)
+  .filter(([, cls]) => cls === 'excluded_user_data')
+  .map(([table]) => table);
 
 type MemoryJsonlRecordType = 'memory_item' | 'memory_relation';
 
@@ -103,7 +135,7 @@ function countExcludedUserData(db: Database.Database): Record<string, number> {
     ),
   );
   const counts: Record<string, number> = {};
-  for (const table of MEMORY_JSONL_EXCLUDED_USER_DATA_TABLES) {
+  for (const table of EXCLUDED_USER_DATA_TABLES) {
     if (!existing.has(table)) continue;
     const row = DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM ${table}`) as { n: number };
     counts[table] = row.n;
@@ -116,13 +148,25 @@ function buildInsertStatement(table: string, columns: string[]): string {
   return `INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
 }
 
+const SCHEMA_VERSION_PATTERN = /^\d+(\.\d+)?$/;
+
 /**
- * 이 DB 에 적용된 스키마 버전. export 가 적고 import 가 대상 DB 와 맞춰 본다 (#1869).
+ * 이 DB 에 적용된 가장 높은 번호 마이그레이션. export 가 적고 import 가 대상 DB 와 맞춰 본다 (#1869).
  * 손으로 적은 "최신 버전" 상수는 마이그레이션이 늘 때 따라가지 못해 037 뒤 모든 export 를 거부했다.
+ * 마지막에 적용된 번호가 아니라 최고 번호를 본다. 옛 번호를 다시 적용한 DB 를 낮은 버전으로 보지 않게 한다.
  */
 function recordedSchemaVersion(db: Database.Database, role: 'source' | 'target'): string {
-  const version = readCurrentSchemaVersion(db);
-  if (version === null || !Number.isFinite(Number(version))) {
+  let row: { version: string | null } | undefined;
+  try {
+    row = DatabaseUtils.get(
+      db,
+      'SELECT version FROM memento_schema_version ORDER BY CAST(version AS REAL) DESC LIMIT 1',
+    ) as { version: string | null } | undefined;
+  } catch {
+    row = undefined;
+  }
+  const version = row?.version;
+  if (typeof version !== 'string' || !SCHEMA_VERSION_PATTERN.test(version)) {
     throw new MemoryJsonlSchemaError(
       `The ${role} database has no recorded schema version; open it with initializeDatabase first`,
     );
@@ -185,7 +229,8 @@ export async function exportMemoryJsonl(
   db: Database.Database,
   options: MemoryExportOptions = {},
 ): Promise<string> {
-  return buildMemoryJsonlContent(db, options, recordedSchemaVersion(db, 'source'));
+  // 행, 관계, 제외 표 행 수를 한 시점에서 읽는다. 서버가 쓰는 중이어도 manifest 와 행이 어긋나지 않게 한다.
+  return db.transaction(() => buildMemoryJsonlContent(db, options, recordedSchemaVersion(db, 'source')))();
 }
 
 function parseMemoryJsonl(content: string): {
@@ -218,14 +263,14 @@ function validateSchemaVersion(
   target: string,
   options: MemoryImportOptions,
 ): void {
+  if (typeof exported !== 'string' || !SCHEMA_VERSION_PATTERN.test(exported)) {
+    throw new MemoryJsonlSchemaError(`Unsupported schema_version ${String(exported)}`);
+  }
   const exportedNumber = Number(exported);
   const targetNumber = Number(target);
-  if (!Number.isFinite(exportedNumber)) {
-    throw new MemoryJsonlSchemaError(`Unsupported schema_version ${exported}`);
-  }
   if (exportedNumber > targetNumber) {
     throw new MemoryJsonlSchemaError(
-      `schema_version ${exported} is newer than the target database (${target}); migrate the target first`,
+      `schema_version ${exported} is newer than the target database (${target}); the export came from a newer Memento, upgrade Memento before importing`,
     );
   }
   if (exportedNumber < targetNumber && !options.allowLegacySchema) {
@@ -286,6 +331,38 @@ function insertRow(
   db.prepare(buildInsertStatement(table, columns)).run(...values);
 }
 
+/**
+ * 버전이 같아도 중간 마이그레이션이 빠진 DB 는 컬럼이 다르다. insertRow 는 대상에 없는 컬럼을 버리므로,
+ * export 의 컬럼이 대상 표에 모두 있는지 먼저 확인한다 (#1869). 오류에는 컬럼 이름만 적는다.
+ */
+function assertTargetHasColumns(db: Database.Database, table: string, rows: MemoryJsonlRecord[]): void {
+  const allowed = new Set(tableColumns(db, table));
+  const missing = new Set<string>();
+  for (const { row } of rows) {
+    for (const column of Object.keys(row)) {
+      if (!allowed.has(column)) missing.add(column);
+    }
+  }
+  if (missing.size > 0) {
+    throw new MemoryJsonlSchemaError(
+      `The target ${table} table lacks columns present in the export: ${[...missing].sort().join(', ')}`,
+    );
+  }
+}
+
+/** manifest 의 excluded_user_data 는 체크섬 밖이라 알려진 표와 음이 아닌 정수만 결과로 넘긴다. */
+function readExcludedUserData(manifest: MemoryJsonlManifest): Record<string, number> | null {
+  const value: unknown = manifest.excluded_user_data;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const known = new Set(EXCLUDED_USER_DATA_TABLES);
+  const counts: Record<string, number> = {};
+  for (const [table, count] of Object.entries(value as Record<string, unknown>)) {
+    if (!known.has(table) || !Number.isInteger(count) || (count as number) < 0) return null;
+    counts[table] = count as number;
+  }
+  return counts;
+}
+
 export function importMemoryJsonl(
   db: Database.Database,
   content: string,
@@ -296,6 +373,8 @@ export function importMemoryJsonl(
 
   const memoryRecords = records.filter(r => r.type === 'memory_item');
   const relationRecords = records.filter(r => r.type === 'memory_relation');
+  assertTargetHasColumns(db, 'memory_item', memoryRecords);
+  assertTargetHasColumns(db, 'memory_relation', relationRecords);
 
   const importTx = db.transaction(() => {
     for (const record of memoryRecords) {
@@ -312,6 +391,6 @@ export function importMemoryJsonl(
     memoryItems: memoryRecords.length,
     memoryRelations: relationRecords.length,
     schemaVersion: manifest.schema_version,
-    excludedUserData: manifest.excluded_user_data ?? null,
+    excludedUserData: readExcludedUserData(manifest),
   };
 }

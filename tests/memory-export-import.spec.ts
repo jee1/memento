@@ -111,6 +111,43 @@ describe('memory export/import JSONL round-trip', () => {
     expect(importMemoryJsonl(target, jsonl, { allowLegacySchema: true }).memoryItems).toBe(1);
   });
 
+  it('refuses an export whose columns the target table lacks, even at the same version', async () => {
+    createTestMemory(source, { content: 'has a column the target lacks', type: 'semantic' });
+    source.exec('ALTER TABLE memory_item ADD COLUMN extra_note TEXT');
+    const jsonl = await exportMemoryJsonl(source);
+
+    expect(() => importMemoryJsonl(target, jsonl, { allowLegacySchema: true })).toThrow(/lacks columns present in the export: extra_note/);
+    expect(allMemoryRows(target)).toEqual([]);
+  });
+
+  it('rejects a malformed schema_version instead of treating it as old', async () => {
+    const jsonl = await exportMemoryJsonl(source);
+    for (const bad of ['', '0x45', '6.9e1']) {
+      expect(() => importMemoryJsonl(target, withManifestVersion(jsonl, bad), { allowLegacySchema: true })).toThrow(
+        /Unsupported schema_version/,
+      );
+    }
+  });
+
+  it('uses the highest applied migration, not the last applied one', async () => {
+    const highest = readCurrentSchemaVersion(target);
+    DatabaseUtils.run(target, `UPDATE memento_schema_version SET applied_at = '2999-01-01T00:00:00.000Z' WHERE version = '2.0'`);
+    expect(readCurrentSchemaVersion(target)).toBe('2.0');
+
+    const jsonl = withManifestVersion(await exportMemoryJsonl(source), highest!);
+
+    expect(() => importMemoryJsonl(target, jsonl)).not.toThrow();
+  });
+
+  it('ignores a tampered excluded_user_data block in the import result', async () => {
+    const [first, ...rest] = (await exportMemoryJsonl(source)).split('\n');
+    const manifest = JSON.parse(first!);
+    manifest.excluded_user_data = { core_memory: 'lots' };
+    const result = importMemoryJsonl(target, [JSON.stringify(manifest), ...rest].join('\n'));
+
+    expect(result.excludedUserData).toBeNull();
+  });
+
   it('refuses a target DB without a recorded schema version', async () => {
     const jsonl = await exportMemoryJsonl(source);
     const bare = await setupTestDatabase();
