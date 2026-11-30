@@ -42,10 +42,13 @@ export class MigrationLogger {
   /** true면 파일 로그만 건너뜀(읽기 전용 볼륨 등). 콘솔 로그는 유지. */
   private fileLoggingDisabled = false;
 
-  constructor(logDir?: string) {
-    // 기본 로그 디렉토리: data/logs
-    const dbDir = dirname(mementoConfig.dbPath);
-    this.logDir = logDir || join(dbDir, 'logs');
+  /** @param logDir 미지정이면 설정 DB 옆 logs, null 이면 파일 로그 없음(파일이 없는 `:memory:` DB). */
+  constructor(logDir?: string | null) {
+    this.logDir = logDir ?? join(dirname(mementoConfig.dbPath), 'logs');
+    if (logDir === null) {
+      this.fileLoggingDisabled = true;
+      return;
+    }
     this.ensureLogDirectory();
   }
 
