@@ -1,0 +1,2 @@
+Fixed
+- 업그레이드: 1.23.0 ~ 1.30.0-c 로 DB 를 새로 만든 경우, 지금 버전으로 올려도 `core_memory.version` 컬럼이 없어 core 기억 저장(`remember` 의 `type: core`)이 `no such column: version` 으로 실패했다. 1.23.0 으로 만든 DB 는 `meta_memory_stats`, `quality_metrics`, `quality_thresholds`, `quality_measurement_history` 표도 없었다. 그 버전들이 마이그레이션 009, 010, 011 을 적용됨으로 적어 두고 실제로는 만들지 않았기 때문이다. 이번 버전의 마이그레이션 071 이 빠진 것만 만들고(로그에 한 줄) 이미 올바른 DB 는 바꾸지 않는다. DB 스키마를 새 DB 와 비교하는 `npx tsx scripts/compare-db-schema.ts <db 경로>` 를 더한다 (#1883)
