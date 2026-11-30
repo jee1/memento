@@ -37,12 +37,11 @@
 
 ## 직접 실행 가능한 스크립트 (검증·분석)
 
-다음은 주로 품질·검증·마이그레이션 보조용이며, 필요 시 `tsx scripts/<파일명>` 또는 `node scripts/<파일명>`으로 실행합니다.
+다음은 주로 품질·검증 보조용이며, 필요 시 `tsx scripts/<파일명>` 또는 `node scripts/<파일명>`으로 실행합니다.
 
 | 유형 | 예시 | 비고 |
 |------|------|------|
-| 검증 | check-db-integrity.js, check-embedding-dimensions.ts, check-sql-injection.ts, check-magic-numbers.ts, count-console-logs.ts 등 | CI 또는 수동 품질 검사 |
-| 마이그레이션/레거시 | run-migration.js, fix-migration.js, safe-migration.js | DB 마이그레이션 |
+| 검증 | check-sql-injection.ts, check-magic-numbers.ts, count-console-logs.ts 등 | CI 또는 수동 품질 검사 |
 | 문서·리포트 생성 | generate-relation-report.ts, generate-file-audit-table.cjs, update-file-audit-doc.cjs | 문서·감사 테이블 생성 |
 | 백업 | backup-daily.bat | 운영용. PRD 0019 등에서 참조. 미사용 시 제거 검토. |
 | check-retry-usage.ts | 재시도 구현 정책 검증 | CI 또는 `npx tsx scripts/check-retry-usage.ts --ci` |

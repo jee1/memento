@@ -17,7 +17,7 @@ import { listRepoFiles } from './lib/repo-files.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * #1237 / #1244 removed npm scripts — pin file+script only (no blanket specs/ or AGENTS.md).
+ * #1237 / #1244 / #1879 removed npm scripts — pin file+script only (no blanket specs/ or AGENTS.md).
  * New active docs citing these scripts must still fail.
  */
 export const HISTORICAL_NPM_SCRIPT_CITATIONS = [
@@ -174,7 +174,7 @@ export function collectMarkdownScriptNames(text) {
     const name = match[1];
     if (/^[a-z0-9][a-z0-9:-]*$/i.test(name)) names.add(name);
   }
-  for (const match of text.matchAll(/`(quality:benchmark:[a-z0-9][a-z0-9:-]*)`/gi)) {
+  for (const match of text.matchAll(/`((?:quality:benchmark|migrate:embedding):[a-z0-9][a-z0-9:-]*)`/gi)) {
     names.add(match[1]);
   }
   return names;
