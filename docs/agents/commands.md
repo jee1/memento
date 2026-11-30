@@ -301,14 +301,14 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 
 아래 명령은 DB 를 읽기 전용으로 엽니다. 파일을 만들지 않고 마이그레이션도 돌리지 않습니다. DB 가 없거나 대기 중인 마이그레이션이 있으면 안내하고 exit 1 로 끝납니다. 새 버전 서버를 기동한 뒤 다시 실행합니다. 저장소 체크아웃에서는 서버를 멈추고 `npm run db:migrate` 를 실행해도 됩니다.
 
-- `npm run telemetry`, `npm run forgetting:events`, `npm run debug:embeddings`
+- `npm run telemetry`, `npm run forgetting:events`, `npm run debug:embeddings`, `npm run memory:export`
 - `npm run db:check-trigger` (`db:fix-trigger` 는 씁니다)
 - `npm run quality:thresholds list`, `get` / `npm run quality:report -- --skip-measure`
 - `npm run quality -- benchmark export`
 - `node scripts/migrate-embedding-data.js analyze` (`npm run migrate:embedding` 은 `migrate` 가 이미 붙어 DB 를 씁니다)
 - `reindex-embeddings` 의 `--dry-run` (저장소용과 배포판 모두)
 
-WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다. `npm run memory:export` 와 ground truth, 검색 후보 생성은 아직 DB 를 초기화합니다.
+WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다. ground truth 와 검색 후보 생성은 아직 DB 를 초기화합니다.
 
 ## 파이프라인 템플릿 semantic 격리 (#804)
 

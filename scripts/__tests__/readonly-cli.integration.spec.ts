@@ -23,6 +23,7 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['packages/memento-server/src/scripts/reindex-embeddings.ts', '--dry-run'],
   ['scripts/reindex-embeddings.ts', '--dry-run'],
   ['scripts/forgetting-events-query.ts'],
+  ['scripts/memory-export.ts', '--output', 'export.jsonl', '--include-relations'],
   ['scripts/debug-embeddings.js'],
   ['scripts/export-search-quality-benchmark.ts', '--dry-run'],
   ['scripts/check-and-fix-trigger.ts'],
@@ -196,10 +197,9 @@ const MAY_CHANGE_THE_DB = [
   'scripts/quality-benchmark-length-decay-sweep.ts',
   'scripts/ranking-preview.ts',
   'scripts/verify-supersede-integration.ts',
-  // 남은 조회 성격 명령. 검색이 쓰는지 확인하지 않았거나(ground truth, candidates) 다른 PR 이 고치는 중(export, PR 1875)
+  // 남은 조회 성격 명령. 검색이 DB 에 쓰는지 확인하지 않았다
   'scripts/generate-ground-truth.ts',
   'scripts/generate-search-quality-candidates.ts',
-  'scripts/memory-export.ts',
 ];
 
 it('lists every CLI that may change the DB (#1874)', () => {
