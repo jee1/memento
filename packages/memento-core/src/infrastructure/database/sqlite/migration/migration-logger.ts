@@ -36,16 +36,25 @@ interface LogEntry {
  * 마이그레이션 로거
  */
 export class MigrationLogger {
-  private logDir: string;
+  private logDir: string | null;
+  private dbPath: string;
   private logFile: string | null = null;
   private entries: LogEntry[] = [];
   /** true면 파일 로그만 건너뜀(읽기 전용 볼륨 등). 콘솔 로그는 유지. */
   private fileLoggingDisabled = false;
 
-  constructor(logDir?: string) {
-    // 기본 로그 디렉토리: data/logs
-    const dbDir = dirname(mementoConfig.dbPath);
-    this.logDir = logDir || join(dbDir, 'logs');
+  /**
+   * @param logDir 미지정이면 설정 DB 옆 logs, null 이면 파일 로그 없음(파일이 없는 `:memory:` DB).
+   * @param dbPath 로그 헤더에 적을 DB. 마이그레이션하는 DB 를 넘긴다.
+   */
+  constructor(logDir?: string | null, dbPath: string = mementoConfig.dbPath) {
+    this.dbPath = dbPath;
+    if (logDir === null) {
+      this.logDir = null;
+      this.fileLoggingDisabled = true;
+      return;
+    }
+    this.logDir = logDir ?? join(dirname(mementoConfig.dbPath), 'logs');
     this.ensureLogDirectory();
   }
 
@@ -53,6 +62,7 @@ export class MigrationLogger {
    * 로그 디렉토리 생성
    */
   private ensureLogDirectory(): void {
+    if (this.logDir === null) return;
     try {
       if (!fs.existsSync(this.logDir)) {
         fs.mkdirSync(this.logDir, { recursive: true });
@@ -80,7 +90,7 @@ export class MigrationLogger {
    */
   initializeLogFile(migrationVersion: string): void {
     this.entries = [];
-    if (this.fileLoggingDisabled) {
+    if (this.fileLoggingDisabled || this.logDir === null) {
       this.logFile = null;
       return;
     }
@@ -93,7 +103,7 @@ export class MigrationLogger {
     this.writeToFile(`=== 마이그레이션 로그 시작 ===\n`);
     this.writeToFile(`마이그레이션 버전: ${migrationVersion}\n`);
     this.writeToFile(`시작 시간: ${new Date().toISOString()}\n`);
-    this.writeToFile(`데이터베이스 경로: ${mementoConfig.dbPath}\n`);
+    this.writeToFile(`데이터베이스 경로: ${this.dbPath}\n`);
     this.writeToFile(`================================\n\n`);
   }
 
@@ -215,7 +225,7 @@ export class MigrationLogger {
   /**
    * 로그 디렉토리 경로 반환
    */
-  getLogDirectory(): string {
+  getLogDirectory(): string | null {
     return this.logDir;
   }
 }

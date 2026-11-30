@@ -48,7 +48,7 @@ describe("merge-guard.sh", () => {
     const result = spawnSync("/bin/bash", [script], {
       encoding: "utf8",
       input: JSON.stringify({ tool_input: { command: "ls" } }),
-      env: { PATH: "/nonexistent" },
+      env: { PATH: "/nonexistent", HOME: process.env.HOME ?? "" },
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("입력을 읽지 못해");

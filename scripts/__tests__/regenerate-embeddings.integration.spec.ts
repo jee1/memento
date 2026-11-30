@@ -14,28 +14,16 @@ import Database from 'better-sqlite3';
 
 describe('regenerate-embeddings 통합 테스트', () => {
   let testDbPath: string;
-  let originalDbPath: string | undefined;
 
   beforeEach(() => {
     // 테스트용 임시 디렉토리 생성
     const testDir = join(tmpdir(), `memento-test-${process.pid}-${Date.now()}`);
     mkdirSync(testDir, { recursive: true });
-    
+
     testDbPath = join(testDir, 'memory.db');
-    
-    // 환경 변수 백업 및 설정
-    originalDbPath = process.env.DB_PATH;
-    process.env.DB_PATH = testDbPath;
   });
 
   afterEach(() => {
-    // 환경 변수 복원
-    if (originalDbPath !== undefined) {
-      process.env.DB_PATH = originalDbPath;
-    } else {
-      delete process.env.DB_PATH;
-    }
-    
     // 테스트 파일 정리
     try {
       if (existsSync(testDbPath)) {
@@ -53,7 +41,7 @@ describe('regenerate-embeddings 통합 테스트', () => {
    */
   it('should query memories successfully', async () => {
     // Given: 정상적인 데이터베이스 초기화
-    const db = await initializeDatabase();
+    const db = await initializeDatabase(testDbPath);
     
     try {
       // memory_item 테이블 확인
@@ -88,7 +76,7 @@ describe('regenerate-embeddings 통합 테스트', () => {
    */
   it('should query embedding statistics successfully', async () => {
     // Given: 정상적인 데이터베이스 초기화
-    const db = await initializeDatabase();
+    const db = await initializeDatabase(testDbPath);
     
     try {
       // memory_embedding 테이블 확인
@@ -126,7 +114,7 @@ describe('regenerate-embeddings 통합 테스트', () => {
    */
   it('should detect dimension mismatches correctly', async () => {
     // Given: 정상적인 데이터베이스 초기화
-    const db = await initializeDatabase();
+    const db = await initializeDatabase(testDbPath);
     
     try {
       // memory_embedding 테이블 확인
@@ -160,7 +148,7 @@ describe('regenerate-embeddings 통합 테스트', () => {
    */
   it('should handle empty memory list gracefully', async () => {
     // Given: 정상적인 데이터베이스 초기화
-    const db = await initializeDatabase();
+    const db = await initializeDatabase(testDbPath);
     
     try {
       // memory_item 테이블 확인

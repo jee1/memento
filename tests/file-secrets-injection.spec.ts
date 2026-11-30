@@ -79,7 +79,7 @@ describe('#1115: <VAR>_FILE Docker secrets 주입', () => {
 
     const result = spawnSync('sh', ['-c', `. ./${SCRIPT}`], {
       cwd: process.cwd(),
-      env: { PATH: process.env.PATH ?? '', MEMENTO_API_TOKENS_FILE: file },
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', MEMENTO_API_TOKENS_FILE: file },
       encoding: 'utf-8',
     });
 

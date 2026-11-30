@@ -17,12 +17,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /**
  * 테스트용 마이그레이션 구현
@@ -116,6 +117,7 @@ describe('MigrationRunner', () => {
   let db: Database.Database;
   let runner: MigrationRunner;
   let testMigration: Migration;
+  let fileDbDirs: string[] = [];
 
   beforeEach(() => {
     db = new Database(':memory:');
@@ -126,7 +128,22 @@ describe('MigrationRunner', () => {
 
   afterEach(() => {
     if (db) db.close();
+    for (const dir of fileDbDirs) rmSync(dir, { recursive: true, force: true });
+    fileDbDirs = [];
   });
+
+  /** `:memory:` DB 는 백업이 없으므로, 백업 흐름 시험은 임시 파일 DB 로 db 와 runner 를 바꾼다 (#1866). */
+  function useFileDatabase(): BackupManager {
+    const dir = mkdtempSync(join(tmpdir(), 'memento-runner-file-db-'));
+    fileDbDirs.push(dir);
+    db.close();
+    db = new Database(join(dir, 'memory.db'));
+    db.exec(SCHEMA_VERSION_TABLE);
+    runner = new MigrationRunner(db);
+    const manager = runner.getBackupManager();
+    if (!manager) throw new Error('file database must have a backup manager');
+    return manager;
+  }
 
   describe('runMigration', () => {
     it('마이그레이션을 실행해야 함', async () => {
@@ -250,8 +267,20 @@ describe('MigrationRunner', () => {
       expect(table).toBeUndefined();
     });
 
+    it('writes migration logs next to the opened file database (#1866)', async () => {
+      useFileDatabase();
+      const logsDir = join(dirname(db.name), 'logs');
+
+      const result = await runner.runMigration(testMigration, { createBackup: false });
+
+      expect(result.success).toBe(true);
+      const logs = readdirSync(logsDir);
+      expect(logs).toHaveLength(1);
+      expect(readFileSync(join(logsDir, logs[0]), 'utf8')).toContain(`데이터베이스 경로: ${db.name}`);
+    });
+
     it('does not begin migration work when backup creation validation fails', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockRejectedValue(new Error('backup-integrity-failed'));
       const exec = vi.spyOn(db, 'exec');
       const up = vi.fn(async (database: Database.Database) => {
@@ -273,7 +302,7 @@ describe('MigrationRunner', () => {
     });
 
     it('runs retention cleanup after a successful backup without blocking migration on report failure', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
         backupPath: 'memory-backup-1.0-2026-08-23T00-00-00-000Z.db',
         timestamp: new Date('2026-08-23T00:00:00.000Z'),
@@ -337,7 +366,7 @@ describe('MigrationRunner', () => {
     });
 
     it('logs scan-failed retention cleanup reports with a safe pathless summary and still runs the migration', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const unsafeBackupDir = '/tmp/memento secret root/backups';
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
         backupPath: 'memory-backup-1.0-2026-08-23T00-00-00-000Z.db',
@@ -377,7 +406,7 @@ describe('MigrationRunner', () => {
     });
 
     it('logs thrown retention cleanup failures without full filesystem paths and still runs the migration', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const leakedBackupPath = '/tmp/memento secret root/backups/memory-backup-1.0-2026-08-23T00-00-00-000Z.db';
       const leakedWindowsBackupPath = String.raw`C:\Users\memento secret root\backups\memory-backup-1.0-2026-08-22T00-00-00-000Z.db`;
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
@@ -553,7 +582,7 @@ describe('MigrationRunner', () => {
     }
 
     it('creates exactly one backup for a multi-version run when createBackup is true (#851)', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
         backupPath: 'memory-backup-1.0-2026-09-06T00-00-00-000Z.db',
         timestamp: new Date('2026-09-06T00:00:00.000Z'),
@@ -578,7 +607,7 @@ describe('MigrationRunner', () => {
     });
 
     it('creates zero backups for an empty run or when createBackup is false (#851)', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
         backupPath: 'memory-backup-1.0-2026-09-06T00-00-00-000Z.db',
         timestamp: new Date('2026-09-06T00:00:00.000Z'),
@@ -595,7 +624,7 @@ describe('MigrationRunner', () => {
     });
 
     it('does not run any up when run-scoped backup creation fails (#851)', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockRejectedValue(new Error('backup-integrity-failed'));
       const up1 = vi.fn(async () => {});
       const up2 = vi.fn(async () => {});
@@ -618,7 +647,7 @@ describe('MigrationRunner', () => {
     });
 
     it('creates one run-scoped backup even when a later migration fails (#851)', async () => {
-      const manager = runner.getBackupManager();
+      const manager = useFileDatabase();
       const create = vi.spyOn(manager, 'createBackup').mockResolvedValue({
         backupPath: 'memory-backup-1.0-2026-09-06T00-00-00-000Z.db',
         timestamp: new Date('2026-09-06T00:00:00.000Z'),

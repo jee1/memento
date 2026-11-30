@@ -32,18 +32,18 @@ function normalizeCleanupError(error: unknown): { message: string; name: string 
  * 마이그레이션 실행기
  */
 export class MigrationRunner {
-  private backupManager: BackupManager;
+  private backupManager: BackupManager | null;
   private versionManager: SchemaVersionManager;
   private logger: MigrationLogger;
 
+  // 백업과 로그는 이 runner 가 연 DB 옆에 둔다. 설정의 기본 DB 옆에 두면 다른 DB 를 다룰 때
+  // 그 DB 의 폴더(개발자의 ~/.memento 등)에 쓴다 (#1866). 파일이 없는 `:memory:` DB 는 디스크에 쓰지 않는다.
   constructor(private db: Database.Database, logger?: MigrationLogger) {
     const dbName = (this.db as Database.Database & { name?: string }).name;
-    const backupsDir = dbName && dbName !== ':memory:'
-      ? join(dirname(dbName), 'backups')
-      : undefined;
-    this.backupManager = new BackupManager(backupsDir);
+    const dbDir = dbName && dbName !== ':memory:' ? dirname(dbName) : null;
+    this.backupManager = dbDir ? new BackupManager(join(dbDir, 'backups')) : null;
     this.versionManager = new SchemaVersionManager(db);
-    this.logger = logger || new MigrationLogger();
+    this.logger = logger ?? new MigrationLogger(dbDir ? join(dbDir, 'logs') : null, dbName ?? ':memory:');
   }
 
   /**
@@ -267,6 +267,9 @@ export class MigrationRunner {
   private async createBackupWithCleanup(migrationVersion: string): Promise<string> {
     this.logger.info('백업 생성 시작');
     logger.info('💾 백업 생성 중...');
+    if (!this.backupManager) {
+      throw new Error('메모리 데이터베이스는 파일 백업을 지원하지 않습니다');
+    }
     const backup = await this.backupManager.createBackup(this.db, migrationVersion);
     const backupPath = backup.backupPath;
     const maskedBackupPath = PIIMasker.mask(backupPath).masked;
@@ -309,9 +312,9 @@ export class MigrationRunner {
   }
 
   /**
-   * 백업 매니저 반환
+   * 백업 매니저 반환. `:memory:` DB 는 백업이 없어 null.
    */
-  getBackupManager(): BackupManager {
+  getBackupManager(): BackupManager | null {
     return this.backupManager;
   }
 }

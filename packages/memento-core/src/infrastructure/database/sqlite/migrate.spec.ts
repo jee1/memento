@@ -9,9 +9,8 @@ import { closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, statSync } fro
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { hashMemoryContent } from '../../../shared/utils/memory-content-hash.js';
-import { migrateDatabase } from './migrate.js';
+import type { migrateDatabase } from './migrate.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
-import { logger } from '../../../shared/utils/logger.js';
 
 describe('Database Migration', () => {
   let db: Database.Database;
@@ -396,11 +395,12 @@ describe('Database Migration', () => {
     let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
     let testDbPath: string;
     let originalDbPath: string | undefined;
+    let migrate: typeof migrateDatabase;
     const { tmpdir } = require('os');
     const { join } = require('path');
     const { mkdirSync, unlinkSync, existsSync } = require('fs');
 
-    beforeEach(() => {
+    beforeEach(async () => {
       // Given: 테스트 데이터베이스 설정
       const testDir = join(tmpdir(), `memento-test-${process.pid}-${Date.now()}`);
       mkdirSync(testDir, { recursive: true });
@@ -424,9 +424,14 @@ describe('Database Migration', () => {
       originalDbPath = process.env.DB_PATH;
       process.env.DB_PATH = testDbPath;
 
+      // 설정은 import 때 DB_PATH 를 읽으므로 모듈을 다시 불러야 이 시험 DB 를 쓴다 (#1866).
+      vi.resetModules();
+      ({ migrateDatabase: migrate } = await import('./migrate.js'));
+      const { logger: freshLogger } = await import('../../../shared/utils/logger.js');
+
       // Logger 스파이 설정
-      loggerInfoSpy = vi.spyOn(logger, 'info');
-      loggerErrorSpy = vi.spyOn(logger, 'error');
+      loggerInfoSpy = vi.spyOn(freshLogger, 'info');
+      loggerErrorSpy = vi.spyOn(freshLogger, 'error');
       
       // console.* 스파이 설정 (사용되지 않아야 함)
       consoleLogSpy = vi.spyOn(console, 'log');
@@ -463,7 +468,7 @@ describe('Database Migration', () => {
       // Given: migrateDatabase 함수가 표준 로거를 사용하도록 변경됨 (아직 구현되지 않음)
       // When: 마이그레이션 실행
       try {
-        migrateDatabase();
+        migrate();
       } catch (error) {
         // 마이그레이션 실패는 무시 (로깅 테스트 목적)
       }
@@ -489,7 +494,7 @@ describe('Database Migration', () => {
       // Given: migrateDatabase 함수가 표준 로거를 사용하도록 변경됨 (아직 구현되지 않음)
       // When: 마이그레이션 실행
       try {
-        migrateDatabase();
+        migrate();
       } catch (error) {
         // 마이그레이션 실패는 무시 (로깅 테스트 목적)
       }
@@ -514,13 +519,14 @@ describe('Database Migration', () => {
      * Then: logger.error가 호출되어야 하고 console.error는 호출되지 않아야 함
      */
     it('마이그레이션 실패 시 logger.error를 사용해야 함', () => {
-      // Given: 마이그레이션이 실패하는 상황 (잘못된 데이터베이스 경로)
-      const invalidDbPath = join(tmpdir(), `memento-test-invalid-${process.pid}-${Date.now()}.db`);
-      process.env.DB_PATH = invalidDbPath;
+      // Given: 마이그레이션이 실패하는 상황 (memory_item 이 없어 첫 ALTER 가 실패)
+      const brokenDb = new Database(testDbPath);
+      brokenDb.exec('DROP TABLE memory_item');
+      brokenDb.close();
 
       // When: 마이그레이션 실행 (실패 예상)
       try {
-        migrateDatabase();
+        migrate();
       } catch (error) {
         // 에러는 예상됨
       }
@@ -545,7 +551,7 @@ describe('Database Migration', () => {
       // Given: migrateDatabase 함수가 표준 로거를 사용하도록 변경됨 (아직 구현되지 않음)
       // When: 마이그레이션 실행
       try {
-        migrateDatabase();
+        migrate();
       } catch (error) {
         // 마이그레이션 실패는 무시 (로깅 테스트 목적)
       }
