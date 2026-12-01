@@ -1,6 +1,6 @@
 # 보안 참고 (Security Notes)
 
-HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰**, **레거시 단일 키**가 서로 다른 경로를 보호합니다. 대시보드·그래프는 쿠키 세션으로, programmatic MCP·quality API는 Bearer 토큰으로 나뉘므로, 배포 전에 어떤 표면을 어디에 노출할지 먼저 정한 뒤 아래 설정을 맞추면 됩니다.
+HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰**이 서로 다른 경로를 보호합니다. 대시보드·그래프는 쿠키 세션(로그인 키 `ADMIN_API_KEY`)으로, programmatic MCP·quality API는 `MEMENTO_API_TOKENS` 의 Bearer 토큰으로 나뉘므로, 배포 전에 어떤 표면을 어디에 노출할지 먼저 정한 뒤 아래 설정을 맞추면 됩니다.
 
 ## Production dependency audit (#756 / #909 / #942)
 

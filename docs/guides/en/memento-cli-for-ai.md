@@ -40,7 +40,14 @@ The CLI automatically discovers the server port from `~/.memento/server.json` (o
 
 HTTP tool calls require Bearer authentication. Set `MEMENTO_API_KEY` in the shell running the CLI to match a token secret defined in `MEMENTO_API_TOKENS`.
 
-MCP client configuration example (`.cursor/mcp.json`, etc.):
+Generate a secret first. The server ignores a token whose secret is shorter than 32 characters.
+
+```bash
+export MEMENTO_TOKEN_SECRET=$(openssl rand -hex 32)
+echo "$MEMENTO_TOKEN_SECRET"
+```
+
+MCP client configuration example (`.cursor/mcp.json`, etc.). Config JSON does not expand shell variables, so replace `<secret>` with the value printed above:
 
 ```json
 {
@@ -50,21 +57,26 @@ MCP client configuration example (`.cursor/mcp.json`, etc.):
       "args": ["-y", "memento-mcp-server@latest"],
       "env": {
         "MEMENTO_HTTP_SIDECAR": "1",
-        "MCP_SERVER_PORT": "0",
-        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"my-token-secret-01234567890123456789\",\"scopes\":[\"tools:invoke\"]}]"
+        "MCP_SERVER_PORT": "9001",
+        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"]}]",
+        "MEMENTO_HTTP_DEFAULT_AGENT_ID": "local"
       }
     }
   }
 }
 ```
 
-Shell environment variable:
+Shell environment variable (in the shell that generated the secret):
 
 ```bash
-export MEMENTO_API_KEY="my-token-secret-01234567890123456789"
+export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 ```
 
-Use `MCP_SERVER_PORT=0` to avoid port collisions. The allocated port is recorded in `~/.memento/server.json`, which the CLI reads automatically.
+`MEMENTO_HTTP_DEFAULT_AGENT_ID` is the owner scope of HTTP `recall` and `memory_injection` requests that carry no agent header. By default (`MEMENTO_OWNER_SCOPE_MODE=strict`) a request without an agent identity gets 400, and a request with one returns only memories whose `owner_id` equals it. Memories stored without an owner are left out ([multi-agent usage](./multi-agent-usage.md)). Set the same variable on a standalone HTTP server.
+
+This configuration is for a single user on a local machine. If you issue a separate token to each agent, add `agent_id` to each token entry; the owner boundary applies only to bound tokens ([multi-agent usage](./multi-agent-usage.md)).
+
+If another program already uses port `9001`, set a different fixed port. The port is recorded in `~/.memento/server.json`, which the CLI reads automatically. Automatic port selection with `0` will be restored in [issue 1901](https://github.com/jee1/memento/issues/1901).
 
 ### 2. Standalone HTTP Server
 
