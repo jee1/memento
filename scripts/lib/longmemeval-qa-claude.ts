@@ -5,7 +5,7 @@
  * 실패 로그에는 문항 id 와 결과 종류만 남기고 문항, 답 원문은 남기지 않는다.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { CallUsage } from './longmemeval-qa-protocol.js';
 
 /** 기본 상한. 상위 10개 문맥 500문항 답 생성(실측 2,297만 토큰)은 명시 인자 없이 시작하지 않는다. */
@@ -50,7 +50,7 @@ interface BatchState<M> {
 }
 
 export interface RunBatchesOptions<M> {
-  /** 기본은 SDK 자동 재시도를 끈 실제 클라이언트. create 나 poll 이 실패하면 멈추고, 다시 실행하면 상태 파일로 이어 받는다. */
+  /** 기본은 SDK 자동 재시도를 끈 실제 클라이언트. create 는 다시 보내지 않는다. 상태 확인의 연결 오류와 5xx 만 다음 주기에 다시 묻는다. */
   api?: BatchApi;
   model: string;
   requests: Array<BatchRequest<M>>;
@@ -111,12 +111,19 @@ function readState<M>(path: string): BatchState<M> | undefined {
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as BatchState<M>) : undefined;
 }
 
+/** 임시 파일에 쓰고 바꿔 끼운다. 쓰는 도중 멈춰도 이미 적은 배치 id 를 잃지 않는다. */
 function writeState<M>(path: string, state: BatchState<M>): void {
-  writeFileSync(path, `${JSON.stringify(state)}\n`, 'utf8');
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(state)}\n`, 'utf8');
+  renameSync(`${path}.tmp`, path);
 }
 
-async function submit<M>(options: RunBatchesOptions<M>, api: BatchApi, log: (message: string) => void): Promise<BatchState<M>> {
-  const { requests, model, maxInputTokens } = options;
+async function submit<M>(
+  options: RunBatchesOptions<M>,
+  requests: Array<BatchRequest<M>>,
+  api: BatchApi,
+  log: (message: string) => void,
+): Promise<BatchState<M>> {
+  const { model, maxInputTokens } = options;
   const invalid = requests.find((request) => !CUSTOM_ID.test(request.questionId));
   if (invalid) {
     throw new Error(`question id ${JSON.stringify(invalid.questionId)} is not a valid batch custom_id`);
@@ -133,7 +140,17 @@ async function submit<M>(options: RunBatchesOptions<M>, api: BatchApi, log: (mes
   }
   const state: BatchState<M> = { model, batches: [] };
   for (const chunk of planBatches(model, requests)) {
-    const batch = await api.create({ requests: chunk.map((request) => batchRequest(model, request)) });
+    let batch: { id: string };
+    try {
+      batch = await api.create({ requests: chunk.map((request) => batchRequest(model, request)) });
+    } catch (error) {
+      // 응답을 못 받았어도 서버에 배치가 생겼을 수 있다. 다시 실행하면 그 문항을 새로 보낸다.
+      throw new Error(
+        `batch create failed (${(error as Error).message}); if the request may have reached the server, ` +
+          'cancel any orphan batch in the Console before rerunning',
+        { cause: error },
+      );
+    }
     // 다음 create 나 poll 이 실패해도 이미 보낸 배치는 다시 보내지 않도록 바로 쓴다.
     state.batches.push({ id: batch.id, items: chunk.map((request) => ({ questionId: request.questionId, meta: request.meta })) });
     writeState(options.statePath, state);
@@ -142,39 +159,56 @@ async function submit<M>(options: RunBatchesOptions<M>, api: BatchApi, log: (mes
   return state;
 }
 
-/**
- * 남은 요청을 배치로 보내고 끝날 때까지 기다려 성공 결과를 onResult 로 넘긴다. 실패 건수를 돌려준다.
- * 빈 출력과 max_tokens 로 잘린 출력은 실패로 센다.
- * 상태 파일이 있으면 새로 보내지 않고 저장된 배치만 받는다. 남은 문항은 다시 실행해 보낸다.
- */
-export async function runBatches<M>(options: RunBatchesOptions<M>): Promise<number> {
-  const api = options.api ?? new Anthropic({ maxRetries: 0 }).messages.batches;
-  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const log = options.log ?? (() => undefined);
-  const saved = readState<M>(options.statePath);
-  if (saved && saved.model !== options.model) {
-    throw new Error(`saved batches in ${options.statePath} use model ${saved.model}; rerun with --model ${saved.model}`);
-  }
-  if (!saved && options.requests.length === 0) {
-    return 0;
-  }
-  if (saved) {
-    log(`resuming ${saved.batches.length} saved batches; rerun afterwards to send the rest`);
-  }
-  const state = saved ?? (await submit(options, api, log));
-  let failures = 0;
-  for (const batch of state.batches) {
-    for (;;) {
-      const status = await api.retrieve(batch.id);
+/** 일시 오류(연결, 5xx)는 다음 주기에 다시 묻는다. 429 와 4xx 는 멈춘다. */
+function isTransient(error: unknown): boolean {
+  return (
+    error instanceof Anthropic.APIConnectionError ||
+    (error instanceof Anthropic.APIError && typeof error.status === 'number' && error.status >= 500)
+  );
+}
+
+async function waitForEnd(api: BatchApi, id: string, sleep: (ms: number) => Promise<void>, log: (message: string) => void): Promise<void> {
+  for (;;) {
+    try {
+      const status = await api.retrieve(id);
       if (status.processing_status === 'ended') {
-        break;
+        return;
       }
       const counts = status.request_counts;
-      log(`batch ${batch.id} ${status.processing_status}: ${counts.processing} processing, ${counts.succeeded} succeeded`);
-      await sleep(POLL_INTERVAL_MS);
+      log(`batch ${id} ${status.processing_status}: ${counts.processing} processing, ${counts.succeeded} succeeded`);
+    } catch (error) {
+      if (!isTransient(error)) {
+        throw error;
+      }
+      log(`batch ${id} status check failed (${(error as Error).message}); checking again later`);
     }
+    await sleep(POLL_INTERVAL_MS);
+  }
+}
+
+async function collect<M>(
+  options: RunBatchesOptions<M>,
+  state: BatchState<M>,
+  api: BatchApi,
+  sleep: (ms: number) => Promise<void>,
+  log: (message: string) => void,
+): Promise<number> {
+  let failures = 0;
+  for (const batch of state.batches) {
+    await waitForEnd(api, batch.id, sleep, log);
     const items = new Map(batch.items.map((item) => [item.questionId, item]));
-    for await (const entry of await api.results(batch.id)) {
+    let results: AsyncIterable<Anthropic.Messages.Batches.MessageBatchIndividualResponse>;
+    try {
+      results = await api.results(batch.id);
+    } catch (error) {
+      // 결과는 29일 남는다. 그 뒤에는 상태 파일을 지우고 다시 실행해야 그 문항을 새로 보낸다.
+      throw new Error(
+        `batch ${batch.id}: cannot read results (${(error as Error).message}); ` +
+          `delete ${options.statePath} to send its questions again`,
+        { cause: error },
+      );
+    }
+    for await (const entry of results) {
       const item = items.get(entry.custom_id);
       if (!item) {
         throw new Error(`batch ${batch.id} returned unknown custom_id ${entry.custom_id}`);
@@ -209,5 +243,33 @@ export async function runBatches<M>(options: RunBatchesOptions<M>): Promise<numb
     }
   }
   rmSync(options.statePath, { force: true });
+  return failures;
+}
+
+/**
+ * 남은 요청을 배치로 보내고 끝날 때까지 기다려 성공 결과를 onResult 로 넘긴다. 실패 건수를 돌려준다.
+ * 빈 출력과 max_tokens 로 잘린 출력은 실패로 센다.
+ * 상태 파일이 있으면 저장된 배치를 먼저 받고, 그 배치에 없던 요청만 새로 보낸다.
+ * 저장된 배치에서 실패한 문항은 실패로 세어 두고 다음 실행에서 보낸다.
+ */
+export async function runBatches<M>(options: RunBatchesOptions<M>): Promise<number> {
+  const api = options.api ?? new Anthropic({ maxRetries: 0 }).messages.batches;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const log = options.log ?? (() => undefined);
+  const saved = readState<M>(options.statePath);
+  if (saved && saved.model !== options.model) {
+    throw new Error(`saved batches in ${options.statePath} use model ${saved.model}; rerun with --model ${saved.model}`);
+  }
+  let failures = 0;
+  const covered = new Set<string>();
+  if (saved) {
+    log(`resuming ${saved.batches.length} saved batches`);
+    saved.batches.forEach((batch) => batch.items.forEach((item) => covered.add(item.questionId)));
+    failures += await collect(options, saved, api, sleep, log);
+  }
+  const fresh = options.requests.filter((request) => !covered.has(request.questionId));
+  if (fresh.length > 0) {
+    failures += await collect(options, await submit(options, fresh, api, log), api, sleep, log);
+  }
   return failures;
 }
