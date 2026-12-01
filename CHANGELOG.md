@@ -9,6 +9,38 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
+## [2.3.13] - 2026-12-01
+
+### Changed
+
+- DB: `npm run db:migrate` 가 보류 중인 번호 마이그레이션(`sqlite/migration/migrations/`)을 적용한다. `db:init` 과 같은 경로를 타되, DB 파일이 없으면 새로 만들지 않고 exit 1 로 끝난다. 전에는 번호 마이그레이션을 돌리지 않는 옛 절차 스크립트(`sqlite/migrate.ts`)를 가리켰고, 진입 조건 때문에 아무 일 없이 exit 0 으로 끝났다. 옛 스크립트는 지운다. 그 스크립트만 하던 `memory_item` 의 `view_count`, `cite_count`, `edit_count` 추가는 마이그레이션 070 이 맡는다. 세 컬럼이 이미 있는 DB 는 바뀌지 않는다. 워크스페이스 스크립트 `npm run db:migrate -w @memento/core` 는 지운다 (#1864)
+- export/import: 대상 DB 보다 새 버전의 export 는 `--allow-legacy` 가 있어도 거부한다. export 에 대상 표에 없는 컬럼이 있으면 거부한다. 전에는 그 컬럼을 조용히 버렸다. 옛 버전 export 는 `--allow-legacy` 가 있어야 받고, 그 기억이 아직 없는 DB 에만 넣는다(같은 id 가 하나라도 있으면 거부, 전에는 받았다). 그때 마이그레이션 050, 051 이 지운 컬럼 8개는 버리고 결과의 `dropped_columns` 에 적는다(1.x export 도 들어온다). `@memento/core` 의 `MEMENTO_LATEST_SCHEMA_VERSION` 과 `exportMemoryJsonlSync` 를 지운다 (#1869)
+
+### Fixed
+
+- 설치: 저장소 체크아웃의 `npm install`, `npm ci`, `npm run setup` 이 DB 를 초기화하지 않는다. 전에는 postinstall 이 `.env` 의 `DB_PATH`(없으면 `~/.memento/memory.db`)에 초기화와 마이그레이션을 돌려 쓰는 중인 DB 를 건드렸다. 체크아웃의 DB 는 `npm run db:init` 이나 서버 기동이 만든다. npm 패키지 설치는 전과 같이 postinstall 이 DB 를 만든다 (#1861)
+- DB: `npm run db:init` 이 실제로 DB 를 초기화한다. 전에는 빌드된 `init.js` 가 진입 조건(`init.ts` 로 끝나는 경로)에 걸리지 않아 아무 일 없이 exit 0 으로 끝났다. 루트에서 실행하므로 루트 `.env` 의 `DB_PATH` 를 따른다. 워크스페이스 스크립트 `npm run db:init -w @memento/core` 는 지운다. cwd 가 패키지 폴더라 루트 `.env` 를 읽지 못하고 기본 DB 로 갔다 (#1861)
+- 서버와 CLI 진입점: 직접 실행 판정을 `isDirectRun` 하나로 모은다. `argv[1]` 이 파일이 아닐 때(`node -` 등) 서버 모듈을 import 하면 던지던 문제와, 파일 이름 끝만 보던 판정을 함께 고친다 (#1864)
+- 마이그레이션: 마이그레이션 로그를 열린 DB 옆 `logs/` 에 쓴다. 전에는 설정의 기본 DB(`DB_PATH`, 없으면 `~/.memento/memory.db`) 옆에 써서, 다른 경로의 DB 를 다룰 때 그 DB 와 무관한 폴더에 로그가 쌓였다. 로그 헤더의 DB 경로도 마이그레이션한 DB 를 적는다. 파일이 없는 `:memory:` DB 는 백업 폴더와 로그 파일을 만들지 않는다 (#1866)
+- 시험: 시험이 개발자의 `~/.memento` 와 셸의 `DB_PATH` 가 가리키는 DB 를 건드리지 않는다. 실행마다 임시 HOME 을 쓰고, 셸에서 물려받은 데이터 경로 env(`DB_PATH`, `MEMENTO_BACKUP_DIR` 등)를 지운다. nightly 가 넘기는 `MEMENTO_BENCHMARK_DB_PATH` 는 남긴다 (#1866)
+- export/import: 지금 DB 에서 만든 `memory:export` 파일을 `memory:import` 가 받는다. 전에는 import 가 손으로 적은 버전 상수 37.0 과 비교해, 2026-07 마이그레이션 038 뒤로 모든 export 를 `Unsupported schema_version` 으로 거부했다. 이제 대상 DB 에 적용된 가장 높은 번호와 숫자로 비교한다. export 와 import 결과에 이 형식이 담지 않는 사용자 데이터 표의 행 수를 적는다(표 이름과 건수만). 전체 복원은 `db:backup` 파일로 한다 (#1869)
+- `npm run telemetry` 의 `Missing script` 실패를 고치고, 루트 npm 스크립트의 위임 대상과
+  파일이 없으면 `docs:verify-npm-scripts` 가 실패하게 한다 (#1870)
+- import: 이미 있는 기억이나 관계를 다시 가져와도 그 기억의 링크, 태그, 피드백, 임베딩이 지워지지 않는다. 전에는 `INSERT OR REPLACE` 가 행을 지웠다 다시 넣어 ON DELETE CASCADE 로 딸린 행이 사라졌다 (#1872)
+- import: `--allow-legacy` 로 마이그레이션 068 전 export 를 가져와도 삭제된 기억에 삭제 시각이 채워지고 핀이 풀린다. 전에는 `deleted_at` 이 빈 채로 들어와 유예 뒤 정리에서 영원히 빠졌다. 공백 형식 시각도 047 처럼 ISO-8601 UTC 로 맞춘다. 두 보정은 마이그레이션 047, 068 과 같은 함수를 쓰고, 모든 import 에서 가져온 행에만 적용하며, 고친 수를 결과의 `corrected_rows` 에 적는다 (#1872)
+- `telemetry`, `memory:export` 등 조회 명령과 `reindex-embeddings --dry-run` 이 DB 를 읽기 전용으로 연다. 마이그레이션이나 새 DB
+  생성을 하지 않고, 스키마가 낡았으면 안내 후 종료한다 (#1874)
+- 업그레이드: 1.29.0-c, 1.29.0, 1.30.0-a, 1.30.0-b, 1.30.0-c 로 DB 를 새로 만든 경우, 그 뒤 어느 버전으로 올려도 서버가 기동 때 `audit-transport-expansion (v42.0): audit_log table does not exist` 로 멈췄다. 그 버전들이 마이그레이션 040 을 적용됨으로 적어 두고 `audit_log` 표는 만들지 않았기 때문이다. 이번 버전부터는 이 경우에만 040 과 같은 `audit_log` 를 만들고(로그에 한 줄 남긴다) 업그레이드를 이어 간다. 이미 올바른 DB 는 바뀌지 않는다 (#1876)
+- 업그레이드: 1.23.0 ~ 1.30.0-c 로 DB 를 새로 만든 경우, 지금 버전으로 올려도 `core_memory.version` 컬럼이 없어 core 기억 저장(`remember` 의 `type: core`)이 `no such column: version` 으로 실패했다. 1.23.0 으로 만든 DB 는 `meta_memory_stats`, `quality_metrics`, `quality_thresholds`, `quality_measurement_history` 표도 없었고, 1.28.0 보다 앞선 버전으로 만든 DB 는 벤치마크용 `memory_item_vec_mock` 도 없었다. 그때의 schema.sql 이 마이그레이션 009, 010, 011 에 뒤처졌는데, 그 schema.sql 로 만든 DB 가 그 마이그레이션들을 적용됨으로 기록받았기 때문이다. 새 DB 를 만들 때 기준선 기록으로 받기도 했고, 손상 복구 스크립트(`scripts/restore-memory-db-from-corrupt.mjs`)가 그 schema.sql 로 만든 빈 DB 에 옮기며 원본의 버전 기록을 덮어 받기도 했다. 이번 버전의 마이그레이션 071 이 빠진 것만 만들고(로그에 한 줄) 이미 올바른 DB 는 바꾸지 않는다. DB 스키마를 새 DB 와 비교하는 `npx tsx scripts/compare-db-schema.ts <db 경로>` 를 더한다 (#1883)
+- 손상 복구 스크립트(`scripts/restore-memory-db-from-corrupt.mjs`)는 옮길 빈 DB 에 없는 컬럼과 표를 아무 말 없이 버렸다(빈 DB 를 만든 schema.sql 이 마이그레이션에 뒤처졌거나 옛 버전일 때). 운영 DB 는 2026-06-15 복구 때 이렇게 `core_memory.version` 을 잃었다. 이제 원본과 대상 DB 의 마이그레이션 버전이 다르거나 원본에만 있는 표, 컬럼이 있으면 행을 바꾸지 않고 이름을 보이며 멈춘다(exit 2). `--only-tables` 에 없는 표 이름을 주어도 멈춘다. 대상 DB 가 없으면 새로 만들지 않고 멈춘다. `memory_embedding` 을 옮긴 뒤 vec 표를 표마다 한 트랜잭션으로 다시 채우고(길이가 맞지 않는 벡터 행은 건너뛰고 센다) vec 트리거 3개를 늘 다시 만들어, 복구 뒤에도 벡터 검색이 된다. 대상 DB 의 `-wal` 은 더 지우지 않는다. 복구 절차 문서에 같은 버전으로 빈 DB 만들기와 교체 전 `compare-db-schema.ts` 대조를 더했다 (#1886)
+- `scripts/longmemeval-qa.ts` 의 `answer`, `judge` 단계가 Message Batches API 로만 보낸다. 실시간 병렬 호출과 429 재시도를 지워 같은 키를 쓰는 운영의 분당 한도를 더는 쓰지 않는다. 어림 입력 토큰이 `--max-input-tokens`(기본 5,000,000)를 넘으면 시작하지 않는다. `--concurrency` 는 없어졌다 (#1895)
+
+### Removed
+
+- 이미 동작하지 않던 npm 스크립트 `migrate:embedding`(`migrate` 가 늘 exit 1)과 `scripts/migrate-embedding-data.js` 를 지웠다. 같은 파일의 `rollback` 도 늘 실패했고, 조회 명령 `analyze` 는 동작했지만 함께 지웠다. 이 파일은 npm 패키지 1.30.1-a 까지 실렸고, 그 뒤로는 저장소 체크아웃과 Docker 이미지에만 있었다. 대신: 임베딩 메타데이터 컬럼과 빈 값 채우기는 서버 기동과 `npm run db:migrate` 가 하고, `analyze` 로 보던 임베딩 분포는 `npm run debug:embeddings`, 백업은 `npm run db:backup`(컨테이너는 `npm run db:backup:docker`)이다. 본문이나 모델이 바뀐 임베딩은 서버의 `embedding_reconciliation` 배치가 다시 만든다. 손으로 돌릴 때는 같은 DB 를 쓰는 서버를 멈추고 저장소에서는 `npm run reindex-embeddings`, 컨테이너 이미지와 npm 설치본에서는 `docs/agents/commands.md` 의 재색인 명령을 쓴다 (#1879)
+- 틀린 결과를 내던 명령 3개를 지웠다, 대신 `reindex-embeddings`: npm 스크립트 `regenerate:embeddings`, `fix:vector-dimensions`, `fix:tfidf-dimensions` 와 그 파일. 모두 exit 0 으로 끝났다. `regenerate:embeddings` 와 `fix:vector-dimensions` 는 로컬 모델 벡터를 `tfidf`, `dimensions` 0 으로 저장해 벡터 검색에 잡히지 않았고, `fix:vector-dimensions` 는 그 전에 기존 임베딩을 전부 지웠다. `fix:tfidf-dimensions` 는 임베딩을 BLOB 이 아니라 텍스트로 저장해 저장 벡터를 직접 읽는 기능이 그 행을 건너뛰었다. 세 파일은 npm 패키지 1.30.1-a 까지 실렸고, 그 뒤로는 저장소 체크아웃과 Docker 이미지에만 있었다 (#1890)
+- 옛 명령을 이미 돌렸다면 복구: 서버를 멈추고 `reindex-embeddings` 를 한 번 돌린다(저장소, npm 설치본, 컨테이너의 명령은 `docs/agents/commands.md`). 지금 설정의 임베딩 제공자로 다시 만든다. `tfidf` 행이 있던 DB 에서 `regenerate:embeddings` 를 돌렸다면 재색인 뒤에도 벡터 표에 주인 없는 행이 남으니 같은 문서의 삭제 명령을 한 번 더 돌린다. 서버만 띄워 두면 `embedding_reconciliation` 배치가 기동 때와 하루 한 번, 한 번에 최대 1000건씩 다시 만든다(`BATCH_SCHEDULER_ENABLED=false` 면 돌지 않고, 주인 없는 행은 지우지 않는다) (#1890)
+
 ## [2.3.12] - 2026-11-30
 
 ### Added

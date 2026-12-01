@@ -1,2 +1,0 @@
-Changed
-- DB: `npm run db:migrate` 가 보류 중인 번호 마이그레이션(`sqlite/migration/migrations/`)을 적용한다. `db:init` 과 같은 경로를 타되, DB 파일이 없으면 새로 만들지 않고 exit 1 로 끝난다. 전에는 번호 마이그레이션을 돌리지 않는 옛 절차 스크립트(`sqlite/migrate.ts`)를 가리켰고, 진입 조건 때문에 아무 일 없이 exit 0 으로 끝났다. 옛 스크립트는 지운다. 그 스크립트만 하던 `memory_item` 의 `view_count`, `cite_count`, `edit_count` 추가는 마이그레이션 070 이 맡는다. 세 컬럼이 이미 있는 DB 는 바뀌지 않는다. 워크스페이스 스크립트 `npm run db:migrate -w @memento/core` 는 지운다 (#1864)
