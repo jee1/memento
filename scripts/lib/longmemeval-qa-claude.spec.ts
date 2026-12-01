@@ -210,6 +210,16 @@ describe('longmemeval-qa Message Batches runner', () => {
     expect(existsSync(path)).toBe(true);
   });
 
+  it('keeps the state file and says to rerun when reading results hits a transient error', async () => {
+    const { api } = fakeApi();
+    const path = statePath();
+    api.results = async () => {
+      throw new Anthropic.APIConnectionError({ message: 'reset' });
+    };
+    await expect(run(api, path, requests(2), 1_000)).rejects.toThrow(/rerun to resume .*do not delete it/);
+    expect(existsSync(path)).toBe(true);
+  });
+
   it('refuses question ids that are not valid batch custom_ids before sending', async () => {
     const { api, created } = fakeApi();
     const items = [{ questionId: 'bad id', prompt: 'x', maxTokens: 1, meta: { sha: '' } }];

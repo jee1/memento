@@ -62,7 +62,7 @@ export interface RunBatchesOptions<M> {
 }
 
 /**
- * ponytail: 글자 수 / 2 어림. 2026-11-29 실측은 약 2.26자당 1토큰(상위 10개 문항당 45,933 토큰)이라 조금 크게 센다.
+ * ponytail: 글자 수 / 2 어림. 2026-11-29 실측은 약 2.9자당 1토큰이라 그 검색 결과로 어림하면 실측의 1.46배(상위 10개)로 크게 센다.
  * 상한 판단용이다. 정확한 값이 필요하면 count_tokens 로 바꾼다.
  */
 export function estimateInputTokens(requests: Array<{ prompt: string }>): number {
@@ -201,12 +201,12 @@ async function collect<M>(
     try {
       results = await api.results(batch.id);
     } catch (error) {
-      // 결과는 29일 남는다. 그 뒤에는 상태 파일을 지우고 다시 실행해야 그 문항을 새로 보낸다.
-      throw new Error(
-        `batch ${batch.id}: cannot read results (${(error as Error).message}); ` +
-          `delete ${options.statePath} to send its questions again`,
-        { cause: error },
-      );
+      // 일시 오류면 상태 파일을 두고 다시 실행해 이어 받는다. 지우면 받은 배치를 버리고 다시 보내 비용이 두 번 든다.
+      // 결과는 29일 남는다. 만료된 뒤에만 상태 파일을 지우고 다시 실행해 그 문항을 새로 보낸다.
+      const hint = isTransient(error)
+        ? `rerun to resume from ${options.statePath}; do not delete it`
+        : `if the results expired (kept 29 days), delete ${options.statePath} and rerun to send its questions again`;
+      throw new Error(`batch ${batch.id}: cannot read results (${(error as Error).message}); ${hint}`, { cause: error });
     }
     for await (const entry of results) {
       const item = items.get(entry.custom_id);
