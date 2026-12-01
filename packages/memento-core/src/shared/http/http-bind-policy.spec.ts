@@ -135,6 +135,21 @@ describe('http-bind-policy', () => {
         });
       }
 
+      it('31자는 약한 키, 32자는 정상 키다', () => {
+        const key31 = 'a'.repeat(31);
+        const key32 = 'a'.repeat(32);
+        expect(evaluate({ httpListenHost: '0.0.0.0', adminApiKey: key31 }).violation).toContain('ADMIN_API_KEY');
+        expect(evaluate({ httpListenHost: '127.0.0.1', adminApiKey: key31 }).warnings).toHaveLength(1);
+        expect(evaluate({ httpListenHost: '0.0.0.0', adminApiKey: key32 })).toEqual({ violation: null, warnings: [] });
+        expect(evaluate({ httpListenHost: '127.0.0.1', adminApiKey: key32 })).toEqual({ violation: null, warnings: [] });
+      });
+
+      it('앞뒤 공백은 길이에 넣지 않는다', () => {
+        const padded = `${' '.repeat(12)}${'a'.repeat(31)}${' '.repeat(12)}`;
+        expect(padded.length).toBeGreaterThan(32);
+        expect(evaluate({ httpListenHost: '0.0.0.0', adminApiKey: padded }).violation).toContain('ADMIN_API_KEY');
+      });
+
       it('32자 이상 정상 키는 어디서나 경고 없이 통과한다', () => {
         for (const host of [...REMOTE_HOSTS, ...LOOPBACK_HOSTS]) {
           expect(evaluate({ httpListenHost: host, adminApiKey: STRONG_KEY })).toEqual({ violation: null, warnings: [] });

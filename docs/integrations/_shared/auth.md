@@ -42,7 +42,7 @@ Docker `.env` 또는 compose `environment:`에 JSON 한 줄로 넣고 컨테이�
 
 ### `ADMIN_API_KEY` (대시보드 로그인)
 
-브라우저 대시보드 `/auth/session` 로그인에만 씁니다. v2.0.0(#1241) 전에는 `MEMENTO_API_TOKENS` 가 없을 때 programmatic 표면도 열었지만 이제는 401 입니다. 같은 값을 계속 쓰려면 `MEMENTO_API_TOKENS` 에 그 secret 으로 토큰을 하나 만드세요.
+브라우저 대시보드 `/auth/session` 로그인에만 씁니다. 32자 이상 임의 값을 씁니다. 32자 미만이거나 환경 변수 이름 모양이면 루프백 바인드는 경고만 하고, 루프백 밖 바인드(도커 기본값 포함)는 기동하지 않습니다. v2.0.0(#1241) 전에는 `MEMENTO_API_TOKENS` 가 없을 때 programmatic 표면도 열었지만 이제는 401 입니다. 같은 값을 계속 쓰려면 `MEMENTO_API_TOKENS` 에 그 secret 으로 토큰을 하나 만드세요.
 
 ```bash
 openssl rand -hex 32
