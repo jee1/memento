@@ -566,14 +566,15 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
     isHttpBindHostRemotelyReachable(bindHostRaw)
   ) {
     logger.warn(
-      'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true: Server is allowed to bind on a non-loopback address without ADMIN_API_KEY. Note: /admin and /api still require a browser session, and /api/v1/quality, /api/v1/agent, /tools, /mcp, and /messages still return 401 unless ADMIN_API_KEY is set (fail-closed). Do not use in production.'
+      'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true: Server is allowed to bind on a non-loopback address without ADMIN_API_KEY. Note: /admin and /api still require a browser session, and /api/v1/quality, /api/v1/agent, /tools, /mcp, and /messages still return 401 unless MEMENTO_API_TOKENS is set (fail-closed). Do not use in production.'
     );
   }
 
   // FR-003: programmatic API 토큰 미설정 시 경고 (loopback 포함 항상 emit)
   if (mementoConfig.apiTokens.length === 0) {
     logger.warn(getHttpAuthMissingAdminKeyWarning());
-  } else if (
+  }
+  if (
     mementoConfig.adminApiKey &&
     [...mementoConfig.adminApiKey].some((char) => char.charCodeAt(0) > 0x7f)
   ) {

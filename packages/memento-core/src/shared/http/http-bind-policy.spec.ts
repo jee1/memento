@@ -141,6 +141,10 @@ describe('http-bind-policy', () => {
         }
       });
 
+      it('길이는 UTF-16 단위가 아니라 글자 수로 잰다', () => {
+        expect(evaluate({ httpListenHost: '0.0.0.0', adminApiKey: '🔑'.repeat(16) }).violation).toContain('ADMIN_API_KEY');
+      });
+
       it('밑줄 없는 대문자 16진수 키는 이름 모양으로 보지 않는다', () => {
         expect(evaluate({ httpListenHost: '0.0.0.0', adminApiKey: 'DEADBEEF'.repeat(5) })).toEqual({
           violation: null,

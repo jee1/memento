@@ -48,8 +48,9 @@ jobs:
       # 이미지 단독으로는 기동조차 못 하던 상태가 가려져 있었다.
       - name: Standalone boot refuses a non-loopback bind without an API token
         run: |
-          if out=$(docker run --rm memento-ci:smoke 2>&1); then
-            echo "::error::0.0.0.0 바인딩인데 토큰 없이 기동에 성공했다 (fail-closed 회귀)"
+          rc=0; out=$(timeout 120 docker run --rm memento-ci:smoke 2>&1) || rc=$?
+          if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then
+            echo "::error::0.0.0.0 바인딩인데 토큰 없이 기동에 성공했다 (fail-closed 회귀, rc=$rc)"
             echo "$out"
             exit 1
           fi
@@ -62,8 +63,9 @@ jobs:
 
       - name: Short dashboard key is refused on 0.0.0.0
         run: |
-          if out=$(docker run --rm -e ADMIN_API_KEY=ci-smoke memento-ci:smoke 2>&1); then
-            echo "::error::0.0.0.0 바인딩인데 32자 미만 대시보드 키로 기동에 성공했다"
+          rc=0; out=$(timeout 120 docker run --rm -e ADMIN_API_KEY=ci-smoke memento-ci:smoke 2>&1) || rc=$?
+          if [ "$rc" -eq 0 ] || [ "$rc" -eq 124 ]; then
+            echo "::error::0.0.0.0 바인딩인데 32자 미만 대시보드 키로 기동에 성공했다 (rc=$rc)"
             echo "$out"
             exit 1
           fi

@@ -97,7 +97,7 @@ function adminKeyWeakness(adminApiKey: string | undefined): AdminKeyWeakness | n
   const key = adminApiKey?.trim();
   if (!key) return null;
   if (ENV_VAR_NAME_PATTERN.test(key)) return 'env-var-name';
-  if (key.length < MIN_API_TOKEN_SECRET_LENGTH) return 'short';
+  if ([...key].length < MIN_API_TOKEN_SECRET_LENGTH) return 'short';
   return null;
 }
 
@@ -137,7 +137,7 @@ export function evaluateMementoHttpSecurityStartup(config: {
   return {
     violation:
       'HTTP 서버가 루프백이 아닌 주소에 바인딩되어 있는데 programmatic API 토큰이 없습니다. ' +
-      '관리·API·품질 경로 무인증 노출을 막으려면 MEMENTO_API_TOKENS 또는 ADMIN_API_KEY를 설정하거나, ' +
+      '관리·API·품질 경로 무인증 노출을 막으려면 MEMENTO_API_TOKENS 를 설정하거나, ' +
       '로컬 전용으로 루프백 주소(예: 127.0.0.1, ::1)를 MEMENTO_HTTP_BIND_HOST에 두세요. ' +
       '개발 전용 위험 허용은 MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true (문서 필독).',
     warnings: [],
