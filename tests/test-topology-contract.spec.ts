@@ -10,6 +10,7 @@ const NIGHTLY_SPECS = [
   'packages/memento-core/src/domains/monitoring/services/quality-assurance/long-distractor-reach.nightly.spec.ts',
   'packages/memento-core/src/infrastructure/database/database-lock-scenarios.nightly.spec.ts',
   'packages/memento-core/src/infrastructure/database/database-performance.nightly.spec.ts',
+  'packages/memento-core/src/infrastructure/database/sqlite/migration/migration-runner-race.nightly.spec.ts',
   'packages/memento-core/src/infrastructure/database/sqlite/migration/migration-runner.nightly.spec.ts',
 ] as const;
 const CI_OWNED_ROOTS = [
