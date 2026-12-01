@@ -453,3 +453,37 @@ describe('EmbeddingFloat32BlobMigration (043)', () => {
     expect(listExistingVecTables(db).some(t => t.name === 'memory_item_vec_mock')).toBe(true);
   });
 });
+
+describe('043 사전 백업 가드 (FR-004, #1903)', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    createLegacySchema(db);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('MEMENTO_DB_PRECHECK_OK', undefined);
+    vi.stubEnv('MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK', undefined);
+  });
+
+  afterEach(() => {
+    db.close();
+    vi.unstubAllEnvs();
+  });
+
+  it('검증된 사전 백업도 운영자 표식도 없으면 거부한다', async () => {
+    const migration = new EmbeddingFloat32BlobMigration();
+    await expect(migration.validateBefore(db)).rejects.toThrow('FR-004');
+    await expect(migration.validateBefore(db, { verifiedBackupPath: null })).rejects.toThrow('FR-004');
+  });
+
+  it('실행기가 넘긴 검증된 사전 백업이 있으면 통과한다', async () => {
+    await expect(
+      new EmbeddingFloat32BlobMigration().validateBefore(db, { verifiedBackupPath: '/backups/memory-backup-42.0.db' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('운영자 표식(MEMENTO_DB_PRECHECK_OK=1)이 있으면 통과한다', async () => {
+    vi.stubEnv('MEMENTO_DB_PRECHECK_OK', '1');
+    await expect(new EmbeddingFloat32BlobMigration().validateBefore(db)).resolves.toBeUndefined();
+  });
+});
