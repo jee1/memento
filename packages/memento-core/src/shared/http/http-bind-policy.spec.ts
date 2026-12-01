@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   isHttpBindHostRemotelyReachable,
   canonicalizeHttpBindHostForListen,
@@ -61,6 +61,33 @@ describe('http-bind-policy', () => {
   });
 
   describe('getMementoHttpSecurityStartupViolationMessage', () => {
+    describe('#1126: 설정 값에서 기동 판단까지', () => {
+      afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      });
+
+      it('비루프백 바인드에서 ADMIN_API_KEY 가 다른 환경변수 이름뿐이면 기동을 거부한다', async () => {
+        vi.resetModules();
+        vi.stubEnv('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', 'false');
+        vi.stubEnv('ADMIN_API_KEY', 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN');
+        vi.stubEnv('MEMENTO_API_TOKENS', '');
+        vi.stubEnv('MEMENTO_HTTP_BIND_HOST', '0.0.0.0');
+        const { logger } = await import('../utils/logger.js');
+        vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const { mementoConfig } = await import('../config/index.js');
+
+        expect(
+          getMementoHttpSecurityStartupViolationMessage({
+            httpListenHost: mementoConfig.httpListenHost,
+            adminApiKey: mementoConfig.adminApiKey,
+            apiTokens: mementoConfig.apiTokens,
+            allowInsecureHttpAdmin: mementoConfig.allowInsecureHttpAdmin,
+          }),
+        ).not.toBeNull();
+      });
+    });
+
     it('returns null for loopback bind', () => {
       expect(
         getMementoHttpSecurityStartupViolationMessage({

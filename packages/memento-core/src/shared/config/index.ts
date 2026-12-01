@@ -21,7 +21,7 @@ import {
   syncRelationExtractionProvider,
   warnInvalidRelationExtractionOverride,
 } from './relation-extraction-seat.js';
-import { resolveApiTokens } from './api-tokens.js';
+import { resolveApiTokens, resolveCredentialEnv } from './api-tokens.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
@@ -146,6 +146,8 @@ export function resolveProceduralExtractionStrategy(): MementoConfig['procedural
   return getRawEnvValue('PROCEDURAL_EXTRACTION_STRATEGY') === 'llm_first' ? 'llm_first' : 'rule_only';
 }
 
+const adminApiKey = resolveCredentialEnv('ADMIN_API_KEY');
+
 export const mementoConfig: MementoConfig = {
   // 데이터베이스 설정
   dbPath: expandHomeDirPath(resolveString('DB_PATH')),
@@ -237,12 +239,12 @@ export const mementoConfig: MementoConfig = {
     .filter(Boolean),
 
   // Admin/API/Quality 인증 (ADMIN_API_KEY 설정 시 해당 라우트에 Bearer 또는 X-API-Key 필요)
-  adminApiKey: resolveOptionalString('ADMIN_API_KEY'),
+  adminApiKey,
   /** Issue #834: Jobs Dashboard write-guard (pause/resume/run → 403 when true) */
   adminJobsReadOnly: resolveBoolean('ADMIN_JOBS_READ_ONLY', { defaultValue: false }),
   /** Issue #1551: 대체 승인 경로. 모든 읽기 경로 필터(#1552) 전에는 켜지 않는다. */
   supersedeApplyEnabled: resolveBoolean('SUPERSEDE_APPLY_ENABLED', { defaultValue: false }),
-  apiTokens: resolveApiTokens(resolveOptionalString('ADMIN_API_KEY')),
+  apiTokens: resolveApiTokens(adminApiKey),
 
   // HTTP 바인드·보안 (원격 바인딩 시 ADMIN_API_KEY 또는 루프백/명시적 insecure 필요)
   httpListenHost: resolveString('MEMENTO_HTTP_BIND_HOST', {

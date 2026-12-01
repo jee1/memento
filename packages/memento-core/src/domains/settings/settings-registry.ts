@@ -303,7 +303,7 @@ export const SETTING_REGISTRY: ReadonlyMap<string, RuntimeSettingDefinition> = n
 
 export const READ_ONLY_SETTINGS: readonly ReadOnlySettingDefinition[] = [
   { key: 'ADMIN_API_KEY', secret: true, config: 'adminApiKey' },
-  { key: 'MEMENTO_API_TOKENS', secret: true },
+  { key: 'MEMENTO_API_TOKENS', secret: true, config: 'apiTokens' },
   { key: 'OPENAI_API_KEY', secret: true, config: 'openaiApiKey' },
   { key: 'GEMINI_API_KEY', secret: true, config: 'geminiApiKey' },
   { key: 'TYPESAFE_API_KEY', secret: true, config: 'typesafeApiKey' },
