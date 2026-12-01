@@ -5,7 +5,7 @@
  * 함께 사용하여 실제 마이그레이션 시나리오를 테스트합니다.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -152,7 +152,7 @@ describe('Migration System Nightly', () => {
   let testDbPath: string;
   let backupDir: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     // 테스트용 데이터베이스 파일 생성
     const testDir = join(process.cwd(), 'data', 'test');
     if (!existsSync(testDir)) {
@@ -160,6 +160,9 @@ describe('Migration System Nightly', () => {
     }
     testDbPath = join(testDir, `test-migration-${randomUUID()}.db`);
     db = new Database(testDbPath);
+    // 071 은 빠진 vec 표를 만들려고 sqlite-vec 를 요구한다 (#1883). 운영 연결처럼 확장을 싣는다.
+    const { getLoadablePath } = await import('sqlite-vec');
+    db.loadExtension(getLoadablePath());
     
     // 백업 디렉토리 설정
     backupDir = join(testDir, 'backups');
@@ -313,32 +316,25 @@ describe('Migration System Nightly', () => {
   });
 
   describe('Rollback', () => {
-    it('should rollback migration on failure', async () => {
-      const migration = new MirixSchemaExpansionMigration();
+    it('undoes a failed migration with SQL ROLLBACK and does not call down() (#1905)', async () => {
+      const real = new MirixSchemaExpansionMigration();
+      const down = vi.fn(async () => {});
+      const failing = Object.assign(Object.create(Object.getPrototypeOf(real)) as typeof real, real, {
+        up: async (target: Database.Database) => {
+          await real.up(target);
+          throw new Error('fail after up');
+        },
+        down,
+      });
       const runner = new MigrationRunner(db);
 
-      // 마이그레이션 실행
-      await migration.up(db);
+      const result = await runner.runMigration(failing, { createBackup: false, autoRollback: true, validate: false });
 
-      // 테이블이 생성되었는지 확인
-      const coreMemoryBefore = db.prepare(`
-        SELECT name FROM sqlite_master WHERE type='table' AND name='core_memory'
-      `).get();
-      expect(coreMemoryBefore).toBeDefined();
-
-      // 롤백 실행
-      await runner.rollbackMigration(migration, '');
-
-      // 테이블이 삭제되었는지 확인
-      const coreMemoryAfter = db.prepare(`
-        SELECT name FROM sqlite_master WHERE type='table' AND name='core_memory'
-      `).get();
-      expect(coreMemoryAfter).toBeUndefined();
-
-      // 스키마 버전이 삭제되었는지 확인
-      const versionManager = new SchemaVersionManager(db);
-      const isApplied = await versionManager.isVersionApplied(migration.version);
-      expect(isApplied).toBe(false);
+      expect(result.success).toBe(false);
+      expect(result.rollbackSuccess).toBe(true);
+      expect(down).not.toHaveBeenCalled();
+      expect(db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='core_memory'`).get()).toBeUndefined();
+      expect(await new SchemaVersionManager(db).isVersionApplied(real.version)).toBe(false);
     });
 
     it('should auto-rollback on migration failure', async () => {

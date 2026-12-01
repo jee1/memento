@@ -44,10 +44,11 @@ export async function runPendingMigrationsOrThrow(
     validate: true
   });
 
-  const successCount = results.filter(r => r.success).length;
+  const appliedCount = results.filter(r => r.success && !r.skipped).length;
+  const skippedCount = results.filter(r => r.skipped).length;
   const failCount = results.filter(r => !r.success).length;
 
-  log(`[OK] 마이그레이션 완료: 성공 ${successCount}개, 실패 ${failCount}개`);
+  log(`[OK] 마이그레이션 완료: 적용 ${appliedCount}개, 다른 프로세스가 적용해 건너뜀 ${skippedCount}개, 실패 ${failCount}개`);
 
   if (failCount > 0) {
     const failedMigrations = results.filter(r => !r.success);
@@ -67,7 +68,7 @@ function nextStepAfterFailure(failed: Awaited<ReturnType<MigrationRunner['runMig
     return '마이그레이션 전 백업을 만들지 못해 아무 마이그레이션도 돌리지 않았습니다. DB 옆 backups 폴더의 디스크 공간과 쓰기 권한을 확인하고, 같은 DB 를 쓰는 다른 Memento 프로세스가 있으면 끝낸 뒤 서버를 다시 시작하세요.';
   }
   if (failed.some(f => f.lockTimeout)) {
-    return '같은 DB 를 다른 Memento 프로세스가 마이그레이션하고 있어 60초를 기다린 뒤 멈췄습니다. 그 프로세스가 끝난 뒤 서버를 다시 시작하세요.';
+    return '다른 프로세스가 같은 DB 의 쓰기 잠금을 오래 잡고 있어 기다리다 멈췄습니다(기본 60초). 같은 DB 를 쓰는 다른 Memento 프로세스가 끝난 뒤 서버를 다시 시작하세요.';
   }
   if (failed.some(f => f.rollbackSuccess === false)) {
     return '실패한 단계를 되돌리지 못했습니다. DB 옆 backups 폴더의 자동 백업으로 복구한 뒤 서버를 다시 시작하세요.';

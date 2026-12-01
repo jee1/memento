@@ -8,7 +8,7 @@
 
 마이그레이션 시스템은 `packages/memento-core/src/infrastructure/database/sqlite/migration/` 아래에 위치하며 다섯 개의 컴포넌트로 구성됩니다.
 
-**MigrationRunner**는 마이그레이션 실행 엔진입니다. 개별 마이그레이션을 트랜잭션 내에서 실행하고, 실패 시 자동 롤백을 시도하며, 실행 결과를 `MigrationResult` 객체로 반환합니다.
+**MigrationRunner**는 마이그레이션 실행 엔진입니다. 개별 마이그레이션을 쓰기 잠금(`BEGIN IMMEDIATE`)을 잡은 트랜잭션 안에서 실행하고, 다른 실행기가 이미 적용한 버전은 건너뛰며, 실패하면 SQL `ROLLBACK` 으로 되돌리고(`down()` 은 부르지 않는다, #1905), 실행 결과를 `MigrationResult` 객체로 반환합니다.
 
 **MigrationDetector**는 마이그레이션 파일을 자동으로 감지하고, 이미 적용된 버전과 아직 실행되지 않은 버전을 구분합니다. `detectPendingMigrations(db)` 호출 하나로 현재 스키마 버전과 대기 중인 마이그레이션 목록을 얻을 수 있습니다.
 
@@ -105,7 +105,7 @@ export default AddViewCountColumn;
 4. 트랜잭션 내에서 `up(db)`를 실행합니다.
 5. `validateAfter(db)`를 실행하여 사후 상태를 검증합니다.
 6. 성공하면 스키마 버전 레코드를 기록합니다.
-7. 실패하면 `autoRollback` 옵션에 따라 자동으로 트랜잭션을 롤백합니다.
+7. 실패하면 트랜잭션을 SQL `ROLLBACK` 으로 되돌립니다. `autoRollback` 은 `runMigrations` 가 첫 실패에서 멈출지만 정합니다.
 8. 모든 단계가 `MigrationLogger`에 기록됩니다.
 
 ## CLI 명령어

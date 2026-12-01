@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { diffSchemas, readSchemaShape, type SchemaShape } from '../../../../../../../scripts/lib/schema-diff.js';
+import { closeDatabase, initializeDatabase } from '../init.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../../../..');
 const FIXTURE = join(REPO, 'tests/fixtures/upgrade-db/seeded-by-1.30.0-c.db.gz');
@@ -36,8 +38,31 @@ function initialize(dir: string, dbPath: string): Promise<{ code: number | null;
   });
 }
 
+/** 출력에서 첫 오류 줄. 스택 끝보다 원인이 보인다. */
+function firstError(output: string): string {
+  return output.match(/사전 검사 실패: [^\n]{0,200}|Error: [^\n`]{0,200}/)?.[0] ?? output.slice(-240);
+}
+
+/**
+ * 진 쪽 프로세스가 그 기동에서만 실패하는 알려진 경우: 마이그레이션 전 백업 실패, 잠금 대기 초과,
+ * 기동 첫 무결성 사전 점검 실패(드묾). DB 는 멀쩡하고 재기동하면 된다(아래 reboot 로 확인). 그 밖의 실패만 센다.
+ */
+const EXPECTED_LOSER_FAILURE = /마이그레이션 전 백업을 만들지 못해|쓰기 잠금을 오래 잡고|데이터베이스 사전 검사 실패/;
+
 describe('staggered concurrent initialization of one DB (#1905)', () => {
   let dir: string;
+  let freshShape: SchemaShape;
+
+  beforeAll(async () => {
+    const freshDir = mkdtempSync(join(tmpdir(), 'memento-1905-fresh-'));
+    try {
+      const fresh = await initializeDatabase(join(freshDir, 'fresh.db'));
+      freshShape = readSchemaShape(fresh);
+      closeDatabase(fresh);
+    } finally {
+      rmSync(freshDir, { recursive: true, force: true });
+    }
+  });
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'memento-1905-race-'));
@@ -50,7 +75,7 @@ describe('staggered concurrent initialization of one DB (#1905)', () => {
   it.each([
     ['an old 1.30.0-c DB', true],
     ['an empty folder', false],
-  ])('keeps %s bootable with one record per version', async (_label, seeded) => {
+  ])('keeps %s bootable with the fresh schema', async (_label, seeded) => {
     const failures: string[] = [];
     for (let round = 0; round < ROUNDS; round++) {
       for (const delay of DELAYS_MS) {
@@ -61,15 +86,19 @@ describe('staggered concurrent initialization of one DB (#1905)', () => {
 
         const first = initialize(runDir, dbPath);
         await sleep(delay);
-        await Promise.all([first, initialize(runDir, dbPath)]);
+        const concurrent = await Promise.all([first, initialize(runDir, dbPath)]);
         const reboot = await initialize(runDir, dbPath);
 
+        const unexpected = concurrent.filter((r) => r.code !== 0 && !EXPECTED_LOSER_FAILURE.test(r.output));
         const db = new Database(dbPath, { readonly: true });
         try {
-          const duplicates = (db.prepare('SELECT COUNT(*) - COUNT(DISTINCT version) AS n FROM memento_schema_version').get() as { n: number }).n;
           const integrity = db.pragma('integrity_check', { simple: true });
-          if (reboot.code !== 0 || duplicates !== 0 || integrity !== 'ok') {
-            failures.push(`${round}-${delay}ms reboot=${reboot.code} duplicates=${duplicates} integrity=${String(integrity)} ${reboot.output.slice(-300)}`);
+          const schemaDiff = diffSchemas(freshShape, readSchemaShape(db)).filter((d) => d.name !== 'memory_item.created_at');
+          if (reboot.code !== 0 || integrity !== 'ok' || schemaDiff.length > 0 || unexpected.length > 0) {
+            failures.push(
+              `${round}-${delay}ms reboot=${reboot.code} integrity=${String(integrity)} diff=${JSON.stringify(schemaDiff)} ` +
+                `unexpected=${unexpected.map((r) => firstError(r.output)).join(' | ')} reboot=${reboot.code === 0 ? 'ok' : firstError(reboot.output)}`,
+            );
           }
         } finally {
           db.close();

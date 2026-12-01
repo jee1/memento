@@ -82,6 +82,11 @@ export class MigrationRunner {
       this.logger.info(`마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
       logger.info(`🚀 마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
 
+      // 남이 이미 올린 버전이면 백업도 만들지 않는다. 최종 확인은 아래 잠금 안에서 한다 (#1905).
+      if (createBackup && await this.versionManager.isVersionApplied(migration.version)) {
+        return this.finishSkipped(result);
+      }
+
       // 1. 백업 생성. 되돌릴 수 없는 마이그레이션의 validateBefore 가 이 백업을 조건으로 본다 (#1903).
       if (createBackup) {
         const backup = await this.createBackupWithCleanup(migration.version);
@@ -94,18 +99,14 @@ export class MigrationRunner {
       try {
         this.db.exec('BEGIN IMMEDIATE');
       } catch (lockError) {
-        if ((lockError as { code?: string }).code === 'SQLITE_BUSY') result.lockTimeout = true;
+        if ((lockError as { code?: string }).code?.startsWith('SQLITE_BUSY')) result.lockTimeout = true;
         throw lockError;
       }
 
       try {
         if (await this.versionManager.isVersionApplied(migration.version)) {
           this.db.exec('COMMIT');
-          logger.info(`⏭️  이미 적용된 마이그레이션 건너뜀: v${migration.version}`);
-          result.success = true;
-          result.skipped = true;
-          result.endTime = new Date();
-          return result;
+          return this.finishSkipped(result);
         }
 
         // 3. 마이그레이션 전 검증
@@ -181,8 +182,9 @@ export class MigrationRunner {
             const maskedRollbackError = rollbackError instanceof Error ? PIIMasker.maskError(rollbackError) : { message: String(rollbackError), name: 'Error' };
             this.logger.error('트랜잭션 롤백 실패', maskedRollbackError);
             logger.error('❌ 트랜잭션 롤백 실패', { error: maskedRollbackError.message, errorName: maskedRollbackError.name });
-            if (backupPath) {
-              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일', { backupPath });
+            const recoveryBackup = backupPath ?? context.verifiedBackupPath;
+            if (recoveryBackup) {
+              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일', { backupPath: PIIMasker.mask(recoveryBackup).masked });
             }
           }
         }
@@ -194,8 +196,20 @@ export class MigrationRunner {
     } catch (error) {
       result.error = error instanceof Error ? error.message : String(error);
       result.endTime = new Date();
+      const maskedError = error instanceof Error ? PIIMasker.maskError(error) : { message: String(error), name: 'Error' };
+      this.logger.error(result.lockTimeout ? '쓰기 잠금 대기 초과' : '마이그레이션 준비 실패', maskedError);
+      this.logger.logMigrationResult(result);
       return result;
     }
+  }
+
+  private finishSkipped(result: MigrationResult): MigrationResult {
+    logger.info(`⏭️  이미 적용된 마이그레이션 건너뜀: v${result.version}`);
+    result.success = true;
+    result.skipped = true;
+    result.endTime = new Date();
+    this.logger.logMigrationResult(result);
+    return result;
   }
 
   /**

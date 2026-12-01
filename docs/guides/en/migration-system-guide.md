@@ -8,7 +8,7 @@ After changing the schema, also update the relevant sections of [database-design
 
 The migration system lives under `packages/memento-core/src/infrastructure/database/sqlite/migration/` and is composed of five components.
 
-**MigrationRunner** is the execution engine. It runs a single migration inside a transaction, attempts automatic rollback on failure, and returns a `MigrationResult` object with success status, timing, and any error.
+**MigrationRunner** is the execution engine. It runs a single migration inside a transaction that holds the write lock (`BEGIN IMMEDIATE`), skips a version another runner already applied, undoes a failure with SQL `ROLLBACK` (it does not call `down()`, #1905), and returns a `MigrationResult` object with success status, timing, and any error.
 
 **MigrationDetector** scans migration files automatically and determines which versions have already been applied and which are still pending. A single call to `detectPendingMigrations(db)` returns the current schema version along with the list of unapplied migrations.
 
@@ -107,7 +107,7 @@ When `MigrationRunner.runMigration(migration, options)` is called, the following
 4. `up(db)` runs inside a transaction.
 5. `validateAfter(db)` runs to verify the change was applied correctly.
 6. On success, the schema version record is written.
-7. On failure, the transaction is rolled back automatically if `autoRollback` is enabled.
+7. On failure, the transaction is undone with SQL `ROLLBACK`. `autoRollback` only decides whether `runMigrations` stops at the first failure.
 8. `MigrationLogger` records every step.
 
 ## Running Migrations

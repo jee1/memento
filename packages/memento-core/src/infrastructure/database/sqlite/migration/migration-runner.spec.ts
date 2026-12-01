@@ -268,6 +268,25 @@ describe('MigrationRunner', () => {
       expect(table).toBeUndefined();
     });
 
+    it('reports lockTimeout when another connection holds the write lock past busy_timeout (#1905)', async () => {
+      useFileDatabase();
+      db.pragma('journal_mode = WAL');
+      const holder = new Database(db.name);
+      try {
+        holder.exec('BEGIN IMMEDIATE');
+        db.pragma('busy_timeout = 50');
+
+        const result = await runner.runMigration(testMigration, { createBackup: false });
+
+        expect(result.success).toBe(false);
+        expect(result.lockTimeout).toBe(true);
+        expect(db.inTransaction).toBe(false);
+      } finally {
+        holder.exec('ROLLBACK');
+        holder.close();
+      }
+    });
+
     it('writes migration logs next to the opened file database (#1866)', async () => {
       useFileDatabase();
       const logsDir = join(dirname(db.name), 'logs');
