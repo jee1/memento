@@ -2,11 +2,13 @@
 /**
  * 문서의 예시 secret 검사
  *
- * 문서에 32자 이상 고정 문자열이 secret 예시로 있으면 그대로 복사한 설치를 서버가 받는다.
+ * 문서에 32자 이상 고정 문자열이 API token secret 예시로 있으면 그대로 복사한 설치를 서버가 받는다.
  * 예시는 생성 명령(`openssl rand -hex 32`)이나 32자 미만 자리표시로 쓴다.
  *
- * 대상: docs/, 루트 README*, INSTALL*, env.example, docker-compose*.yml
- * 값: JSON `"secret"`, `MEMENTO_API_KEY`, `ADMIN_API_KEY` 뒤. `$` 로 시작하거나 `$(`, `${` 가 든 값은 고정이 아니다.
+ * 대상: docs/, README*, INSTALL*, env.example, compose*.yml, docker-compose*.yml
+ * 보는 형태: JSON `"secret"` 값, 그리고 `MEMENTO_API_KEY`, `MEMENTO_TOKEN_SECRET`, `ADMIN_API_KEY` 에 `=` 나 `:` 로 준 값.
+ * `${VAR:-기본값}`, `${VAR-기본값}` 은 기본값을 본다. `$VAR`, `$(`, `${` 가 든 값은 고정이 아니다.
+ * Authorization 헤더 같은 다른 형태는 보지 않는다.
  *
  * 사용법: npx tsx scripts/check-doc-secret-examples.ts --ci
  */
@@ -22,14 +24,28 @@ const MIN_ACCEPTED_LENGTH = 32;
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const SCANNED_PATH =
-  /^docs\/.*\.(?:md|json|ya?ml|sh|html|example)$|^(?:README|INSTALL)[^/]*\.md$|(?:^|\/)(?:env\.example|docker-compose[^/]*\.ya?ml)$/;
+  /^docs\/.*\.(?:md|json|ya?ml|sh|html|example)$|(?:^|\/)(?:(?:README|INSTALL)[^/]*\.md|env\.example|(?:docker-)?compose[^/]*\.ya?ml)$/;
+
+const KEYS = 'MEMENTO_API_KEY|MEMENTO_TOKEN_SECRET|ADMIN_API_KEY';
 
 const PATTERNS = [
   // JSON 의 "secret": "값". 문자열 안에 이스케이프된 \"secret\" 도 본다.
-  /\\*"(secret)\\*"\s*:\s*\\*"(?<bare>[^"\\\n]*)/g,
-  // KEY=값, KEY: 값, ${KEY:-기본값}. 따옴표로 감싼 값은 공백까지 통째로 읽는다.
-  /\b(MEMENTO_API_KEY|ADMIN_API_KEY)(?:\\*["'])?[ \t]*(?::-|[=:])[ \t]*(?:\\*(["'])(?<quoted>.*?)\\*\2|(?<bare>[^\s"'`\\,;(){}[\]]+|\$[({]))/g,
+  /\\*"(?<key>secret)\\*"\s*:\s*\\*"(?<bare>[^"\\\n]*)/g,
+  // KEY=값, KEY: 값. 따옴표로 감싼 값은 공백까지 통째로 읽는다.
+  new RegExp(
+    String.raw`\b(?<key>${KEYS})(?:\\*["'])?[ \t]*(?:=|:(?!-))[ \t]*(?:\\*(?<q>["'])(?<quoted>.*?)\\*\k<q>|(?<bare>\$\{[^}]*\}|\$\(|[^\s"'\x60\\,;(){}[\]]+))`,
+    'g',
+  ),
+  // 다른 줄머리 없이 쓴 ${KEY:-기본값}, ${KEY-기본값}
+  new RegExp(String.raw`\$\{(?<key>${KEYS}):?-(?<bare>[^}]*)\}`, 'g'),
 ];
+
+/** `${VAR:-값}` 은 값을, 고정 문자열이 아니면 빈 문자열을 돌려준다. */
+function fixedValue(raw: string): string {
+  const fallback = /^\$\{\w+:?-(.*)\}$/.exec(raw);
+  if (fallback) return fixedValue(fallback[1] ?? '');
+  return raw.startsWith('$') || raw.includes('$(') || raw.includes('${') ? '' : raw;
+}
 
 export interface SecretExample {
   line: number;
@@ -44,14 +60,15 @@ export function isScannedDoc(relPath: string): boolean {
 export function findLongSecretExamples(text: string): SecretExample[] {
   const found: SecretExample[] = [];
   text.split('\n').forEach((content, index) => {
+    // 두 패턴이 같은 기본값을 함께 잡으므로 줄마다 키 하나당 한 번만 센다.
+    const hits = new Map<string, number>();
     for (const pattern of PATTERNS) {
       for (const match of content.matchAll(pattern)) {
-        const key = match[1] ?? '';
-        const value = match.groups?.['quoted'] ?? match.groups?.['bare'] ?? '';
-        if (value.startsWith('$') || value.length < MIN_ACCEPTED_LENGTH) continue;
-        found.push({ line: index + 1, key, length: value.length });
+        const value = fixedValue(match.groups?.['quoted'] ?? match.groups?.['bare'] ?? '');
+        if (value.length >= MIN_ACCEPTED_LENGTH) hits.set(match.groups?.['key'] ?? '', value.length);
       }
     }
+    for (const [key, length] of hits) found.push({ line: index + 1, key, length });
   });
   return found;
 }

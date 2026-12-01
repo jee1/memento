@@ -1,6 +1,6 @@
 # Security Notes
 
-The HTTP admin server uses **several trust surfaces at once**: cookie sessions for browser dashboards, scoped API tokens for programmatic MCP and quality endpoints, and a legacy single-key fallback when `MEMENTO_API_TOKENS` is unset. Before exposing Memento beyond loopback, decide which routes must be reachable and configure tokens and bind addresses accordingly.
+The HTTP admin server uses **several trust surfaces at once**: cookie sessions for browser dashboards (signed in with `ADMIN_API_KEY`) and scoped `MEMENTO_API_TOKENS` tokens for programmatic MCP and quality endpoints. Before exposing Memento beyond loopback, decide which routes must be reachable and configure tokens and bind addresses accordingly.
 
 ## Production dependency audit (#756 / #909 / #942)
 

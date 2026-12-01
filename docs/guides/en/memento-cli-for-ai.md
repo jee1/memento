@@ -58,7 +58,8 @@ MCP client configuration example (`.cursor/mcp.json`, etc.). Config JSON does no
       "env": {
         "MEMENTO_HTTP_SIDECAR": "1",
         "MCP_SERVER_PORT": "0",
-        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"],\"agent_id\":\"local\"}]"
+        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"]}]",
+        "MEMENTO_HTTP_DEFAULT_AGENT_ID": "local"
       }
     }
   }
@@ -71,7 +72,7 @@ Shell environment variable (in the shell that generated the secret):
 export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 ```
 
-The token's `agent_id` becomes the owner scope of HTTP `recall` and `memory_injection`. By default (`MEMENTO_OWNER_SCOPE_MODE=strict`) a request without an agent identity gets 400, and a request with one returns only that agent's memories. Memories stored without an owner may be missing from the results ([multi-agent usage](./multi-agent-usage.md)).
+`MEMENTO_HTTP_DEFAULT_AGENT_ID` is the owner scope of HTTP `recall` and `memory_injection` requests that carry no agent header. By default (`MEMENTO_OWNER_SCOPE_MODE=strict`) a request without an agent identity gets 400, and a request with one returns only memories whose `owner_id` equals it. Memories stored without an owner are left out ([multi-agent usage](./multi-agent-usage.md)). Set the same variable on a standalone HTTP server.
 
 Use `MCP_SERVER_PORT=0` to avoid port collisions. The allocated port is recorded in `~/.memento/server.json`, which the CLI reads automatically.
 

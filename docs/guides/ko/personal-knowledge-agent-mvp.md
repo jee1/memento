@@ -120,6 +120,7 @@ export MEMENTO_TOKEN_SECRET=$(openssl rand -hex 32)
 export MEMENTO_API_TOKENS='[{"id":"dev","secret":"'"$MEMENTO_TOKEN_SECRET"'","scopes":["tools:invoke"]}]'
 export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 export MEMENTO_PERSONAL_AGENT_LLM_PROVIDER=mock
+echo "$MEMENTO_API_KEY"   # curl 을 실행할 셸에서 쓴다
 npm run dev:http
 ```
 

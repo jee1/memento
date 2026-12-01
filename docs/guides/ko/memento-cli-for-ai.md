@@ -56,7 +56,8 @@ MCP 클라이언트 설정 예시 (`.cursor/mcp.json` 등). 설정 JSON 은 셸 
       "env": {
         "MEMENTO_HTTP_SIDECAR": "1",
         "MCP_SERVER_PORT": "0",
-        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"],\"agent_id\":\"local\"}]"
+        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"]}]",
+        "MEMENTO_HTTP_DEFAULT_AGENT_ID": "local"
       }
     }
   }
@@ -69,7 +70,7 @@ MCP 클라이언트 설정 예시 (`.cursor/mcp.json` 등). 설정 JSON 은 셸 
 export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 ```
 
-토큰의 `agent_id` 는 HTTP `recall`, `memory_injection` 의 owner 범위가 됩니다. 기본값(`MEMENTO_OWNER_SCOPE_MODE=strict`)에서는 agent 식별자가 없으면 400 이고, 있으면 그 agent 의 기억만 돌려줍니다. 소유자 없이 저장한 기억은 결과에 없을 수 있습니다([멀티 에이전트 사용](./multi-agent-usage.md)).
+`MEMENTO_HTTP_DEFAULT_AGENT_ID` 는 agent 헤더가 없는 HTTP `recall`, `memory_injection` 요청의 owner 범위가 됩니다. 기본값(`MEMENTO_OWNER_SCOPE_MODE=strict`)에서는 agent 식별자가 없으면 400 이고, 있으면 `owner_id` 가 그 값인 기억만 돌려줍니다. 소유자 없이 저장한 기억은 결과에서 빠집니다([멀티 에이전트 사용](./multi-agent-usage.md)). 독립 HTTP 서버를 실행할 때도 이 환경 변수를 서버에 설정합니다.
 
 포트 충돌을 피하려면 `MCP_SERVER_PORT=0`을 씁니다. 실제 할당 포트는 `~/.memento/server.json`에 기록되고 CLI가 이를 읽어 접속합니다.
 
