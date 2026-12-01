@@ -149,6 +149,7 @@ npm run docker:prod
 - **Node.js**: `package.json` engines 기준 **≥ 24**가 필요합니다.
 - **SQLite/네이티브 모듈**: `npm rebuild better-sqlite3 sqlite-vec` 또는 [npx 트러블슈팅](docs/operations/ko/npx-troubleshooting.md)을 참고하세요.
 - **DB 초기화**: `npm run db:init` (필요 시 DB 파일 삭제 후).
+- **업그레이드 뒤 `repair-duplicate-semantic-content (v48.0): no such column: s.subject`**: 기억은 남아 있습니다. [npx 트러블슈팅 5절](docs/operations/ko/npx-troubleshooting.md)의 절차로 기록 한 줄을 되돌립니다.
 
 자세한 운영 이슈는 [docs/operations/ko/](docs/operations/ko/)를 참고해 주세요.
 
