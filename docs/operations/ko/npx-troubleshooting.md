@@ -166,7 +166,7 @@ Pending server creation failed: MCP error -32000: Connection closed
    ```
    `sqlite3` 가 없으면(Node.js 24 이상 내장 `node:sqlite` 사용):
    ```bash
-   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const have=new Set(db.prepare('SELECT version FROM memento_schema_version').all().map(r=>r.version));console.log('missing:',['48.0','49.0'].filter(v=>!have.has(v)).join(' ')||'none','highest:',db.prepare('SELECT MAX(CAST(version AS REAL)) AS v FROM memento_schema_version').get().v)" "$DB"
+   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const have=new Set(db.prepare('SELECT version FROM memento_schema_version').all().map(r=>r.version));console.log('missing:',['48.0','49.0'].filter(v=>have.has(v)===false).join(' ')||'none','highest:',db.prepare('SELECT MAX(CAST(version AS REAL)) AS v FROM memento_schema_version').get().v)" "$DB"
    ```
 4. DB 를 백업합니다.
    ```bash

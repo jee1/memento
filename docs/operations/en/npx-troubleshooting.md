@@ -29,7 +29,7 @@ Full step-by-step fixes (Korean): [npx-troubleshooting.md (KO)](../ko/npx-troubl
    ```
    Without `sqlite3` (uses `node:sqlite`, built into Node.js 24 and later):
    ```bash
-   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const have=new Set(db.prepare('SELECT version FROM memento_schema_version').all().map(r=>r.version));console.log('missing:',['48.0','49.0'].filter(v=>!have.has(v)).join(' ')||'none','highest:',db.prepare('SELECT MAX(CAST(version AS REAL)) AS v FROM memento_schema_version').get().v)" "$DB"
+   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const have=new Set(db.prepare('SELECT version FROM memento_schema_version').all().map(r=>r.version));console.log('missing:',['48.0','49.0'].filter(v=>have.has(v)===false).join(' ')||'none','highest:',db.prepare('SELECT MAX(CAST(version AS REAL)) AS v FROM memento_schema_version').get().v)" "$DB"
    ```
 4. Back up the DB.
    ```bash
