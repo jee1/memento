@@ -36,7 +36,7 @@ HTTP 서버와 MCP stdio 서버는 CLI와 다른 탐색 경로를 가질 수 있
 
 ## 보안 변수 규칙
 
-`ADMIN_API_KEY`는 프로덕션 환경에서 반드시 설정해야 합니다. 미설정 시 서버는 비루프백 주소에서 기동을 거부합니다. `MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true`는 로컬 개발 환경에서 키 없이 기동하기 위한 옵션이며, 프로덕션에서는 절대 사용하지 마십시오.
+`ADMIN_API_KEY`는 프로덕션 환경에서 반드시 설정해야 하며 32자 이상 임의 값(`openssl rand -hex 32`)을 씁니다. 32자 미만이거나 환경 변수 이름 모양이면 비루프백 주소에서 기동을 거부합니다(`MEMENTO_API_TOKENS` 가 있어도 거부). 키도 `MEMENTO_API_TOKENS` 도 없으면 비루프백 주소에서 기동을 거부하고, 토큰만 있으면 기동합니다. `MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true`는 로컬 개발 환경에서 키 없이 기동하기 위한 옵션이며, 프로덕션에서는 절대 사용하지 마십시오.
 
 보안에 민감한 변수는 `env.example` 내에 `[REQUIRED in production]` 주석이 포함되어 있습니다. 이 주석이 있는 항목은 배포 전 반드시 실제 값으로 채워야 합니다.
 

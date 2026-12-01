@@ -1,3 +1,5 @@
+import { ENV_VAR_NAME_PATTERN, MIN_API_TOKEN_SECRET_LENGTH } from '../config/api-tokens.js';
+
 /**
  * 바인드 정책 위반으로 HTTP 서버를 시작할 수 없을 때 throw되는 오류.
  * 라이브러리/테스트 호출자는 `instanceof MementoHttpSecurityStartupError` 또는 `err.code`로 구분할 수 있다.
@@ -81,30 +83,63 @@ export function isHttpBindHostRemotelyReachable(host: string): boolean {
   return true;
 }
 
+type AdminKeyWeakness = 'short' | 'env-var-name';
+
+const ADMIN_KEY_WEAKNESS_TEXT: Record<AdminKeyWeakness, string> = {
+  short: `${MIN_API_TOKEN_SECRET_LENGTH}자보다 짧다`,
+  'env-var-name': '비밀 값이 아니라 환경 변수 이름 모양이다',
+};
+
+const ADMIN_KEY_REPLACE_HINT = `${MIN_API_TOKEN_SECRET_LENGTH}자 이상 임의 값으로 바꾸세요(예: openssl rand -hex 32).`;
+
+/** 대시보드 로그인 키가 추측하기 쉬운지. 이름 모양은 변수 이름이 값 자리에 들어간 설정이다 (#1126). */
+function adminKeyWeakness(adminApiKey: string | undefined): AdminKeyWeakness | null {
+  const key = adminApiKey?.trim();
+  if (!key) return null;
+  if (ENV_VAR_NAME_PATTERN.test(key)) return 'env-var-name';
+  if ([...key].length < MIN_API_TOKEN_SECRET_LENGTH) return 'short';
+  return null;
+}
+
+type MementoHttpSecurityStartupDecision = {
+  /** 있으면 HTTP 서버를 시작하지 않는다. */
+  violation: string | null;
+  warnings: string[];
+};
+
 /**
- * 원격 도달 가능한 바인딩인데 ADMIN_API_KEY도 없고 insecure 옵션도 없으면 기동 불가 메시지.
+ * HTTP 기동 보안 판단. 약한 대시보드 키는 루프백에서 경고, 밖으로 여는 바인드에서는 토큰이나
+ * insecure 허용이 있어도 거부한다(대시보드 로그인이 그 키로 열린다). 문구에 키 값은 넣지 않는다.
  */
-export function getMementoHttpSecurityStartupViolationMessage(config: {
+export function evaluateMementoHttpSecurityStartup(config: {
   httpListenHost: string;
   adminApiKey: string | undefined;
-  apiTokens?: readonly unknown[];
+  apiTokens: readonly unknown[];
   allowInsecureHttpAdmin: boolean;
-}): string | null {
-  if (!isHttpBindHostRemotelyReachable(config.httpListenHost)) {
-    return null;
+}): MementoHttpSecurityStartupDecision {
+  const remote = isHttpBindHostRemotelyReachable(config.httpListenHost);
+  const weakness = adminKeyWeakness(config.adminApiKey);
+  if (weakness) {
+    const problem = `ADMIN_API_KEY 가 ${ADMIN_KEY_WEAKNESS_TEXT[weakness]}.`;
+    return remote
+      ? {
+          violation: `${problem} 루프백이 아닌 주소에서는 대시보드 로그인이 이 키로 열리므로 HTTP 서버를 시작하지 않습니다. ${ADMIN_KEY_REPLACE_HINT}`,
+          warnings: [],
+        }
+      : {
+          violation: null,
+          warnings: [`${problem} 루프백 바인드라 기동하지만 밖으로 열면 기동이 막힙니다. ${ADMIN_KEY_REPLACE_HINT}`],
+        };
   }
-  const hasLegacyKey = !!(config.adminApiKey && config.adminApiKey.trim() !== '');
-  const hasTokens = (config.apiTokens?.length ?? 0) > 0;
-  if (hasLegacyKey || hasTokens) {
-    return null;
+  if (!remote || config.adminApiKey?.trim() || config.apiTokens.length > 0 || config.allowInsecureHttpAdmin) {
+    return { violation: null, warnings: [] };
   }
-  if (config.allowInsecureHttpAdmin) {
-    return null;
-  }
-  return (
-    'HTTP 서버가 루프백이 아닌 주소에 바인딩되어 있는데 programmatic API 토큰이 없습니다. ' +
-    '관리·API·품질 경로 무인증 노출을 막으려면 MEMENTO_API_TOKENS 또는 ADMIN_API_KEY를 설정하거나, ' +
-    '로컬 전용으로 루프백 주소(예: 127.0.0.1, ::1)를 MEMENTO_HTTP_BIND_HOST에 두세요. ' +
-    '개발 전용 위험 허용은 MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true (문서 필독).'
-  );
+  return {
+    violation:
+      'HTTP 서버가 루프백이 아닌 주소에 바인딩되어 있는데 programmatic API 토큰이 없습니다. ' +
+      '관리·API·품질 경로 무인증 노출을 막으려면 MEMENTO_API_TOKENS 를 설정하거나, ' +
+      '로컬 전용으로 루프백 주소(예: 127.0.0.1, ::1)를 MEMENTO_HTTP_BIND_HOST에 두세요. ' +
+      '개발 전용 위험 허용은 MEMENTO_ALLOW_INSECURE_HTTP_ADMIN=true (문서 필독).',
+    warnings: [],
+  };
 }
