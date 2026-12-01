@@ -95,6 +95,9 @@ export interface MigrationResult {
    * 롤백 성공 여부 (실패 후 롤백 시도 시)
    */
   rollbackSuccess?: boolean;
+
+  /** 배치 시작 전 사전 백업이 실패해 아무 마이그레이션도 돌지 않았다. */
+  backupFailed?: boolean;
 }
 
 /**

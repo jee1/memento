@@ -94,8 +94,8 @@ export class EmbeddingFloat32BlobMigration implements Migration {
       return;
     }
     throw new Error(
-      'FR-004: 이 마이그레이션은 무결성 검사를 통과한 사전 백업이 있어야 합니다. 서버를 다시 시작하면 백업을 먼저 만들고 다시 시도합니다. ' +
-        '직접 백업하고 integrity_check 를 마쳤다면 MEMENTO_DB_PRECHECK_OK=1 로 실행하세요.',
+      'FR-004: 실행기가 무결성 검사를 통과한 사전 백업을 넘기지 않았습니다(createBackup 꺼짐 또는 백업 검사 생략). ' +
+        '서버 기동과 설치는 이 백업을 자동으로 만듭니다. 직접 백업하고 integrity_check 를 마쳤다면 MEMENTO_DB_PRECHECK_OK=1 로 실행하세요.',
     );
   }
 
