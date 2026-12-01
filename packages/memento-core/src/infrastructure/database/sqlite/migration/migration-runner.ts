@@ -61,7 +61,6 @@ export class MigrationRunner {
   ): Promise<MigrationResult> {
     const {
       createBackup = true,
-      autoRollback = true,
       validate = true
     } = options;
 
@@ -83,6 +82,11 @@ export class MigrationRunner {
       this.logger.info(`마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
       logger.info(`🚀 마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
 
+      // 남이 이미 올린 버전이면 백업도 만들지 않는다. 최종 확인은 아래 잠금 안에서 한다 (#1905).
+      if (createBackup && await this.versionManager.isVersionApplied(migration.version)) {
+        return this.finishSkipped(result);
+      }
+
       // 1. 백업 생성. 되돌릴 수 없는 마이그레이션의 validateBefore 가 이 백업을 조건으로 본다 (#1903).
       if (createBackup) {
         const backup = await this.createBackupWithCleanup(migration.version);
@@ -90,19 +94,30 @@ export class MigrationRunner {
         context = { verifiedBackupPath: verifiedPath(backup) };
       }
 
-      // 2. 마이그레이션 전 검증
-      if (validate) {
-        this.logger.info('마이그레이션 전 검증 시작');
-        logger.info('🔍 마이그레이션 전 검증 중...');
-        await migration.validateBefore(this.db, context);
-        this.logger.info('마이그레이션 전 검증 완료');
-        logger.info('✅ 마이그레이션 전 검증 완료');
+      // 2. 쓰기 잠금. 같은 DB 를 올리는 다른 실행기와 한 번에 하나씩 돈다(busy_timeout 만큼 기다린다).
+      //    잠금 안에서 기록을 다시 읽어, 남이 이미 올린 버전은 건너뛴다 (#1905).
+      try {
+        this.db.exec('BEGIN IMMEDIATE');
+      } catch (lockError) {
+        if ((lockError as { code?: string }).code?.startsWith('SQLITE_BUSY')) result.lockTimeout = true;
+        throw lockError;
       }
 
-      // 3. 트랜잭션 시작
-      this.db.exec('BEGIN TRANSACTION');
-
       try {
+        if (await this.versionManager.isVersionApplied(migration.version)) {
+          this.db.exec('COMMIT');
+          return this.finishSkipped(result);
+        }
+
+        // 3. 마이그레이션 전 검증
+        if (validate) {
+          this.logger.info('마이그레이션 전 검증 시작');
+          logger.info('🔍 마이그레이션 전 검증 중...');
+          await migration.validateBefore(this.db, context);
+          this.logger.info('마이그레이션 전 검증 완료');
+          logger.info('✅ 마이그레이션 전 검증 완료');
+        }
+
         // 4. 마이그레이션 실행
         this.logger.info('마이그레이션 실행 시작');
         logger.info('📝 마이그레이션 실행 중...');
@@ -148,34 +163,28 @@ export class MigrationRunner {
 
         return result;
       } catch (migrationError) {
-        // 마이그레이션 실패 시 롤백
+        // 마이그레이션 실패: SQL ROLLBACK 이 이 실행의 변경을 모두 되돌린다. down() 과 기록 삭제는 부르지 않는다.
+        // 그 버전을 다른 실행기가 적용했으면 남의 기록과 스키마를 지우기 때문이다 (#1905).
         const maskedMigrationError = migrationError instanceof Error ? PIIMasker.maskError(migrationError) : { message: String(migrationError), name: 'Error' };
         this.logger.error('마이그레이션 실행 실패', maskedMigrationError);
         logger.error('❌ 마이그레이션 실행 실패', { error: maskedMigrationError.message, errorName: maskedMigrationError.name });
-        this.db.exec('ROLLBACK');
-        this.logger.info('트랜잭션 롤백 완료');
-        logger.info('↩️  트랜잭션 롤백 완료');
-
-        result.error = migrationError instanceof Error 
-          ? migrationError.message 
+        result.error = migrationError instanceof Error
+          ? migrationError.message
           : String(migrationError);
-
-        // 자동 롤백 시도 (파일 백업 유무와 무관 — down()/removeVersion; SQL ROLLBACK 이미 수행)
-        if (autoRollback) {
+        if (this.db.inTransaction) {
           try {
-            this.logger.info('자동 롤백 시도 시작');
-            logger.info('🔄 자동 롤백 시도 중...');
-            await this.rollbackMigration(migration, backupPath ?? '');
+            this.db.exec('ROLLBACK');
             result.rollbackSuccess = true;
-            this.logger.info('자동 롤백 성공');
-            logger.info('✅ 자동 롤백 성공');
+            this.logger.info('트랜잭션 롤백 완료');
+            logger.info('↩️  트랜잭션 롤백 완료');
           } catch (rollbackError) {
             result.rollbackSuccess = false;
             const maskedRollbackError = rollbackError instanceof Error ? PIIMasker.maskError(rollbackError) : { message: String(rollbackError), name: 'Error' };
-            this.logger.error('자동 롤백 실패', maskedRollbackError);
-            logger.error('❌ 자동 롤백 실패', { error: maskedRollbackError.message, errorName: maskedRollbackError.name });
-            if (backupPath) {
-              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일', { backupPath });
+            this.logger.error('트랜잭션 롤백 실패', maskedRollbackError);
+            logger.error('❌ 트랜잭션 롤백 실패', { error: maskedRollbackError.message, errorName: maskedRollbackError.name });
+            const recoveryBackup = backupPath ?? context.verifiedBackupPath;
+            if (recoveryBackup) {
+              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일', { backupPath: PIIMasker.mask(recoveryBackup).masked });
             }
           }
         }
@@ -187,33 +196,20 @@ export class MigrationRunner {
     } catch (error) {
       result.error = error instanceof Error ? error.message : String(error);
       result.endTime = new Date();
+      const maskedError = error instanceof Error ? PIIMasker.maskError(error) : { message: String(error), name: 'Error' };
+      this.logger.error(result.lockTimeout ? '쓰기 잠금 대기 초과' : '마이그레이션 준비 실패', maskedError);
+      this.logger.logMigrationResult(result);
       return result;
     }
   }
 
-  /**
-   * 마이그레이션 롤백
-   */
-  async rollbackMigration(migration: Migration, _backupPath: string): Promise<void> {
-    try {
-      logger.info(`↩️  마이그레이션 롤백 시작: ${migration.name} (v${migration.version})`);
-
-      // 1. 롤백 실행
-      await migration.down(this.db);
-
-      // 2. 스키마 버전 삭제
-      await this.versionManager.removeVersion(migration.version);
-
-      // 3. 백업 복원 (필요한 경우)
-      // 주의: down()이 완전히 롤백하지 못한 경우에만 백업 복원
-      // 일반적으로는 down()만으로 충분하므로 백업 복원은 선택적
-
-      logger.info(`✅ 마이그레이션 롤백 완료: ${migration.name} (v${migration.version})`);
-    } catch (error) {
-      const maskedError = error instanceof Error ? PIIMasker.maskError(error) : { message: String(error), name: 'Error' };
-      logger.error('❌ 마이그레이션 롤백 실패', { error: maskedError.message, errorName: maskedError.name });
-      throw error;
-    }
+  private finishSkipped(result: MigrationResult): MigrationResult {
+    logger.info(`⏭️  이미 적용된 마이그레이션 건너뜀: v${result.version}`);
+    result.success = true;
+    result.skipped = true;
+    result.endTime = new Date();
+    this.logger.logMigrationResult(result);
+    return result;
   }
 
   /**
@@ -233,6 +229,11 @@ export class MigrationRunner {
     }
 
     const context: MigrationContext = { verifiedBackupPath: null };
+    // 다른 실행기가 그사이 다 올렸으면 백업도 만들지 않는다 (#1905). 버전마다의 최종 확인은 runMigration 의 잠금 안에서 한다.
+    const applied = new Set(await this.versionManager.getAppliedVersions());
+    if (migrations.every(m => applied.has(m.version))) {
+      return migrations.map(m => ({ version: m.version, name: m.name, success: true, skipped: true, startTime: new Date(), endTime: new Date() }));
+    }
     if (createBackup) {
       const first = migrations[0]!;
       const startTime = new Date();

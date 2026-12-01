@@ -151,6 +151,38 @@ Pending server creation failed: MCP error -32000: Connection closed
    - `validateConfig` 실패 시: 환경 변수·설정 검증 메시지 확인  
    - better-sqlite3: Node 버전·플랫폼 일치 여부 ([일반적인 문제](#1-sqlite-모듈-오류-nodejs-버전-문제) 참고)
 
+### 5. 업그레이드 뒤 `(v48.0): no such column: s.subject` 나 `(v49.0): no such column: subject` 로 기동하지 못함
+
+**증상**: 서버가 뜨지만 도구 호출이 모두 `repair-duplicate-semantic-content (v48.0): no such column: s.subject` 또는 `repair-triple-sentence-memories (v49.0): no such column: subject` 로 실패하고, 다시 시작해도 같습니다. 2.3.13 이하에서 같은 DB 를 쓰는 서버 둘(예: MCP 클라이언트 두 개)이 함께 뜰 때, 늦게 뜬 쪽이 먼저 끝난 쪽의 마이그레이션 기록(`48.0` 이나 `49.0`)을 지운 상태입니다(#1905). 기억은 남아 있고 `integrity_check` 는 정상입니다. 2.3.14 부터는 이 상태가 새로 생기지 않지만, 이미 생긴 DB 는 아래처럼 한 번 고칩니다. backups 폴더의 백업으로 되돌리면 업그레이드 뒤에 저장한 기억을 잃으니 이 절차를 먼저 씁니다.
+
+1. 이 DB 를 쓰는 Memento 서버를 모두 멈춥니다(MCP 클라이언트를 모두 끄고, 도커면 `docker compose stop`).
+2. DB 경로를 정합니다. 기본은 `~/.memento/memory.db`, `DB_PATH` 를 설정했으면 그 값입니다.
+   ```bash
+   DB=~/.memento/memory.db
+   ```
+3. 상태를 확인합니다. `missing:` 에 `48.0` 이나 `49.0` 이 나오고 `highest:` 가 49 보다 크면 이 문제입니다. 그렇지 않으면 아래를 하지 말고 이슈로 알려 주세요.
+   ```bash
+   sqlite3 "$DB" "SELECT 'missing: ' || v FROM (SELECT '48.0' AS v UNION ALL SELECT '49.0') WHERE v NOT IN (SELECT version FROM memento_schema_version); SELECT 'highest: ' || MAX(CAST(version AS REAL)) FROM memento_schema_version;"
+   ```
+   `sqlite3` 가 없으면(Node.js 24 이상 내장 `node:sqlite` 사용):
+   ```bash
+   node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1],{readOnly:true});const have=new Set(db.prepare('SELECT version FROM memento_schema_version').all().map(r=>r.version));console.log('missing:',['48.0','49.0'].filter(v=>have.has(v)===false).join(' ')||'none','highest:',db.prepare('SELECT MAX(CAST(version AS REAL)) AS v FROM memento_schema_version').get().v)" "$DB"
+   ```
+4. DB 를 백업합니다.
+   ```bash
+   for f in "$DB" "$DB-wal" "$DB-shm"; do [ -f "$f" ] && cp "$f" "$f.before-1905"; done
+   ```
+5. 빠진 기록을 되돌립니다. 이미 있는 기록은 바꾸지 않습니다(`INSERT OR IGNORE`).
+   ```bash
+   sqlite3 "$DB" "INSERT OR IGNORE INTO memento_schema_version (version, migration_name, applied_by, description) VALUES ('48.0', 'repair-duplicate-semantic-content', 'manual-1905', 'record restored after concurrent start (#1905)'), ('49.0', 'repair-triple-sentence-memories', 'manual-1905', 'record restored after concurrent start (#1905)');"
+   ```
+   `sqlite3` 가 없으면:
+   ```bash
+   node -e "const {DatabaseSync}=require('node:sqlite');new DatabaseSync(process.argv[1]).exec(\"INSERT OR IGNORE INTO memento_schema_version (version, migration_name, applied_by, description) VALUES ('48.0', 'repair-duplicate-semantic-content', 'manual-1905', 'record restored after concurrent start (#1905)'), ('49.0', 'repair-triple-sentence-memories', 'manual-1905', 'record restored after concurrent start (#1905)')\");console.log('restored')" "$DB"
+   ```
+6. 서버를 **하나만** 기동합니다(MCP 클라이언트 하나만 켭니다). 남은 마이그레이션이 이어서 적용됩니다.
+7. 확인: 3번 명령을 다시 실행해 `missing:` 이 없고(`node` 는 `missing: none`), 도구 호출(예: `recall`)이 오류 없이 되는지 봅니다. 그다음 다른 클라이언트를 켭니다.
+
 ## 🔍 문제 진단
 
 ### 1. Node.js 버전 확인

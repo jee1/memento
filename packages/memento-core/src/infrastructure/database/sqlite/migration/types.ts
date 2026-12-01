@@ -98,6 +98,12 @@ export interface MigrationResult {
 
   /** 배치 시작 전 사전 백업이 실패해 아무 마이그레이션도 돌지 않았다. */
   backupFailed?: boolean;
+
+  /** 다른 실행기가 이미 적용해 건너뛰었다 (#1905). */
+  skipped?: boolean;
+
+  /** 다른 실행기의 쓰기 잠금을 busy_timeout 안에 얻지 못했다 (#1905). */
+  lockTimeout?: boolean;
 }
 
 /**
@@ -110,7 +116,8 @@ export interface MigrationOptions {
   createBackup?: boolean;
 
   /**
-   * 롤백 자동 시도 여부 (기본: true)
+   * true 면 runMigrations 가 첫 실패에서 멈춘다. 실패한 마이그레이션은 이 값과 무관하게
+   * SQL ROLLBACK 으로 되돌린다(down() 은 부르지 않는다, #1905).
    */
   autoRollback?: boolean;
 
