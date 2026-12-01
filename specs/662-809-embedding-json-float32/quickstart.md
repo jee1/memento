@@ -62,7 +62,7 @@ export MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK=1
 # 또는 NODE_ENV=test (vitest 기본)
 ```
 
-`MEMENTO_DB_PRECHECK_OK` / `MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK` 없이 프로덕션 경로에서 043 `validateBefore`는 FR-004로 거부합니다.
+서버 기동과 npm 설치의 마이그레이션 실행기는 integrity_check 를 통과한 사전 백업을 먼저 만들고 그 경로를 043 `validateBefore` 에 넘긴다. 그 백업이 있으면 `MEMENTO_DB_PRECHECK_OK` 없이 통과하고, 백업이 실패하면 043 전에 멈춘다(#1903). 백업 없이 043 을 부르는 호출자는 `MEMENTO_DB_PRECHECK_OK` / `MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK` 없이는 FR-004로 거부된다.
 
 ## 5. 성공 기준 스모크
 

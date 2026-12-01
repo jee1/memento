@@ -12,7 +12,7 @@ import { PIIMasker } from '../../../../shared/utils/pii-masker.js';
 import { BackupManager } from './backup-manager.js';
 import { MigrationLogger } from './migration-logger.js';
 import { SchemaVersionManager } from './schema-version-manager.js';
-import type { Migration,MigrationOptions,MigrationResult } from './types.js';
+import type { Migration, MigrationContext, MigrationOptions, MigrationResult } from './types.js';
 
 function normalizeCleanupError(error: unknown): { message: string; name: string } {
   const masked = error instanceof Error
@@ -51,7 +51,8 @@ export class MigrationRunner {
    */
   async runMigration(
     migration: Migration,
-    options: MigrationOptions = {}
+    options: MigrationOptions = {},
+    context: MigrationContext = { verifiedBackupPath: null }
   ): Promise<MigrationResult> {
     const {
       createBackup = true,
@@ -80,7 +81,7 @@ export class MigrationRunner {
       if (validate) {
         this.logger.info('마이그레이션 전 검증 시작');
         logger.info('🔍 마이그레이션 전 검증 중...');
-        await migration.validateBefore(this.db);
+        await migration.validateBefore(this.db, context);
         this.logger.info('마이그레이션 전 검증 완료');
         logger.info('✅ 마이그레이션 전 검증 완료');
       }
@@ -223,11 +224,12 @@ export class MigrationRunner {
       return results;
     }
 
+    const context: MigrationContext = { verifiedBackupPath: null };
     if (createBackup) {
       const first = migrations[0]!;
       const startTime = new Date();
       try {
-        await this.createBackupWithCleanup(first.version);
+        context.verifiedBackupPath = await this.createBackupWithCleanup(first.version);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         results.push({
@@ -248,7 +250,7 @@ export class MigrationRunner {
     };
 
     for (const migration of migrations) {
-      const result = await this.runMigration(migration, perMigrationOptions);
+      const result = await this.runMigration(migration, perMigrationOptions, context);
       results.push(result);
 
       // 실패한 마이그레이션이 있고 autoRollback이 true인 경우 중단
