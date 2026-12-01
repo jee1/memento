@@ -60,9 +60,9 @@ CLI·훅에도 같은 디렉터리를 지정하세요. HTTP 도구 호출은 Bea
 `MEMENTO_HTTP_DEFAULT_AGENT_ID`는 owner scope의 기본 에이전트 식별자이므로,
 여러 에이전트의 기억을 분리할 때는 각 클라이언트가 자신의 식별자를 보내야 합니다.
 
-고정 포트 충돌을 피하려면 `MCP_SERVER_PORT=0`을 사용하세요. 실제 할당 포트는
+`9001` 포트를 이미 다른 프로그램이 쓰면 다른 고정 포트를 지정하세요. 포트는
 `~/.memento/server.json`(또는 `MEMENTO_CONFIG_DIR/server.json`)에 기록되고 CLI·훅이 자동으로
-찾습니다. 고정 포트 예시의 대시보드는 `http://127.0.0.1:9001/dashboard`에서 로그인합니다.
+찾습니다. 포트 `0` 자동 선택은 [이슈 1901](https://github.com/jee1/memento/issues/1901) 에서 복구합니다. 예시 설정의 대시보드는 `http://127.0.0.1:9001/dashboard`에서 로그인합니다.
 
 같은 설정의 서버가 이미 살아 있으면 그 서버를 사용하고, 같은 DB의 사이드카 기동은
 lock 획득자만 시도합니다. 포트가 이미 사용 중이면 HTTP를 건너뛰며 stdio MCP는 계속

@@ -57,7 +57,7 @@ MCP client configuration example (`.cursor/mcp.json`, etc.). Config JSON does no
       "args": ["-y", "memento-mcp-server@latest"],
       "env": {
         "MEMENTO_HTTP_SIDECAR": "1",
-        "MCP_SERVER_PORT": "0",
+        "MCP_SERVER_PORT": "9001",
         "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"]}]",
         "MEMENTO_HTTP_DEFAULT_AGENT_ID": "local"
       }
@@ -74,7 +74,9 @@ export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 
 `MEMENTO_HTTP_DEFAULT_AGENT_ID` is the owner scope of HTTP `recall` and `memory_injection` requests that carry no agent header. By default (`MEMENTO_OWNER_SCOPE_MODE=strict`) a request without an agent identity gets 400, and a request with one returns only memories whose `owner_id` equals it. Memories stored without an owner are left out ([multi-agent usage](./multi-agent-usage.md)). Set the same variable on a standalone HTTP server.
 
-Use `MCP_SERVER_PORT=0` to avoid port collisions. The allocated port is recorded in `~/.memento/server.json`, which the CLI reads automatically.
+This configuration is for a single user on a local machine. If you issue a separate token to each agent, add `agent_id` to each token entry; the owner boundary applies only to bound tokens ([multi-agent usage](./multi-agent-usage.md)).
+
+If another program already uses port `9001`, set a different fixed port. The port is recorded in `~/.memento/server.json`, which the CLI reads automatically. Automatic port selection with `0` will be restored in [issue 1901](https://github.com/jee1/memento/issues/1901).
 
 ### 2. Standalone HTTP Server
 
