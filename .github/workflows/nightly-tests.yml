@@ -114,6 +114,7 @@ jobs:
           echo "MigrationRunner tests collected: $MR_COUNT"
           npx vitest --run \
             "$MR_SPEC" \
+            packages/memento-core/src/infrastructure/database/sqlite/migration/migration-runner-race.nightly.spec.ts \
             packages/memento-core/src/infrastructure/database/database-lock-scenarios.nightly.spec.ts \
             packages/memento-core/src/infrastructure/database/database-performance.nightly.spec.ts \
             packages/memento-core/src/domains/memory/services/__tests__/memory-embedding-service.nightly.spec.ts

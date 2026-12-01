@@ -66,6 +66,9 @@ function nextStepAfterFailure(failed: Awaited<ReturnType<MigrationRunner['runMig
   if (failed.some(f => f.backupFailed)) {
     return '마이그레이션 전 백업을 만들지 못해 아무 마이그레이션도 돌리지 않았습니다. DB 옆 backups 폴더의 디스크 공간과 쓰기 권한을 확인하고, 같은 DB 를 쓰는 다른 Memento 프로세스가 있으면 끝낸 뒤 서버를 다시 시작하세요.';
   }
+  if (failed.some(f => f.lockTimeout)) {
+    return '같은 DB 를 다른 Memento 프로세스가 마이그레이션하고 있어 60초를 기다린 뒤 멈췄습니다. 그 프로세스가 끝난 뒤 서버를 다시 시작하세요.';
+  }
   if (failed.some(f => f.rollbackSuccess === false)) {
     return '실패한 단계를 되돌리지 못했습니다. DB 옆 backups 폴더의 자동 백업으로 복구한 뒤 서버를 다시 시작하세요.';
   }

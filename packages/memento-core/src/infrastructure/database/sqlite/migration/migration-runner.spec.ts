@@ -215,7 +215,7 @@ describe('MigrationRunner', () => {
       expect(currentVersion).toBe('1.0');
     });
 
-    it('마이그레이션 실패 시 롤백해야 함', async () => {
+    it('마이그레이션이 실패하면 SQL ROLLBACK 으로 되돌리고 down() 은 부르지 않는다 (#1905)', async () => {
       // Given: 실패하는 마이그레이션
       // 클래스 인스턴스를 펼치면 prototype 의 validateBefore 가 빠져 up 전에 실패하므로 평범한 객체로 만든다.
       const down = vi.fn(async () => {});
@@ -227,22 +227,23 @@ describe('MigrationRunner', () => {
       // When: 마이그레이션 실행 (autoRollback=true, createBackup=false)
       const result = await runner.runMigration(failingMigration, { autoRollback: true, createBackup: false });
 
-      // Then: 자동 롤백이 down() 을 실제로 부른 뒤에만 rollbackSuccess 를 올린다
+      // Then: down() 은 그 버전을 다른 실행기가 적용했을 때 남의 변경을 지우므로 부르지 않는다
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
-      expect(down).toHaveBeenCalledTimes(1);
+      expect(down).not.toHaveBeenCalled();
       expect(result.rollbackSuccess).toBe(true);
     });
 
-    it('자동 롤백의 down() 이 실패하면 rollbackSuccess 를 false 로 남긴다', async () => {
-      const failingMigration: Migration = {
-        ...testMigrationWithUp(vi.fn().mockRejectedValue(new Error('Migration failed'))),
-        async down() {
-          throw new Error('down failed');
-        }
-      };
+    it('SQL ROLLBACK 이 실패하면 rollbackSuccess 를 false 로 남긴다', async () => {
+      const failingMigration = testMigrationWithUp(vi.fn().mockRejectedValue(new Error('Migration failed')));
+      const exec = db.exec.bind(db);
+      vi.spyOn(db, 'exec').mockImplementation((sql: string) => {
+        if (sql === 'ROLLBACK') throw new Error('rollback failed');
+        return exec(sql);
+      });
 
       const result = await runner.runMigration(failingMigration, { autoRollback: true, createBackup: false });
+      exec('ROLLBACK');
 
       expect(result.success).toBe(false);
       expect(result.rollbackSuccess).toBe(false);
@@ -685,41 +686,6 @@ describe('MigrationRunner', () => {
     });
   });
 
-  describe('rollbackMigration', () => {
-    it('롤백을 수행해야 함', async () => {
-      // Given: 마이그레이션 실행 및 백업 생성
-      const result = await runner.runMigration(testMigration, { createBackup: false });
-      expect(result.success).toBe(true);
-
-      // When: 롤백 실행
-      await runner.rollbackMigration(testMigration, '');
-
-      // Then: 테이블이 삭제되었는지 확인
-      const table = db.prepare(`
-        SELECT name FROM sqlite_master WHERE type='table' AND name='test_table'
-      `).get();
-      expect(table).toBeUndefined();
-    });
-
-    it('롤백 실패 시 에러를 발생시켜야 함', async () => {
-      // Given: 롤백 실패하는 마이그레이션
-      const failingRollbackMigration: Migration = {
-        ...testMigration,
-        async down() {
-          throw new Error('Rollback failed');
-        }
-      };
-
-      // 마이그레이션 먼저 실행
-      await runner.runMigration(failingRollbackMigration, { createBackup: false });
-
-      // When & Then: 롤백 실행 시 에러 발생
-      await expect(
-        runner.rollbackMigration(failingRollbackMigration, '')
-      ).rejects.toThrow('Rollback failed');
-    });
-  });
-
   describe('로깅 정책 통일 (console.* 제거)', () => {
     let loggerInfoSpy: ReturnType<typeof vi.spyOn>;
     let loggerErrorSpy: ReturnType<typeof vi.spyOn>;
@@ -870,41 +836,6 @@ describe('MigrationRunner', () => {
       );
       
       expect(hasMigrationMessage).toBe(true);
-      
-      // console.log는 호출되지 않아야 함
-      expect(consoleLogSpy).not.toHaveBeenCalled();
-    });
-
-    /**
-     * Given: MigrationRunner가 표준 로거를 사용하도록 변경됨
-     * When: 롤백 실행 시
-     * Then: logger.info가 롤백 메시지로 호출되어야 함
-     */
-    it('롤백 실행 시 logger.info를 사용해야 함', async () => {
-      // Given: 마이그레이션 실행
-      await runner.runMigration(testMigration, { createBackup: false });
-
-      // When: 롤백 실행
-      try {
-        await runner.rollbackMigration(testMigration, '');
-      } catch (error) {
-        // 롤백 실패는 무시 (로깅 테스트 목적)
-      }
-
-      // Then: logger.info가 호출되어야 함
-      expect(loggerInfoSpy).toHaveBeenCalled();
-      
-      const infoCalls = loggerInfoSpy.mock.calls;
-      const messages = infoCalls.map(call => call[0]);
-      
-      // 롤백 관련 메시지 확인
-      const hasRollbackMessage = messages.some(msg => 
-        typeof msg === 'string' && 
-        (msg.includes('롤백') || msg.includes('rollback'))
-      );
-      
-      // 롤백 메시지가 있거나 마이그레이션 관련 메시지가 있어야 함
-      expect(hasRollbackMessage || messages.length > 0).toBe(true);
       
       // console.log는 호출되지 않아야 함
       expect(consoleLogSpy).not.toHaveBeenCalled();
