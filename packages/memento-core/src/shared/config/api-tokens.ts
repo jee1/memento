@@ -117,7 +117,7 @@ const DISCARD_EFFECT: Record<CredentialEnvKey, string> = {
  * SCREAMING_SNAKE_CASE (밑줄 1개 이상). 환경변수 이름의 관용 표기다.
  * 대문자 16진수 비밀(밑줄 없음)은 걸리지 않는다.
  */
-const ENV_VAR_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
+export const ENV_VAR_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
 /**
  * #1126: 자격증명 값이 "이 프로세스에 실제로 존재하는 다른 환경변수의 이름"이면 비밀이 아니다.
@@ -130,7 +130,7 @@ const ENV_VAR_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
  * 경고만으로는 부족하다 — 당시에도 "MEMENTO_API_TOKENS is not valid JSON" 에러가 로그에
  * 남아 있었지만 아무도 보지 않았다. 값을 폐기해 fail-closed 로 만든다. 자격증명이 사라지면
  * programmatic 경로는 401 이 되고, 루프백이 아닌 바인딩이면 기동 자체가 막힌다
- * (getMementoHttpSecurityStartupViolationMessage). 둘 다 무증상보다 낫다.
+ * (evaluateMementoHttpSecurityStartup). 둘 다 무증상보다 낫다.
  *
  * 값은 로그에 남기지 않는다. 판정이 틀렸다면 그 값은 진짜 비밀이기 때문이다.
  */

@@ -13,7 +13,7 @@ import {
   expandHomeDirPath,
   formatHttpBindHostForUrl,
   getBatchScheduler,
-  getMementoHttpSecurityStartupViolationMessage,
+  evaluateMementoHttpSecurityStartup,
   getVectorSearchEngine,
   isHttpBindHostRemotelyReachable,
   logger,
@@ -548,15 +548,18 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
   const bindHostListen = canonicalizeHttpBindHostForListen(bindHostRaw);
   const bindHostForUrl = formatHttpBindHostForUrl(bindHostRaw);
 
-  const securityViolation = getMementoHttpSecurityStartupViolationMessage({
+  const securityDecision = evaluateMementoHttpSecurityStartup({
     httpListenHost: bindHostRaw,
     adminApiKey: mementoConfig.adminApiKey,
     apiTokens: mementoConfig.apiTokens,
     allowInsecureHttpAdmin: mementoConfig.allowInsecureHttpAdmin
   });
-  if (securityViolation) {
-    logger.error(securityViolation);
-    throw new MementoHttpSecurityStartupError(securityViolation);
+  if (securityDecision.violation) {
+    logger.error(securityDecision.violation);
+    throw new MementoHttpSecurityStartupError(securityDecision.violation);
+  }
+  for (const warning of securityDecision.warnings) {
+    logger.warn(warning);
   }
   if (
     mementoConfig.allowInsecureHttpAdmin &&

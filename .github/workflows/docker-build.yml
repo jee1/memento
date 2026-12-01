@@ -60,9 +60,23 @@ jobs:
           fi
           echo "토큰 없는 기동이 바인드 정책으로 거부됨 (예상 동작)"
 
+      - name: Short dashboard key is refused on 0.0.0.0
+        run: |
+          if out=$(docker run --rm -e ADMIN_API_KEY=ci-smoke memento-ci:smoke 2>&1); then
+            echo "::error::0.0.0.0 바인딩인데 32자 미만 대시보드 키로 기동에 성공했다"
+            echo "$out"
+            exit 1
+          fi
+          if ! echo "$out" | grep -q "ADMIN_API_KEY 가 32자보다 짧다"; then
+            echo "::error::기동은 거부됐지만 사유가 대시보드 키 하한이 아니다"
+            echo "$out"
+            exit 1
+          fi
+          echo "짧은 대시보드 키 기동이 거부됨 (예상 동작)"
+
       - name: Standalone container boot
         run: |
-          docker run -d --name memento-boot -e ADMIN_API_KEY=ci-smoke memento-ci:smoke
+          docker run -d --name memento-boot -e ADMIN_API_KEY="ci-smoke-$(openssl rand -hex 16)" memento-ci:smoke
           status=unknown
           for i in $(seq 1 18); do
             status=$(docker inspect -f '{{.State.Health.Status}}' memento-boot)

@@ -69,7 +69,7 @@ export {
   isHttpBindHostRemotelyReachable,
   canonicalizeHttpBindHostForListen,
   formatHttpBindHostForUrl,
-  getMementoHttpSecurityStartupViolationMessage,
+  evaluateMementoHttpSecurityStartup,
   MementoHttpSecurityStartupError
 } from './shared/http/http-bind-policy.js';
 export { DatabaseUtils } from './shared/utils/database.js';
