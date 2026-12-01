@@ -7,12 +7,11 @@
  * report: 공식 print_qa_metrics.py 의 지표(유형별, 전체, 유형 평균, abstention)와 토큰, 비용을 낸다.
  * 문항, 대화, 답 원문은 --work-dir 파일에만 쓰고 stdout 에는 건수와 비율만 낸다.
  */
-import Anthropic from '@anthropic-ai/sdk';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
-import { callClaude, forEachPending } from './lib/longmemeval-qa-claude.js';
+import { DEFAULT_MAX_INPUT_TOKENS, runBatches } from './lib/longmemeval-qa-claude.js';
 import {
   adaptLongMemEvalS,
   type AgentMemoryBenchmarkDataset,
@@ -29,10 +28,10 @@ import {
   buildJudgePrompt,
   buildReaderPrompt,
   buildSessionDateLookup,
-  costUsd,
   contextSha256,
   currentJudgements,
   parseJudgeLabel,
+  rowsCostUsd,
   sha256,
   summarizeJudgements,
   sumUsage,
@@ -49,7 +48,7 @@ const KNOWN_FLAGS = new Set([
   '--dataset',
   '--work-dir',
   '--model',
-  '--concurrency',
+  '--max-input-tokens',
   '--embedding',
   '--dataset-revision',
   '--context',
@@ -72,6 +71,8 @@ interface AnswerRow {
   /** 답을 만든 문맥(문서 id 목록)의 sha256. */
   context_sha256: string;
   usage: CallUsage;
+  /** Message Batches 로 받은 행. 없으면 #1895 전 실시간 호출 행이다. */
+  pricing?: 'batch';
 }
 
 interface Options {
@@ -79,7 +80,7 @@ interface Options {
   datasetPath: string;
   workDir: string;
   model: string;
-  concurrency: number;
+  maxInputTokens: number;
   embedding: string;
   datasetRevision?: string;
   context: ContextArm;
@@ -127,19 +128,19 @@ function parseOptions(argv: string[]): Options {
     datasetPath: resolve(datasetPath),
     workDir: resolve(workDir),
     model: values.get('--model') ?? DEFAULT_MODEL,
-    concurrency: parseConcurrency(values.get('--concurrency') ?? '4'),
+    maxInputTokens: parsePositiveInteger('--max-input-tokens', values.get('--max-input-tokens') ?? String(DEFAULT_MAX_INPUT_TOKENS)),
     embedding: values.get('--embedding') ?? 'minilm',
     datasetRevision: values.get('--dataset-revision'),
     context: parseContextArm(values.get('--context') ?? 'budget'),
   };
 }
 
-function parseConcurrency(value: string): number {
-  const concurrency = Number(value);
-  if (!Number.isInteger(concurrency) || concurrency < 1) {
-    throw new Error('--concurrency must be a positive integer');
+function parsePositiveInteger(flag: string, value: string): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new Error(`${flag} must be a positive integer`);
   }
-  return concurrency;
+  return parsed;
 }
 
 function parseContextArm(value: string): ContextArm {
@@ -288,6 +289,7 @@ function singleModel(rows: Array<{ model: string }>, fallback: string, what: str
 }
 
 function failIfAny(failures: number, stage: string): void {
+  log(`${stage} done: ${failures} failures this run`);
   if (failures > 0) {
     throw new Error(`${stage}: ${failures} items failed; rerun to retry them`);
   }
@@ -308,41 +310,46 @@ async function answer(options: Options, dataset: AgentMemoryBenchmarkDataset): P
     new Set(taskCases.map((testCase) => testCase.id)),
   );
   const done = new Set([...existing.values()].filter((row) => row.model === options.model).map((row) => row.question_id));
-  const client = new Anthropic({ maxRetries: 0 });
-  const failures = await forEachPending(taskCases, done, options.concurrency, async (testCase) => {
+  const requests = taskCases.filter((testCase) => !done.has(testCase.id)).map((testCase) => {
     const row = retrieval.get(testCase.id);
     if (!row) {
-      throw new Error('retrieval row missing');
+      throw new Error(`${testCase.id}: retrieval row missing`);
     }
     const ids = contextIds(row, options.context);
     const sessions = ids.map((documentId) => {
       const content = contentById.get(documentId);
       if (content === undefined) {
-        throw new Error('context document missing from dataset');
+        throw new Error(`${testCase.id}: context document missing from dataset`);
       }
       // 검색은 question_id scope 안에서만 돌아 문맥 세션은 늘 이 문항의 haystack 이다.
       return { date: sessionDate(testCase.id, documentId), content };
     });
-    const result = await callClaude(
-      client,
-      options.model,
-      buildReaderPrompt(sessions, testCase.questionDate, testCase.question),
-      READER_MAX_TOKENS,
-    );
-    if (result.stop_reason === 'max_tokens' || result.text.trim().length === 0) {
-      throw new Error('answer empty or truncated');
-    }
-    const out: AnswerRow = {
-      question_id: testCase.id,
-      hypothesis: result.text.trim(),
-      model: options.model,
-      stop_reason: result.stop_reason,
-      context_sha256: contextSha256(ids),
-      usage: result.usage,
+    return {
+      questionId: testCase.id,
+      prompt: buildReaderPrompt(sessions, testCase.questionDate, testCase.question),
+      maxTokens: READER_MAX_TOKENS,
+      meta: { context_sha256: contextSha256(ids) },
     };
-    appendFileSync(answersPath, `${JSON.stringify(out)}\n`);
   });
-  log(`answer done: ${failures} failures this run`);
+  const failures = await runBatches({
+    model: options.model,
+    requests,
+    statePath: armPath(options, 'answer-batches', 'json'),
+    maxInputTokens: options.maxInputTokens,
+    log: (message) => log(`answer: ${message}`),
+    onResult: (result) => {
+      const out: AnswerRow = {
+        question_id: result.questionId,
+        hypothesis: result.text.trim(),
+        model: options.model,
+        stop_reason: result.stop_reason,
+        context_sha256: result.meta.context_sha256,
+        usage: result.usage,
+        pricing: 'batch',
+      };
+      appendFileSync(answersPath, `${JSON.stringify(out)}\n`);
+    },
+  });
   failIfAny(failures, 'answer');
 }
 
@@ -360,39 +367,41 @@ async function judge(options: Options, dataset: AgentMemoryBenchmarkDataset): Pr
       .filter((row) => row.model === options.model)
       .map((row) => row.question_id),
   );
-  const client = new Anthropic({ maxRetries: 0 });
-  const cases = taskCases.filter((testCase) => answers.has(testCase.id));
-  const failures = await forEachPending(cases, done, options.concurrency, async (testCase) => {
-    const hypothesis = answers.get(testCase.id)!.hypothesis;
-    const result = await callClaude(
-      client,
-      options.model,
-      buildJudgePrompt(
-        asQuestionType(testCase.questionType),
-        testCase.question,
-        testCase.expectedAnswer,
-        hypothesis,
-        testCase.abstention,
-      ),
-      JUDGE_MAX_TOKENS,
-    );
-    if (result.stop_reason === 'max_tokens' || result.text.trim().length === 0) {
-      throw new Error('judge output empty or truncated');
-    }
-    const parsed = parseJudgeLabel(result.text);
-    const out: JudgeRow = {
-      question_id: testCase.id,
-      question_type: asQuestionType(testCase.questionType),
-      abstention: testCase.abstention,
-      label: parsed.label,
-      single_word: parsed.single_word,
-      hypothesis_sha256: sha256(hypothesis),
-      model: options.model,
-      usage: result.usage,
-    };
-    appendFileSync(judgePath, `${JSON.stringify(out)}\n`);
+  const requests = taskCases
+    .filter((testCase) => answers.has(testCase.id) && !done.has(testCase.id))
+    .map((testCase) => {
+      const hypothesis = answers.get(testCase.id)!.hypothesis;
+      const questionType = asQuestionType(testCase.questionType);
+      return {
+        questionId: testCase.id,
+        prompt: buildJudgePrompt(questionType, testCase.question, testCase.expectedAnswer, hypothesis, testCase.abstention),
+        maxTokens: JUDGE_MAX_TOKENS,
+        // 보낸 때 답의 hash. 그 사이 답이 바뀌면 이 판정은 currentJudgements 에서 빠진다.
+        meta: { hypothesis_sha256: sha256(hypothesis), question_type: questionType, abstention: testCase.abstention },
+      };
+    });
+  const failures = await runBatches({
+    model: options.model,
+    requests,
+    statePath: armPath(options, 'judge-batches', 'json'),
+    maxInputTokens: options.maxInputTokens,
+    log: (message) => log(`judge: ${message}`),
+    onResult: (result) => {
+      const parsed = parseJudgeLabel(result.text);
+      const out: JudgeRow = {
+        question_id: result.questionId,
+        question_type: result.meta.question_type,
+        abstention: result.meta.abstention,
+        label: parsed.label,
+        single_word: parsed.single_word,
+        hypothesis_sha256: result.meta.hypothesis_sha256,
+        model: options.model,
+        usage: result.usage,
+        pricing: 'batch',
+      };
+      appendFileSync(judgePath, `${JSON.stringify(out)}\n`);
+    },
   });
-  log(`judge done: ${failures} failures this run`);
   failIfAny(failures, 'judge');
 }
 
@@ -456,8 +465,8 @@ function report(options: Options, dataset: AgentMemoryBenchmarkDataset): void {
     ).evidence_coverage,
     usage_basis: 'latest row per question (discarded calls are not counted)',
     usage: {
-      answer: { ...answerUsage, cost_usd: costUsd(model, answerUsage) },
-      judge: { ...judgeUsage, cost_usd: costUsd(judgeModel, judgeUsage) },
+      answer: { ...answerUsage, cost_usd: rowsCostUsd(model, answers) },
+      judge: { ...judgeUsage, cost_usd: rowsCostUsd(judgeModel, judgements) },
     },
   };
   writeJson(armPath(options, 'qa-report', 'json'), result);

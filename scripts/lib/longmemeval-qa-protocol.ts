@@ -35,6 +35,8 @@ export interface JudgeRow {
   hypothesis_sha256: string;
   model: string;
   usage: CallUsage;
+  /** Message Batches 로 받은 행. 없으면 #1895 전 실시간 호출 행이다. */
+  pricing?: 'batch';
 }
 
 /** 공식 run_generation.py, flat-session + CoT, merge_key_expansion_into_value none. */
@@ -124,6 +126,14 @@ export function costUsd(model: string, usage: CallUsage): number | null {
     return null;
   }
   return (usage.input_tokens * price.input + usage.output_tokens * price.output) / 1_000_000;
+}
+
+/** 행마다 단가를 고른다. Message Batches 행은 표준 단가의 50%, pricing 이 없는 옛 행은 표준 단가. */
+export function rowsCostUsd(model: string, rows: Array<{ usage: CallUsage; pricing?: 'batch' }>): number | null {
+  if (!PRICE_PER_MTOK[model]) {
+    return null;
+  }
+  return rows.reduce((sum, row) => sum + costUsd(model, row.usage)! * (row.pricing === 'batch' ? 0.5 : 1), 0);
 }
 
 export function sumUsage(rows: Array<{ usage: CallUsage }>): CallUsage {
