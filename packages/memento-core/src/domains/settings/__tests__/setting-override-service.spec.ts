@@ -19,6 +19,7 @@ const ENV_KEYS = [
   'OPENAI_API_KEY',
   'LLM_PROVIDER',
   'LLM_PROVIDER_PROCEDURAL',
+  'MEMENTO_API_TOKENS',
 ] as const;
 
 const savedEnv = new Map<string, string | undefined>();
@@ -469,6 +470,22 @@ describe('runtime setting override (#1582)', () => {
     for (const entry of readOnly.filter((r) => r.secret)) {
       expect(entry.value).toBeNull();
     }
+  });
+
+  it('shows MEMENTO_API_TOKENS as set only when the server can use a token', async () => {
+    const tokensView = async (raw: string) => {
+      process.env.MEMENTO_API_TOKENS = raw;
+      const { listRuntimeSettings } = await load();
+      return listRuntimeSettings(db).read_only.find((r) => r.key === 'MEMENTO_API_TOKENS');
+    };
+
+    expect(await tokensView('not-json')).toEqual({ key: 'MEMENTO_API_TOKENS', secret: true, set: false, value: null });
+    expect(await tokensView(JSON.stringify([{ id: 'short', secret: 'x', scopes: ['tools:invoke'] }]))).toMatchObject({
+      set: false,
+    });
+    expect(
+      await tokensView(JSON.stringify([{ id: 'ok', secret: 'settings-view-secret-0123456789abcdef', scopes: ['tools:invoke'] }])),
+    ).toEqual({ key: 'MEMENTO_API_TOKENS', secret: true, set: true, value: null });
   });
 
   describe('config validation after an override (#1596 review)', () => {

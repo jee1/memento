@@ -105,6 +105,14 @@ function parseEnvTokens(raw: string): ApiTokenEntry[] {
   return tokens;
 }
 
+/** 서버 인증과 기동 판단에 쓰는 자격증명 환경변수. 이 둘은 resolveCredentialEnv 로만 읽는다. */
+type CredentialEnvKey = 'ADMIN_API_KEY' | 'MEMENTO_API_TOKENS';
+
+const DISCARD_EFFECT: Record<CredentialEnvKey, string> = {
+  ADMIN_API_KEY: 'Dashboard sign-in is disabled until a real secret is configured.',
+  MEMENTO_API_TOKENS: 'Programmatic API access fails closed until a real secret is configured.',
+};
+
 /**
  * SCREAMING_SNAKE_CASE (밑줄 1개 이상). 환경변수 이름의 관용 표기다.
  * 대문자 16진수 비밀(밑줄 없음)은 걸리지 않는다.
@@ -126,7 +134,7 @@ const ENV_VAR_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
  *
  * 값은 로그에 남기지 않는다. 판정이 틀렸다면 그 값은 진짜 비밀이기 때문이다.
  */
-function discardEnvVarNameValue(key: string, value: string | undefined): string | undefined {
+function discardEnvVarNameValue(key: CredentialEnvKey, value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed || !ENV_VAR_NAME_PATTERN.test(trimmed)) {
     return value;
@@ -136,10 +144,15 @@ function discardEnvVarNameValue(key: string, value: string | undefined): string 
   }
   logger.error(
     `${key} discarded: its value is the name of another environment variable that is set in this ` +
-      'process, not a credential. A variable name was pasted into the value in .env. ' +
-      'Programmatic API access fails closed until a real secret is configured.',
+      `process, not a credential. A variable name was pasted into the value in .env. ${DISCARD_EFFECT[key]}`,
   );
   return undefined;
+}
+
+/** 빈 값과 다른 환경변수 이름이 든 값은 설정되지 않은 것으로 돌려준다. */
+export function resolveCredentialEnv(key: CredentialEnvKey): string | undefined {
+  const value = discardEnvVarNameValue(key, getRawEnvValue(key));
+  return value === undefined || value.trim() === '' ? undefined : value;
 }
 
 /**
@@ -147,9 +160,8 @@ function discardEnvVarNameValue(key: string, value: string | undefined): string 
  * ADMIN_API_KEY is accepted only to log that it no longer grants programmatic access.
  */
 export function resolveApiTokens(adminApiKey: string | undefined): ApiTokenEntry[] {
-  const rawTokensEnv = discardEnvVarNameValue('MEMENTO_API_TOKENS', getRawEnvValue('MEMENTO_API_TOKENS'));
-  const tokensEnvConfigured = rawTokensEnv !== undefined && rawTokensEnv.trim() !== '';
-  const envTokens = tokensEnvConfigured ? parseEnvTokens(rawTokensEnv.trim()) : [];
+  const rawTokensEnv = resolveCredentialEnv('MEMENTO_API_TOKENS');
+  const envTokens = rawTokensEnv ? parseEnvTokens(rawTokensEnv.trim()) : [];
 
   if (envTokens.length === 0 && adminApiKey && adminApiKey.trim() !== '') {
     // #1241: ADMIN_API_KEY no longer grants programmatic access; it only unlocks the dashboard login.

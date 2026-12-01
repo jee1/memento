@@ -227,67 +227,74 @@ describe('resolveApiTokens', () => {
 describe('#1126: 환경변수 이름이 값 자리에 들어간 자격증명은 폐기한다', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.resetModules();
+    vi.restoreAllMocks();
   });
 
-  it('ADMIN_API_KEY 가 실제로 설정된 다른 환경변수의 이름이면 토큰을 만들지 않는다', () => {
-    vi.stubEnv('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', 'true');
-
-    expect(resolveApiTokens('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN')).toEqual([]);
-  });
-
-  it('폐기 로그에 값 자체를 남기지 않는다', async () => {
+  /** mementoConfig 는 import 시점에 한 번 계산되므로 env 를 바꾼 뒤 새로 읽는다. */
+  async function loadConfig(env: Record<string, string>) {
+    vi.resetModules();
+    for (const [key, value] of Object.entries(env)) {
+      vi.stubEnv(key, value);
+    }
     const { logger } = await import('../utils/logger.js');
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    vi.stubEnv('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', 'true');
+    const { mementoConfig } = await import('./index.js');
+    return { config: mementoConfig, errorSpy };
+  }
 
-    expect(resolveApiTokens('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN')).toEqual([]);
+  it('ADMIN_API_KEY 가 실제로 설정된 다른 환경변수의 이름이면 설정되지 않은 것으로 다룬다', async () => {
+    const { config, errorSpy } = await loadConfig({
+      MEMENTO_ALLOW_INSECURE_HTTP_ADMIN: 'false',
+      ADMIN_API_KEY: 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN',
+    });
 
-    // 판정이 틀렸다면 그 값은 진짜 비밀이다. 키 이름만 남기고 값은 절대 남기지 않는다.
+    expect(config.adminApiKey).toBeUndefined();
     expect(
-      errorSpy.mock.calls.some(([message]) =>
-        String(message).includes('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN'),
-      ),
+      errorSpy.mock.calls.some(([message]) => String(message).startsWith('ADMIN_API_KEY discarded:')),
+    ).toBe(true);
+    // 판정이 틀렸다면 그 값은 진짜 비밀이다. 키 이름만 남기고 값은 남기지 않는다.
+    expect(
+      errorSpy.mock.calls.some(([message]) => String(message).includes('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN')),
     ).toBe(false);
-
-    errorSpy.mockRestore();
   });
 
   it('MEMENTO_API_TOKENS 가 환경변수 이름이면 "설정되지 않은 것"으로 다룬다', async () => {
-    const { logger } = await import('../utils/logger.js');
-    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    vi.stubEnv('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', 'true');
-    vi.stubEnv('MEMENTO_API_TOKENS', 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN');
+    const { config, errorSpy } = await loadConfig({
+      MEMENTO_ALLOW_INSECURE_HTTP_ADMIN: 'true',
+      MEMENTO_API_TOKENS: 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN',
+    });
 
-    expect(resolveApiTokens('real-legacy-secret')).toEqual([]);
+    expect(config.apiTokens).toEqual([]);
     expect(
-      errorSpy.mock.calls.some(([message]) =>
-        String(message).startsWith('MEMENTO_API_TOKENS discarded:'),
-      ),
+      errorSpy.mock.calls.some(([message]) => String(message).startsWith('MEMENTO_API_TOKENS discarded:')),
     ).toBe(true);
     // 마이그레이션 실패가 아니라 애초에 설정되지 않은 것으로 다뤄야 한다 (#1115 에러는 뜨면 안 됨).
     expect(
-      errorSpy.mock.calls.some(([message]) =>
-        String(message).includes('Scoped-token migration has NOT taken effect'),
-      ),
+      errorSpy.mock.calls.some(([message]) => String(message).includes('Scoped-token migration has NOT taken effect')),
     ).toBe(false);
-
-    errorSpy.mockRestore();
   });
 
-  it('2026-09-23 운영 사고 재현: 두 키가 모두 오염되면 programmatic 접근이 fail-closed 된다', () => {
-    vi.stubEnv('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', 'true');
-    vi.stubEnv('MEMENTO_API_TOKENS', 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN');
+  it('2026-09-23 운영 사고 재현: 두 키가 모두 오염되면 대시보드 키도 토큰도 남지 않는다', async () => {
+    const { config } = await loadConfig({
+      MEMENTO_ALLOW_INSECURE_HTTP_ADMIN: 'false',
+      ADMIN_API_KEY: 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN',
+      MEMENTO_API_TOKENS: 'MEMENTO_ALLOW_INSECURE_HTTP_ADMIN',
+    });
 
-    expect(resolveApiTokens('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN')).toEqual([]);
+    expect(config.adminApiKey).toBeUndefined();
+    expect(config.apiTokens).toEqual([]);
   });
 
-  it('SCREAMING_SNAKE 이라도 설정된 환경변수가 아니면 비밀로 그대로 쓴다', () => {
-    expect(resolveApiTokens('MY_SECRET_PASSPHRASE_2026')).toEqual([]);
+  it('SCREAMING_SNAKE 이라도 설정된 환경변수가 아니면 비밀로 그대로 쓴다', async () => {
+    const { config } = await loadConfig({ ADMIN_API_KEY: 'MY_SECRET_PASSPHRASE_2026' });
+
+    expect(config.adminApiKey).toBe('MY_SECRET_PASSPHRASE_2026');
   });
 
-  it('밑줄 없는 대문자 16진수 비밀은 걸리지 않는다', () => {
-    vi.stubEnv('DEADBEEF', 'set-but-irrelevant');
+  it('밑줄 없는 대문자 16진수 비밀은 걸리지 않는다', async () => {
+    const { config } = await loadConfig({ DEADBEEF: 'set-but-irrelevant', ADMIN_API_KEY: 'DEADBEEF' });
 
-    expect(resolveApiTokens('DEADBEEF')).toEqual([]);
+    expect(config.adminApiKey).toBe('DEADBEEF');
   });
 });
