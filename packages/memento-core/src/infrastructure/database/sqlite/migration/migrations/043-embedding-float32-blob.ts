@@ -25,7 +25,7 @@ import {
   recreateVecTriggers,
   repopulateVecTable,
 } from '../../vec-schema.js';
-import type { Migration } from '../types.js';
+import type { Migration, MigrationContext } from '../types.js';
 
 function tableExists(db: Database.Database, table: string): boolean {
   return Boolean(
@@ -77,20 +77,26 @@ export class EmbeddingFloat32BlobMigration implements Migration {
   description =
     'Convert memory_embedding.embedding from JSON TEXT to little-endian Float32 BLOB';
 
-  async validateBefore(db: Database.Database): Promise<void> {
+  /**
+   * FR-004: 되돌릴 수 없는 변환이라 무결성 검사를 통과한 사전 백업이 있어야 한다. 서버 기동과
+   * 설치 때의 실행기는 그 백업을 먼저 만들고 경로를 넘긴다(#1903). 운영자가 따로 백업하고 점검했으면
+   * MEMENTO_DB_PRECHECK_OK=1 로 대신한다.
+   */
+  async validateBefore(db: Database.Database, context?: MigrationContext): Promise<void> {
     if (!tableExists(db, 'memory_embedding')) {
       throw new Error('memory_embedding table does not exist. Cannot proceed with migration.');
     }
 
-    // Allow tests and explicit skip
     const skip =
       process.env.NODE_ENV === 'test' ||
       process.env.MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK === '1';
-    if (!skip && process.env.MEMENTO_DB_PRECHECK_OK !== '1') {
-      throw new Error(
-        'FR-004: run npm run db:pre-docker-deploy then set MEMENTO_DB_PRECHECK_OK=1 (or MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK=1)',
-      );
+    if (skip || context?.verifiedBackupPath || process.env.MEMENTO_DB_PRECHECK_OK === '1') {
+      return;
     }
+    throw new Error(
+      'FR-004: 실행기가 무결성 검사를 통과한 사전 백업을 넘기지 않았습니다(createBackup 꺼짐 또는 백업 검사 생략). ' +
+        '서버 기동과 설치는 이 백업을 자동으로 만듭니다. 직접 백업하고 integrity_check 를 마쳤다면 MEMENTO_DB_PRECHECK_OK=1 로 실행하세요.',
+    );
   }
 
   async up(db: Database.Database): Promise<void> {

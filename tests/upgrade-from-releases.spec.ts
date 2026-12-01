@@ -56,20 +56,15 @@ function auditObjects(path: string): unknown[] {
 describe('upgrade a DB created by an older release (#1876)', () => {
   let dir: string;
   let newest: number;
-  const previousPrecheck = process.env.MEMENTO_DB_PRECHECK_OK;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'memento-upgrade-'));
     newest = (await new MigrationDetector().detectAllMigrations())
       .map(({ migration }) => Number(migration.version))
       .reduce((max, v) => Math.max(max, v), 0);
-    // 043 은 운영자 사전 점검(`npm run db:pre-docker-deploy`) 표식을 요구한다. 그 점검을 마친 것으로 둔다.
-    process.env.MEMENTO_DB_PRECHECK_OK = '1';
   });
 
   afterEach(() => {
-    if (previousPrecheck === undefined) delete process.env.MEMENTO_DB_PRECHECK_OK;
-    else process.env.MEMENTO_DB_PRECHECK_OK = previousPrecheck;
     rmSync(dir, { recursive: true, force: true });
   });
 

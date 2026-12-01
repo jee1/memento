@@ -9,10 +9,10 @@ import { createHash } from 'crypto';
 import { basename, dirname, join } from 'node:path';
 import { logger } from '../../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../../shared/utils/pii-masker.js';
-import { BackupManager } from './backup-manager.js';
+import { BackupManager, type BackupResult } from './backup-manager.js';
 import { MigrationLogger } from './migration-logger.js';
 import { SchemaVersionManager } from './schema-version-manager.js';
-import type { Migration,MigrationOptions,MigrationResult } from './types.js';
+import type { Migration, MigrationContext, MigrationOptions, MigrationResult } from './types.js';
 
 function normalizeCleanupError(error: unknown): { message: string; name: string } {
   const masked = error instanceof Error
@@ -31,6 +31,11 @@ function normalizeCleanupError(error: unknown): { message: string; name: string 
 /**
  * 마이그레이션 실행기
  */
+/** integrity_check 를 통과한 백업만 「검증된 사전 백업」으로 넘긴다. */
+function verifiedPath(backup: BackupResult): string | null {
+  return backup.integrityCheck === 'ok' ? backup.backupPath : null;
+}
+
 export class MigrationRunner {
   private backupManager: BackupManager | null;
   private versionManager: SchemaVersionManager;
@@ -51,7 +56,8 @@ export class MigrationRunner {
    */
   async runMigration(
     migration: Migration,
-    options: MigrationOptions = {}
+    options: MigrationOptions = {},
+    batchContext: MigrationContext = { verifiedBackupPath: null }
   ): Promise<MigrationResult> {
     const {
       createBackup = true,
@@ -67,6 +73,7 @@ export class MigrationRunner {
     };
 
     let backupPath: string | null = null;
+    let context = batchContext;
 
     // 로그 파일 초기화
     this.logger.initializeLogFile(migration.version);
@@ -76,18 +83,20 @@ export class MigrationRunner {
       this.logger.info(`마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
       logger.info(`🚀 마이그레이션 시작: ${maskedMigrationName} (v${migration.version})`);
 
-      // 1. 마이그레이션 전 검증
+      // 1. 백업 생성. 되돌릴 수 없는 마이그레이션의 validateBefore 가 이 백업을 조건으로 본다 (#1903).
+      if (createBackup) {
+        const backup = await this.createBackupWithCleanup(migration.version);
+        backupPath = backup.backupPath;
+        context = { verifiedBackupPath: verifiedPath(backup) };
+      }
+
+      // 2. 마이그레이션 전 검증
       if (validate) {
         this.logger.info('마이그레이션 전 검증 시작');
         logger.info('🔍 마이그레이션 전 검증 중...');
-        await migration.validateBefore(this.db);
+        await migration.validateBefore(this.db, context);
         this.logger.info('마이그레이션 전 검증 완료');
         logger.info('✅ 마이그레이션 전 검증 완료');
-      }
-
-      // 2. 백업 생성
-      if (createBackup) {
-        backupPath = await this.createBackupWithCleanup(migration.version);
       }
 
       // 3. 트랜잭션 시작
@@ -223,11 +232,12 @@ export class MigrationRunner {
       return results;
     }
 
+    const context: MigrationContext = { verifiedBackupPath: null };
     if (createBackup) {
       const first = migrations[0]!;
       const startTime = new Date();
       try {
-        await this.createBackupWithCleanup(first.version);
+        context.verifiedBackupPath = verifiedPath(await this.createBackupWithCleanup(first.version));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         results.push({
@@ -237,6 +247,7 @@ export class MigrationRunner {
           startTime,
           endTime: new Date(),
           error: message,
+          backupFailed: true,
         });
         return results;
       }
@@ -248,7 +259,7 @@ export class MigrationRunner {
     };
 
     for (const migration of migrations) {
-      const result = await this.runMigration(migration, perMigrationOptions);
+      const result = await this.runMigration(migration, perMigrationOptions, context);
       results.push(result);
 
       // 실패한 마이그레이션이 있고 autoRollback이 true인 경우 중단
@@ -264,7 +275,7 @@ export class MigrationRunner {
   /**
    * 백업 생성 + 보존 정리(soft-fail). 성공 시 backupPath 반환.
    */
-  private async createBackupWithCleanup(migrationVersion: string): Promise<string> {
+  private async createBackupWithCleanup(migrationVersion: string): Promise<BackupResult> {
     this.logger.info('백업 생성 시작');
     logger.info('💾 백업 생성 중...');
     if (!this.backupManager) {
@@ -299,7 +310,7 @@ export class MigrationRunner {
         errorName: maskedCleanupError.name,
       });
     }
-    return backupPath;
+    return backup;
   }
 
   /**

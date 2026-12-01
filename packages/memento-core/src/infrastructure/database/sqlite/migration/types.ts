@@ -38,9 +38,10 @@ export interface Migration {
   /**
    * 마이그레이션 전 검증
    * @param db 데이터베이스 인스턴스
+   * @param context 이번 실행의 사전 백업 등 실행기가 아는 사실
    * @throws {Error} 검증 실패 시
    */
-  validateBefore(db: Database.Database): Promise<void>;
+  validateBefore(db: Database.Database, context?: MigrationContext): Promise<void>;
 
   /**
    * 마이그레이션 후 검증
@@ -48,6 +49,12 @@ export interface Migration {
    * @throws {Error} 검증 실패 시
    */
   validateAfter(db: Database.Database): Promise<void>;
+}
+
+/** 실행기가 validateBefore 에 넘기는 사실. */
+export interface MigrationContext {
+  /** 이번 실행에서 만들고 integrity_check 를 통과한 사전 백업 경로. 없으면 null. */
+  verifiedBackupPath: string | null;
 }
 
 /**
@@ -88,6 +95,9 @@ export interface MigrationResult {
    * 롤백 성공 여부 (실패 후 롤백 시도 시)
    */
   rollbackSuccess?: boolean;
+
+  /** 배치 시작 전 사전 백업이 실패해 아무 마이그레이션도 돌지 않았다. */
+  backupFailed?: boolean;
 }
 
 /**

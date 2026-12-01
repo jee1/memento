@@ -125,7 +125,7 @@ const NOT_DOCUMENTED: Record<string, string> = {
   MEMENTO_DB_DEBUG: "'1' 이면 DB 오류 상세를 stderr 에 찍는 디버그 스위치.",
   MEMENTO_DEBUG: "'1' 이면 agent-ask CLI 오류의 스택을 찍는 디버그 스위치.",
   // 마이그레이션 사전 점검 — 배포 절차가 다룬다
-  MEMENTO_DB_PRECHECK_OK: '043 마이그레이션 사전 점검 통과 표시. 마이그레이션 오류 메시지가 npm run db:pre-docker-deploy 뒤에 설정하라고 안내한다.',
+  MEMENTO_DB_PRECHECK_OK: '043 마이그레이션 전에 운영자가 백업과 integrity_check 를 따로 마쳤다는 표시. 서버 기동과 설치는 실행기의 자동 백업 성공으로 대신한다(#1903).',
   MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK: '043 마이그레이션 사전 점검을 건너뛴다. 운영 우회용이라 템플릿에 두지 않는다.',
   // 테스트·측정 전용
   DISABLE_CONFIG_VALIDATION: '테스트·빌드 단계용. 설정 검증을 끈다.',

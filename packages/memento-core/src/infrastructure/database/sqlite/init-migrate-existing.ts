@@ -16,8 +16,8 @@ export async function migrateExistingDatabaseIfNeeded(db: Database.Database): Pr
       await runPendingMigrationsOrThrow(
         db,
         detectionResult.pendingMigrations.map(d => d.migration),
-        (failCount, detail) =>
-          `기존 DB 마이그레이션 실패 (${failCount}건). \`npm run db:migrate\`로 다시 시도해 점검하세요. ${detail} ${DOCTOR_REPORT_HINT}`
+        (failCount, detail, nextStep) =>
+          `기존 DB 마이그레이션 실패 (${failCount}건). ${nextStep} ${detail} ${DOCTOR_REPORT_HINT}`
       );
     } else {
       log('[OK] 실행해야 할 마이그레이션이 없습니다.');
@@ -35,7 +35,7 @@ export async function migrateExistingDatabaseIfNeeded(db: Database.Database): Pr
 export async function runPendingMigrationsOrThrow(
   db: Database.Database,
   migrations: Parameters<MigrationRunner['runMigrations']>[0],
-  failureMessage: (failCount: number, detail: string) => string
+  failureMessage: (failCount: number, detail: string, nextStep: string) => string
 ): Promise<void> {
   const runner = new MigrationRunner(db);
   const results = await runner.runMigrations(migrations, {
@@ -57,6 +57,17 @@ export async function runPendingMigrationsOrThrow(
     const detail = failedMigrations
       .map(f => `${f.name} (v${f.version}): ${f.error ?? 'unknown error'}`)
       .join('; ');
-    throw new Error(failureMessage(failCount, detail));
+    throw new Error(failureMessage(failCount, detail, nextStepAfterFailure(failedMigrations)));
   }
+}
+
+/** npm 설치 사용자도 할 수 있는 다음 행동. 저장소에만 있는 npm 스크립트는 가리키지 않는다 (#1903). */
+function nextStepAfterFailure(failed: Awaited<ReturnType<MigrationRunner['runMigrations']>>): string {
+  if (failed.some(f => f.backupFailed)) {
+    return '마이그레이션 전 백업을 만들지 못해 아무 마이그레이션도 돌리지 않았습니다. DB 옆 backups 폴더의 디스크 공간과 쓰기 권한을 확인하고, 같은 DB 를 쓰는 다른 Memento 프로세스가 있으면 끝낸 뒤 서버를 다시 시작하세요.';
+  }
+  if (failed.some(f => f.rollbackSuccess === false)) {
+    return '실패한 단계를 되돌리지 못했습니다. DB 옆 backups 폴더의 자동 백업으로 복구한 뒤 서버를 다시 시작하세요.';
+  }
+  return '실패한 단계는 되돌렸습니다. 같은 DB 를 쓰는 다른 Memento 프로세스(다른 MCP 클라이언트가 띄운 서버 포함)를 모두 끝낸 뒤 서버 하나만 다시 시작하세요. 같은 오류가 되풀이되면 아래 안내대로 보고해 주세요.';
 }
