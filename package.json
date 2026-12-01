@@ -28,6 +28,7 @@
     "ci:local": "bash scripts/ci-local.sh",
     "docs:audit-links": "node scripts/audit-markdown-links.mjs",
     "docs:verify-npm-scripts": "node scripts/verify-doc-npm-scripts.mjs",
+    "docs:verify-secret-examples": "tsx scripts/check-doc-secret-examples.ts --ci",
     "check-debt-markers": "tsx scripts/check-debt-markers.ts",
     "check:vi-mock-paths": "tsx scripts/check-vi-mock-paths.ts",
     "check:version-sync": "tsx scripts/check-version-sync.ts",

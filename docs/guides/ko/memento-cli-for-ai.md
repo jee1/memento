@@ -38,7 +38,14 @@ CLI는 `~/.memento/server.json`(또는 `MEMENTO_CONFIG_DIR/server.json`)에서 �
 
 HTTP 도구 호출은 Bearer 인증을 거치므로, CLI를 실행하는 셸에 `MEMENTO_API_TOKENS`의 secret과 일치하는 `MEMENTO_API_KEY`를 설정합니다.
 
-MCP 클라이언트 설정 예시 (`.cursor/mcp.json` 등):
+먼저 secret 을 만듭니다. 32자보다 짧은 secret 의 토큰은 서버가 무시합니다.
+
+```bash
+export MEMENTO_TOKEN_SECRET=$(openssl rand -hex 32)
+echo "$MEMENTO_TOKEN_SECRET"
+```
+
+MCP 클라이언트 설정 예시 (`.cursor/mcp.json` 등). 설정 JSON 은 셸 변수를 펼치지 않으므로 `<secret>` 자리에 위에서 출력한 값을 넣습니다:
 
 ```json
 {
@@ -49,18 +56,20 @@ MCP 클라이언트 설정 예시 (`.cursor/mcp.json` 등):
       "env": {
         "MEMENTO_HTTP_SIDECAR": "1",
         "MCP_SERVER_PORT": "0",
-        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"my-token-secret-01234567890123456789\",\"scopes\":[\"tools:invoke\"]}]"
+        "MEMENTO_API_TOKENS": "[{\"id\":\"local\",\"secret\":\"<secret>\",\"scopes\":[\"tools:invoke\"],\"agent_id\":\"local\"}]"
       }
     }
   }
 }
 ```
 
-셸 환경 변수 설정:
+셸 환경 변수 설정 (secret 을 만든 셸에서):
 
 ```bash
-export MEMENTO_API_KEY="my-token-secret-01234567890123456789"
+export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 ```
+
+토큰의 `agent_id` 는 HTTP `recall`, `memory_injection` 의 owner 범위가 됩니다. 기본값(`MEMENTO_OWNER_SCOPE_MODE=strict`)에서는 agent 식별자가 없으면 400 이고, 있으면 그 agent 의 기억만 돌려줍니다. 소유자 없이 저장한 기억은 결과에 없을 수 있습니다([멀티 에이전트 사용](./multi-agent-usage.md)).
 
 포트 충돌을 피하려면 `MCP_SERVER_PORT=0`을 씁니다. 실제 할당 포트는 `~/.memento/server.json`에 기록되고 CLI가 이를 읽어 접속합니다.
 

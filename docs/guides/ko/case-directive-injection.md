@@ -84,7 +84,8 @@ HOST="${1:-claude-code}"   # claude-code | codex | cursor
 export MEMENTO_DIRECTIVES=1
 export MEMENTO_DIRECTIVES_MODE=shadow
 export MEMENTO_DIRECTIVES_PINNED_FILE="$HOME/.claude/pinned-directives.md"
-export MEMENTO_API_KEY="<MEMENTO_API_TOKENS 에 등록한 토큰을 읽어 오는 명령>"
+# your-token-read-command 는 MEMENTO_API_TOKENS 에 등록한 토큰을 읽어 오는 명령으로 바꾼다
+export MEMENTO_API_KEY="$(your-token-read-command)"
 exec memento hook "$HOST"
 ```
 

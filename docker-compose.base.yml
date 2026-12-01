@@ -41,8 +41,8 @@ x-default-environment: &default-environment
   TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
   TYPESAFE_MODEL: ${TYPESAFE_MODEL:-jev-latest}
   # .env 의 programmatic 인증 값을 컨테이너에 주입한다 (#1115).
-  # MEMENTO_API_TOKENS 가 우선이고, 비어 있을 때만 ADMIN_API_KEY 가 legacy-admin 으로 합성된다.
-  # 둘 다 비면 /tools·/mcp·/messages·/api/v1/* 가 401 로 fail-closed 된다.
+  # programmatic 접근은 MEMENTO_API_TOKENS 만 인증한다. ADMIN_API_KEY 는 대시보드 로그인 전용이다 (#1241).
+  # MEMENTO_API_TOKENS 가 비면 /tools·/mcp·/messages·/api/v1/* 가 401 로 fail-closed 된다.
   MEMENTO_API_TOKENS: ${MEMENTO_API_TOKENS:-}
   ADMIN_API_KEY: ${ADMIN_API_KEY:-}
   # Docker 컨테이너에서는 반드시 0.0.0.0 — 로컬 .env의 값을 무시하고 고정

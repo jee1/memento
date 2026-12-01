@@ -68,6 +68,8 @@ jobs:
         run: npm run docs:audit-links
       - name: Verify npm scripts cited in docs
         run: npm run docs:verify-npm-scripts
+      - name: Verify secret examples in docs
+        run: npm run docs:verify-secret-examples
 
   test-root:
     needs: [ lint-typecheck ]

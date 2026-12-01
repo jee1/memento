@@ -84,7 +84,8 @@ HOST="${1:-claude-code}"   # claude-code | codex | cursor
 export MEMENTO_DIRECTIVES=1
 export MEMENTO_DIRECTIVES_MODE=shadow
 export MEMENTO_DIRECTIVES_PINNED_FILE="$HOME/.claude/pinned-directives.md"
-export MEMENTO_API_KEY="<command that reads a token listed in MEMENTO_API_TOKENS>"
+# replace your-token-read-command with a command that reads a token listed in MEMENTO_API_TOKENS
+export MEMENTO_API_KEY="$(your-token-read-command)"
 exec memento hook "$HOST"
 ```
 
