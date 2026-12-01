@@ -149,7 +149,7 @@ npm run docker:prod
 - **Node.js**: **≥ 24** per `package.json` engines.
 - **SQLite / native modules**: `npm rebuild better-sqlite3 sqlite-vec`, or see [npx troubleshooting](docs/operations/en/npx-troubleshooting.md).
 - **DB reset**: `npm run db:init` (delete the DB files first if required).
-- **After an upgrade, `repair-duplicate-semantic-content (v48.0): no such column: s.subject`**: your memories are intact. Restore one record with the last section of [npx troubleshooting](docs/operations/en/npx-troubleshooting.md).
+- **After an upgrade, `(v48.0): no such column: s.subject` or `(v49.0): no such column: subject`**: your memories are intact. Restore the missing record with the last section of [npx troubleshooting](docs/operations/en/npx-troubleshooting.md).
 
 More ops notes: [docs/operations/](docs/operations/).
 

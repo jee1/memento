@@ -73,5 +73,6 @@ function nextStepAfterFailure(failed: Awaited<ReturnType<MigrationRunner['runMig
   if (failed.some(f => f.rollbackSuccess === false)) {
     return '실패한 단계를 되돌리지 못했습니다. DB 옆 backups 폴더의 자동 백업으로 복구한 뒤 서버를 다시 시작하세요.';
   }
-  return '실패한 단계는 되돌렸습니다. 같은 DB 를 쓰는 다른 Memento 프로세스(다른 MCP 클라이언트가 띄운 서버 포함)를 모두 끝낸 뒤 서버 하나만 다시 시작하세요. 같은 오류가 되풀이되면 아래 안내대로 보고해 주세요.';
+  return '실패한 단계는 되돌렸습니다. 같은 DB 를 쓰는 다른 Memento 프로세스(다른 MCP 클라이언트가 띄운 서버 포함)를 모두 끝낸 뒤 서버 하나만 다시 시작하세요. ' +
+    '업그레이드 뒤 v48.0 이나 v49.0 오류가 되풀이되면 기록 복구 절차를 따르세요: https://github.com/jee1/memento/blob/main/docs/operations/ko/npx-troubleshooting.md . 그 밖의 오류가 되풀이되면 아래 안내대로 보고해 주세요.';
 }

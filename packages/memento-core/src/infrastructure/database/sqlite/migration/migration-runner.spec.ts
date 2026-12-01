@@ -268,6 +268,20 @@ describe('MigrationRunner', () => {
       expect(table).toBeUndefined();
     });
 
+    it('skips a version another runner already recorded without a backup or up() (#1905)', async () => {
+      const manager = useFileDatabase();
+      const backup = vi.spyOn(manager, 'createBackup');
+      const up = vi.fn(async () => {});
+      const migration = testMigrationWithUp(up);
+      db.prepare("INSERT INTO memento_schema_version (version, migration_name) VALUES (?, ?)").run(migration.version, migration.name);
+
+      const result = await runner.runMigration(migration, { createBackup: true });
+
+      expect(result).toMatchObject({ success: true, skipped: true });
+      expect(backup).not.toHaveBeenCalled();
+      expect(up).not.toHaveBeenCalled();
+    });
+
     it('reports lockTimeout when another connection holds the write lock past busy_timeout (#1905)', async () => {
       useFileDatabase();
       db.pragma('journal_mode = WAL');
@@ -624,6 +638,20 @@ describe('MigrationRunner', () => {
         create.mockRestore();
         cleanup.mockRestore();
       }
+    });
+
+    it('creates no backup when every migration in the run is already recorded (#1905)', async () => {
+      const manager = useFileDatabase();
+      const backup = vi.spyOn(manager, 'createBackup');
+      const up = vi.fn(async () => {});
+      const migration = testMigrationWithUp(up);
+      db.prepare("INSERT INTO memento_schema_version (version, migration_name) VALUES (?, ?)").run(migration.version, migration.name);
+
+      const results = await runner.runMigrations([migration], { createBackup: true, autoRollback: true });
+
+      expect(results).toEqual([expect.objectContaining({ success: true, skipped: true })]);
+      expect(backup).not.toHaveBeenCalled();
+      expect(up).not.toHaveBeenCalled();
     });
 
     it('creates zero backups for an empty run or when createBackup is false (#851)', async () => {
