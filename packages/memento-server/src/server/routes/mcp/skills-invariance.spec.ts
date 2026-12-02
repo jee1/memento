@@ -13,17 +13,17 @@ import {
   type TestDatabaseContext,
 } from '../../test/helpers/test-database.js';
 
-const INSTRUCTIONS_SHA256 = '8ab42456bdec72ccccf7e8ec9a33b3b889a865df313b2a81f85f83772261d62a';
+const INSTRUCTIONS_SHA256 = '9496a4f44c055f2dcb7c93d18ad87f306ce08bd3ce535f523c108197ae13cf8b';
 
 const TOOLS = [
-  { name: 'remember', description: '새로운 기억을 저장합니다' },
+  { name: 'remember', description: 'Save a memory for later sessions.' },
   {
     name: 'recall',
     description:
-      '관련 기억을 검색합니다. 응답의 filters_applied 는 요청 에코가 아니라 텍스트·벡터 두 레인 모두에 실제로 적용된 필터입니다.',
+      'Search memories from earlier sessions. Use it before a task that may depend on past work.',
   },
   { name: 'feedback', description: 'recall 결과에 대해 helpful/not_helpful 피드백을 기록합니다' },
-  { name: 'memory_injection', description: '관련 기억을 요약하여 프롬프트에 주입' },
+  { name: 'memory_injection', description: 'Load a short digest of related memories. Call it first when a session or a new task starts.' },
 ];
 
 const SERVER_INFO = { name: 'memento-mcp-server', version: '<version>' };

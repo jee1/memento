@@ -198,7 +198,7 @@ describe('RememberTool', () => {
     it('should create tool with correct name and description', () => {
       const definition = tool.getDefinition();
       expect(definition.name).toBe('remember');
-      expect(definition.description).toBe('새로운 기억을 저장합니다');
+      expect(definition.description).toBe('Save a memory for later sessions.');
     });
 
     it('should have correct input schema with new fields', () => {

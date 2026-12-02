@@ -46,7 +46,7 @@ export class RecallTool extends BaseTool {
   constructor() {
     super(
       'recall',
-      '관련 기억을 검색합니다. 응답의 filters_applied 는 요청 에코가 아니라 텍스트·벡터 두 레인 모두에 실제로 적용된 필터입니다.',
+      'Search memories from earlier sessions. Use it before a task that may depend on past work.',
       RECALL_TOOL_INPUT_SCHEMA
     );
   }

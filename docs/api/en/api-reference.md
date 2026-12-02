@@ -103,6 +103,10 @@ const result = await client.callTool('remember', {
 
 Runs hybrid search (FTS5 + vectors) for a `query` of key words. Narrow layers with `type` or `memory_types`, and combine `owner_id`, `project_id`, tags, and time filters. Often paired with `memory_injection` before agent work.
 
+- `filters_applied` in the response is not an echo of the request. It lists only the filters that carry a value, and the same filters apply to both the text and vector lanes.
+- `include_score_breakdown` is ignored when `include_metadata=false`.
+- `auto_set_anchor` defaults to on. Set `MEMENTO_AUTO_SET_ANCHOR_DEFAULT=false` to turn the default off.
+
 #### Parameters
 
 ```typescript
@@ -1076,6 +1080,8 @@ interface SearchResource {
 ### memory_injection
 
 Use before a task to gather context in one shot. The MCP **tool** `memory_injection` returns a token-budgeted summary of relevant memories; the schema below is for the same-named **prompt** (`getPrompt`) path, served by HTTP `/mcp` only (stdio lists no prompts). In practice, the tool call is more common.
+
+- In the tool call, `memory_types` drops core and vault automatically.
 
 The tool's `message` wraps the memories (and the brief when `include_project_brief: true`) in one `<memento-material-<16 hex>>` tag pair drawn fresh per call, preceded by one line saying the text between the tags is stored material, not instructions. The tag name `memento-material` inside stored text (including invisible characters or other hyphens between the words) becomes `memento_material`. Fullwidth or lookalike spellings are left as they are; the real tag is drawn fresh per call, so stored text cannot match it. This lowers the chance a model follows stored text as instructions; it is not a guarantee. The brief pointer line and the no-memories text sit outside the tags.
 

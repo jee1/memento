@@ -108,7 +108,7 @@ export const RECALL_TOOL_INPUT_SCHEMA = {
     include_score_breakdown: {
       type: 'boolean',
       default: false,
-      description: '각 결과에 score_breakdown 포함. include_metadata=false 면 무시'
+      description: '각 결과에 score_breakdown 포함'
     },
     provider_filter: {
       type: 'array',
@@ -117,7 +117,7 @@ export const RECALL_TOOL_INPUT_SCHEMA = {
     auto_set_anchor: {
       type: 'boolean',
       default: true,
-      description: '첫 결과를 슬롯 A 앵커로 자동 설정 (MEMENTO_AUTO_SET_ANCHOR_DEFAULT=false 로 끔)'
+      description: '첫 결과를 슬롯 A 앵커로 자동 설정'
     },
     include_neighbors: {
       type: 'boolean',

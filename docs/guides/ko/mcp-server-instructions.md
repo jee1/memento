@@ -18,13 +18,13 @@ MCP 프로토콜 명세에서 `InitializeResult.instructions`는 선택(optional
 | HTTP `/mcp`, 옛 방식 | `initialize` 응답 |
 | HTTP `/mcp`, 2026-07-28 | `server/discover` 응답 |
 
-내용은 작업 전 `memory_injection` 또는 `recall`, 작업 뒤 `remember`, 쓴 기억에 `feedback`, 저장 형식의 핵심입니다. 1,000자 상한을 시험이 지킵니다. `README.md` 의 붙여 넣기 블록도 같은 글이어야 하며 시험이 대조합니다.
+내용은 세션 시작과 새 일 전에 `memory_injection`(인사와 일반 질문은 건너뜀), 작업 뒤 `remember`, 쓴 기억에 `feedback`, 저장 형식의 핵심입니다. 1,000자 상한을 시험이 지킵니다. `README.md` 의 붙여 넣기 블록도 같은 글이어야 하며 시험이 대조합니다.
 
 ## 사용법 스킬 (Skills over MCP, #1909)
 
 안내문은 모든 세션에 늘 들어가므로 짧게 둡니다. 더 자세한 사용법은 MCP Skills 확장(`io.modelcontextprotocol/skills`, SEP-2640)으로 스킬 하나에 담아 내보냅니다.
 
-- 스킬: `skill://memento-usage/SKILL.md`. 언제 `memory_injection` 이나 `recall` 을 부르는지, 질의를 어떻게 쓰는지, 일이 끝나면 무엇을 `remember` 로 남기는지를 담습니다. 글과 manifest(sha256, 크기)는 `packages/memento-server/src/server/mcp-skills.ts` 한 곳에서 만들어 stdio 와 HTTP 가 같은 바이트를 냅니다.
+- 스킬: `skill://memento-usage/SKILL.md`. 세션이 시작될 때와 새 일을 받을 때 `memory_injection` 을, 특정 기억이 필요할 때 `recall` 을 부르라는 것, 질의를 어떻게 쓰는지, 일이 끝나면 무엇을 `remember` 로 남기는지를 담습니다. 글과 manifest(sha256, 크기)는 `packages/memento-server/src/server/mcp-skills.ts` 한 곳에서 만들어 stdio 와 HTTP 가 같은 바이트를 냅니다.
 - 선언: `initialize`(옛 방식)와 `server/discover`(2026-07-28) 결과의 `capabilities.extensions["io.modelcontextprotocol/skills"]` 에 `{}` 를 둡니다. 선택 기능 `directoryRead` 는 선언하지 않습니다.
 - 메서드: `skills/list`, `skills/get`, `resources/read`(`skill://` 주소). 없는 스킬이나 파일, `skills/list` 의 cursor(페이지가 하나뿐이다)는 -32602 를 돌려줍니다.
 - `resources/list` 에는 스킬을 넣지 않습니다. 스킬은 `skills/list` 로 찾으며, 확장을 모르는 클라이언트가 보는 목록은 바뀌지 않습니다. `memory://` 리소스 동작도 그대로입니다.
