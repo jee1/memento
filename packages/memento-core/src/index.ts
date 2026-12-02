@@ -305,6 +305,8 @@ export type {
 export type { ToolContext, ToolResult, ToolDefinition } from './tools/types.js';
 export type { TelemetryPeriod, EventType } from './domains/telemetry/types/telemetry.types.js';
 export { TelemetryService } from './domains/telemetry/services/telemetry-service.js';
+export { parseSearchCaller } from './domains/telemetry/search-quality/search-caller.js';
+export type { SearchCaller } from './shared/types/search.types.js';
 export { TelemetryRepository } from './domains/telemetry/repositories/telemetry-repository.js';
 export { getUsageAggregator, flushUsageAggregator } from './domains/telemetry/usage/usage-registry.js';
 export type { UsageCountKey } from './domains/telemetry/usage/usage-aggregator.js';

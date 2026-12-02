@@ -108,6 +108,7 @@ ADR은 되돌리기 어렵고, 맥락 없이 보면 놀랍고, 실제 대안을 
 - **`@types/node`**: major는 `engines.node`(≥24)와 맞춤 — root·워크스페이스 package.json 동시 갱신
 - **Node major 전환**: `npm ci` → `npm run rebuild-native` → smoke(`better-sqlite3`/`sqlite-vec`/`sharp`/`onnxruntime-node`) → type-check
 - **도메인 회귀 테스트**: `npm test -- packages/memento-core/src/domains/<domain>/.../__tests__/<module>` (전체 `npm test` 전 선행)
+- **검색 telemetry 호출 주체(#1910)**: `caller`(`hook`|`model`)와 `tool`(`recall`|`memory_injection`)은 `searchCallerExtra()`(`domains/telemetry/search-quality/search-caller.ts`)로만 붙인다. 값은 `X-Memento-Caller` 헤더를 `parseSearchCaller()` 허용 목록으로 걸러 `ToolContext.caller` 에 싣고, 검색 결과와 순위에는 쓰지 않는다
 - **recall search_quality 텔레메트리**: `ranking_version`은 hybrid면 `HybridSearchEngine.getRankingVersion()`(생성 시 캐시, `ranking-sha256:`+가중치 SHA12) 아니면 `getRankingVersion()`; funnel은 SQL `json_extract`로 `text_candidate_count`/`vector_candidate_count`/`union_candidate_count`(없으면 `candidate_count`) — extra_data 전량 JS 파싱 금지, 키 변경 시 admin `/telemetry/search-quality`·`get_telemetry_summary`·telemetry-cli 동시 갱신
 - **조회 CLI 는 `openReadonlyDatabase` (#1874)**: `initializeDatabase`, `createMementoCore` 는 마이그레이션을 돌린다. 새 호출처는 `scripts/__tests__/readonly-cli.integration.spec.ts` 의 목록에 넣기 전에 조회인지 판단하고, 조회면 그 spec 의 명령 표에 넣는다. 닫을 때는 `closeDatabase` 가 아니라 `db.close()`
 - **feedback_quality 텔레메트리 (#729)**: `recall_without_feedback_rate` 등 키 변경 시 `get_telemetry_summary`·admin `/telemetry/feedback`·`npm run telemetry -- --type feedback-quality` 동시 갱신; 관측 지표는 [agent-workflow.md](./docs/agents/agent-workflow.md)

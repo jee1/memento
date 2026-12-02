@@ -4,7 +4,7 @@
 
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { getRankingVersion } from '../../../shared/config/ranking-weights-loader.js';
-import { rejectionGateTelemetryExtra } from '../../telemetry/index.js';
+import { rejectionGateTelemetryExtra, searchCallerExtra } from '../../telemetry/index.js';
 import {
   recallQueryCorrelationExtra,
   recallSearchRequestedExtra
@@ -61,15 +61,18 @@ export async function executeHybridOrTextSearchForMemoryItem(
   tel?.record({
     eventType: 'memory.search.requested',
     outcome: 'success',
-    extraData: recallSearchRequestedExtra(
-      queryHash,
-      query,
-      retrievalStrategy,
-      useHybridRecall &&
-        typeof context.services.hybridSearchEngine?.getRankingVersion === 'function'
-        ? context.services.hybridSearchEngine.getRankingVersion()
-        : getRankingVersion()
-    )
+    extraData: {
+      ...recallSearchRequestedExtra(
+        queryHash,
+        query,
+        retrievalStrategy,
+        useHybridRecall &&
+          typeof context.services.hybridSearchEngine?.getRankingVersion === 'function'
+          ? context.services.hybridSearchEngine.getRankingVersion()
+          : getRankingVersion()
+      ),
+      ...searchCallerExtra('recall', context.caller)
+    }
   });
 
   let searchResult: RecallHybridOrTextSearchResult;
@@ -122,6 +125,7 @@ export async function executeHybridOrTextSearchForMemoryItem(
       extraData: {
         ...recallQueryCorrelationExtra(queryHash, query),
         retrieval_strategy: retrievalStrategy,
+        ...searchCallerExtra('recall', context.caller),
         message: msg
       }
     });
@@ -147,7 +151,8 @@ export async function executeHybridOrTextSearchForMemoryItem(
       candidate_count: unionCount,
       text_candidate_count: textCount,
       vector_candidate_count: vectorCount,
-      union_candidate_count: unionCount
+      union_candidate_count: unionCount,
+      ...searchCallerExtra('recall', context.caller)
     }
   });
   const rejectionGate = 'rejection_gate' in searchResult ? searchResult.rejection_gate : undefined;
@@ -158,6 +163,7 @@ export async function executeHybridOrTextSearchForMemoryItem(
       candidate_count: rerankedCount,
       reranked_count: rerankedCount,
       ...rejectionGateTelemetryExtra(rejectionGate),
+      ...searchCallerExtra('recall', context.caller),
     }
   });
 

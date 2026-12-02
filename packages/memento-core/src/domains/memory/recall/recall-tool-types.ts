@@ -12,7 +12,7 @@ import type { ToolContext } from '../../../tools/types.js';
 /**
  * 헬퍼가 실제로 쓰는 ToolContext 필드만 고른 타입. ToolContext 는 그대로 대입된다
  */
-export type RecallContext<S extends keyof ToolContext['services']> = Pick<ToolContext, 'db'> & {
+export type RecallContext<S extends keyof ToolContext['services']> = Pick<ToolContext, 'db' | 'caller'> & {
   services: Pick<ToolContext['services'], S>;
 };
 

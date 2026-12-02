@@ -20,7 +20,7 @@ import {
 } from './recall-tool-telemetry.js';
 import type { RecallHybridOrTextSearchResult, RecallTelemetryRetrievalStrategy } from './recall-tool-schema.js';
 import type { RelevanceGateOutcome } from '../../search/index.js';
-import { recallOutcomeStageExtra } from '../../telemetry/index.js';
+import { recallOutcomeStageExtra, searchCallerExtra } from '../../telemetry/index.js';
 import type {
   MetaStatsItem,
   NeighborMemoryItem,
@@ -206,6 +206,7 @@ function recordRecallOutcome(context: RecallEnvelopeContext, input: RecallEnvelo
     ...recallQueryCorrelationExtra(input.queryHash, input.query),
     retrieval_strategy: input.retrievalStrategy,
     ...recallOutcomeStageExtra(input.searchResult, input.postMs),
+    ...searchCallerExtra('recall', context.caller),
   };
   context.services.telemetryService?.record({
     eventType: selectedCount === 0 ? 'memory.search.empty' : 'memory.search.selected',

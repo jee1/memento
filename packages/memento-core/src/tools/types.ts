@@ -21,6 +21,7 @@ import type { MetaMemoryService } from '../domains/memory/introspection/meta-mem
 import type { IntrospectionScanCache } from '../domains/memory/introspection/introspection-scan-cache.js';
 import { getPerformanceMonitor } from '../domains/monitoring/services/performance-monitor.js';
 import type { TelemetryService } from '../domains/telemetry/services/telemetry-service.js';
+import type { SearchCaller } from '../shared/types/search.types.js';
 
 export interface ToolDefinition {
   name: string;
@@ -48,6 +49,8 @@ export interface ToolContext {
   projectId?: string;
   /** API 토큰에 묶인 project. 헤더로 정한 projectId 와 달리 신뢰할 수 있다 (tools/caller-scope.ts, #1094) */
   boundProjectId?: string;
+  /** 검색을 부른 쪽. 허용 목록 값만 들어온다. 검색 결과와 순위에는 쓰지 않고 telemetry 표시에만 쓴다 (#1910) */
+  caller?: SearchCaller;
   /** Memori Attribution: 프로세스(에이전트/프로그램) 식별자 (Issue #87) */
   processId?: string;
   /** Memori Attribution: 세션(작업 흐름) 식별자 (Issue #87) */
