@@ -26,9 +26,10 @@ The instructions reach every session, so they stay short. Fuller usage guidance 
 
 - Skill: `skill://memento-usage/SKILL.md`. It says when to call `memory_injection` or `recall`, how to write queries, and what to `remember` after the work. The text and its manifest (sha256, size) are built in one place, `packages/memento-server/src/server/mcp-skills.ts`, so stdio and HTTP serve the same bytes.
 - Declaration: `capabilities.extensions["io.modelcontextprotocol/skills"]` is `{}` in the `initialize` result (earlier revisions) and the `server/discover` result (2026-07-28). The optional `directoryRead` feature is not declared.
-- Methods: `skills/list`, `skills/get`, and `resources/read` for `skill://` URIs. An unknown skill or file returns -32602. `skills/list` and `skills/get` carry the cache hint `ttlMs` 300000 and `cacheScope` `public`, because the content is the same for every caller and changes only with a release.
+- Methods: `skills/list`, `skills/get`, and `resources/read` for `skill://` URIs. An unknown skill or file, or any `skills/list` cursor (there is only one page), returns -32602.
 - `resources/list` does not include the skill. Clients find it through `skills/list`, so the list a client without the extension sees is unchanged. `memory://` resources behave as before.
-- A server started with `MEMENTO_MCP_ERA=legacy` (the older SDK v1 `Server` path) does not declare the extension. That path stays as the fallback when something goes wrong.
+- A stdio server started with `MEMENTO_MCP_ERA=legacy` runs the older SDK v1 `Server` path, which does not declare the extension. That path stays as the fallback when something goes wrong. HTTP `/mcp` declares the extension whatever this value is.
+- The content and manifest change only with a release, so `skills/list`, `skills/get`, and `resources/read` of the skill file all carry the cache hint `ttlMs` 300000 and `cacheScope` `public`.
 - Clients that load it (per the extension's implementation list): the Claude apps, Claude Code 2.1.331 or later (run as `/<server>:<skill>`, approved per version), and VS Code GitHub Copilot 1.147 or later. All are public beta.
 - What a client without the extension receives (instructions bytes, `tools/list` names and descriptions, connection results without the extension key) is pinned by `routes/mcp/skills-invariance.spec.ts`.
 

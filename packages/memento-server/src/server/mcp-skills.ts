@@ -22,7 +22,7 @@ interface SkillResource {
 interface Skill {
   uri: string;
   frontmatter: SkillDefinition['frontmatter'];
-  resources: SkillResource[];
+  resources: readonly SkillResource[];
 }
 
 const SKILL_DEFINITIONS: SkillDefinition[] = [
@@ -77,18 +77,23 @@ for (const definition of SKILL_DEFINITIONS) {
   const text = renderSkillMd(definition);
   const bytes = Buffer.from(text, 'utf8');
   fileTextByUri.set(uri, text);
-  skillsByUri.set(uri, {
+  // 응답마다 같은 객체를 돌려주므로 호출자가 고쳐 manifest 가 해시한 바이트와 어긋나지 않게 얼린다
+  skillsByUri.set(uri, Object.freeze({
     uri,
-    frontmatter: definition.frontmatter,
-    resources: [{ uri, digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, size: bytes.length }],
-  });
+    frontmatter: Object.freeze({ ...definition.frontmatter }),
+    resources: Object.freeze([
+      Object.freeze({ uri, digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, size: bytes.length }),
+    ]),
+  }));
 }
 
 export function isSkillUri(uri: string): boolean {
   return uri.startsWith(SKILL_URI_PREFIX);
 }
 
-export function listSkills() {
+/** 페이지가 하나뿐이라 cursor 가 오면 잘못된 cursor 다. 그때 undefined 를 돌려 호출자가 -32602 로 답한다. */
+export function listSkills(cursor?: unknown) {
+  if (cursor !== undefined) return undefined;
   return { resultType: 'complete' as const, skills: [...skillsByUri.values()], ...CACHE_HINT };
 }
 
@@ -99,5 +104,5 @@ export function getSkill(uri: unknown) {
 
 export function readSkillFile(uri: string) {
   const text = fileTextByUri.get(uri);
-  return text === undefined ? undefined : { contents: [{ uri, mimeType: 'text/markdown', text }] };
+  return text === undefined ? undefined : { contents: [{ uri, mimeType: 'text/markdown', text }], ...CACHE_HINT };
 }

@@ -164,7 +164,10 @@ export async function processMcpMessage(
   }
 
   if (message.method === 'skills/list') {
-    return { jsonrpc: '2.0', id: message.id, result: listSkills() };
+    const result = listSkills(message.params?.['cursor']);
+    return result
+      ? { jsonrpc: '2.0', id: message.id, result }
+      : createJsonRpcError(message.id, -32602, 'Invalid params', 'Invalid cursor');
   }
 
   if (message.method === 'skills/get') {

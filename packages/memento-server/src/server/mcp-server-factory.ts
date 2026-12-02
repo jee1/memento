@@ -82,7 +82,11 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
     return file;
   });
   // 스킬은 resources/list 가 아니라 skills/list 로 찾게 해서, 확장을 모르는 클라이언트가 보는 목록을 바꾸지 않는다
-  server.setRequestHandler('skills/list', { params: z.object({ cursor: z.string().optional() }).passthrough() }, async () => listSkills());
+  server.setRequestHandler('skills/list', { params: z.object({ cursor: z.string().optional() }).passthrough() }, async ({ cursor }) => {
+    const result = listSkills(cursor);
+    if (!result) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
+    return result;
+  });
   server.setRequestHandler('skills/get', { params: z.object({ uri: z.string() }).passthrough() }, async ({ uri }) => {
     const result = getSkill(uri);
     if (!result) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill not found: ${uri}`);

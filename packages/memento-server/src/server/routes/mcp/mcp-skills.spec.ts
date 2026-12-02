@@ -112,6 +112,27 @@ describe('MCP Skills 확장 (#1909)', () => {
       const reply = await call(surface, method, { uri: UNKNOWN_URI });
       expect(reply.error?.code).toBe(-32602);
     }, 10_000);
+
+    it('skills/list 는 한 페이지뿐이라 cursor 가 오면 -32602 다', async () => {
+      const reply = await call(surface, 'skills/list', { cursor: 'stale' });
+      expect(reply.error?.code).toBe(-32602);
+    }, 10_000);
+  });
+
+  it('돌려준 항목을 호출자가 고쳐도 다음 응답은 그대로다', async () => {
+    const first = (await processMcpMessage({ jsonrpc: '2.0', id: 1, method: 'skills/list' }, null, null)).result as {
+      skills: Array<{ frontmatter: { description: string } }>;
+    };
+    const before = structuredClone(first.skills);
+    try {
+      first.skills[0]!.frontmatter.description = 'changed';
+    } catch {
+      // 얼린 객체에 쓰면 strict 모드에서 TypeError 가 난다
+    }
+    const again = (await processMcpMessage({ jsonrpc: '2.0', id: 2, method: 'skills/list' }, null, null)).result as {
+      skills: unknown[];
+    };
+    expect(again.skills).toEqual(before);
   });
 
   it('세 길이 skills/list 항목과 SKILL.md 본문을 바이트까지 같게 돌려준다', async () => {
@@ -119,8 +140,13 @@ describe('MCP Skills 확장 (#1909)', () => {
       SURFACES.map(async (surface) => ({
         skills: (await call(surface, 'skills/list')).result.skills,
         text: (await call(surface, 'resources/read', { uri: SKILL_URI })).result.contents[0].text,
+        cacheHint: await call(surface, 'resources/read', { uri: SKILL_URI }).then(({ result }) => ({
+          ttlMs: result.ttlMs,
+          cacheScope: result.cacheScope,
+        })),
       })),
     );
+    expect(seen[0]!.cacheHint).toEqual({ ttlMs: 300_000, cacheScope: 'public' });
     expect(seen[1]).toEqual(seen[0]);
     expect(seen[2]).toEqual(seen[0]);
   }, 20_000);
@@ -184,7 +210,7 @@ describe('MCP Skills 확장 (#1909)', () => {
     it('resources/read 가 SKILL.md 본문을 돌려주고 없는 스킬은 400 -32602 다', async () => {
       const ok = await modernPost('resources/read', { uri: SKILL_URI }, SKILL_URI);
       expect(ok.status).toBe(200);
-      expect(ok.body.result).toMatchObject({ resultType: 'complete', ttlMs: 0, cacheScope: 'private' });
+      expect(ok.body.result).toMatchObject({ resultType: 'complete', ttlMs: 300_000, cacheScope: 'public' });
       expect(ok.body.result.contents[0].text.startsWith('---\nname: memento-usage\n')).toBe(true);
 
       const missing = await modernPost('resources/read', { uri: UNKNOWN_URI }, UNKNOWN_URI);

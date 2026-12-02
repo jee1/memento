@@ -26,9 +26,10 @@ MCP 프로토콜 명세에서 `InitializeResult.instructions`는 선택(optional
 
 - 스킬: `skill://memento-usage/SKILL.md`. 언제 `memory_injection` 이나 `recall` 을 부르는지, 질의를 어떻게 쓰는지, 일이 끝나면 무엇을 `remember` 로 남기는지를 담습니다. 글과 manifest(sha256, 크기)는 `packages/memento-server/src/server/mcp-skills.ts` 한 곳에서 만들어 stdio 와 HTTP 가 같은 바이트를 냅니다.
 - 선언: `initialize`(옛 방식)와 `server/discover`(2026-07-28) 결과의 `capabilities.extensions["io.modelcontextprotocol/skills"]` 에 `{}` 를 둡니다. 선택 기능 `directoryRead` 는 선언하지 않습니다.
-- 메서드: `skills/list`, `skills/get`, `resources/read`(`skill://` 주소). 없는 스킬이나 파일은 -32602 를 돌려줍니다. `skills/list` 와 `skills/get` 의 캐시 힌트는 `ttlMs` 300000, `cacheScope` `public` 입니다. 내용이 모든 호출자에게 같고 릴리스 때만 바뀌기 때문입니다.
+- 메서드: `skills/list`, `skills/get`, `resources/read`(`skill://` 주소). 없는 스킬이나 파일, `skills/list` 의 cursor(페이지가 하나뿐이다)는 -32602 를 돌려줍니다.
 - `resources/list` 에는 스킬을 넣지 않습니다. 스킬은 `skills/list` 로 찾으며, 확장을 모르는 클라이언트가 보는 목록은 바뀌지 않습니다. `memory://` 리소스 동작도 그대로입니다.
-- `MEMENTO_MCP_ERA=legacy` 로 띄운 서버(옛 SDK v1 `Server` 경로)는 확장을 선언하지 않습니다. 이 경로는 문제가 생겼을 때 되돌아가는 자리로 그대로 둡니다.
+- stdio 서버를 `MEMENTO_MCP_ERA=legacy` 로 띄우면 옛 SDK v1 `Server` 경로를 타고, 이 경로는 확장을 선언하지 않습니다. 문제가 생겼을 때 되돌아가는 자리로 그대로 둡니다. HTTP `/mcp` 는 이 값과 관계없이 확장을 선언합니다.
+- 내용과 manifest 는 릴리스 때만 바뀌므로 `skills/list`, `skills/get`, 스킬 파일 `resources/read` 모두 캐시 힌트 `ttlMs` 300000, `cacheScope` `public` 을 싣습니다.
 - 받는 클라이언트(확장 구현 목록 기준): Claude 앱, Claude Code 2.1.331 이상(`/<서버>:<스킬>` 로 실행, 판마다 승인), VS Code GitHub Copilot 1.147 이상. 공개 베타입니다.
 - 확장을 모르는 클라이언트가 받는 안내문 바이트, `tools/list` 의 이름과 설명, 연결 응답(확장 키 제외)은 `routes/mcp/skills-invariance.spec.ts` 가 고정합니다.
 
