@@ -155,6 +155,10 @@ _Avoid_: user, tenant(단독)
 `tools/list`에 기본으로 노출하는 도구 묶음(`recall`, `remember`, `memory_injection`, `feedback`).
 _Avoid_: default tools, basic tools
 
+**Usage skill (사용법 스킬)**:
+서버가 MCP Skills 확장(`io.modelcontextprotocol/skills`)으로 내보내는 스킬 `memento-usage`. 언제 기억을 읽고 쓰는지를 담는다. 서버 안내문(`instructions`)과도, Claude Code 플러그인에 든 스킬 `memento-memory-loop` 과도 다르다.
+_Avoid_: server skill(단독), plugin skill
+
 ## 외부 판정기
 
 **TypeSafe (typesafe, 제공자)**:
