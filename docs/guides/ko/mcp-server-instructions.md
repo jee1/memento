@@ -31,6 +31,11 @@ MCP 프로토콜 명세에서 `InitializeResult.instructions`는 선택(optional
 - stdio 서버를 `MEMENTO_MCP_ERA=legacy` 로 띄우면 옛 SDK v1 `Server` 경로를 타고, 이 경로는 확장을 선언하지 않습니다. 문제가 생겼을 때 되돌아가는 자리로 그대로 둡니다. HTTP `/mcp` 는 이 값과 관계없이 확장을 선언합니다.
 - 내용과 manifest 는 릴리스 때만 바뀌므로 `skills/list`, `skills/get`, 스킬 파일 `resources/read` 모두 캐시 힌트 `ttlMs` 300000, `cacheScope` `public` 을 싣습니다.
 - 받는 클라이언트(확장 구현 목록 기준): Claude 앱, Claude Code 2.1.331 이상(`/<서버>:<스킬>` 로 실행, 판마다 승인), VS Code GitHub Copilot 1.147 이상. 공개 베타입니다.
+- Claude Code 에서 스킬이 안 보일 때(2026-12-03 2.1.334 로 확인):
+  - `claude -p`(headless), 클라우드 세션, Agent SDK 는 MCP 스킬을 받지 않습니다. 이때는 `skills/list` 요청 자체가 없습니다. 대화형 세션에서 봐야 합니다.
+  - Claude Code 는 2026-07-28 판으로 연결된 서버에만 `skills/list` 를 보냅니다. stdio 서버가 약 3초 안에 `server/discover` 에 답하지 못하면 옛 판(2025-11-25)으로 연결하고 스킬을 건너뜁니다. 그래서 `npx` 로 띄우는 첫 기동처럼 느린 경우에는 스킬이 빠지기도 합니다. Claude Code 문서는 이때 `npx` 대신 설치한 프로그램을 직접 실행하라고 권합니다.
+  - 확인: `claude --debug mcp` 로 대화형 세션을 열고 `~/.claude/debug/` 의 최신 로그에서 `Found 1 skill via skills/list` 를 찾습니다. 옛 판으로 연결됐으면 같은 서버 줄에 `skills/list not sent` 가 남습니다.
+  - 그 밖의 조건(지원 모델, 로그인 방식, 조직 설정)은 Claude Code 문서의 「Use skills from MCP servers」 절을 봅니다.
 - 확장을 모르는 클라이언트가 받는 안내문 바이트, `tools/list` 의 이름과 설명, 연결 응답(확장 키 제외)은 `routes/mcp/skills-invariance.spec.ts` 가 고정합니다.
 
 ## 다른 MCP 서버에 적용하는 방법

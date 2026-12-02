@@ -31,6 +31,11 @@ The instructions reach every session, so they stay short. Fuller usage guidance 
 - A stdio server started with `MEMENTO_MCP_ERA=legacy` runs the older SDK v1 `Server` path, which does not declare the extension. That path stays as the fallback when something goes wrong. HTTP `/mcp` declares the extension whatever this value is.
 - The content and manifest change only with a release, so `skills/list`, `skills/get`, and `resources/read` of the skill file all carry the cache hint `ttlMs` 300000 and `cacheScope` `public`.
 - Clients that load it (per the extension's implementation list): the Claude apps, Claude Code 2.1.331 or later (run as `/<server>:<skill>`, approved per version), and VS Code GitHub Copilot 1.147 or later. All are public beta.
+- When Claude Code does not show the skill (checked with 2.1.334 on 2026-12-03):
+  - `claude -p` (headless), cloud sessions, and the Agent SDK do not load MCP skills. They never send `skills/list`. Check in an interactive session.
+  - Claude Code sends `skills/list` only on connections that use revision 2026-07-28. If a stdio server does not answer `server/discover` within about 3 seconds, Claude Code connects with the older revision (2025-11-25) and skips skills. A slow first start, such as one through `npx`, can therefore lose the skill. The Claude Code docs suggest running the installed program instead of `npx` in that case.
+  - To check, open an interactive session with `claude --debug mcp` and look for `Found 1 skill via skills/list` in the newest log under `~/.claude/debug/`. An older-revision connection logs `skills/list not sent` for the same server.
+  - For the other requirements (supported models, sign-in method, organization settings), see "Use skills from MCP servers" in the Claude Code docs.
 - What a client without the extension receives (instructions bytes, `tools/list` names and descriptions, connection results without the extension key) is pinned by `routes/mcp/skills-invariance.spec.ts`.
 
 ## Applying the pattern to other MCP servers
