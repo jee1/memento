@@ -1,10 +1,12 @@
 import { getExposedTools, type ServerServices } from '@memento/core';
-import { Server, type ListToolsResult } from '@modelcontextprotocol/server';
+import { ProtocolError, ProtocolErrorCode, Server, type ListToolsResult } from '@modelcontextprotocol/server';
 import type Database from 'better-sqlite3';
+import { z } from 'zod';
 import packageJson from '../../package.json' with { type: 'json' };
 import { dispatchTool } from './audit-tool-dispatch.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from './mcp-instructions.js';
 import { mcpLogger } from './mcp-logger.js';
+import { getSkill, isSkillUri, listSkills, readSkillFile, SKILLS_CAPABILITY } from './mcp-skills.js';
 import { countConnectionSignal, stdioUsageConnection } from './usage-recording.js';
 
 interface McpServerFactoryDeps {
@@ -22,7 +24,7 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
   const server = new Server(
     { name: 'memento-mcp-server', version: packageJson.version },
     {
-      capabilities: { tools: {}, resources: {}, prompts: {}, logging: {} },
+      capabilities: { tools: {}, resources: {}, prompts: {}, logging: {}, extensions: SKILLS_CAPABILITY },
       instructions: MEMENTO_SERVER_INSTRUCTIONS,
     },
   );
@@ -72,7 +74,24 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
   });
 
   server.setRequestHandler('resources/list', async () => ({ resources: [] }));
-  server.setRequestHandler('resources/read', async () => { throw new Error('Not implemented'); });
+  server.setRequestHandler('resources/read', async (request) => {
+    const { uri } = request.params;
+    if (!isSkillUri(uri)) throw new Error('Not implemented');
+    const file = readSkillFile(uri);
+    if (!file) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill file not found: ${uri}`);
+    return file;
+  });
+  // 스킬은 resources/list 가 아니라 skills/list 로 찾게 해서, 확장을 모르는 클라이언트가 보는 목록을 바꾸지 않는다
+  server.setRequestHandler('skills/list', { params: z.object({ cursor: z.string().optional() }).passthrough() }, async ({ cursor }) => {
+    const result = listSkills(cursor);
+    if (!result) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid cursor');
+    return result;
+  });
+  server.setRequestHandler('skills/get', { params: z.object({ uri: z.string() }).passthrough() }, async ({ uri }) => {
+    const result = getSkill(uri);
+    if (!result) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Skill not found: ${uri}`);
+    return result;
+  });
   server.setRequestHandler('prompts/list', async () => ({ prompts: [] }));
   server.setRequestHandler('prompts/get', async () => { throw new Error('Not implemented'); });
 
