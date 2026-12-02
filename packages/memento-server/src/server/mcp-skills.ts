@@ -30,7 +30,7 @@ const SKILL_DEFINITIONS: SkillDefinition[] = [
     frontmatter: {
       name: 'memento-usage',
       description:
-        'When and how to use the Memento memory tools. Use before answering when a task or topic starts, or when the user mentions an issue number, file, feature, person, or earlier decision. Use after finishing work the next session should know.',
+        'When and how to use the Memento memory tools. Use before answering when a session starts or a new task arrives, or when the user mentions an issue number, file, feature, person, or earlier decision. Use after finishing work the next session should know.',
     },
     body: `# Memento usage
 
