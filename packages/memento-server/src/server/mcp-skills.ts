@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /** MCP Skills 확장(SEP-2640). 선택 기능(directoryRead)은 구현하지 않아 빈 객체로 선언한다. */
-export const SKILLS_EXTENSION_ID = 'io.modelcontextprotocol/skills';
-export const SKILLS_CAPABILITY = { [SKILLS_EXTENSION_ID]: {} };
+export const SKILLS_CAPABILITY = { 'io.modelcontextprotocol/skills': {} };
 
 /** 내용이 모든 호출자에게 같고 서버 릴리스 때만 바뀐다 */
 const CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const;
@@ -10,7 +9,6 @@ const CACHE_HINT = { ttlMs: 300_000, cacheScope: 'public' } as const;
 const SKILL_URI_PREFIX = 'skill://';
 
 interface SkillDefinition {
-  path: string;
   frontmatter: { name: string; description: string };
   body: string;
 }
@@ -29,7 +27,6 @@ interface Skill {
 
 const SKILL_DEFINITIONS: SkillDefinition[] = [
   {
-    path: 'memento-usage',
     frontmatter: {
       name: 'memento-usage',
       description:
@@ -75,7 +72,8 @@ const skillsByUri = new Map<string, Skill>();
 const fileTextByUri = new Map<string, string>();
 
 for (const definition of SKILL_DEFINITIONS) {
-  const uri = `${SKILL_URI_PREFIX}${definition.path}/SKILL.md`;
+  // 규격상 URI 의 마지막 경로 마디가 name 이어야 하므로 name 에서 만든다
+  const uri = `${SKILL_URI_PREFIX}${definition.frontmatter.name}/SKILL.md`;
   const text = renderSkillMd(definition);
   const bytes = Buffer.from(text, 'utf8');
   fileTextByUri.set(uri, text);
