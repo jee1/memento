@@ -27,6 +27,7 @@ import type { ToolAuditContext } from '../../audit-tool-dispatch.js';
 import { mcpClientSessions, readClientInfo } from '../../mcp-client-sessions.js';
 import { CLIENT_INFO_META_KEY, countConnectionSignal, type UsageConnection } from '../../usage-recording.js';
 import { readProjectIdHeader } from '../../utils/project-id-header.js';
+import { readCallerHeader } from '../../utils/caller-header.js';
 import type { JsonRpcResponse, SSETransport } from './types.js';
 
 function applyMcpCorsHeaders(req: Request, res: Response): void {
@@ -68,6 +69,7 @@ function countHttpConnectionSignal(db: Database.Database, method: unknown, usage
 }
 
 function buildMcpHttpAuditContext(req: Request, usage?: UsageConnection): ToolAuditContext {
+  const caller = readCallerHeader(req);
   return {
     transport: 'mcp_http',
     ...(usage ? { usage } : {}),
@@ -77,6 +79,7 @@ function buildMcpHttpAuditContext(req: Request, usage?: UsageConnection): ToolAu
     boundAgentId: req.programmaticAuth?.agentId,
     boundProjectId: req.programmaticAuth?.projectId,
     projectId: req.programmaticAuth?.projectId ?? readProjectIdHeader(req),
+    ...(caller ? { caller } : {}),
   };
 }
 

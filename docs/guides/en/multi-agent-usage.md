@@ -71,6 +71,10 @@ Values from the header or env land on `ToolContext.agentId` and, in `strict`/`wa
 
 > `X-Agent-Id` is for MCP HTTP and audit paths. For `/tools` owner scope, use `X-Memento-Agent-Id` (plus `MEMENTO_HTTP_DEFAULT_AGENT_ID`).
 
+### Marking the search caller (`X-Memento-Caller`)
+
+Sending `X-Memento-Caller: hook` on an MCP HTTP (`/mcp`) `recall` or `memory_injection` request records `caller: "hook"` in the `extra_data` of the search telemetry events (`memory.search.requested`, `candidates_retrieved`, `reranked`, `selected`/`empty`/`failed`, `memory.injection.item_filtered`). A missing header, or any value other than `hook` or `model`, is counted as `caller: "model"`. `extra_data.tool` records `recall` or `memory_injection`. The value never affects results, ranking, or the rejection-gate verdict. It is self-reported and unauthenticated, so treat it as a statistics label only. `/tools`, WebSocket and stdio do not read the header and count as `model`. The directive recall sent by `memento hook ...` sets this header automatically.
+
 ```bash
 # Prefer a MEMENTO_API_TOKENS entry with tools:invoke scope
 curl -sS -X POST http://127.0.0.1:9001/tools/recall \

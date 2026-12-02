@@ -97,3 +97,6 @@ export interface StoredEmbeddingProviderStats {
   count: number;
   avg_dimensions: number;
 }
+
+/** 검색을 부른 쪽. 허용 목록은 domains/telemetry/search-quality/search-caller.ts (#1910) */
+export type SearchCaller = 'hook' | 'model';

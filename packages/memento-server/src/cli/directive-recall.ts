@@ -22,6 +22,7 @@ export function createDirectiveRecallPort(options: {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
+        'X-Memento-Caller': 'hook',
         ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
       },
       body: JSON.stringify({

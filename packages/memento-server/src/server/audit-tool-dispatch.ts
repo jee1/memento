@@ -10,6 +10,7 @@ import {
   type ApiScope,
   type AuditAction,
   type AuditTransport,
+  type SearchCaller,
   type ServerServices,
   type ToolContext,
   type ToolResult,
@@ -39,6 +40,8 @@ export type ToolAuditContext = {
   /** API 토큰에 묶인 project. 헤더로 주장한 projectId 와 달리 인자로 바꿀 수 없다 (#1094). */
   boundProjectId?: string | null;
   projectId?: string | null;
+  /** 검색 호출 주체 표시(X-Memento-Caller). 검색 telemetry 에만 쓰인다 (#1910). */
+  caller?: SearchCaller;
   scopes?: readonly ApiScope[];
   /**
    * 사용 집계(#1768)용 연결 정보. 진입점이 채운다. 없으면 `transport` 에서 접속 방식을 짐작하고
@@ -314,6 +317,7 @@ export function createToolDispatcher(options: {
         ...(auditContext.boundAgentId ? { boundAgentId: auditContext.boundAgentId } : {}),
         ...(auditContext.boundProjectId ? { boundProjectId: auditContext.boundProjectId } : {}),
         ...(auditContext.projectId ? { projectId: auditContext.projectId } : {}),
+        ...(auditContext.caller ? { caller: auditContext.caller } : {}),
       });
       const result = await (options.execute ?? executeTool)(name, args, context);
       recordToolAudit(db, name, args, auditContext, 'success');

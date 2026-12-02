@@ -20,7 +20,7 @@ import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
-import { rejectionGateTelemetryExtra } from '../../telemetry/index.js';
+import { rejectionGateTelemetryExtra, searchCallerExtra } from '../../telemetry/index.js';
 import type Database from 'better-sqlite3';
 
 /** 프로젝트 인계 브리프 태그 (#1271) */
@@ -38,6 +38,7 @@ function resolveItemFilter(bundle: KnowledgeContextBundle): ItemFilterMeta {
 
 function recordItemFilteredTelemetry(input: {
   telemetryService: ToolContext['services']['telemetryService'];
+  caller: ToolContext['caller'];
   bundle: KnowledgeContextBundle;
   itemFilter: ItemFilterMeta;
   ownerId: string | string[] | undefined;
@@ -52,6 +53,7 @@ function recordItemFilteredTelemetry(input: {
     ownerId: Array.isArray(owner) ? (owner[0] ?? null) : (owner ?? null),
     extraData: {
       ...rejectionGateTelemetryExtra(gate),
+      ...searchCallerExtra('memory_injection', input.caller),
       item_filter_threshold: input.itemFilter.threshold,
       item_filter_kept: input.itemFilter.kept,
       item_filter_dropped: input.itemFilter.dropped,
@@ -279,6 +281,7 @@ export class MemoryInjectionPrompt extends BaseTool {
 
       recordItemFilteredTelemetry({
         telemetryService: context.services.telemetryService,
+        caller: context.caller,
         bundle,
         itemFilter,
         ownerId: owner_id,

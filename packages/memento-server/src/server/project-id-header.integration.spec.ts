@@ -98,6 +98,21 @@ describe('createToolDispatcher projectId', () => {
 
     expect(captured?.projectId).toBe('proj-from-header');
   });
+
+  it('passes auditContext.caller into ToolContext, and omits it when absent', async () => {
+    const seen: Array<ToolContext['caller']> = [];
+    const dispatch = auditDispatch.createToolDispatcher({
+      execute: async (_name, _args, context) => {
+        seen.push(context.caller);
+        return { content: [] };
+      },
+    });
+
+    await dispatch('recall', {}, {} as never, {} as never, { transport: 'mcp_http', caller: 'hook' });
+    await dispatch('recall', {}, {} as never, {} as never, { transport: 'mcp_stdio' });
+
+    expect(seen).toEqual(['hook', undefined]);
+  });
 });
 
 describe('X-Memento-Project-Id integration', () => {
@@ -209,5 +224,48 @@ describe('X-Memento-Project-Id integration', () => {
 
     expect(response.statusCode).toBe(200);
     expect(projectIdForContent('overlong header project memory')).toBeNull();
+  });
+
+  describe('X-Memento-Caller (#1910)', () => {
+    async function recallViaMcp(headers: Record<string, string>): Promise<void> {
+      const port = await startRealHttpServer();
+      const response = await postJson(
+        port,
+        '/mcp',
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'recall', arguments: { query: 'caller header probe', type: 'semantic' } },
+        },
+        {
+          Authorization: 'Bearer secret-u-0123456789012345678901234',
+          Accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+      );
+      expect(response.statusCode).toBe(200);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+
+    function callersOf(eventType: string): Array<string | undefined> {
+      const rows = ctx!.db.prepare(
+        'SELECT extra_data FROM telemetry_events WHERE event_type = ?',
+      ).all(eventType) as Array<{ extra_data: string }>;
+      return rows.map((row) => (JSON.parse(row.extra_data) as { caller?: string }).caller);
+    }
+
+    it('records caller=hook for a recall sent with the header', async () => {
+      await recallViaMcp({ 'X-Memento-Caller': 'hook' });
+      expect(callersOf('memory.search.requested')).toEqual(['hook']);
+    });
+
+    it.each([
+      ['no header', {}],
+      ['an unlisted value', { 'X-Memento-Caller': 'drop table' }],
+    ])('records caller=model for %s', async (_label, headers) => {
+      await recallViaMcp(headers);
+      expect(callersOf('memory.search.requested')).toEqual(['model']);
+    });
   });
 });

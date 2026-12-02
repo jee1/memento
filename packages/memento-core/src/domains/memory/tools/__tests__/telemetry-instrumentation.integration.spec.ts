@@ -227,6 +227,35 @@ describe('telemetry instrumentation (feedback + service)', () => {
     expect(emptyParsed).not.toHaveProperty('gate_ms');
   });
 
+  it.each([
+    ['hook', 'hook'],
+    [undefined, 'model'],
+  ] as const)('recall telemetry 에 호출 주체가 남는다 (context.caller=%s → %s)', async (caller, expected) => {
+    const recall = new RecallTool();
+    const hybrid = {
+      isEmbeddingAvailable: () => true,
+      search: async () => ({ items: [], total_count: 0 })
+    };
+    const context = {
+      db,
+      agentId: 'agent-caller',
+      ...(caller ? { caller } : {}),
+      services: { repositories: sqliteRepositoryProvider, telemetryService, hybridSearchEngine: hybrid }
+    } as ToolContext;
+    await telemetryService.runWithContext('agent-caller', async () =>
+      recall.handle({ query: 'caller-query', type: 'episodic', limit: 5, enable_hybrid: true }, context)
+    );
+    await new Promise<void>(r => setImmediate(r));
+    const rows = db.prepare(
+      `SELECT event_type, extra_data FROM telemetry_events
+       WHERE event_type IN ('memory.search.requested','memory.search.reranked','memory.search.empty')`
+    ).all() as { event_type: string; extra_data: string }[];
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(JSON.parse(row.extra_data)).toMatchObject({ caller: expected, tool: 'recall' });
+    }
+  });
+
   it('recall은 실제 ranking profile과 text/vector/union/reranked funnel 수를 기록한다', async () => {
     const recall = new RecallTool();
     const items = Array.from({ length: 10 }, (_, i) => ({

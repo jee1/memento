@@ -21,6 +21,7 @@ export type {
 export {
   recallOutcomeStageExtra,
   rejectionGateTelemetryExtra,
+  searchCallerExtra,
 } from './search-quality/index.js';
 
 export {

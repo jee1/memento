@@ -9,6 +9,10 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
+### Added
+
+- 검색 telemetry 에 호출 주체를 남긴다. `recall` 과 `memory_injection` 의 검색 이벤트 `extra_data` 에 `caller`(`hook` 또는 `model`)와 `tool` 이 붙는다. 지침 훅(`memento hook ...`)의 recall 은 `/mcp` 로 `X-Memento-Caller: hook` 헤더를 달고, 헤더가 없거나 허용 값 밖이면 `model` 로 센다. 검색 결과, 순위, 기각 게이트 판정, 도구 스키마는 그대로다 (#1910)
+
 ## [2.3.14] - 2026-12-03
 
 ### Fixed

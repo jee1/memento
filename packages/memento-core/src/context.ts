@@ -5,6 +5,7 @@
 
 import type Database from 'better-sqlite3';
 import type { ServerServices } from './bootstrap.js';
+import type { SearchCaller } from './shared/types/search.types.js';
 import type { ToolContext } from './tools/types.js';
 
 export interface ServerContext {
@@ -18,6 +19,8 @@ export interface ServerContext {
   projectId?: string;
   /** API 토큰에 묶인 project — 헤더로 자기신고한 projectId 와 달리 신뢰할 수 있다 (#1094) */
   boundProjectId?: string;
+  /** 검색 호출 주체 표시 (#1910) */
+  caller?: SearchCaller;
 }
 
 export function createServerContext(
@@ -49,6 +52,7 @@ function createToolContextFromServerContext(serverContext: ServerContext): ToolC
     ...(serverContext.boundAgentId ? { boundAgentId: serverContext.boundAgentId } : {}),
     ...(serverContext.projectId ? { projectId: serverContext.projectId } : {}),
     ...(serverContext.boundProjectId ? { boundProjectId: serverContext.boundProjectId } : {}),
+    ...(serverContext.caller ? { caller: serverContext.caller } : {}),
     services: {
       searchEngine: serverContext.services.searchEngine,
       hybridSearchEngine: serverContext.services.hybridSearchEngine,

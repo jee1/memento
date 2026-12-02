@@ -71,6 +71,10 @@ HTTP `/tools`에서 쓰는 식별자:
 
 > `X-Agent-Id`는 MCP HTTP·audit 경로용입니다. `/tools` owner scope에는 `X-Memento-Agent-Id`(+ `MEMENTO_HTTP_DEFAULT_AGENT_ID`)를 쓰세요.
 
+### 검색 호출 주체 표시 (`X-Memento-Caller`)
+
+MCP HTTP(`/mcp`)의 `recall`, `memory_injection` 요청에 `X-Memento-Caller: hook` 을 달면 검색 telemetry(`memory.search.requested`, `candidates_retrieved`, `reranked`, `selected`/`empty`/`failed`, `memory.injection.item_filtered`)의 `extra_data` 에 `caller: "hook"` 이 남는다. 헤더가 없거나 `hook`, `model` 밖의 값이면 `caller: "model"` 로 센다. `extra_data.tool` 에는 `recall` 또는 `memory_injection` 이 남는다. 검색 결과, 순위, 기각 게이트 판정에는 쓰이지 않는다. 클라이언트가 스스로 적는 값이라 인증과 무관한 통계용 표시다. `/tools`, WebSocket, stdio 는 이 헤더를 읽지 않고 `model` 로 센다. `memento hook ...` 이 보내는 지침 recall 은 이 헤더를 자동으로 단다.
+
 ```bash
 # MEMENTO_API_TOKENS 에 tools:invoke 스코프 토큰을 두고 사용 (권장)
 curl -sS -X POST http://127.0.0.1:9001/tools/recall \

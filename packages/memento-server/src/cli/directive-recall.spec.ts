@@ -48,6 +48,7 @@ describe('createDirectiveRecallPort', () => {
     expect(received?.url).toBe('/mcp');
     expect(received?.headers.authorization).toBe('Bearer k-secret');
     expect(received?.headers.accept).toBe('application/json, text/event-stream');
+    expect(received?.headers['x-memento-caller']).toBe('hook');
     expect(received?.body).toMatchObject({
       jsonrpc: '2.0',
       method: 'tools/call',
