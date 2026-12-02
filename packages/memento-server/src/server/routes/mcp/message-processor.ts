@@ -16,6 +16,7 @@ import {
   type ToolAuditContext,
 } from '../../audit-tool-dispatch.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from '../../mcp-instructions.js';
+import { getSkill, isSkillUri, listSkills, readSkillFile, SKILLS_CAPABILITY } from '../../mcp-skills.js';
 import {
   isModernMcpServiceEnabled,
   mementoConfig,
@@ -33,7 +34,8 @@ import type { JsonRpcResponse, McpRequestMessage } from './types.js';
 const MCP_CAPABILITIES = {
   tools: {},
   resources: {},
-  prompts: {}
+  prompts: {},
+  extensions: SKILLS_CAPABILITY
 };
 
 export function getDiscoverSupportedVersions(): string[] {
@@ -159,6 +161,17 @@ export async function processMcpMessage(
 
   if (message.method === 'resources/list') {
     return handleResourcesList(message, db, callerMemoryScope(auditContext));
+  }
+
+  if (message.method === 'skills/list') {
+    return { jsonrpc: '2.0', id: message.id, result: listSkills() };
+  }
+
+  if (message.method === 'skills/get') {
+    const result = getSkill(message.params?.['uri']);
+    return result
+      ? { jsonrpc: '2.0', id: message.id, result }
+      : createJsonRpcError(message.id, -32602, 'Invalid params', `Skill not found: ${String(message.params?.['uri'])}`);
   }
 
   if (message.method === 'resources/read') {
@@ -343,6 +356,12 @@ async function handleResourcesRead(
   const { uri } = message.params ?? {};
   if (typeof uri !== 'string' || uri.length === 0) {
     return createJsonRpcError(message.id, -32602, 'Invalid params', 'URI parameter is required');
+  }
+  if (isSkillUri(uri)) {
+    const file = readSkillFile(uri);
+    return file
+      ? { jsonrpc: '2.0', id: message.id, result: file }
+      : createJsonRpcError(message.id, -32602, 'Invalid params', `Skill file not found: ${uri}`);
   }
   if (!db) {
     return createJsonRpcError(message.id, -32603, 'Internal error', 'Database not initialized');

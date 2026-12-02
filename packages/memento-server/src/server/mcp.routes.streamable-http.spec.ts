@@ -167,7 +167,8 @@ describe('mcp.routes streamable_http', () => {
           capabilities: {
             tools: {},
             resources: {},
-            prompts: {}
+            prompts: {},
+            extensions: { 'io.modelcontextprotocol/skills': {} }
           },
           // #1836 으로 instructions 만 더함
           instructions: MEMENTO_SERVER_INSTRUCTIONS,
@@ -426,6 +427,7 @@ describe('#840 Phase 0 initialize parity', () => {
         result: { capabilities: Record<string, unknown> };
       };
       expect(Object.keys(body.result.capabilities).sort()).toEqual([
+        'extensions',
         'prompts',
         'resources',
         'tools'
@@ -614,6 +616,7 @@ describe('#840 Phase 1b HTTP dual-era', () => {
             tools: {},
             resources: {},
             prompts: {},
+            extensions: { 'io.modelcontextprotocol/skills': {} },
           },
           // #1836 으로 instructions 만 더함
           instructions: MEMENTO_SERVER_INSTRUCTIONS,
