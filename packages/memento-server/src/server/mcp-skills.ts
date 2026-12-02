@@ -54,7 +54,7 @@ Key words, not a sentence. Put issue numbers, feature names, and file names firs
 Call \`remember\` after real work, a decision, a fix, or a new rule from the user.
 - Completed task: \`type: "episodic"\` with \`record\` (decision, rationale, rejected, failed, next_blocker). Only \`failed\` may be empty.
 - Durable knowledge: \`semantic\`. Repeatable steps: \`procedural\`. In-progress notes: \`working\`, removed after 48 hours.
-- Recall before saving. To update, pass \`memory_id\` and \`update_mode\` and send the whole content, because content is never merged.
+- To update, pass \`memory_id\` and \`update_mode\` and send the whole content, because content is never merged.
 
 ## Using what comes back
 
