@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { getAllTools } from './index.js';
-import { TOOL_ACCESS, toolAccess, UNDECLARED_TOOL_ACCESS } from './tool-access.js';
+import { ACCESS, TOOL_ACCESS, toolAccess, UNDECLARED_TOOL_ACCESS } from './tool-access.js';
 
 describe('tool access declarations', () => {
   it('declares every registered tool, and nothing that is not registered', () => {
@@ -25,5 +25,11 @@ describe('tool access declarations', () => {
     for (const [name, access] of Object.entries(TOOL_ACCESS)) {
       if (access.deletes) expect(access.writes, name).toBe(true);
     }
+  });
+
+  it('cannot be changed at run time', () => {
+    expect(Object.isFrozen(ACCESS)).toBe(true);
+    expect(Object.isFrozen(TOOL_ACCESS)).toBe(true);
+    for (const access of [...Object.values(ACCESS), ...Object.values(TOOL_ACCESS)]) expect(Object.isFrozen(access)).toBe(true);
   });
 });

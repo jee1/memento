@@ -163,10 +163,15 @@ function scopesPermitRead(
   return toolScopeDenial('recall', scopes, boundAgentId, boundProjectId) === null;
 }
 
-/** 도구 밖 경로로 기억을 읽을 수 있는가. 스코프가 없는 연결(stdio, 토큰 없는 로컬)은 지금처럼 허용한다. */
-export function memoryResourceDenial(scopes?: readonly ApiScope[]): string | null {
+/** 도구 밖 경로가 선언한 접근을 스코프가 허용하는가. 스코프가 없는 연결(stdio, 토큰 없는 로컬)은 지금처럼 허용한다. */
+export function scopeAccessDenial(access: ToolAccess, scopes?: readonly ApiScope[]): string | null {
   if (!scopes || scopes.length === 0) return null;
-  return accessDenial(MEMORY_RESOURCE_ACCESS, scopes);
+  return accessDenial(access, scopes);
+}
+
+/** 도구 밖 경로로 기억을 읽을 수 있는가. */
+export function memoryResourceDenial(scopes?: readonly ApiScope[]): string | null {
+  return scopeAccessDenial(MEMORY_RESOURCE_ACCESS, scopes);
 }
 
 function stringArgument(args: unknown, key: string): string | null {

@@ -35,7 +35,8 @@ describe('personal knowledge agent HTTP routes', () => {
       candidate => candidate.route?.path === path && candidate.route.methods[method],
     );
     expect(layer?.route).toBeTruthy();
-    await layer!.route!.stack[0]!.handle(
+    // 마지막 레이어가 핸들러다(앞 레이어는 접근 선언 같은 가드).
+    await layer!.route!.stack.at(-1)!.handle(
       {
         body: {},
         params: {},

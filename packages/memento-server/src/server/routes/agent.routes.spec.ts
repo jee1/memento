@@ -178,6 +178,33 @@ describe('agent integration routes', () => {
     );
   }
 
+  it('withholds the memory text of the initial injection from a token without read scope, and still records the session', async () => {
+    await invoke('post', '/sessions', {
+      body: event({ payload: { client_version: '1.0.0', initial_context: 'Continue issue 466' } }),
+      programmaticAuth: { keyId: 'write-only', scopes: ['tools:write'] },
+    } as Partial<Request>);
+
+    expect(buildContext).not.toHaveBeenCalled();
+    expect(response.status).toHaveBeenCalledWith(201);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      initial_injection: null,
+      injection_withheld: 'read_scope',
+      session: { id: 'session-1', status: expect.any(String) },
+    }));
+    expect(JSON.stringify((response.json as ReturnType<typeof vi.fn>).mock.calls)).not.toContain('Reuse the established context packer.');
+  });
+
+  it('returns the initial injection to a token that can read', async () => {
+    await invoke('post', '/sessions', {
+      body: event({ payload: { client_version: '1.0.0', initial_context: 'Continue issue 466' } }),
+      programmaticAuth: { keyId: 'read-write', scopes: ['tools:read', 'tools:write'] },
+    } as Partial<Request>);
+
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      initial_injection: expect.objectContaining({ context_text: 'Reuse the established context packer.' }),
+    }));
+  });
+
   it('publishes schema readiness and lifecycle capabilities', async () => {
     await invoke('get', '/capabilities');
 

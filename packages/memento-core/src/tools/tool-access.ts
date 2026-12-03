@@ -12,9 +12,15 @@ export interface ToolAccess {
   readonly deletes: boolean;
 }
 
-const READ: ToolAccess = { reads: true, writes: false, deletes: false };
-const WRITE: ToolAccess = { reads: false, writes: true, deletes: false };
-const DELETE: ToolAccess = { reads: false, writes: true, deletes: true };
+// 보안 검사의 근거라 실행 중에 바뀌지 않게 얼린다.
+const NONE: ToolAccess = Object.freeze({ reads: false, writes: false, deletes: false });
+const READ: ToolAccess = Object.freeze({ reads: true, writes: false, deletes: false });
+const WRITE: ToolAccess = Object.freeze({ reads: false, writes: true, deletes: false });
+const READ_WRITE: ToolAccess = Object.freeze({ reads: true, writes: true, deletes: false });
+const DELETE: ToolAccess = Object.freeze({ reads: false, writes: true, deletes: true });
+
+/** 도구 밖 경로(HTTP 라우트 등)가 같은 선언을 쓰도록 내보낸다. NONE 은 저장된 자료를 읽지도 바꾸지도 않는 경로다. */
+export const ACCESS = Object.freeze({ NONE, READ, WRITE, READ_WRITE, DELETE });
 
 export const TOOL_ACCESS = {
   remember: WRITE,
@@ -40,8 +46,9 @@ export const TOOL_ACCESS = {
   export: READ,
   wipe_memory: DELETE,
 } as const satisfies Readonly<Record<string, ToolAccess>>;
+Object.freeze(TOOL_ACCESS);
 
-export const UNDECLARED_TOOL_ACCESS: ToolAccess = { reads: true, writes: true, deletes: false };
+export const UNDECLARED_TOOL_ACCESS: ToolAccess = READ_WRITE;
 
 export function toolAccess(name: string): ToolAccess {
   return Object.hasOwn(TOOL_ACCESS, name) ? TOOL_ACCESS[name as keyof typeof TOOL_ACCESS] : UNDECLARED_TOOL_ACCESS;
