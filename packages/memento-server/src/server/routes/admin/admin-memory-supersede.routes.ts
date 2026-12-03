@@ -52,9 +52,9 @@ function rejectIfDisabled(res: Response): boolean {
   return true;
 }
 
-function sendOutcome(res: Response, outcome: { kind: string; reason?: string }) {
+function sendOutcome(res: Response, outcome: { kind: string; reason?: string }, warnings: string[] = []) {
   if (outcome.kind !== 'rejected') {
-    return res.json({ ok: true, outcome });
+    return res.json(warnings.length > 0 ? { ok: true, outcome, warnings } : { ok: true, outcome });
   }
   const status = NOT_FOUND_REASONS.has(outcome.reason ?? '') ? 404 : 409;
   return res.status(status).json({ error: 'Supersede request rejected', code: outcome.reason });
@@ -333,6 +333,8 @@ export function registerAdminMemorySupersedeRoutes(router: Router, db: Database.
       if (!parsedExpected || 'error' in parsedExpected) {
         return res.status(400).json({ error: 'expected_new_memory_id must be a memory id' });
       }
+      // 사유 없는 복원도 받는다(기존 클라이언트 호환). 대신 응답 warnings 로 알리고 사건에는 null 로 남긴다.
+      const warnings = body.reason?.trim() ? [] : ['reason_missing'];
       return sendOutcome(
         res,
         restoreSupersededMemory(database, {
@@ -341,6 +343,7 @@ export function registerAdminMemorySupersedeRoutes(router: Router, db: Database.
           actor,
           ...body,
         }),
+        warnings,
       );
     }),
   );

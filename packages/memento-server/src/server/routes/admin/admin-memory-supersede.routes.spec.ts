@@ -126,6 +126,31 @@ describe('admin supersede approval routes (#1551)', () => {
     expect(eventActors()).toEqual([sessionActor, sessionActor]);
   });
 
+  it('records the restore reason on the event and warns when it is missing (#1944)', async () => {
+    mementoConfig.supersedeApplyEnabled = true;
+    const reasons = () =>
+      (db.prepare("SELECT reason FROM memory_supersede_event WHERE action = 'restored' ORDER BY rowid").all() as Array<{ reason: string | null }>).map(
+        (row) => row.reason,
+      );
+    const restoreWith = async (body: Record<string, unknown>) => {
+      expect((await post(`/memory/supersede-candidates/${candidateId}/apply`, { reason: '확인' })).status).toBe(200);
+      return post('/memory/items/mem_A/supersede/restore', { expected_new_memory_id: 'mem_B', ...body });
+    };
+
+    const withReason = await restoreWith({ reason: '  오판정: 서로 다른 일  ' });
+    expect(withReason.status).toBe(200);
+    expect((await withReason.json()).warnings).toBeUndefined();
+
+    const missing = await restoreWith({});
+    expect(missing.status).toBe(200);
+    expect(await missing.json()).toMatchObject({ ok: true, warnings: ['reason_missing'] });
+
+    const blank = await restoreWith({ reason: '   ' });
+    expect(await blank.json()).toMatchObject({ warnings: ['reason_missing'] });
+
+    expect(reasons()).toEqual(['오판정: 서로 다른 일', null, null]);
+  });
+
   it('restores bare UUID memories that apply accepted', async () => {
     mementoConfig.supersedeApplyEnabled = true;
     const [oldId, newId, uuidCandidateId] = [randomUUID(), randomUUID(), randomUUID()];

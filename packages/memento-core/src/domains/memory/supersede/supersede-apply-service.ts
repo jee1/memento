@@ -175,7 +175,7 @@ export function restoreSupersededMemory(
         newMemoryId: input.expectedNewMemoryId,
         candidateId: null,
         actor: input.actor,
-        reason: input.reason ?? null,
+        reason: input.reason?.trim() || null,
         oldContentSha256: sha256Hex(old.content),
         newContentSha256: next ? sha256Hex(next.content) : null,
       });

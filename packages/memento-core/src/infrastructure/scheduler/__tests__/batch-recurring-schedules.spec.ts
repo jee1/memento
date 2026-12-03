@@ -57,7 +57,7 @@ function createFakeContext(
         cleanupJob = job;
       }
     },
-    lastSuccessfulRunAt: () => null,
+    lastCompletedRunAt: () => null,
     lastExecution: new Map(),
     intervals: new Map(),
     jobExecutionCoordinator: {
@@ -169,7 +169,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     const hour = 3_600_000;
     const delayFor = (lastSuccessAt: Date | null) => {
       const scheduleJob = vi.fn();
-      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => lastSuccessAt });
+      const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => lastSuccessAt });
       scheduleSupersedeCandidateScan({ ...ctx, config: { ...ctx.config, supersedeCandidateScanInterval: interval } });
       return (scheduleJob.mock.calls[0]![4] as { firstRunDelayMs: number }).firstRunDelayMs;
     };
@@ -180,6 +180,25 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     expect(delayFor(new Date(Date.now() - interval - 1000))).toBe(0);
     expect(delayFor(new Date(Date.now() + 5 * interval))).toBe(interval);
     expect(delayFor(null)).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it('수면 정리는 유료 판정이 켜져 있을 때만 기동 게이트를 건다 (#1944)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-04T00:00:00Z') });
+    const recent = new Date(Date.now() - 60_000);
+    const optionsFor = (env: { judge: string; mode: string }) => {
+      vi.stubEnv('CONSOLIDATION_JUDGE', env.judge);
+      vi.stubEnv('CONSOLIDATION_MODE', env.mode);
+      const scheduleJob = vi.fn();
+      const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => recent });
+      scheduleSleepConsolidation(ctx);
+      return scheduleJob.mock.calls[0]![4];
+    };
+
+    expect(optionsFor({ judge: 'typesafe', mode: 'link' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
+    expect(optionsFor({ judge: 'off', mode: 'summarize' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
+    expect(optionsFor({ judge: 'off', mode: 'link' })).toBeUndefined();
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 

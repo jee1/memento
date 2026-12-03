@@ -133,12 +133,12 @@ export function buildBatchRecurringScheduleContext(
     hasJobRunCleanup: source.db != null,
     hasAnchorManager: source.anchorManager != null,
     scheduleJob: source.scheduleJob,
-    lastSuccessfulRunAt: jobName => {
+    lastCompletedRunAt: jobName => {
       if (!source.db) {
         return null;
       }
       try {
-        const startedAt = new JobRunRepository().lastSuccessStartedAt(source.db, jobName);
+        const startedAt = new JobRunRepository().lastCompletedStartedAt(source.db, jobName);
         return startedAt ? new Date(startedAt) : null;
       } catch {
         return null;

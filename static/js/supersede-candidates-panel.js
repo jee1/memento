@@ -125,7 +125,15 @@
       void postAction('apply', row.id);
     });
     wrap.querySelector('.sc-btn-restore').addEventListener('click', function () {
-      void postRestore(row);
+      const reason = window.prompt('되돌리는 사유를 입력하세요. 오판정이었는지 시험이었는지 적어 두면 판정 정확도를 볼 때 쓴다:');
+      if (reason === null) {
+        return;
+      }
+      if (!reason.trim()) {
+        setStatus('사유를 입력하세요.');
+        return;
+      }
+      void postRestore(row, reason.trim());
     });
     wrap.querySelector('.sc-btn-dismiss').addEventListener('click', function () {
       const reason = window.prompt('거절 사유를 입력하세요:');
@@ -242,7 +250,7 @@
         return {};
       });
       if (!response.ok) {
-        setStatus(S.actionFailed(data.code || String(response.status)));
+        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
       }
       await loadList();
@@ -251,7 +259,7 @@
     }
   }
 
-  async function postRestore(row) {
+  async function postRestore(row, reason) {
     if (state.inFlight) {
       return;
     }
@@ -264,7 +272,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             expected_new_memory_id: restoreExpectedNewId(row),
-            reason: 'dashboard',
+            reason: reason,
           }),
         },
       );
@@ -272,7 +280,7 @@
         return {};
       });
       if (!response.ok) {
-        setStatus(S.actionFailed(data.code || String(response.status)));
+        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
       }
       await loadList();

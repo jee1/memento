@@ -850,6 +850,8 @@ Content-Type: application/json
 
 Clears the pointer only when it still equals `expected_new_memory_id` and records a `restored` event. Use it to clear a pointer whose target was deleted.
 
+`reason` is trimmed and stored on the event. Give the real reason (a wrong judgment or a test) because it feeds judge-accuracy reviews. A missing or blank `reason` still restores (existing clients keep working), but the response carries `"warnings": ["reason_missing"]` and the event stores `null`. The dashboard restore button asks for a reason. Dismissing a candidate (`.../dismiss`) still requires one (`400`).
+
 - `400`: invalid candidate or memory id, non-string `reason`
 - `401`: no dashboard session (`SESSION_REQUIRED`)
 - `404`: `candidate_not_found`, `memory_not_found`

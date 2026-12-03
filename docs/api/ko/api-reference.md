@@ -967,6 +967,8 @@ Content-Type: application/json
 
 포인터가 `expected_new_memory_id` 일 때만 지우고 `restored` 사건을 남깁니다. target 이 지워져 남은 포인터도 이 경로로 정리합니다.
 
+`reason` 은 앞뒤 공백을 떼어 사건의 `reason` 에 남깁니다. 오판정이라 되돌렸는지 시험이었는지 판정 정확도를 볼 때 쓰므로 실제 사유를 적습니다. 빠지거나 공백뿐이어도 복원은 되지만(기존 클라이언트 호환) 응답에 `"warnings": ["reason_missing"]` 이 붙고 사건에는 `null` 로 남습니다. 대시보드 「되돌리기」 는 사유를 입력받습니다. 후보 거절(`.../dismiss`)은 지금처럼 사유가 필수입니다(`400`).
+
 - `400`: 잘못된 후보 id 나 기억 id, 문자열이 아닌 `reason`
 - `401`: 대시보드 세션 없음(`SESSION_REQUIRED`)
 - `404`: `candidate_not_found`, `memory_not_found`
