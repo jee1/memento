@@ -379,24 +379,31 @@ export function findCurrentRelatedRows(
     .all(...ids, ...params) as RelatedMemoryRow[];
 }
 
-/** 본문에 `needle` 이 들어 있는 현재 기억을 최근 순으로 `limit` 건. 같은 이슈 번호 후보의 거친 1차 거름이라 호출부가 정규식으로 다시 확인한다 */
-export function findCurrentRowsContaining(
+/**
+ * 본문에 이슈 번호 `issue`(숫자만)가 나오는 현재 기억 후보를 최근 순으로 `limit` 건. 본문 FTS 색인의 접두 질의라
+ * `#1932가` 처럼 조사가 붙은 꼴도 잡고 `19320` 같은 거짓 양성도 섞인다. 호출부가 정규식으로 다시 확인한다 (#1932).
+ * 본문 전체를 훑는 instr 는 번호 하나에 약 25ms 라 쓰지 않는다(FTS 는 0.2ms).
+ */
+export function findCurrentRowsMentioningIssue(
   db: Database.Database,
-  needle: string,
+  issue: string,
   scope: RelatedReadScope,
   limit: number,
 ): RelatedMemoryRow[] {
+  if (!/^\d+$/.test(issue)) return [];
   const { sql, params } = relatedScopeSql(scope);
+  const match = [issue, `이슈${issue}`, `pr${issue}`, `issue${issue}`].map((token) => `"${token}"*`).join(' OR ');
   return db
     .prepare(
-      `SELECT id, type, content, created_at FROM memory_item mi
-       WHERE instr(content, ?) > 0
-         AND COALESCE(is_deleted, 0) = 0
+      `SELECT mi.id, mi.type, mi.content, mi.created_at FROM memory_item_fts f
+       JOIN memory_item mi ON mi.rowid = f.rowid
+       WHERE memory_item_fts MATCH ?
+         AND COALESCE(mi.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('mi')}${sql}
-       ORDER BY created_at DESC, rowid DESC
+       ORDER BY mi.created_at DESC, mi.rowid DESC
        LIMIT ?`,
     )
-    .all(needle, ...params, limit) as RelatedMemoryRow[];
+    .all(match, ...params, limit) as RelatedMemoryRow[];
 }
 
 export interface RelationEdgeRow {

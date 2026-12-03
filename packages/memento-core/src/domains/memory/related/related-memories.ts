@@ -15,7 +15,7 @@ import { MemoryEmbeddingService } from '../../embedding/index.js';
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import {
   findCurrentRelatedRows,
-  findCurrentRowsContaining,
+  findCurrentRowsMentioningIssue,
   findRelationEdgesTouching,
   getMemoryContentById,
   type RelatedMemoryRow,
@@ -131,8 +131,8 @@ function issueNumbers(content: string): string[] {
   return [...new Set([...content.matchAll(ISSUE_REF)].map((match) => match[1]!))];
 }
 
-/** 본문 LIKE 의 거짓 양성(예: 19320)과 흔한 번호를 가르려고 SQL 상한을 그룹 상한의 몇 배로 둔다 */
-const ISSUE_SCAN_FACTOR = 4;
+/** 접두 질의의 거짓 양성(예: 19320)을 걸러 내고도 흔한 번호를 가를 수 있게 SQL 상한을 그룹 상한의 몇 배로 둔다(운영 사본 최대 468행) */
+const ISSUE_SCAN_FACTOR = 20;
 
 function sameIssueCandidates({ input, options, seedContents }: SourceState): Candidate[] {
   const scanLimit = options.issueGroupMax * ISSUE_SCAN_FACTOR;
@@ -143,7 +143,7 @@ function sameIssueCandidates({ input, options, seedContents }: SourceState): Can
     const found: Array<Candidate & { created_at: string }> = [];
     for (const issue of issueNumbers(seedContents.get(seedId) ?? '')) {
       if (!groups.has(issue)) {
-        const rows = findCurrentRowsContaining(input.db, issue, input.scope, scanLimit);
+        const rows = findCurrentRowsMentioningIssue(input.db, issue, input.scope, scanLimit);
         const verified = rows.filter((row) => issueNumbers(row.content).includes(issue));
         // ponytail: 거친 거름이 상한에 닿으면 흔한 번호로 본다. 거짓 양성이 상한을 채운 드문 번호도 버려진다
         groups.set(issue, rows.length >= scanLimit || verified.length > options.issueGroupMax ? null : verified);
@@ -265,7 +265,7 @@ export interface RelatedContext {
   services: { vectorSearchEngine?: VectorSearchEngine; embeddingService?: MemoryEmbeddingService };
 }
 
-function buildSimilarFetcher(context: RelatedContext, scope: CallerMemoryScope, max: number): SimilarFetcher | undefined {
+function buildSimilarFetcher(context: RelatedContext, scope: CallerMemoryScope, perSeedLimit: number): SimilarFetcher | undefined {
   try {
     const vectorSearchEngine = context.services.vectorSearchEngine ?? getVectorSearchEngine();
     const embeddingService = context.services.embeddingService ?? new MemoryEmbeddingService();
@@ -277,7 +277,7 @@ function buildSimilarFetcher(context: RelatedContext, scope: CallerMemoryScope, 
       });
       try {
         const result = await Promise.race([
-          service.getNeighbors(seedId, { limit: max, similarity_threshold: threshold, scope }),
+          service.getNeighbors(seedId, { limit: perSeedLimit, similarity_threshold: threshold, scope }),
           timeout,
         ]);
         return result.neighbors.map((neighbor) => ({ id: neighbor.id, similarity: neighbor.similarity }));
@@ -337,7 +337,8 @@ export async function buildResponseRelatedMemories(
         seedIds: input.resultIds.slice(0, RELATED_SEED_COUNT),
         excludeIds: input.resultIds,
         scope,
-        fetchSimilar: buildSimilarFetcher(context, input.callerScope, max),
+        // 이웃은 위 결과와 자주 겹친다(측정 33%). 결과 수만큼 더 받아야 걸러낸 뒤에도 max 건을 채운다
+        fetchSimilar: buildSimilarFetcher(context, input.callerScope, max + input.resultIds.length),
       },
       options,
     );

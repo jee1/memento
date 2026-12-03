@@ -65,6 +65,10 @@ describe('memory_injection 연관 기억 (#1932)', () => {
     expect(body).toContain('- linked (episodic, FOLLOWS): 이어진 기억');
     expect(data.related_count).toBe(2);
     expect(data).not.toHaveProperty('related_memories');
+
+    mementoConfig.relatedMemoriesMax = 0;
+    const off = await inject();
+    expect(data.token_estimate).toBeGreaterThan(off.token_estimate);
   });
 
   it('설정 0 이면 절과 related_count 가 없고 관계와 이슈 조회도 하지 않는다', async () => {
@@ -77,7 +81,7 @@ describe('memory_injection 연관 기억 (#1932)', () => {
     expect(data).not.toHaveProperty('related_count');
     const sqls = prepare.mock.calls.map(([sql]) => String(sql));
     expect(sqls.some((sql) => sql.includes('FROM memory_relation'))).toBe(false);
-    expect(sqls.some((sql) => sql.includes('instr(content'))).toBe(false);
+    expect(sqls.some((sql) => sql.includes('memory_item_fts MATCH'))).toBe(false);
   });
 
   it('읽기 권한이 없는 호출자에게는 붙이지 않는다', async () => {

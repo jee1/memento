@@ -72,7 +72,7 @@ describeRecallTool('연관 기억 (#1932)', () => {
     expect(data).not.toHaveProperty('related_memories');
     const sqls = prepare.mock.calls.map(([sql]) => String(sql));
     expect(sqls.some((sql) => sql.includes('FROM memory_relation'))).toBe(false);
-    expect(sqls.some((sql) => sql.includes('instr(content'))).toBe(false);
+    expect(sqls.some((sql) => sql.includes('memory_item_fts MATCH'))).toBe(false);
   });
 
   it('읽기 권한이 없는 호출자에게는 붙이지 않는다', async () => {

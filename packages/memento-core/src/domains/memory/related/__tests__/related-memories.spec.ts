@@ -133,6 +133,18 @@ describe('같은 이슈 출처', () => {
     expect(ids(out)).toEqual(['rare']);
   });
 
+  it('번호에 조사나 접두가 붙은 꼴(#1932가, 이슈1932, PR1932)도 같은 이슈로 찾는다', async () => {
+    mem('seed', '#1932 시작');
+    mem('particle', 'PR #1932가 머지됐다');
+    mem('glued', '이슈1932 후속');
+    mem('pr-glued', 'PR1932 리뷰');
+    mem('plain-number', '1932 는 번호 표시가 없다');
+
+    const out = await select({}, { ...DEFAULT_RELATED_SELECTION, max: 10, sources: ['same_issue'] });
+
+    expect(new Set(ids(out))).toEqual(new Set(['particle', 'glued', 'pr-glued']));
+  });
+
   it('다른 번호의 부분 일치(#19320)는 같은 이슈로 치지 않는다', async () => {
     mem('seed', '#1932');
     mem('near', '#19320 다른 이슈');

@@ -275,11 +275,10 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         projectId: project_id,
       });
+      const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
       const material = [
         brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
-        bundle.itemCount > 0
-          ? [bundle.promptText, related ? formatRelatedMemoriesSection(related) : ''].filter(Boolean).join('\n\n')
-          : '',
+        bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
@@ -301,7 +300,8 @@ export class MemoryInjectionPrompt extends BaseTool {
       return this.createSuccessResult({
         message,
         memories_used: bundle.itemCount,
-        token_estimate: bundle.tokenEstimate,
+        // 번들과 같은 셈(4글자 1토큰)으로 연관 기억 절까지 센다
+        token_estimate: bundle.tokenEstimate + Math.ceil(relatedSection.length / 4),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),
