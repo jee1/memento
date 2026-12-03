@@ -119,6 +119,8 @@ describe('settings inactive reason (#1685)', () => {
       'MEMORY_INJECTION_ITEM_SCORE_MIN',
       'SEARCH_REJECTION_GATE_ON_ERROR',
       'SEARCH_REJECTION_GATE_THRESHOLD',
+      'SUPERSEDE_AUTO_APPLY_ENABLED',
+      'SUPERSEDE_AUTO_APPLY_EPISODIC',
     ]);
   });
 });

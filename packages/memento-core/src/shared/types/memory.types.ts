@@ -153,6 +153,13 @@ export interface MementoConfig {
    * Keep off until every read path filters superseded memories (#1552). Issue #1551.
    */
   supersedeApplyEnabled: boolean;
+  /**
+   * 대체 후보 스캔이 끝난 뒤 확정 판정에 근거 인용이 있는 후보를 사람 검토 없이 적용한다.
+   * supersedeApplyEnabled 도 켜져 있어야 한다. Env: SUPERSEDE_AUTO_APPLY_ENABLED (default false). Issue #1940.
+   */
+  supersedeAutoApplyEnabled: boolean;
+  /** 자동 적용이 episodic 후보도 적용한다. Env: SUPERSEDE_AUTO_APPLY_EPISODIC (default false). Issue #1940. */
+  supersedeAutoApplyEpisodic: boolean;
   /** MEMENTO_API_TOKENS 또는 legacy ADMIN_API_KEY에서 파생된 programmatic API 토큰 */
   apiTokens: ApiTokenEntry[];
   /** HTTP 서버 바인드 주소 (MEMENTO_HTTP_BIND_HOST, 미설정 시 기본 127.0.0.1) */

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
+import { mementoConfig, resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
+import { autoApplyConfirmedCandidates, type SupersedeAutoApplySummary } from '../../../domains/memory/supersede/supersede-auto-apply-service.js';
 import { resolveSupersedeLlm } from '../../../domains/memory/supersede/supersede-llm-resolver.js';
-import { SupersedeCandidateService } from '../../../domains/memory/supersede/supersede-candidate-service.js';
+import { SupersedeCandidateService, type SupersedeScanSummary } from '../../../domains/memory/supersede/supersede-candidate-service.js';
 import { createEmptyBatchJobResult, finalizeBatchJobTiming } from '../batch-scheduler/batch-scheduler-internal-helpers.js';
 import type { BatchJobResult } from '../batch-scheduler/batch-scheduler-types.js';
 import type { BatchSchedulerRunContext } from './batch-scheduler-run-context.js';
@@ -24,21 +25,36 @@ export async function runSupersedeCandidateScan(ctx: BatchSchedulerRunContext): 
       return result;
     }
 
-    const llm = await resolveSupersedeLlm();
     const runId = randomUUID();
-    const summary = await new SupersedeCandidateService({
-      db: ctx.db,
-      port: llm?.port ?? null,
-      model: llm?.model ?? null,
-    }).scan({ runId, maxPairs: resolveSupersedeMaxPairs() });
+    let summary: SupersedeScanSummary | null = null;
+    try {
+      const llm = await resolveSupersedeLlm();
+      summary = await new SupersedeCandidateService({
+        db: ctx.db,
+        port: llm?.port ?? null,
+        model: llm?.model ?? null,
+      }).scan({ runId, maxPairs: resolveSupersedeMaxPairs() });
+    } catch (error) {
+      result.errors.push(error instanceof Error ? error.message : String(error));
+    }
 
-    result.success = true;
-    result.processed = summary.judged;
-    result.details = { ...summary, runId };
-    if (summary.status !== 'completed') {
+    // #1940: 판정이 막혀(LLM 미설정, 429, 스캔 예외) 있어도 쌓인 확정 후보는 LLM 없이 적용한다. 적용 실패가 스캔 결과를 지우지 않는다.
+    let autoApply: SupersedeAutoApplySummary | null = null;
+    if (mementoConfig.supersedeApplyEnabled && mementoConfig.supersedeAutoApplyEnabled) {
+      try {
+        autoApply = autoApplyConfirmedCandidates(ctx.db, { includeEpisodic: mementoConfig.supersedeAutoApplyEpisodic });
+      } catch (error) {
+        result.errors.push(`auto apply failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    result.success = result.errors.length === 0;
+    result.processed = summary?.judged ?? 0;
+    result.details = { ...(summary ?? {}), runId, ...(autoApply ? { autoApply } : {}) };
+    if (summary && summary.status !== 'completed') {
       result.warnings.push(summary.status);
     }
-    if (summary.failed > 0) {
+    if (summary && summary.failed > 0) {
       result.warnings.push(`${summary.failed} pairs failed and will be retried next run`);
     }
     ctx.log('supersede_candidate_scan finished', result.details);

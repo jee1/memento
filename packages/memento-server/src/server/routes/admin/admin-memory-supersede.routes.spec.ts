@@ -17,7 +17,7 @@ import {
   DASHBOARD_SESSION_COOKIE_NAME,
 } from '../../middleware/session-auth.middleware.js';
 import { registerAdminMemorySupersedeRoutes } from './admin-memory-supersede.routes.js';
-import { parseSupersedeCandidateListQuery } from './admin-memory-supersede.routes.js';
+import { parseAutoAppliedQuery, parseSupersedeCandidateListQuery } from './admin-memory-supersede.routes.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -235,6 +235,44 @@ describe('admin supersede approval routes (#1551)', () => {
       page: 2,
     });
     expect(parseSupersedeCandidateListQuery({ verdict: 'nope' })).toMatchObject({ status: 400 });
+  });
+
+  it('lists only auto-applied events, filtered by period, and requires a session (#1940)', async () => {
+    const insertEvent = (actor: string, createdAt: string) =>
+      db
+        .prepare(
+          `INSERT INTO memory_supersede_event (id, action, old_memory_id, new_memory_id, candidate_id, actor, reason,
+             old_content_sha256, new_content_sha256, created_at)
+           VALUES (?, 'applied', 'mem_A', 'mem_B', ?, ?, '자동 적용', 'x', 'y', ?)`,
+        )
+        .run(randomUUID(), candidateId, actor, createdAt);
+    insertEvent('auto:supersede-judge', '2026-12-02T01:00:00.000Z');
+    insertEvent('auto:supersede-judge', '2026-12-09T01:00:00.000Z');
+    insertEvent('session:abc', '2026-12-02T02:00:00.000Z');
+
+    const week = await get('/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08');
+    expect(week.status).toBe(200);
+    const body = (await week.json()) as { items: Array<{ applied_at: string; old_content_preview: string }>; total_count: number };
+    expect(body.total_count).toBe(1);
+    expect(body.items.map((item) => item.applied_at)).toEqual(['2026-12-02T01:00:00.000Z']);
+    expect(body.items[0]?.old_content_preview).toBe('A 본문');
+
+    expect(((await (await get('/memory/supersede-auto-applied')).json()) as { total_count: number }).total_count).toBe(2);
+    expect((await get('/memory/supersede-auto-applied?from=not-a-date')).status).toBe(400);
+    const bare = baseUrl.replace(/\/admin$/, '/no-session');
+    expect((await get('/memory/supersede-auto-applied', bare)).status).toBe(401);
+  });
+
+  it('parses auto-applied query params', () => {
+    expect(parseAutoAppliedQuery({ from: '2026-12-01', to: '2026-12-08T00:00:00Z', limit: '50' })).toEqual({
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-08T00:00:00.000Z',
+      limit: 50,
+    });
+    expect(parseAutoAppliedQuery({})).toEqual({});
+    for (const bad of [{ from: 'x' }, { from: '2026-12-01T00:00:00' }, { to: '2026-13-45' }, { limit: '0' }, { limit: '501' }, { limit: '1.5' }, { from: ['a', 'b'] }]) {
+      expect(parseAutoAppliedQuery(bad)).toHaveProperty('error');
+    }
   });
 
   it('rejects dismiss when reason is empty', async () => {

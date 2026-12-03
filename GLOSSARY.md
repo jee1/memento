@@ -63,16 +63,20 @@ _Avoid_: sanitizer, 프롬프트 방어
 _Avoid_: cleanup, audit
 
 **Supersede candidate**:
-같은 owner, project, privacy scope, type, 임베딩 모델 안에서 새 기억이 옛 기억을 대체하는지 LLM 이 분류해 `memory_supersede_candidate`에 남긴 판정 기록. 상태는 `confirmed`(확정 대체), `pending`(확인 대기), `compatible`(양립)이며 사람이 검토할 업무 상태일 뿐 안전 보장이 아니다. 판정이 나와도 기억은 비활성화하거나 바꾸지 않는다. Sleep consolidation 이 만든 요약(`origin_source.tool = 'sleep-consolidation'`)은 사용자가 남긴 기억(`origin_source.caller = 'user'`)과 짝짓지 않는다. 반대 방향과 요약끼리는 짝짓는다.
-_Avoid_: retirement, auto-supersede
+같은 owner, project, privacy scope, type, 임베딩 모델 안에서 새 기억이 옛 기억을 대체하는지 LLM 이 분류해 `memory_supersede_candidate`에 남긴 판정 기록. 상태는 `confirmed`(확정 대체), `pending`(확인 대기), `compatible`(양립)이며 사람이 검토할 업무 상태일 뿐 안전 보장이 아니다. 판정과 스캔은 기억을 비활성화하거나 바꾸지 않는다. 기억을 바꾸는 것은 사람의 적용이나 자동 적용(Supersede auto-apply)이다. Sleep consolidation 이 만든 요약(`origin_source.tool = 'sleep-consolidation'`)은 사용자가 남긴 기억(`origin_source.caller = 'user'`)과 짝짓지 않는다. 반대 방향과 요약끼리는 짝짓는다.
+_Avoid_: retirement
 
 **Supersede pointer**:
-사람이 승인한 대체 후보 하나를 적용한 `memory_item.superseded_by` 값. 같은 owner, project, privacy scope, type 안의 원자적 직접 교체만 뜻한다. 가리키는 기억이 살아 있을 때만 옛 기억이 대체된 상태이고, 그 기억이 지워지면 옛 기억은 다시 현재가 된다. `memory_relation` 의 `supersedes` 관계와 별개이며 관계 편집은 이 상태를 바꾸지 않는다. 적용과 복원은 `memory_supersede_event` 에 남는다.
+사람이 승인하거나 자동 적용한 대체 후보 하나를 적용한 `memory_item.superseded_by` 값. 같은 owner, project, privacy scope, type 안의 원자적 직접 교체만 뜻한다. 가리키는 기억이 살아 있을 때만 옛 기억이 대체된 상태이고, 그 기억이 지워지면 옛 기억은 다시 현재가 된다. `memory_relation` 의 `supersedes` 관계와 별개이며 관계 편집은 이 상태를 바꾸지 않는다. 적용과 복원은 `memory_supersede_event` 에 남는다.
 _Avoid_: validity model, version chain
 
 **Fact-based merge judge (사실 단위 병합 판정)**:
 `remember` 의 자동 병합이 옛 글을 새 글로 덮어도 되는지 정하는 규칙. 옛 글의 사실 토큰(단위와 부호가 붙은 수, 날짜, 번호, 해시, 영문 식별자)이 새 글에 모두 있고 옛 글의 낱말이 새 글에 하한 비율 이상 있을 때만 통과한다. 벡터 유사도와 글자 조각 겹침은 병합을 정하지 않는다. 덮어쓴 옛 본문은 `memory_content_history` 에 남는다.
 _Avoid_: dedup threshold, similarity merge
+
+**Supersede auto-apply**:
+대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 `evidence_quote` 가 새 기억 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 사람이 복원한 쌍은 다시 적용하지 않는다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
+_Avoid_: 자동 병합(병합은 본문을 덮어쓰는 다른 기능)
 
 **Related memories (관련 기억, `related_memories`)**:
 응답에 붙는, 호출과 이어지거나 비슷한 다른 기억 상위 몇 건(`memory_id`, `type`, 짧은 `summary`). 같은 사실이라는 뜻이 아니다. `remember` 는 저장 전 near-duplicate 검색이 찾은 앞선 기억을 싣는다. 중복 경고(`similarity_warning`)와 같은 후보에서 나오지만 다른 사실을 가리키는 경우가 많아 중복으로 읽지 않게 따로 둔다. `recall` 은 최상위 `related_memories`, `memory_injection` 은 프롬프트 끝 `## 연관 기억` 절로 싣고, 응답 결과 상위 3건에서 같은 이슈 번호, 관계(`memory_relation`) 이웃, 유사도 이웃 순으로 고르며 항목마다 고른 까닭 `why`(`same issue #1932`, `FOLLOWS`, `similar 0.86`)를 단다. `remember` 는 `why` 를 채우지 않는다. 결과에 이미 있는 기억과 호출자 스코프 밖 기억은 싣지 않는다. 건수와 요약 길이는 `remember` 가 `MEMENTO_REMEMBER_RELATED_MAX`, `recall`/`memory_injection` 이 `MEMENTO_RELATED_MEMORIES_MAX`(기본 0, 끔), 요약 길이는 둘 다 `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` 로 정한다. 본문 통째 이웃을 싣는 `include_neighbors` 의 `neighbors` 와 다르다.
