@@ -8,6 +8,7 @@ import {
   AuditTransportExpansionMigration,
   AUDIT_MODE_ENV,
   MemoryVersionConflictError,
+  mementoConfig,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
   type ServerServices,
 } from '@memento/core';
@@ -134,6 +135,8 @@ describe('tool dispatch audit', () => {
     { scopes: [], boundAgentId: undefined, canRead: true },
   ] as const)('tells tools whether the caller scope may read memory text: $scopes bound=$boundAgentId', async ({ scopes, boundAgentId, canRead, ...rest }) => {
     const seen: Array<boolean | undefined> = [];
+    const granularBefore = mementoConfig.granularToolScopesEnabled;
+    Object.assign(mementoConfig, { granularToolScopesEnabled: true });
     const dispatch = auditDispatch.createToolDispatcher({
       execute: async (_name, _args, context) => {
         seen.push(context.canReadMemories);
@@ -145,7 +148,7 @@ describe('tool dispatch audit', () => {
       transport: 'mcp_http',
       ...(scopes ? { scopes: [...scopes] } : {}),
       ...(boundAgentId ? { agentId: boundAgentId, boundAgentId } : {}),
-    } as auditDispatch.ToolAuditContext);
+    } as auditDispatch.ToolAuditContext).finally(() => Object.assign(mementoConfig, { granularToolScopesEnabled: granularBefore }));
 
     expect(seen).toEqual([canRead]);
   });

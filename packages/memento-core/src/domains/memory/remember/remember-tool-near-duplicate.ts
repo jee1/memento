@@ -53,7 +53,7 @@ interface NearDuplicateSearchResult {
 function summarizeForRelated(content: string, maxChars: number): string {
   const flat = content
     .replace(/\s+/g, ' ')
-    .replace(/\p{Cc}/gu, '')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .trim();
   const chars = [...flat];
   return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : flat;
@@ -250,7 +250,7 @@ export async function findNearDuplicateCandidates(
     const rememberRelatedMax = relatedMemoriesLimit(context);
     const { rememberRelatedSummaryChars } = mementoConfig;
     if (rememberRelatedMax > 0) {
-      // 응답에 쓰이는 건 상위 N건뿐이다. 병합 대상 한 건이 빠질 수 있어 하나 더 만든다
+      // 응답에 쓰이는 건 상위 N건뿐이다. 빠지는 후보는 병합 대상 한 건뿐이라(excludeId) 하나 더 만든다
       for (const candidate of candidates.slice(0, rememberRelatedMax + 1)) {
         previews.set(
           candidate.id,

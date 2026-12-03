@@ -929,8 +929,8 @@ describe('remember related_memories in response (#1920)', () => {
     expect(summary).not.toMatch(/[\n\t]/);
   });
 
-  it('strips control characters from summaries', async () => {
-    seed(1, () => `${BASE}\u0001\u0007 끝`);
+  it('strips control and format characters from summaries', async () => {
+    seed(1, () => `${BASE}\u0001\u0007\u200b\u202e\u{e0041} 끝`);
     const summary: string = (await save()).related_memories.items[0].summary;
     expect(summary).toBe(`${BASE} 끝`);
   });
@@ -999,6 +999,12 @@ describe('remember related_memories in response (#1920)', () => {
     expect(data.similarity_warning.action).toBe('merged');
     expect(data.memory_id).toBe('mem_0');
     expect(data.related_memories.items.map((i: { memory_id: string }) => i.memory_id)).toEqual(['mem_1', 'mem_2']);
+  });
+
+  it('still fills N items after the merge target is left out', async () => {
+    seed(5);
+    const data = await save({ update_mode: 'incremental' });
+    expect(data.related_memories.items.map((i: { memory_id: string }) => i.memory_id)).toEqual(['mem_1', 'mem_2', 'mem_3']);
   });
 
   it('costs no extra vector search, embedding, or content SELECT', async () => {
