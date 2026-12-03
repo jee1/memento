@@ -9,17 +9,16 @@ Memento is an MCP memory server. Memory only compounds if you both **read** it b
 
 ## Before the work
 
-Call `recall` with the key words of what you are looking for, not a full sentence. Put the issue number, feature name, or file first and drop particles and endings. The text lane only matches the first 8 words of the query, so the topic has to come early.
+When a session starts or the user gives a new task, call `memory_injection` with the task's key words before you read files or answer. Skip it for greetings and general questions. Use key words, not a full sentence: put the issue number, feature name, or file first and drop particles and endings. The text lane only matches the first 8 words of the query, so the topic has to come early.
 
 ```
-recall(query: "JWT expiry handling", type: "episodic")
+memory_injection(query: "JWT expiry handling")
 ```
 
-- Always pass `type` (`working` | `episodic` | `semantic` | `procedural`). It is required; calls without it are rejected.
-- Prefer `memory_injection` when you want a token-budgeted summary rather than raw hits.
+- Call `recall` when you want raw hits instead of a token-budgeted summary. Always pass `type` (`working` | `episodic` | `semantic` | `procedural`) or `memory_types`; calls with neither are rejected.
 - Scope with `project_id` or `owner_id` when several projects or agents share one database.
 
-If a recalled memory actually changed what you did, say so with `feedback`:
+If a recalled memory helped or misled you, say so with `feedback`. `memory_injection` returns no ids, so take the `memory_id` from `recall`:
 
 ```
 feedback(memory_id: "mem_...", helpful: true)
@@ -69,7 +68,7 @@ Do not paste source into a memory. Record the repository-relative path, the func
 
 Save `semantic` and `procedural` memories only when all three hold. The problem recurs. The note is a decision reason, a multi-step workaround, or a reusable procedure. The next agent searches for it and uses the result. A completed `episodic` record is exempt.
 
-Write a memory whenever a turn produced real work — a code change, a decision, a configuration, a fix. Search first (`recall`) so you update instead of duplicating.
+Write a memory whenever a turn produced real work — a code change, a decision, a configuration, a fix. To update an existing memory instead of saving a duplicate, pass its `memory_id` (from `recall`) with `update_mode`.
 
 To update, pass `memory_id` with `update_mode`. `content` is never merged: every mode stores exactly what you send, so send the whole text. Input fields you omit, such as `tags`, `source`, `steps`, or `record`, are cleared or reset to defaults; `project_id` is kept. For a memory saved with `record`, send the whole `record` again rather than the labelled text that recall shows.
 
