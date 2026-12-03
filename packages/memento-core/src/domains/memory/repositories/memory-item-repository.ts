@@ -380,7 +380,7 @@ export function findCurrentRelatedRows(
 }
 
 /**
- * 본문에 이슈 번호 `issue`(숫자만)가 나오는 현재 기억 후보를 최근 순으로 `limit` 건. 본문 FTS 색인의 접두 질의라
+ * 본문에 이슈 번호 `issue`(숫자만)가 나오는 현재 기억 후보를 최근 순으로 `limit` 건. 본문(content 칸) FTS 색인의 접두 질의라
  * `#1932가` 처럼 조사가 붙은 꼴도 잡고 `19320` 같은 거짓 양성도 섞인다. 호출부가 정규식으로 다시 확인한다 (#1932).
  * 본문 전체를 훑는 instr 는 번호 하나에 약 25ms 라 쓰지 않는다(FTS 는 0.2ms).
  */
@@ -392,7 +392,7 @@ export function findCurrentRowsMentioningIssue(
 ): RelatedMemoryRow[] {
   if (!/^\d+$/.test(issue)) return [];
   const { sql, params } = relatedScopeSql(scope);
-  const match = [issue, `이슈${issue}`, `pr${issue}`, `issue${issue}`].map((token) => `"${token}"*`).join(' OR ');
+  const match = `content : (${[issue, `이슈${issue}`, `pr${issue}`, `issue${issue}`].map((token) => `"${token}"*`).join(' OR ')})`;
   return db
     .prepare(
       `SELECT mi.id, mi.type, mi.content, mi.created_at FROM memory_item_fts f
@@ -413,24 +413,35 @@ export interface RelationEdgeRow {
   confidence: number;
 }
 
-/** `ids` 중 하나에 끝이 닿는 관계(양방향). 신뢰도 큰 순으로 `limit` 건 */
+/**
+ * `ids` 중 하나에 끝이 닿는 관계(양방향)를 신뢰도 큰 순으로 `limit` 건. 반대쪽 기억이 살아 있고 대체되지 않았으며
+ * `scope` 안이고 `skipIds` 밖인 것만 센다. 거르기 전에 자르면 범위 밖 관계가 상한을 채워 범위 안 이웃이 빠진다.
+ */
 export function findRelationEdgesTouching(
   db: Database.Database,
   ids: readonly string[],
   relationTypes: readonly string[],
+  scope: RelatedReadScope,
+  skipIds: readonly string[],
   limit: number,
 ): RelationEdgeRow[] {
   if (ids.length === 0 || relationTypes.length === 0) return [];
   const idList = ids.map(() => '?').join(',');
+  const { sql, params } = relatedScopeSql(scope);
+  const skip = skipIds.length > 0 ? ` AND mi.id NOT IN (${skipIds.map(() => '?').join(',')})` : '';
   return db
     .prepare(
-      `SELECT source_id, target_id, relation_type, confidence FROM memory_relation
-       WHERE (source_id IN (${idList}) OR target_id IN (${idList}))
-         AND relation_type IN (${relationTypes.map(() => '?').join(',')})
-       ORDER BY confidence DESC
+      `SELECT r.source_id, r.target_id, r.relation_type, r.confidence FROM memory_relation r
+       JOIN memory_item mi
+         ON mi.id = CASE WHEN r.source_id IN (${idList}) THEN r.target_id ELSE r.source_id END
+       WHERE (r.source_id IN (${idList}) OR r.target_id IN (${idList}))
+         AND r.relation_type IN (${relationTypes.map(() => '?').join(',')})
+         AND COALESCE(mi.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}${skip}
+       ORDER BY r.confidence DESC
        LIMIT ?`,
     )
-    .all(...ids, ...ids, ...relationTypes, limit) as RelationEdgeRow[];
+    .all(...ids, ...ids, ...ids, ...relationTypes, ...params, ...skipIds, limit) as RelationEdgeRow[];
 }
 
 export function findAnchorMemorySummaryById(

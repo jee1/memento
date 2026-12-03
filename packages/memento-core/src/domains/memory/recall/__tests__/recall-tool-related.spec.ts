@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
-import { RELATED_MEMORIES_NOTE } from '../../related/related-memories.js';
+import { RESPONSE_RELATED_NOTE } from '../../related/related-memories.js';
 import { describeRecallTool, db, tool, context, hybridSearchEngine } from './recall-tool.test-setup.js';
 
 function insert(id: string, content: string): void {
@@ -49,7 +49,7 @@ describeRecallTool('연관 기억 (#1932)', () => {
 
     const data = await recall();
 
-    expect(data.related_memories.note).toBe(RELATED_MEMORIES_NOTE);
+    expect(data.related_memories.note).toBe(RESPONSE_RELATED_NOTE);
     expect(data.related_memories.items.map((item: { memory_id: string; why: string }) => [item.memory_id, item.why])).toEqual([
       ['same-issue', 'same issue #1932'],
       ['linked', 'FOLLOWS'],

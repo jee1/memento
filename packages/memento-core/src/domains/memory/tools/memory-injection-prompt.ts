@@ -17,7 +17,11 @@ import {
   type KnowledgeContextBundle,
 } from '../services/knowledge-context-bundle-builder.js';
 import { normalizeMemoryTypesForHybridItemSearch } from '../utils/normalize-memory-types-for-item-search.js';
-import { buildResponseRelatedMemories, formatRelatedMemoriesSection } from '../related/related-memories.js';
+import {
+  buildResponseRelatedMemories,
+  fitRelatedToBudget,
+  formatRelatedMemoriesSection,
+} from '../related/related-memories.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
@@ -265,17 +269,30 @@ export class MemoryInjectionPrompt extends BaseTool {
         );
       }
 
+      // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다
+      recordItemFilteredTelemetry({
+        telemetryService: context.services.telemetryService,
+        caller: context.caller,
+        bundle,
+        itemFilter,
+        ownerId: owner_id,
+        startedAt: injectionStartedAt,
+      });
+      const related = fitRelatedToBudget(
+        await buildResponseRelatedMemories(context, {
+          resultIds: bundle.memoryIds,
+          callerScope: callerMemoryScope(context),
+          ownerId: owner_id,
+          projectId: project_id,
+        }),
+        token_budget - bundle.tokenEstimate,
+      );
+      const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
+
       // 브리프 프로젝트는 인자 → X-Memento-Project-Id 순. 검색 필터에는 쓰지 않는다 (기존 결과 불변).
       const briefProjectId = project_id || context.projectId;
       const brief = briefProjectId ? findProjectBrief(context.db, briefProjectId, owner_id) : undefined;
       const label = brief ? `project-brief v${brief.version ?? 1} (${briefProjectId}, memory_id ${brief.id})` : '';
-      const related = await buildResponseRelatedMemories(context, {
-        resultIds: bundle.memoryIds,
-        callerScope: callerMemoryScope(context),
-        ownerId: owner_id,
-        projectId: project_id,
-      });
-      const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
       const material = [
         brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
         bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
@@ -288,14 +305,6 @@ export class MemoryInjectionPrompt extends BaseTool {
           : '',
       ].filter(Boolean).join('\n\n');
 
-      recordItemFilteredTelemetry({
-        telemetryService: context.services.telemetryService,
-        caller: context.caller,
-        bundle,
-        itemFilter,
-        ownerId: owner_id,
-        startedAt: injectionStartedAt,
-      });
 
       return this.createSuccessResult({
         message,

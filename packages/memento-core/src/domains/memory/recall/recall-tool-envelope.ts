@@ -281,13 +281,15 @@ export async function finalizeMemoryItemRecallEnvelope(
   if (introspectionHint) {
     resultObj.introspection_hint = introspectionHint;
   }
+  // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다
+  recordRecallOutcome(context, input);
   const related = await buildResponseRelatedMemories(context, {
     resultIds: processedResults.flatMap(item => item.memory_id || item.id || []),
     callerScope: callerMemoryScope(context),
     ownerId: filters.owner_id,
     projectId: filters.project_id,
+    alsoShownIds: processedResults.flatMap(item => (item.neighbors ?? []).map(neighbor => neighbor.id)),
   });
   if (related) resultObj.related_memories = related;
-  recordRecallOutcome(context, input);
   return host.createSuccessResult(resultObj);
 }
