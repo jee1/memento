@@ -327,7 +327,7 @@ function reconfirmIfSameContent(
     db,
     { type: ctx.type, ownerId: ctx.ownerId, projectId: draft.projectId, privacyScope: draft.params.privacy_scope },
     draft.params.content!,
-    { tags: draft.params.tags, numTimes: ctx.numTimes, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
+    { tags: draft.params.tags, numTimes: ctx.numTimes, importance: draft.params.importance ?? 0.5, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
   );
 }
 

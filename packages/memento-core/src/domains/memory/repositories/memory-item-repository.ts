@@ -262,19 +262,19 @@ function laterIso(a: string | null, b: string): string {
 
 /**
  * 같은 범위에 본문이 바이트까지 같은 살아 있는 기억이 있으면 그 행(가장 최근 하나)을 다시 확인됨으로 갱신한다 (#1938).
- * num_times 에 들어온 횟수를 더하고, last_mentioned_at 은 기존 값과 들어온 시각 중 늦은 값, 태그는 합집합.
- * 본문, created_at, 중요도, 출처, 신뢰도, 임베딩, version 은 그대로다(version 은 expected_version 갱신만 올린다).
+ * num_times 에 들어온 횟수를 더하고, last_mentioned_at 은 기존 값과 들어온 시각 중 늦은 값, 태그는 합집합, 중요도는 둘 중 높은 값.
+ * 본문, created_at, 출처, 신뢰도, 임베딩, version 은 그대로다(version 은 expected_version 갱신만 올린다).
  * 대체 포인터가 살아 있는 대상을 가리키는 행은 숨겨진 옛 값이라 제외한다. 찾기는 잠금 없이 하고, 갱신은 같은 조건을 다시 건다. 없으면 null.
  */
 export function reconfirmSameContentMemory(
   db: Database.Database,
   scope: MemoryReconfirmScope,
   content: string,
-  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string },
+  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string; importance: number },
 ): MemoryReconfirmResult | null {
   const row = db
     .prepare(
-      `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at
+      `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at, m.importance
        FROM memory_item m
        WHERE m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
          AND m.content = ?
@@ -284,7 +284,7 @@ export function reconfirmSameContentMemory(
        LIMIT 1`,
     )
     .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as
-    | { id: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null }
+    | { id: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null; importance: number | null }
     | undefined;
   if (!row) return null;
 
@@ -294,13 +294,14 @@ export function reconfirmSameContentMemory(
     : JSON.stringify([...new Set([...existingTags, ...incoming.tags])]);
   const numTimes = (row.num_times ?? 1) + incoming.numTimes;
   const lastMentionedAt = laterIso(row.last_mentioned_at, incoming.mentionedAt);
+  const importance = Math.max(row.importance ?? 0, incoming.importance);
   const changed = db
     .prepare(
       `UPDATE memory_item AS m
-       SET num_times = ?, last_mentioned_at = ?, tags = ?
+       SET num_times = ?, last_mentioned_at = ?, tags = ?, importance = ?
        WHERE m.id = ? AND m.content = ? AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`,
     )
-    .run(numTimes, lastMentionedAt, tags, row.id, content).changes;
+    .run(numTimes, lastMentionedAt, tags, importance, row.id, content).changes;
   return changed === 1 ? { memoryId: row.id, numTimes, lastMentionedAt } : null;
 }
 
