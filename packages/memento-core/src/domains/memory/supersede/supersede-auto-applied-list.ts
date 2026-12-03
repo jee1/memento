@@ -51,8 +51,6 @@ export function querySupersedeAutoApplied(
     to: input.to ?? null,
     limit: input.limit ?? DEFAULT_LIMIT,
   };
-  const where = `e.action = 'applied' AND e.actor = @actor
-    AND (@from IS NULL OR e.created_at >= @from) AND (@to IS NULL OR e.created_at < @to)`;
   const rows = db
     .prepare(
       `SELECT e.id AS event_id, e.created_at AS applied_at, e.candidate_id, e.old_memory_id, e.new_memory_id,
@@ -62,7 +60,8 @@ export function querySupersedeAutoApplied(
                   AND r.new_memory_id = e.new_memory_id AND r.created_at >= e.created_at) AS restored_at
        FROM memory_supersede_event e
        LEFT JOIN memory_supersede_candidate c ON c.id = e.candidate_id
-       WHERE ${where}
+       WHERE e.action = 'applied' AND e.actor = @actor
+         AND (@from IS NULL OR e.created_at >= @from) AND (@to IS NULL OR e.created_at < @to)
        ORDER BY e.created_at DESC, e.id
        LIMIT @limit`,
     )
@@ -80,7 +79,9 @@ export function querySupersedeAutoApplied(
                 WHERE r.action = 'restored' AND r.old_memory_id = e.old_memory_id
                   AND r.new_memory_id = e.new_memory_id AND r.created_at >= e.created_at
               )), 0) AS restored
-       FROM memory_supersede_event e WHERE ${where}`,
+       FROM memory_supersede_event e
+       WHERE e.action = 'applied' AND e.actor = @actor
+         AND (@from IS NULL OR e.created_at >= @from) AND (@to IS NULL OR e.created_at < @to)`,
     )
     .get({ actor: params.actor, from: params.from, to: params.to }) as { count: number; restored: number };
   return { items, total_count: total.count, restored_count: total.restored };
