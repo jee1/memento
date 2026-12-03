@@ -21,6 +21,8 @@ export interface ServerContext {
   boundProjectId?: string;
   /** 검색 호출 주체 표시 (#1910) */
   caller?: SearchCaller;
+  /** 호출자 스코프가 기억 본문을 읽어도 되는가 (#1920). ToolContext.canReadMemories 로 그대로 간다 */
+  canReadMemories?: boolean;
 }
 
 export function createServerContext(
@@ -53,6 +55,7 @@ function createToolContextFromServerContext(serverContext: ServerContext): ToolC
     ...(serverContext.projectId ? { projectId: serverContext.projectId } : {}),
     ...(serverContext.boundProjectId ? { boundProjectId: serverContext.boundProjectId } : {}),
     ...(serverContext.caller ? { caller: serverContext.caller } : {}),
+    ...(serverContext.canReadMemories !== undefined ? { canReadMemories: serverContext.canReadMemories } : {}),
     services: {
       searchEngine: serverContext.services.searchEngine,
       hybridSearchEngine: serverContext.services.hybridSearchEngine,

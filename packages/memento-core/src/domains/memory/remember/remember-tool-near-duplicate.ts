@@ -59,6 +59,11 @@ function summarizeForRelated(content: string, maxChars: number): string {
   return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : flat;
 }
 
+/** related_memories 에 실을 최대 건수. 호출자 스코프가 읽기를 허용하지 않으면 0 이라 본문을 요약하지도 싣지도 않는다 (#1920) */
+export function relatedMemoriesLimit(context: Pick<ToolContext, 'canReadMemories'>): number {
+  return context.canReadMemories === false ? 0 : mementoConfig.rememberRelatedMax;
+}
+
 export function buildRelatedMemories(
   candidates: NearDuplicateCandidate[],
   previews: Map<string, string>,
@@ -242,7 +247,8 @@ export async function findNearDuplicateCandidates(
       .filter((candidate) => lexicalFloor === 0 || candidate.lexical_overlap >= lexicalFloor);
 
     const previews = new Map<string, string>();
-    const { rememberRelatedMax, rememberRelatedSummaryChars } = mementoConfig;
+    const rememberRelatedMax = relatedMemoriesLimit(context);
+    const { rememberRelatedSummaryChars } = mementoConfig;
     if (rememberRelatedMax > 0) {
       // 응답에 쓰이는 건 상위 N건뿐이다. 병합 대상 한 건이 빠질 수 있어 하나 더 만든다
       for (const candidate of candidates.slice(0, rememberRelatedMax + 1)) {

@@ -935,6 +935,48 @@ describe('remember related_memories in response (#1920)', () => {
     expect(summary).toBe(`${BASE} 끝`);
   });
 
+  it('leaves related_memories out for a caller scope that cannot read memories, and similarity_warning carries no text', async () => {
+    seed(3);
+    context.canReadMemories = false;
+    const data = await save();
+    expect(data).not.toHaveProperty('related_memories');
+    expect(data.similarity_warning.count).toBe(3);
+    for (const candidate of data.similarity_warning.candidates) {
+      expect(Object.keys(candidate).sort()).toEqual(['id', 'lexical_overlap', 'similarity']);
+    }
+    expect(JSON.stringify(data)).not.toContain(BASE);
+  });
+
+  it('keeps related_memories for a caller scope that can read memories', async () => {
+    seed(3);
+    context.canReadMemories = true;
+    const data = await save();
+    expect(data.related_memories.items).toHaveLength(3);
+  });
+
+  it('never reaches another owner through the owner argument: a read-only-blocked caller gets nothing, a reading caller only its own scope', async () => {
+    seed(3);
+    context.canReadMemories = false;
+    const blocked = await handleMemoryItem(
+      { type: 'semantic', content: `${BASE} 추가` } as RememberParams,
+      context,
+      baseCtx('semantic', { ownerId: 'owner-a' }),
+      host,
+    );
+    expect(JSON.parse(blocked.content[0].text)).not.toHaveProperty('related_memories');
+
+    context.canReadMemories = true;
+    const otherOwner = await handleMemoryItem(
+      { type: 'semantic', content: `${BASE} 추가` } as RememberParams,
+      context,
+      baseCtx('semantic', { ownerId: 'owner-b' }),
+      host,
+    );
+    const data = JSON.parse(otherOwner.content[0].text);
+    expect(data).not.toHaveProperty('related_memories');
+    expect(data).not.toHaveProperty('similarity_warning');
+  });
+
   it('adds no related_memories key and keeps the response shape when there is no candidate', async () => {
     const data = await save();
     expect(data).not.toHaveProperty('related_memories');

@@ -153,6 +153,21 @@ export function assertToolScope(
   throw new ToolScopeForbiddenError(`scope ${scopes.join(',')} does not permit action ${action}`);
 }
 
+/** 이 스코프가 recall 을 부를 수 있는가. 읽기 허용 규칙을 한 곳(assertToolScope)에서 가져온다 (#1920) */
+export function scopesPermitRead(
+  scopes?: readonly ApiScope[],
+  boundAgentId?: string | null,
+  boundProjectId?: string | null,
+): boolean {
+  try {
+    assertToolScope('recall', scopes, boundAgentId, boundProjectId);
+    return true;
+  } catch (error) {
+    if (error instanceof ToolScopeForbiddenError) return false;
+    throw error;
+  }
+}
+
 function stringArgument(args: unknown, key: string): string | null {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
   const value = (args as Record<string, unknown>)[key];
@@ -318,6 +333,7 @@ export function createToolDispatcher(options: {
         ...(auditContext.boundProjectId ? { boundProjectId: auditContext.boundProjectId } : {}),
         ...(auditContext.projectId ? { projectId: auditContext.projectId } : {}),
         ...(auditContext.caller ? { caller: auditContext.caller } : {}),
+        canReadMemories: scopesPermitRead(auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId),
       });
       const result = await (options.execute ?? executeTool)(name, args, context);
       recordToolAudit(db, name, args, auditContext, 'success');

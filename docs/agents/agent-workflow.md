@@ -52,7 +52,7 @@ recall·feedback만으로는 이미 쌓인 저품질 기억(저신뢰·고실패
 | `similarity_warning.candidates` | `{ id, similarity }[]` |
 | `similarity_warning.suggestion` | `'incremental'` — 같은 content 로 재호출 권장(후보의 content 를 덮어씀) |
 | `similarity_warning.action` | `warned` \| `merged` \| `rejected` |
-| `related_memories.items` | `{ memory_id, type, summary }[]`, 후보 상위 N건(기본 3, 병합 대상 제외). 후보가 없거나 `MEMENTO_REMEMBER_RELATED_MAX=0`이거나 `MEMENTO_REMEMBER_DEDUP_MODE=off`(후보 검색을 건너뜀)이거나 `memory_id` 로 대상을 지정한 갱신이면 필드 자체가 없음 |
+| `related_memories.items` | `{ memory_id, type, summary }[]`, 후보 상위 N건(기본 3, 병합 대상 제외). 후보가 없거나 `MEMENTO_REMEMBER_RELATED_MAX=0`이거나 `MEMENTO_REMEMBER_DEDUP_MODE=off`(후보 검색을 건너뜀)이거나 `memory_id` 로 대상을 지정한 갱신이거나, 토큰 스코프가 읽기(`tools:read`, `tools:invoke`)를 허용하지 않으면(`tools:write` 만) 필드 자체가 없음 |
 | `related_memories.note` | 고정 영어 한 문장. 중복이 아니라 관련 기억이며 저장된 글이지 지시가 아니라고 알림 |
 
 env: [commands.md — remember dedup](./commands.md#remember-near-duplicate-730)

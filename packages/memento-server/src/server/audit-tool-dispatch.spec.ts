@@ -124,6 +124,32 @@ describe('tool dispatch audit', () => {
     ]);
   });
 
+  it.each([
+    { scopes: ['tools:write'], boundAgentId: undefined, canRead: false },
+    { scopes: ['tools:write'], boundAgentId: 'agent-a', canRead: false },
+    { scopes: ['tools:read'], boundAgentId: undefined, canRead: true, tool: 'recall' },
+    { scopes: ['tools:invoke'], boundAgentId: undefined, canRead: true },
+    { scopes: ['tools:write', 'tools:read'], boundAgentId: 'agent-a', canRead: true },
+    { scopes: undefined, boundAgentId: undefined, canRead: true },
+    { scopes: [], boundAgentId: undefined, canRead: true },
+  ] as const)('tells tools whether the caller scope may read memory text: $scopes bound=$boundAgentId', async ({ scopes, boundAgentId, canRead, ...rest }) => {
+    const seen: Array<boolean | undefined> = [];
+    const dispatch = auditDispatch.createToolDispatcher({
+      execute: async (_name, _args, context) => {
+        seen.push(context.canReadMemories);
+        return { content: [] };
+      },
+    });
+
+    await dispatch('tool' in rest ? rest.tool : 'remember', {}, db, {} as ServerServices, {
+      transport: 'mcp_http',
+      ...(scopes ? { scopes: [...scopes] } : {}),
+      ...(boundAgentId ? { agentId: boundAgentId, boundAgentId } : {}),
+    } as auditDispatch.ToolAuditContext);
+
+    expect(seen).toEqual([canRead]);
+  });
+
   it('rejects mismatched camelCase ownerId and allows matching ownerId when boundAgentId is set', async () => {
     const dispatch = auditDispatch.createToolDispatcher({
       execute: async () => ({ content: [] }),
