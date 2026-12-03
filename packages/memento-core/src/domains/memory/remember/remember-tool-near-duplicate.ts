@@ -53,9 +53,9 @@ interface NearDuplicateSearchResult {
 
 function summarizeForRelated(content: string, maxChars: number): string {
   const flat = content
-    .replace(MATERIAL_NAME, 'memento_material')
     .replace(/\s+/g, ' ')
     .replace(/\p{Cc}/gu, '')
+    .replace(MATERIAL_NAME, 'memento_material')
     .trim();
   const chars = [...flat];
   return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : flat;

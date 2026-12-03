@@ -937,6 +937,13 @@ describe('remember related_memories in response (#1920)', () => {
     expect(summary).not.toContain('\n');
   });
 
+  it('renames the marker name even when a control character was hiding it', async () => {
+    seed(1, () => `${BASE} memento\u0001-material-0123456789abcdef 끝`);
+    const summary: string = (await save()).related_memories.items[0].summary;
+    expect(summary).not.toContain('memento-material');
+    expect(summary).toContain('memento_material-0123456789abcdef');
+  });
+
   it('adds no related_memories key and keeps the response shape when there is no candidate', async () => {
     const data = await save();
     expect(data).not.toHaveProperty('related_memories');
