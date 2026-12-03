@@ -2,6 +2,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TOOL_ACCESS } from '@memento/core';
+
 import {
   assertToolScope,
   auditActionForTool,
@@ -60,23 +62,46 @@ function request(
 }
 
 describe('auditActionForTool and assertToolScope units', () => {
-  it('maps tool names to correct audit actions', () => {
+  it('takes the audit action from the declared access, not from the tool name', () => {
     expect(auditActionForTool('recall')).toBe('read');
     expect(auditActionForTool('memory_injection')).toBe('read');
     expect(auditActionForTool('export')).toBe('read');
     expect(auditActionForTool('search_local')).toBe('read');
-    expect(auditActionForTool('get_status')).toBe('read');
-    expect(auditActionForTool('list_anchors')).toBe('read');
+    expect(auditActionForTool('get_anchor')).toBe('read');
 
     expect(auditActionForTool('forget')).toBe('delete');
     expect(auditActionForTool('remove_relation')).toBe('delete');
-    expect(auditActionForTool('delete_batch')).toBe('delete');
+    expect(auditActionForTool('wipe_memory')).toBe('delete');
 
     expect(auditActionForTool('remember')).toBe('write');
     expect(auditActionForTool('pin')).toBe('write');
     expect(auditActionForTool('unpin')).toBe('write');
     expect(auditActionForTool('feedback')).toBe('write');
     expect(auditActionForTool('add_relation')).toBe('write');
+
+    // 이름이 get_, list_, delete_ 로 시작해도 선언이 없으면 가장 엄한 쪽이다
+    expect(auditActionForTool('get_status')).toBe('write');
+    expect(auditActionForTool('list_anchors')).toBe('write');
+  });
+
+  it('requires exactly the scopes each declared tool needs', () => {
+    for (const [name, access] of Object.entries(TOOL_ACCESS)) {
+      if (name === 'wipe_memory') continue;
+      for (const scopes of [['tools:read'], ['tools:write'], ['tools:read', 'tools:write']] as const) {
+        const allowed = (!access.reads || scopes.includes('tools:read' as never))
+          && (!access.writes || scopes.includes('tools:write' as never));
+        const call = () => assertToolScope(name, [...scopes]);
+        if (allowed) expect(call, `${name} ${scopes.join(',')}`).not.toThrow();
+        else expect(call, `${name} ${scopes.join(',')}`).toThrow(ToolScopeForbiddenError);
+      }
+    }
+  });
+
+  it('requires both read and write for a tool without a declaration', () => {
+    expect(() => assertToolScope('some_future_tool', ['tools:read'])).toThrow('does not permit action write');
+    expect(() => assertToolScope('some_future_tool', ['tools:write'])).toThrow('does not permit action read');
+    expect(() => assertToolScope('some_future_tool', ['tools:read', 'tools:write'])).not.toThrow();
+    expect(() => assertToolScope('some_future_tool', ['tools:invoke'])).not.toThrow();
   });
 
   it('allows all actions for tools:invoke', () => {

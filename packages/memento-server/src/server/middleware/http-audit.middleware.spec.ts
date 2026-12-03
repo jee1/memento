@@ -151,6 +151,32 @@ describe('createHttpAuditMiddleware', () => {
     db.close();
   });
 
+  it('records the tool audit action from the declared access, not from the tool name', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'memento-http-audit-'));
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE memory_item (id TEXT PRIMARY KEY)');
+    await new AuditHashChainMigration().up(db);
+    const middleware = createHttpAuditMiddleware({ logPath: join(tempDir, 'audit.jsonl'), database: db });
+    const expected = { memory_injection: 'read', search_local: 'read', wipe_memory: 'delete', remember: 'write' } as const;
+    for (const tool of Object.keys(expected)) {
+      const req = {
+        baseUrl: '/tools', path: `/${tool}`, originalUrl: `/tools/${tool}`, method: 'POST',
+        headers: {}, body: {}, programmaticAuth: { keyId: 'key-scope' },
+      } as unknown as Request;
+      const res = createMockResponse();
+      middleware(req, res, vi.fn());
+      res.status(200);
+      res.emit('finish');
+    }
+
+    await vi.waitFor(() => {
+      expect(new AuditHashChainService(db).list()).toHaveLength(4);
+    });
+    const actions = Object.fromEntries(new AuditHashChainService(db).list().map((row) => [row.toolOrEndpoint, row.action]));
+    expect(actions).toMatchObject(expected);
+    db.close();
+  });
+
   it('keeps the JSONL line but writes no hash-chain row for a response marked exempt (#1776)', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'memento-http-audit-'));
     const logPath = join(tempDir, 'audit.jsonl');

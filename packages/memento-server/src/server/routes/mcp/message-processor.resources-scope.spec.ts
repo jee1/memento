@@ -58,4 +58,28 @@ describe('MCP resources honour the caller scope', () => {
     expect(await read(BOUND, 'own')).toMatchObject({ result: { contents: [{ uri: 'memory://own' }] } });
     expect(await read(UNBOUND, 'other-owner')).toMatchObject({ result: { contents: [{ uri: 'memory://other-owner' }] } });
   });
+
+  it('applies the same read scope rule as tools to memory resources', async () => {
+    const withScopes = (scopes: ToolAuditContext['scopes']): ToolAuditContext => ({ ...BOUND, scopes });
+    for (const scopes of [['tools:write'], ['admin:destructive']] as const) {
+      expect(await read(withScopes([...scopes]), 'own')).toMatchObject({ error: { code: -32003 } });
+      expect(
+        await processMcpMessage({ jsonrpc: '2.0', id: 3, method: 'resources/list' }, db, null, withScopes([...scopes])),
+      ).toMatchObject({ error: { code: -32003 } });
+    }
+    for (const scopes of [['tools:read'], ['tools:invoke'], ['tools:read', 'tools:write']] as const) {
+      expect(await read(withScopes([...scopes]), 'own')).toMatchObject({ result: { contents: [{ uri: 'memory://own' }] } });
+      expect(await listIds(withScopes([...scopes]))).toEqual(['own']);
+    }
+  });
+
+  it('serves the usage skill file to any token', async () => {
+    const response = await processMcpMessage(
+      { jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'skill://memento-usage/SKILL.md' } },
+      db,
+      null,
+      { ...BOUND, scopes: ['tools:write'] },
+    );
+    expect(response).not.toMatchObject({ error: { code: -32003 } });
+  });
 });
