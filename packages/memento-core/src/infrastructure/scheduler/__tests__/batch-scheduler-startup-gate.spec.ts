@@ -163,7 +163,23 @@ describe('실제로 끝난 실행만 건너뛰기 근거가 된다 (#1944)', () 
     expect(lastFor('sleep_consolidation_batch', { clustersFound: 4, clustersProcessed: 4, deferred_count: 0 })).toBe(at);
     expect(lastFor('sleep_consolidation_batch', { clustersFound: 4, deferred_count: 2 })).toBeNull();
     expect(lastFor('sleep_consolidation_batch', { skipped: 'model_drift', drifted: 9, active: 10 })).toBeNull();
+    expect(lastFor('sleep_consolidation_batch', { clustersFound: 0, judgeDeferredClusters: 3 })).toBeNull();
+    expect(lastFor('sleep_consolidation_batch', { clustersFound: 0, skippedDueToConcurrentRun: true })).toBeNull();
+    expect(lastFor('sleep_consolidation_batch', { clustersFound: 0, judgeDeferredClusters: 0 })).toBe(at);
     expect(lastFor('sleep_consolidation_batch', undefined)).toBeNull();
+  });
+
+  it('군집 오류(error_count)가 있던 수면 정리는 근거가 아니다', () => {
+    const db = createJobRunDb();
+    repository.append(db, { job_name: 'sleep_consolidation_batch', trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1, error_count: 2, details_json: JSON.stringify({ clustersFound: 4 }) });
+    expect(repository.lastCompletedStartedAt(db, 'sleep_consolidation_batch')).toBeNull();
+    db.close();
+  });
+
+  it('프로토타입 키 같은 잡 이름은 조건 없이 success 만 본다', () => {
+    const db = createJobRunDb();
+    expect(repository.lastCompletedStartedAt(db, 'constructor')).toBeNull();
+    db.close();
   });
 
   it('조건이 등록되지 않은 잡은 success 만 본다', () => {

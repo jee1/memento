@@ -28,6 +28,8 @@ export interface SleepConsolidationRunResult {
   errors: Array<{ clusterId: string; error: string }>;
   /** LLM 429 등으로 이번 run 의 남은 클러스터를 처리하지 않고 중단한 경우 (#1549) */
   stoppedDueToQuota?: boolean;
+  /** 판정기가 429 등으로 쌍을 채점하지 못해 이번 run 에서 뺀 군집 수. 다음 run 이 다시 맡는다 (#1944) */
+  judgeDeferredClusters?: number;
   /** 이전 run이 끝나기 전에 호출되어 처리하지 않고 반환한 경우 */
   skippedDueToConcurrentRun?: boolean;
 }

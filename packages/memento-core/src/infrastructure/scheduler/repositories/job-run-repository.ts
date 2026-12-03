@@ -54,8 +54,9 @@ export interface JobRunImpactAggregate {
 const COMPLETED_RUN_CONDITIONS: Readonly<Record<string, string>> = {
   // 판정이 끝나고(completed) 쌍 실패가 없어야 한다. deferred(429), not_configured, skipped(꺼짐)는 제외.
   supersede_candidate_scan: `json_extract(details_json, '$.status') = 'completed' AND COALESCE(json_extract(details_json, '$.failed'), 0) = 0`,
-  // 실행 결과가 있고, 모델 드리프트로 건너뛰지 않았고, 한도 때문에 미룬 군집이 없어야 한다.
-  sleep_consolidation_batch: `json_extract(details_json, '$.clustersFound') IS NOT NULL AND json_extract(details_json, '$.skipped') IS NULL AND COALESCE(json_extract(details_json, '$.deferred_count'), 0) = 0`,
+  // 실행 결과가 있고, 모델 드리프트나 겹친 실행으로 건너뛰지 않았고, 한도(deferred_count)나 판정기 429(judgeDeferredClusters)로
+  // 미룬 군집이 없고, 군집 오류(error_count)도 없어야 한다.
+  sleep_consolidation_batch: `json_extract(details_json, '$.clustersFound') IS NOT NULL AND json_extract(details_json, '$.skipped') IS NULL AND json_extract(details_json, '$.skippedDueToConcurrentRun') IS NULL AND COALESCE(json_extract(details_json, '$.deferred_count'), 0) = 0 AND COALESCE(json_extract(details_json, '$.judgeDeferredClusters'), 0) = 0 AND COALESCE(error_count, 0) = 0`,
 };
 
 export class JobRunRepository {
@@ -99,7 +100,7 @@ export class JobRunRepository {
    * 조건이 등록되지 않은 잡은 success=1 만 본다. success 기록과 목록, 대시보드 표시는 바꾸지 않는다.
    */
   lastCompletedStartedAt(db: Database.Database, jobName: string): string | null {
-    const completion = COMPLETED_RUN_CONDITIONS[jobName];
+    const completion = Object.hasOwn(COMPLETED_RUN_CONDITIONS, jobName) ? COMPLETED_RUN_CONDITIONS[jobName] : undefined;
     const row = DatabaseUtils.get(
       db,
       `SELECT MAX(started_at) AS started_at FROM job_run WHERE job_name = ? AND success = 1${completion ? ` AND ${completion}` : ''}`,

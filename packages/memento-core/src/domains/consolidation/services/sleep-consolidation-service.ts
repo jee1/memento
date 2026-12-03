@@ -239,11 +239,12 @@ export class SleepConsolidationService {
       const embMap = this.repo.loadEmbeddingsMap(candidates.map(c => c.id), provider ? { provider } : {});
       const fullCandidateSet = ownerFilter === null && options.lookbackDays === undefined;
       await this.useLabelFreeEmbeddings(candidates, embMap, provider, fullCandidateSet);
-      const clusters = await this.verifyClustersWithJudge(
+      const { clusters, deferredClusters } = await this.verifyClustersWithJudge(
         this.clustering.buildClusters(candidates, embMap),
         candidates
       );
       result.clustersFound = clusters.length;
+      result.judgeDeferredClusters = deferredClusters;
 
       if (options.dryRun) {
         result.clustersSkipped = clusters.length;
@@ -587,10 +588,10 @@ export class SleepConsolidationService {
   private async verifyClustersWithJudge(
     clusters: ConsolidationCluster[],
     candidates: EpisodicCandidateRow[]
-  ): Promise<ConsolidationCluster[]> {
+  ): Promise<{ clusters: ConsolidationCluster[]; deferredClusters: number }> {
     const judge = this.clusterJudge;
     if (!judge || clusters.length === 0) {
-      return clusters;
+      return { clusters, deferredClusters: 0 };
     }
     const contentById = new Map(candidates.map(c => [c.id, c.content]));
     const pairs: ClusterJudgePair[] = [];
@@ -649,7 +650,7 @@ export class SleepConsolidationService {
     if (deferredClusters > 0) {
       mcpLogger.logServer('warn', 'Consolidation judge: clusters deferred', { deferredClusters, unjudgedMembers });
     }
-    return verified;
+    return { clusters: verified, deferredClusters };
   }
 
   /**

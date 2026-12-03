@@ -766,6 +766,7 @@ describe('SleepConsolidationService', () => {
 
       const result = await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
       expect(result.clustersFound).toBe(0);
+      expect(result.judgeDeferredClusters).toBe(1);
     });
 
     it('J3: non-dry run consolidates accepted members only', async () => {

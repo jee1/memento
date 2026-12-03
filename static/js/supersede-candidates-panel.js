@@ -250,7 +250,7 @@
         return {};
       });
       if (!response.ok) {
-        setStatus(S.actionFailed(data.code || String(response.status)));
+        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
       }
       await loadList();
@@ -280,7 +280,7 @@
         return {};
       });
       if (!response.ok) {
-        setStatus(S.actionFailed(data.code || String(response.status)));
+        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
       }
       await loadList();
