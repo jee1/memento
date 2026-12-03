@@ -213,6 +213,7 @@ export function listAutoApplySupersedeCandidateIds(
          JOIN memory_item n ON n.id = c.new_memory_id
          WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL
            AND LENGTH(TRIM(COALESCE(c.evidence_quote, ''))) >= @minQuoteChars
+           AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
            AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
            AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
            AND NOT EXISTS (

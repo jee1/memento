@@ -17,11 +17,14 @@
       '끊긴 연결입니다. 먼저 되돌리기로 옛 기억의 연결을 정리한 뒤 승인하세요.',
     selectRow: '목록에서 후보를 선택하세요.',
     evidenceQuoteMissing: '인용 근거 없음',
+    oldQuoteLabel: '옛 글 인용: ',
+    newQuoteLabel: '새 글 인용: ',
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
     },
     verdictLabel: {
       confirmed: '확정 대체',
+      partial: '부분 대체',
       pending: '확인 대기',
       compatible: '양립',
     },

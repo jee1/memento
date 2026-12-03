@@ -11,7 +11,7 @@ export const SUPERSEDE_CANDIDATE_LIFECYCLE_STATUSES = [
 
 export type SupersedeCandidateLifecycleStatus = (typeof SUPERSEDE_CANDIDATE_LIFECYCLE_STATUSES)[number];
 
-export const SUPERSEDE_LIST_DEFAULT_VERDICTS: SupersedeVerdict[] = ['confirmed', 'pending'];
+export const SUPERSEDE_LIST_DEFAULT_VERDICTS: SupersedeVerdict[] = ['confirmed', 'partial', 'pending'];
 
 export interface QuerySupersedeCandidatesInput {
   verdict?: SupersedeVerdict;
@@ -41,6 +41,8 @@ export interface SupersedeCandidateListItem {
   new_content_preview: string;
   rationale: string;
   evidence_quote: string | null;
+  /** 옛 기억 본문 쪽 근거 인용 (#1943). 그 전 판정은 null. */
+  old_evidence_quote: string | null;
   provider: string;
   model: string;
   judged_at: string;

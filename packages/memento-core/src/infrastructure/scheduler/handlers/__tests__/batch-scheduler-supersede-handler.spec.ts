@@ -51,6 +51,7 @@ describe('runSupersedeCandidateScan (#1548)', () => {
   });
 
   it('flag 가 켜져 있으면 판정 건수를 processed 와 job_run 요약에 남긴다', async () => {
+    // 인용 없는 확정은 판정기가 pending 으로 내린다 (#1943).
     const port = fakeChatPort(() => judgeReply('confirmed'));
     resolveSupersedeLlm.mockResolvedValue({ port, model: 'test-model' });
 
@@ -63,7 +64,7 @@ describe('runSupersedeCandidateScan (#1548)', () => {
       status: 'completed',
       pairsConsidered: 1,
       judged: 1,
-      byVerdict: { confirmed: 1, pending: 0, compatible: 0 },
+      byVerdict: { confirmed: 0, partial: 0, pending: 1, compatible: 0 },
     });
   });
 

@@ -103,6 +103,7 @@ export function buildSupersedeCandidateSelectSql(
       m_old.superseded_by AS old_superseded_by,
       c.rationale,
       c.evidence_quote,
+      c.old_evidence_quote,
       c.provider,
       c.model,
       c.created_at AS judged_at,
@@ -117,6 +118,9 @@ export function buildSupersedeCandidateSelectSql(
     params,
   };
 }
+
+const nonBlank = (value: unknown): string | null =>
+  value == null || String(value).trim() === '' ? null : String(value);
 
 export function mapSupersedeCandidateListRow(
   row: Record<string, unknown>,
@@ -135,10 +139,8 @@ export function mapSupersedeCandidateListRow(
     old_content_preview: preview(row.old_content),
     new_content_preview: preview(row.new_content),
     rationale: String(row.rationale),
-    evidence_quote:
-      row.evidence_quote == null || String(row.evidence_quote).trim() === ''
-        ? null
-        : String(row.evidence_quote),
+    evidence_quote: nonBlank(row.evidence_quote),
+    old_evidence_quote: nonBlank(row.old_evidence_quote),
     provider: String(row.provider),
     model: String(row.model),
     judged_at: String(row.judged_at),

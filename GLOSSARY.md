@@ -63,7 +63,7 @@ _Avoid_: sanitizer, 프롬프트 방어
 _Avoid_: cleanup, audit
 
 **Supersede candidate**:
-같은 owner, project, privacy scope, type, 임베딩 모델 안에서 새 기억이 옛 기억을 대체하는지 LLM 이 분류해 `memory_supersede_candidate`에 남긴 판정 기록. 상태는 `confirmed`(확정 대체), `pending`(확인 대기), `compatible`(양립)이며 사람이 검토할 업무 상태일 뿐 안전 보장이 아니다. 판정과 스캔은 기억을 비활성화하거나 바꾸지 않는다. 기억을 바꾸는 것은 사람의 적용이나 자동 적용(Supersede auto-apply)이다. Sleep consolidation 이 만든 요약(`origin_source.tool = 'sleep-consolidation'`)은 사용자가 남긴 기억(`origin_source.caller = 'user'`)과 짝짓지 않는다. 반대 방향과 요약끼리는 짝짓는다.
+같은 owner, project, privacy scope, type, 임베딩 모델 안에서 새 기억이 옛 기억을 대체하는지 LLM 이 분류해 `memory_supersede_candidate`에 남긴 판정 기록. 상태는 `confirmed`(확정 대체, 옛 기억을 숨겨도 아직 참인 사실을 잃지 않음), `partial`(부분 대체, 같은 대상의 값 일부만 바뀌고 옛 기억에 아직 참인 사실이 남음, #1943), `pending`(확인 대기), `compatible`(양립, 다른 대상이나 작업 기록의 진행 단계)이며 사람이 검토할 업무 상태일 뿐 안전 보장이 아니다. 판정과 스캔은 기억을 비활성화하거나 바꾸지 않는다. 기억을 바꾸는 것은 사람의 적용이나 자동 적용(Supersede auto-apply)이다. Sleep consolidation 이 만든 요약(`origin_source.tool = 'sleep-consolidation'`)은 사용자가 남긴 기억(`origin_source.caller = 'user'`)과 짝짓지 않는다. 반대 방향과 요약끼리는 짝짓는다. `confirmed` 와 `partial` 은 옛 본문과 새 본문 양쪽에 같은 대상을 가리키는 인용이 있어야 하고, 없으면 `pending` 으로 내린다.
 _Avoid_: retirement
 
 **Supersede pointer**:
@@ -75,7 +75,7 @@ _Avoid_: validity model, version chain
 _Avoid_: dedup threshold, similarity merge
 
 **Supersede auto-apply**:
-대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 `evidence_quote` 가 새 기억 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 사람이 복원한 쌍은 다시 적용하지 않는다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
+대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 근거 인용 둘(옛 기억 쪽 `old_evidence_quote`, 새 기억 쪽 `evidence_quote`)이 각 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 사람이 복원한 쌍은 다시 적용하지 않는다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
 _Avoid_: 자동 병합(병합은 본문을 덮어쓰는 다른 기능)
 
 **Related memories (관련 기억, `related_memories`)**:

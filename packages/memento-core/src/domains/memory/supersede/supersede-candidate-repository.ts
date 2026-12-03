@@ -12,6 +12,7 @@ export interface SupersedeCandidateInsert {
   verdict: SupersedeVerdict;
   rationale: string;
   evidenceQuote: string | null;
+  oldEvidenceQuote: string | null;
   oldContentSha256: string;
   newContentSha256: string;
   provider: string;
@@ -31,6 +32,7 @@ export interface SupersedeCandidateRow {
   memoryType: string;
   verdict: SupersedeVerdict;
   evidenceQuote: string | null;
+  oldEvidenceQuote: string | null;
   oldContentSha256: string;
   newContentSha256: string;
   dismissedAt: string | null;
@@ -103,11 +105,11 @@ export class SupersedeCandidateRepository {
       .prepare(
         `INSERT OR IGNORE INTO memory_supersede_candidate (
           id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type,
-          verdict, rationale, evidence_quote, old_content_sha256, new_content_sha256,
+          verdict, rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256,
           provider, model, prompt_version, input_hash, llm_logical_request_id, created_at
         ) VALUES (
           @id, @oldMemoryId, @newMemoryId, @ownerId, @projectId, @privacyScope, @memoryType,
-          @verdict, @rationale, @evidenceQuote, @oldContentSha256, @newContentSha256,
+          @verdict, @rationale, @evidenceQuote, @oldEvidenceQuote, @oldContentSha256, @newContentSha256,
           @provider, @model, @promptVersion, @inputHash, @llmLogicalRequestId, @createdAt
         )`,
       )
@@ -119,7 +121,7 @@ export class SupersedeCandidateRepository {
       .prepare(
         `SELECT id, old_memory_id AS oldMemoryId, new_memory_id AS newMemoryId, owner_id AS ownerId,
                 project_id AS projectId, privacy_scope AS privacyScope, memory_type AS memoryType, verdict,
-                evidence_quote AS evidenceQuote, old_content_sha256 AS oldContentSha256, new_content_sha256 AS newContentSha256,
+                evidence_quote AS evidenceQuote, old_evidence_quote AS oldEvidenceQuote, old_content_sha256 AS oldContentSha256, new_content_sha256 AS newContentSha256,
                 dismissed_at AS dismissedAt
          FROM memory_supersede_candidate WHERE id = ?`,
       )

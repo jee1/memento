@@ -158,7 +158,7 @@ export class SupersedeCandidateService {
       skippedDismissed: 0,
       skippedNoEmbedding: 0,
       failed: 0,
-      byVerdict: { confirmed: 0, pending: 0, compatible: 0 },
+      byVerdict: { confirmed: 0, partial: 0, pending: 0, compatible: 0 },
     };
 
     const { port, model } = this.deps;
@@ -240,6 +240,7 @@ export class SupersedeCandidateService {
             verdict: judgment.verdict,
             rationale: judgment.rationale,
             evidenceQuote: judgment.evidenceQuote,
+            oldEvidenceQuote: judgment.oldEvidenceQuote,
             oldContentSha256,
             newContentSha256,
             provider: port.provider,

@@ -22,7 +22,7 @@ import { dashboardSessionIdentity } from '../../middleware/session-auth.middlewa
 
 const MAX_REASON_CHARS = 1000;
 const NOT_FOUND_REASONS = new Set(['candidate_not_found', 'memory_not_found']);
-const SUPERSEDE_VERDICTS = ['confirmed', 'pending', 'compatible'] as const;
+const SUPERSEDE_VERDICTS = ['confirmed', 'partial', 'pending', 'compatible'] as const;
 
 function parseReason(body: unknown): { reason: string | null } | { error: string } {
   const reason = ((body ?? {}) as Record<string, unknown>).reason;

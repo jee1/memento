@@ -796,12 +796,12 @@ Requires a dashboard session (`401` `SESSION_REQUIRED`).
 GET /admin/memory/supersede-candidates?verdict=confirmed&project_id=proj&lifecycle_status=not_applied&page_size=25&page=1
 ```
 
-- `verdict` (optional): `confirmed` | `pending` | `compatible`. Default: `confirmed` and `pending`.
+- `verdict` (optional): `confirmed` | `partial` | `pending` | `compatible`. Default: `confirmed`, `partial`, and `pending`.
 - `project_id` (optional): project id. Use `null` for candidates with no project.
 - `lifecycle_status` (optional): `not_applied` | `applied` | `target_deleted` | `dangling_pointer` | `restored` | `dismissed`. Default list excludes dismissed rows (`dismissed_at` set).
 - `page_size`: `25` | `50`. `page` requires `page_size`.
 
-Each row includes old/new ids, the old row's current `old_superseded_by` pointer, 200-char content previews, type, project, verdict, `rationale`, `evidence_quote` (LLM citation; `null` when absent), LLM provider/model, `judged_at`, `lifecycle_status`, and `supersede_apply_enabled` for the current process. The dashboard detail view shows `evidence_quote` as text and displays “인용 근거 없음” when the value is missing (#1640).
+Each row includes old/new ids, the old row's current `old_superseded_by` pointer, 200-char content previews, type, project, verdict, `rationale`, `evidence_quote` (LLM citation from the new memory; `null` when absent), `old_evidence_quote` (citation from the old memory; `null` for judgments made before #1943), LLM provider/model, `judged_at`, `lifecycle_status`, and `supersede_apply_enabled` for the current process. The dashboard detail view shows `evidence_quote` as text and displays “인용 근거 없음” when the value is missing (#1640).
 
 ```http
 POST /admin/memory/supersede-candidates/:id/dismiss
@@ -814,7 +814,7 @@ Works regardless of `SUPERSEDE_APPLY_ENABLED`. Sets `dismissed_at` and records a
 
 ##### Supersede auto-apply and the auto-applied list (#1940)
 
-When `SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, and `SUPERSEDE_CANDIDATE_SCAN_ENABLED` are all true (auto-apply runs inside the scan job), the scan job applies, after it finishes, up to 50 candidates per run whose verdict is `confirmed` and whose `evidence_quote` (8+ characters) is found in the new memory's current content, with no human review. Off by default. It only sets the `superseded_by` pointer on the old memory and never deletes, and it runs the same checks as approval (scope, content hash, cycle, already superseded). Backlog candidates are applied even when no LLM is configured or the judge is rate limited. When several confirmed candidates share an old memory, the most recent new memory gets the pointer and the rest stay queued. A pair that was ever applied and then restored is never auto-applied again. Episodic candidates are applied only when `SUPERSEDE_AUTO_APPLY_EPISODIC=true`. `pending` candidates and candidates without a quote stay queued.
+When `SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, and `SUPERSEDE_CANDIDATE_SCAN_ENABLED` are all true (auto-apply runs inside the scan job), the scan job applies, after it finishes, up to 50 candidates per run whose verdict is `confirmed` and whose two quotes (8+ characters each) are found in the current content of their memories: `old_evidence_quote` in the old memory and `evidence_quote` in the new one, with no human review. Off by default. It only sets the `superseded_by` pointer on the old memory and never deletes, and it runs the same checks as approval (scope, content hash, cycle, already superseded). Backlog candidates are applied even when no LLM is configured or the judge is rate limited. When several confirmed candidates share an old memory, the most recent new memory gets the pointer and the rest stay queued. A pair that was ever applied and then restored is never auto-applied again. Episodic candidates are applied only when `SUPERSEDE_AUTO_APPLY_EPISODIC=true`. `partial` and `pending` candidates, and candidates missing either quote (including judgments made before #1943, which have no old-side quote), stay queued.
 
 An auto-apply is recorded as an `applied` event in `memory_supersede_event` with `actor` `auto:supersede-judge`. A human apply has `actor` `session:<hash>`. Restore uses the restore endpoint below unchanged.
 

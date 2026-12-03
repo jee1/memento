@@ -114,9 +114,12 @@
     cols[0].querySelector('.sc-memory-id').textContent = row.old_memory_id;
     cols[1].querySelector('.sc-memory-id').textContent = row.new_memory_id;
     wrap.querySelector('.sc-rationale').textContent = row.rationale;
-    const quote = row.evidence_quote == null ? '' : String(row.evidence_quote);
+    const quoteText = function (value) {
+      const text = value == null ? '' : String(value).trim();
+      return text === '' ? S.evidenceQuoteMissing : text;
+    };
     wrap.querySelector('.sc-evidence-quote').textContent =
-      quote.trim() === '' ? S.evidenceQuoteMissing : quote;
+      S.oldQuoteLabel + quoteText(row.old_evidence_quote) + ' / ' + S.newQuoteLabel + quoteText(row.evidence_quote);
     wrap.querySelector('.sc-judge').textContent =
       row.provider + ' / ' + row.model + ' · ' + row.judged_at + ' · ' + (S.lifecycleLabel[row.lifecycle_status] || row.lifecycle_status);
     setApplyRestoreDismissState(row, wrap);

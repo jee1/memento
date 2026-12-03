@@ -28,6 +28,7 @@ interface CandidateRow {
   verdict: string;
   rationale: string;
   evidence_quote: string | null;
+  old_evidence_quote: string | null;
   old_content_sha256: string;
   new_content_sha256: string;
   provider: string;
@@ -77,7 +78,9 @@ describe('SupersedeCandidateService (#1548)', () => {
     });
     const before = snapshot();
 
-    const result = await service(fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다'))).scan({ runId: 'run-1' });
+    const result = await service(
+      fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '4층으로 옮겼다', '3층이다')),
+    ).scan({ runId: 'run-1' });
 
     expect(result.byVerdict.confirmed).toBe(1);
     expect(candidates()).toHaveLength(1);
@@ -86,7 +89,9 @@ describe('SupersedeCandidateService (#1548)', () => {
 
   it('후보 행에 입력 해시, 본문 sha256, 모델, 프롬프트 버전, 근거, logical 요청 id 를 남긴다', async () => {
     seedPair();
-    await service(fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '4층으로 옮겼다'))).scan({ runId: 'run-1' });
+    await service(fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '4층으로 옮겼다', '3층이다'))).scan({
+      runId: 'run-1',
+    });
 
     const [row] = candidates();
     expect(row).toMatchObject({
@@ -95,6 +100,7 @@ describe('SupersedeCandidateService (#1548)', () => {
       verdict: 'confirmed',
       rationale: '층이 바뀌었다',
       evidence_quote: '4층으로 옮겼다',
+      old_evidence_quote: '3층이다',
       old_content_sha256: sha256('회의실은 3층이다.'),
       new_content_sha256: sha256('회의실을 4층으로 옮겼다.'),
       provider: 'gemini',
@@ -107,10 +113,10 @@ describe('SupersedeCandidateService (#1548)', () => {
     expect(row!.llm_logical_request_id).toBe(logical!.logical_request_id);
   });
 
-  it('evidence_quote 가 새 기억 본문의 부분 문자열이 아니면 NULL 로 저장한다', async () => {
+  it('인용이 본문의 부분 문자열이 아니면 NULL 로 저장하고 확정을 pending 으로 내린다 (#1943)', async () => {
     seedPair();
-    await service(fakeChatPort(() => judgeReply('confirmed', '근거', '5층으로 옮겼다'))).scan({ runId: 'run-1' });
-    expect(candidates()[0]!.evidence_quote).toBeNull();
+    await service(fakeChatPort(() => judgeReply('confirmed', '근거', '5층으로 옮겼다', '3층이다'))).scan({ runId: 'run-1' });
+    expect(candidates()[0]).toMatchObject({ verdict: 'pending', evidence_quote: null, old_evidence_quote: '3층이다' });
   });
 
   it('같은 내용을 다시 scan 하면 judge 를 부르지 않고, 새 기억 본문이 바뀌면 다시 판정한다', async () => {

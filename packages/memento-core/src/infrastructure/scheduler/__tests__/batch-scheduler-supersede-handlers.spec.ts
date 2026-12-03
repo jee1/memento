@@ -45,10 +45,10 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
     db.prepare(
       `INSERT INTO memory_supersede_candidate (
          id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict,
-         rationale, evidence_quote, old_content_sha256, new_content_sha256, provider, model,
+         rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256, provider, model,
          prompt_version, input_hash, llm_logical_request_id, created_at
        ) VALUES (?, 'old', 'new', NULL, NULL, 'private', 'semantic', 'confirmed', '근거', '회의실을 4층으로 옮겼다',
-                 ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
+                 '회의실은 3층에 있다', ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
     ).run(id, sha256(oldText), sha256(newText), id, new Date().toISOString());
   });
 
