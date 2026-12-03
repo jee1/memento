@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
+import { mementoConfig, resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
+import { autoApplyConfirmedCandidates } from '../../../domains/memory/supersede/supersede-auto-apply-service.js';
 import { resolveSupersedeLlm } from '../../../domains/memory/supersede/supersede-llm-resolver.js';
 import { SupersedeCandidateService } from '../../../domains/memory/supersede/supersede-candidate-service.js';
 import { createEmptyBatchJobResult, finalizeBatchJobTiming } from '../batch-scheduler/batch-scheduler-internal-helpers.js';
@@ -32,9 +33,15 @@ export async function runSupersedeCandidateScan(ctx: BatchSchedulerRunContext): 
       model: llm?.model ?? null,
     }).scan({ runId, maxPairs: resolveSupersedeMaxPairs() });
 
+    // #1940: 판정이 막혀(LLM 미설정, 429) 있어도 쌓인 확정 후보는 LLM 없이 적용한다.
+    const autoApply =
+      mementoConfig.supersedeApplyEnabled && mementoConfig.supersedeAutoApplyEnabled
+        ? autoApplyConfirmedCandidates(ctx.db, { includeEpisodic: mementoConfig.supersedeAutoApplyEpisodic })
+        : null;
+
     result.success = true;
     result.processed = summary.judged;
-    result.details = { ...summary, runId };
+    result.details = { ...summary, runId, ...(autoApply ? { autoApply } : {}) };
     if (summary.status !== 'completed') {
       result.warnings.push(summary.status);
     }

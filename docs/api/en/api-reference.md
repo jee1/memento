@@ -812,6 +812,22 @@ Content-Type: application/json
 
 Works regardless of `SUPERSEDE_APPLY_ENABLED`. Sets `dismissed_at` and records a `dismissed` audit event. Already applied candidates return `409` `already_applied`.
 
+##### Supersede auto-apply and the auto-applied list (#1940)
+
+When `SUPERSEDE_AUTO_APPLY_ENABLED=true` and `SUPERSEDE_APPLY_ENABLED=true`, the supersede candidate scan job applies, after it finishes, every candidate whose verdict is `confirmed` and whose `evidence_quote` (8+ characters) is found in the new memory's current content, with no human review. Off by default. It only sets the `superseded_by` pointer on the old memory and never deletes, and it runs the same checks as approval (scope, content hash, cycle, already superseded). Backlog candidates are applied even when no LLM is configured or the judge is rate limited. When several confirmed candidates share an old memory, the most recent new memory gets the pointer and the rest stay queued. A pair that was ever applied and then restored is never auto-applied again. Episodic candidates are applied only when `SUPERSEDE_AUTO_APPLY_EPISODIC=true`. `pending` candidates and candidates without a quote stay queued.
+
+An auto-apply is recorded as an `applied` event in `memory_supersede_event` with `actor` `auto:supersede-judge`. A human apply has `actor` `session:<hash>`. Restore uses the restore endpoint below unchanged.
+
+```http
+GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
+```
+
+- `from` (optional): only auto-applies at or after this time (ISO 8601 date or time).
+- `to` (optional): before this time (exclusive).
+- `limit` (optional): 1-500, default 200.
+
+The response has `items` (`event_id`, `applied_at`, `candidate_id`, `old_memory_id`, `new_memory_id`, `memory_type`, `project_id`, `rationale`, `evidence_quote`, `provider`, `model`, 200-char previews, `restored_at`), `total_count`, and `restored_count`. A non-null `restored_at` means a human undid that auto-apply, which is the signal for judging whether auto-apply was wrong. Attach this list to the weekly report. Requires a dashboard session.
+
 ##### Approve or restore a supersede candidate (#1551)
 
 Active only when `SUPERSEDE_APPLY_ENABLED=true`. It is off by default; while off, both endpoints return `403` (`code: SUPERSEDE_APPLY_DISABLED`) and write nothing. Keep it off until current-state, history, and performance validation covers all read paths (#1552).

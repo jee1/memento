@@ -248,6 +248,10 @@ export const mementoConfig: MementoConfig = {
   adminJobsReadOnly: resolveBoolean('ADMIN_JOBS_READ_ONLY', { defaultValue: false }),
   /** Issue #1551: 대체 승인 경로. 모든 읽기 경로 필터(#1552) 전에는 켜지 않는다. */
   supersedeApplyEnabled: resolveBoolean('SUPERSEDE_APPLY_ENABLED', { defaultValue: false }),
+  /** Issue #1940: 확정 판정과 근거 인용이 있는 대체 후보의 자동 적용. SUPERSEDE_APPLY_ENABLED 도 켜져 있어야 돈다. */
+  supersedeAutoApplyEnabled: resolveBoolean('SUPERSEDE_AUTO_APPLY_ENABLED', { defaultValue: false }),
+  /** Issue #1940: episodic 은 같은 일의 진행 기록이 대체로 잘못 판정되는 일이 많아 따로 켠다. */
+  supersedeAutoApplyEpisodic: resolveBoolean('SUPERSEDE_AUTO_APPLY_EPISODIC', { defaultValue: false }),
   apiTokens: resolveApiTokens(adminApiKey),
 
   // HTTP 바인드·보안 (원격 바인딩 시 ADMIN_API_KEY 또는 루프백/명시적 insecure 필요)

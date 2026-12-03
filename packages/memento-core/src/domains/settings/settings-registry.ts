@@ -216,7 +216,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'SUPERSEDE_CANDIDATE_SCAN_ENABLED',
-    description: '대체 후보를 찾는 배치 스캔을 켠다. 후보만 만들고 기억은 바꾸지 않는다.',
+    description: '대체 후보를 찾는 배치 스캔을 켠다. 스캔은 후보만 만든다. 기억을 바꾸는 것은 승인이나 SUPERSEDE_AUTO_APPLY_ENABLED 자동 적용이다.',
     kind: 'boolean',
     allowed: boolean,
     defaultValue: 'false',
@@ -252,6 +252,40 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
       mementoConfig.supersedeApplyEnabled = resolveBoolean('SUPERSEDE_APPLY_ENABLED', { defaultValue: false });
     },
     current: () => String(mementoConfig.supersedeApplyEnabled),
+  },
+  {
+    key: 'SUPERSEDE_AUTO_APPLY_ENABLED',
+    description:
+      '대체 후보 스캔이 끝난 뒤 확정 판정에 근거 인용이 있는 후보를 사람 검토 없이 적용한다. 옛 기억에 포인터만 걸고 지우지 않으며 복원할 수 있다. SUPERSEDE_APPLY_ENABLED 도 켜져 있어야 돈다.',
+    kind: 'boolean',
+    allowed: boolean,
+    defaultValue: 'false',
+    defaultSource: 'shared/config/index.ts',
+    apply: 'immediate',
+    risk: 'medium',
+    refresh: () => {
+      mementoConfig.supersedeAutoApplyEnabled = resolveBoolean('SUPERSEDE_AUTO_APPLY_ENABLED', { defaultValue: false });
+    },
+    current: () => String(mementoConfig.supersedeAutoApplyEnabled),
+    inactiveReason: () =>
+      mementoConfig.supersedeApplyEnabled ? null : '적용 안 됨: SUPERSEDE_APPLY_ENABLED 가 꺼져 있어 자동 적용도 돌지 않는다',
+  },
+  {
+    key: 'SUPERSEDE_AUTO_APPLY_EPISODIC',
+    description:
+      '자동 적용이 episodic 후보도 적용한다. 꺼져 있으면 semantic 등만 자동으로 적용한다. episodic 은 같은 일의 진행 기록이 대체로 잘못 판정되는 일이 많아 기본으로 뺐다.',
+    kind: 'boolean',
+    allowed: boolean,
+    defaultValue: 'false',
+    defaultSource: 'shared/config/index.ts',
+    apply: 'immediate',
+    risk: 'medium',
+    refresh: () => {
+      mementoConfig.supersedeAutoApplyEpisodic = resolveBoolean('SUPERSEDE_AUTO_APPLY_EPISODIC', { defaultValue: false });
+    },
+    current: () => String(mementoConfig.supersedeAutoApplyEpisodic),
+    inactiveReason: () =>
+      mementoConfig.supersedeAutoApplyEnabled ? null : '적용 안 됨: SUPERSEDE_AUTO_APPLY_ENABLED 가 꺼져 있어 자동 적용이 돌지 않는다',
   },
   {
     key: 'REFLEXION_OBSERVATION_ONLY',

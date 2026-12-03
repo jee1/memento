@@ -1,0 +1,49 @@
+/**
+ * #1940: 확정(confirmed) 판정에 근거 인용이 있는 대체 후보를 사람 검토 없이 적용한다.
+ *
+ * 적용은 사람이 누르는 경로와 같은 트랜잭션(applySupersedeCandidate)을 `auto: true` 로 부른다.
+ * 지우지 않는다. 옛 기억에 superseded_by 포인터만 걸고 사건에 actor `auto:supersede-judge` 로 남으므로
+ * 복원 경로와 `include_superseded` 조회가 그대로 동작한다. LLM 을 부르지 않는다.
+ */
+import type Database from 'better-sqlite3';
+import { logger } from '../../../shared/utils/logger.js';
+import { listAutoApplySupersedeCandidateIds } from '../repositories/memory-item-repository.js';
+import { applySupersedeCandidate } from './supersede-apply-service.js';
+
+export interface SupersedeAutoApplySummary {
+  considered: number;
+  applied: number;
+  /** 거절 사유별 건수. 대기열에 그대로 남는다. */
+  rejected: Record<string, number>;
+}
+
+/**
+ * episodic 은 기본으로 뺀다. 사본 표본에서 episodic 확정 후보는 같은 일의 진행 기록이나 서로 다른 일이 많아
+ * 옛 기록이 틀린 것이 아니었다(semantic 은 대체가 맞았다). 사람이 켜면 episodic 도 적용한다.
+ */
+export function autoApplyConfirmedCandidates(
+  db: Database.Database,
+  options: { includeEpisodic?: boolean } = {},
+): SupersedeAutoApplySummary {
+  const ids = listAutoApplySupersedeCandidateIds(db, {
+    includeEpisodic: options.includeEpisodic ?? false,
+  });
+  const summary: SupersedeAutoApplySummary = { considered: ids.length, applied: 0, rejected: {} };
+  const reject = (reason: string) => {
+    summary.rejected[reason] = (summary.rejected[reason] ?? 0) + 1;
+  };
+  for (const candidateId of ids) {
+    try {
+      const outcome = applySupersedeCandidate(db, { candidateId, auto: true });
+      if (outcome.kind === 'applied') {
+        summary.applied += 1;
+      } else if (outcome.kind === 'rejected') {
+        reject(outcome.reason);
+      }
+    } catch (error) {
+      reject('error');
+      logger.warn('supersede 자동 적용 실패', { candidateId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return summary;
+}

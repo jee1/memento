@@ -1,7 +1,8 @@
 /**
  * #1551: 승인된 대체 후보를 memory_item.superseded_by 포인터로 적용하고, 명시적으로 복원한다.
  *
- * 같은 범위의 원자적 직접 교체만 다룬다. 자동 적용 경로는 없다. 사람이 후보 하나를 승인할 때만 부른다.
+ * 같은 범위의 원자적 직접 교체만 다룬다. 사람이 후보 하나를 승인하거나(`auto` 없음),
+ * 확정 판정에 근거 인용이 있는 후보를 자동으로 적용한다(`auto: true`, #1940).
  * 포인터 변경과 감사 사건은 한 트랜잭션에서 함께 커밋된다.
  */
 import type Database from 'better-sqlite3';
@@ -17,6 +18,17 @@ import { sha256Hex, type SupersedeVerdict } from './supersede-judge.js';
 /** compatible 은 둘 다 참이라는 판정이라 대체로 적용하지 않는다. pending 은 승인이 곧 확인이다. */
 const APPLICABLE_VERDICTS: ReadonlySet<SupersedeVerdict> = new Set(['confirmed', 'pending']);
 
+/** 자동 적용 사건의 actor. 사람이 적용한 사건의 actor 는 `session:<해시>` 라서 접두사로 가른다. */
+export const SUPERSEDE_AUTO_APPLY_ACTOR = 'auto:supersede-judge';
+const AUTO_APPLY_REASON = '자동 적용: 확정 판정, 근거 인용이 새 기억 본문에 있음';
+/** 너무 짧은 인용은 본문에 우연히 들어 있을 수 있어 근거로 치지 않는다. */
+const AUTO_APPLY_MIN_QUOTE_CHARS = 8;
+
+/** 사람이 승인하면 actor 가 필요하고, 자동 적용(`auto: true`)은 actor 와 사유가 정해져 있다. */
+export type SupersedeApplyInput =
+  | { candidateId: string; actor: string; reason?: string | null }
+  | { candidateId: string; auto: true };
+
 export type SupersedeApplyRejection =
   | 'candidate_not_found'
   | 'candidate_dismissed'
@@ -27,7 +39,9 @@ export type SupersedeApplyRejection =
   | 'input_changed'
   | 'cycle'
   | 'already_superseded'
-  | 'dangling_pointer';
+  | 'dangling_pointer'
+  | 'evidence_missing'
+  | 'previously_applied';
 
 export type SupersedeApplyOutcome =
   | { kind: 'applied'; eventId: string }
@@ -64,8 +78,9 @@ function closesCycle(db: Database.Database, oldId: string, newId: string): boole
 function applyInTransaction(
   db: Database.Database,
   repository: SupersedeCandidateRepository,
-  input: { candidateId: string; actor: string; reason?: string | null },
+  input: SupersedeApplyInput,
 ): SupersedeApplyOutcome {
+  const auto = 'auto' in input;
   const reject = (reason: SupersedeApplyRejection): SupersedeApplyOutcome => ({ kind: 'rejected', reason });
   const candidate = repository.findCandidateById(input.candidateId);
   if (!candidate) {
@@ -74,7 +89,7 @@ function applyInTransaction(
   if (candidate.dismissedAt) {
     return reject('candidate_dismissed');
   }
-  if (!APPLICABLE_VERDICTS.has(candidate.verdict)) {
+  if (!APPLICABLE_VERDICTS.has(candidate.verdict) || (auto && candidate.verdict !== 'confirmed')) {
     return reject('verdict_not_applicable');
   }
   const old = findSupersedeApplyMemory(db, candidate.oldMemoryId);
@@ -94,6 +109,16 @@ function applyInTransaction(
   if (sha256Hex(old.content) !== candidate.oldContentSha256 || sha256Hex(next.content) !== candidate.newContentSha256) {
     return reject('input_changed');
   }
+  if (auto) {
+    // 인용은 판정 때 한 번 걸렀지만 적용 시점의 새 기억 본문으로 다시 본다.
+    const quote = candidate.evidenceQuote?.trim() ?? '';
+    if (quote.length < AUTO_APPLY_MIN_QUOTE_CHARS || !next.content.includes(quote)) {
+      return reject('evidence_missing');
+    }
+    if (repository.hasAppliedEventForPair(old.id, next.id)) {
+      return reject('previously_applied');
+    }
+  }
   if (closesCycle(db, old.id, next.id)) {
     return reject('cycle');
   }
@@ -110,18 +135,15 @@ function applyInTransaction(
     oldMemoryId: old.id,
     newMemoryId: next.id,
     candidateId: candidate.id,
-    actor: input.actor,
-    reason: input.reason ?? null,
+    actor: auto ? SUPERSEDE_AUTO_APPLY_ACTOR : input.actor,
+    reason: auto ? AUTO_APPLY_REASON : (input.reason ?? null),
     oldContentSha256: candidate.oldContentSha256,
     newContentSha256: candidate.newContentSha256,
   });
   return { kind: 'applied', eventId };
 }
 
-export function applySupersedeCandidate(
-  db: Database.Database,
-  input: { candidateId: string; actor: string; reason?: string | null },
-): SupersedeApplyOutcome {
+export function applySupersedeCandidate(db: Database.Database, input: SupersedeApplyInput): SupersedeApplyOutcome {
   const repository = new SupersedeCandidateRepository(db);
   return db.transaction(() => applyInTransaction(db, repository, input)).immediate();
 }

@@ -10,6 +10,7 @@ import {
   restoreSupersededMemory,
   dismissSupersedeCandidate,
   querySupersedeCandidates,
+  querySupersedeAutoApplied,
   parseAdminMemoryItemIdParam,
   mementoConfig,
   logger,
@@ -163,6 +164,40 @@ export function parseSupersedeCandidateListQuery(
   return input;
 }
 
+const AUTO_APPLIED_MAX_LIMIT = 500;
+
+/** from/to 는 ISO 8601 날짜나 시각이다. 사건 시각(ISO 문자열)과 사전순으로 비교하므로 UTC 로 정규화한다. */
+export function parseAutoAppliedQuery(
+  query: Record<string, unknown>,
+): { from?: string; to?: string; limit?: number } | { error: string } {
+  const out: { from?: string; to?: string; limit?: number } = {};
+  for (const field of ['from', 'to'] as const) {
+    const raw = parseQueryString(query[field], field);
+    if (typeof raw === 'object') {
+      return { error: raw.error };
+    }
+    if (raw !== undefined) {
+      const time = Date.parse(raw);
+      if (Number.isNaN(time)) {
+        return { error: `Invalid ${field} query` };
+      }
+      out[field] = new Date(time).toISOString();
+    }
+  }
+  const limit = parseQueryString(query.limit, 'limit');
+  if (typeof limit === 'object') {
+    return { error: limit.error };
+  }
+  if (limit !== undefined) {
+    const parsed = /^\d+$/.test(limit) ? Number.parseInt(limit, 10) : 0;
+    if (parsed < 1 || parsed > AUTO_APPLIED_MAX_LIMIT) {
+      return { error: 'Invalid limit query' };
+    }
+    out.limit = parsed;
+  }
+  return out;
+}
+
 function handleApply(
   db: Database.Database | null,
   run: (db: Database.Database, req: Request, res: Response, actor: string) => unknown,
@@ -226,6 +261,26 @@ export function registerAdminMemorySupersedeRoutes(router: Router, db: Database.
     } catch (error) {
       logger.error('Supersede candidate list failed', { error: error instanceof Error ? error.message : String(error) });
       return res.status(500).json({ error: 'Supersede candidate list failed' });
+    }
+  });
+
+  router.get('/memory/supersede-auto-applied', (req, res) => {
+    const actor = requireSession(req, res);
+    if (!actor) {
+      return;
+    }
+    if (!db) {
+      return res.status(500).json({ error: '데이터베이스가 연결되지 않았습니다' });
+    }
+    const parsed = parseAutoAppliedQuery(req.query as Record<string, unknown>);
+    if ('error' in parsed) {
+      return res.status(400).json({ error: parsed.error });
+    }
+    try {
+      return res.json(querySupersedeAutoApplied(db, parsed));
+    } catch (error) {
+      logger.error('Supersede auto-applied list failed', { error: error instanceof Error ? error.message : String(error) });
+      return res.status(500).json({ error: 'Supersede auto-applied list failed' });
     }
   });
 

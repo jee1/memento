@@ -197,6 +197,32 @@ export function findSupersedeApplyMemory(
 }
 
 /** CAS: 포인터가 비었고 삭제되지 않은 행만 바꾼다. */
+/**
+ * 자동 적용 후보 id (#1940). episodic 은 같은 일의 다음 단계가 다른 사실이라 includeEpisodic 일 때만 넣는다.
+ * 새 기억이 최근인 쌍부터 돌려, 같은 옛 기억에 확정이 여럿이면 가장 최근 값이 포인터를 가진다.
+ * 나머지 조건(범위, 본문 해시, 인용, 순환)은 적용 트랜잭션이 다시 본다.
+ */
+export function listAutoApplySupersedeCandidateIds(db: Database.Database, options: { includeEpisodic: boolean }): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT c.id FROM memory_supersede_candidate c
+         JOIN memory_item o ON o.id = c.old_memory_id
+         JOIN memory_item n ON n.id = c.new_memory_id
+         WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL
+           AND c.evidence_quote IS NOT NULL AND TRIM(c.evidence_quote) != ''
+           AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
+           AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
+           AND NOT EXISTS (
+             SELECT 1 FROM memory_supersede_event e
+             WHERE e.action = 'applied' AND e.old_memory_id = c.old_memory_id AND e.new_memory_id = c.new_memory_id
+           )
+         ORDER BY n.created_at DESC, c.created_at DESC, c.id`,
+      )
+      .all({ includeEpisodic: options.includeEpisodic ? 1 : 0 }) as Array<{ id: string }>
+  ).map((row) => row.id);
+}
+
 export function compareAndSetSupersededBy(db: Database.Database, oldId: string, newId: string): boolean {
   return (
     db

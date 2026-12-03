@@ -1,0 +1,2 @@
+Added
+- 대체 후보 스캔이 끝난 뒤 확정(`confirmed`) 판정에 근거 인용(`evidence_quote`)이 있는 후보를 사람 검토 없이 적용하는 설정 `SUPERSEDE_AUTO_APPLY_ENABLED` 를 더했다. 기본은 꺼짐이고 `SUPERSEDE_APPLY_ENABLED` 도 켜져 있어야 돈다. 적용 시점의 새 기억 본문에 인용이 실제로 있는지 다시 검사하고, 옛 기억에 `superseded_by` 포인터만 걸어 지우지 않으며, 복원 경로는 그대로다. 사건의 `actor` 가 `auto:supersede-judge` 라서 사람이 적용한 사건과 가른다. 사람이 복원한 쌍은 다시 적용하지 않고, `pending` 과 인용이 없는 후보는 대기열에 남는다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `GET /admin/memory/supersede-auto-applied` 가 기간별 자동 적용 목록과 복원 여부를 돌려준다 (#1940)
