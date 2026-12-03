@@ -199,15 +199,20 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
 
 /**
  * 모델 판정을 부르는 잡은 재기동마다 바로 돌지 않는다. 마지막 성공 실행 뒤 간격이 안 지났으면
- * 기동 때 건너뛰고 첫 실행을 interval 뒤로 미룬다 (#1944). 수동 실행은 이 경로를 타지 않는다.
+ * 기동 때 건너뛰고 첫 실행을 (마지막 성공 + 간격) 시각으로 미룬다 (#1944). 마지막 성공이 미래로 찍혀 있어도
+ * 지연은 간격을 넘기지 않는다. 수동 실행은 이 경로를 타지 않는다.
+ * success=1 이면 모두 성공으로 보므로 429 로 미룬 실행, LLM 미설정, 수동 실행도 근거가 된다.
  */
-function runAtStartUnlessRecent(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): boolean {
+function firstRunDelayMs(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): number {
   const last = ctx.lastSuccessfulRunAt(jobName);
-  const recent = last !== null && Date.now() - last.getTime() < interval;
-  if (recent) {
-    ctx.log(`${jobName} startup run skipped: last success ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
+  if (last === null) {
+    return 0;
   }
-  return !recent;
+  const delay = Math.min(last.getTime() + interval - Date.now(), interval);
+  if (delay > 0) {
+    ctx.log(`${jobName} startup run deferred ${delay}ms: last success ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
+  }
+  return Math.max(delay, 0);
 }
 
 export function scheduleSupersedeCandidateScan(ctx: BatchRecurringScheduleContext): void {
@@ -217,7 +222,7 @@ export function scheduleSupersedeCandidateScan(ctx: BatchRecurringScheduleContex
     interval,
     () => ctx.runSupersedeCandidateScan(),
     8,
-    { runAtStart: runAtStartUnlessRecent(ctx, 'supersede_candidate_scan', interval) }
+    { firstRunDelayMs: firstRunDelayMs(ctx, 'supersede_candidate_scan', interval) }
   );
 }
 

@@ -95,6 +95,20 @@ describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', ()
     expect(enqueued).toHaveLength(3);
   });
 
+  it('23시간 전 성공이면 재기동 뒤 약 1시간 뒤에 실행하고 그 다음은 24시간 뒤다', () => {
+    const at = new Date(Date.now() - 23 * 3_600_000).toISOString();
+    repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1 });
+
+    boot();
+    expect(enqueued).toEqual([]);
+    vi.advanceTimersByTime(3_600_000 - 1);
+    expect(enqueued).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(enqueued).toEqual(['supersede_candidate_scan']);
+    vi.advanceTimersByTime(INTERVAL);
+    expect(enqueued).toHaveLength(2);
+  });
+
   it('실패한 실행은 성공으로 치지 않아 재기동하면 다시 돈다', () => {
     const at = new Date().toISOString();
     repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: false, duration_ms: 1 });
@@ -105,19 +119,38 @@ describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', ()
   });
 });
 
-describe('scheduleBatchJob runAtStart', () => {
-  it('false 면 등록 때 큐에 넣지 않고 interval 뒤 첫 실행만 큐에 넣는다', () => {
+describe('scheduleBatchJob firstRunDelayMs', () => {
+  const setup = () => {
     vi.useFakeTimers();
     const addJobToQueue = vi.fn();
     const intervals = new Map<string, ReturnType<typeof setInterval>>();
     const deps = { jobExecutionCoordinator: { addJobToQueue }, intervals, jobQueue: undefined, log: vi.fn() } as never;
+    return { addJobToQueue, intervals, deps };
+  };
+  afterEach(() => vi.useRealTimers());
 
-    scheduleBatchJob(deps, 'j', 1000, async () => undefined, 5, { runAtStart: false });
+  it('지연이 있으면 등록 때 큐가 비고, 지연 뒤 첫 실행이 들어간 다음 interval 로 이어진다', () => {
+    const { addJobToQueue, intervals, deps } = setup();
+
+    scheduleBatchJob(deps, 'j', 1000, async () => undefined, 5, { firstRunDelayMs: 400 });
     expect(addJobToQueue).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(399);
+    expect(addJobToQueue).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(addJobToQueue).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(addJobToQueue).toHaveBeenCalledTimes(2);
 
     clearInterval(intervals.get('j'));
-    vi.useRealTimers();
+  });
+
+  it('대기 중에도 intervals 맵의 타이머를 지우면 첫 실행이 일어나지 않는다(stopJob, restartJob)', () => {
+    const { addJobToQueue, intervals, deps } = setup();
+
+    scheduleBatchJob(deps, 'j', 1000, async () => undefined, 5, { firstRunDelayMs: 400 });
+    clearInterval(intervals.get('j'));
+    vi.advanceTimersByTime(5000);
+
+    expect(addJobToQueue).not.toHaveBeenCalled();
   });
 });
