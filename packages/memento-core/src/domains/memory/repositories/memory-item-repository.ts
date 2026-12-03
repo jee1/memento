@@ -426,15 +426,15 @@ export function findRelationEdgesTouching(
   limit: number,
 ): RelationEdgeRow[] {
   if (ids.length === 0 || relationTypes.length === 0) return [];
-  const idList = ids.map(() => '?').join(',');
+  const placeholders = ids.map(() => '?').join(',');
   const { sql, params } = relatedScopeSql(scope);
   const skip = skipIds.length > 0 ? ` AND mi.id NOT IN (${skipIds.map(() => '?').join(',')})` : '';
   return db
     .prepare(
       `SELECT r.source_id, r.target_id, r.relation_type, r.confidence FROM memory_relation r
        JOIN memory_item mi
-         ON mi.id = CASE WHEN r.source_id IN (${idList}) THEN r.target_id ELSE r.source_id END
-       WHERE (r.source_id IN (${idList}) OR r.target_id IN (${idList}))
+         ON mi.id = CASE WHEN r.source_id IN (${placeholders}) THEN r.target_id ELSE r.source_id END
+       WHERE (r.source_id IN (${placeholders}) OR r.target_id IN (${placeholders}))
          AND r.relation_type IN (${relationTypes.map(() => '?').join(',')})
          AND COALESCE(mi.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('mi')}${sql}${skip}
