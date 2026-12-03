@@ -90,4 +90,10 @@ describe('planCaseSearch', () => {
     expect(skipReason('[ERROR] connection refused\nERROR: boom')).toBe('no-topic');
     expect(planCaseSearch('[ERROR] connection refused\n#1919 원인 봐줘').kind).toBe('search');
   });
+
+  it('skips by a configured prefix even when the prompt has a topic, after trimming leading space', () => {
+    expect(planCaseSearch('  [Tool notice: #1844 gate', ['[Tool notice:'])).toEqual({ kind: 'skip', reason: 'skip-prefix' });
+    expect(planCaseSearch('#1844 gate [Tool notice:', ['[Tool notice:']).kind).toBe('search');
+    expect(planCaseSearch('#1844 gate').kind).toBe('search');
+  });
 });

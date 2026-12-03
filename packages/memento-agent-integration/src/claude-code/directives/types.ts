@@ -19,6 +19,8 @@ export type DirectiveConfig =
       readonly enabled: true;
       readonly mode: DirectiveMode;
       readonly pinnedFile: string | null;
+      /** 이 글로 시작하는 발화는 사례 검색을 건너뛴다. 없으면 건너뛰는 접두사가 없다. */
+      readonly skipPrefixes?: readonly string[];
       readonly logDir: string;
     };
 

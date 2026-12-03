@@ -142,6 +142,24 @@ describe('runDirectives', () => {
     expect(await logLines()).toMatchObject([{ case_search: 'skipped:no-topic', cases: [], candidates: [] }]);
   });
 
+  it('skips a prompt that starts with a configured prefix and still injects the pinned directives', async () => {
+    const pinnedFile = join(dir, 'pinned2.md');
+    await writeFile(pinnedFile, '항상 지킬 지침');
+    const recall = recallOf(['c1', 'x']);
+    const deps: DirectiveDeps = {
+      config: { enabled: true, mode: 'live', pinnedFile, logDir: dir, skipPrefixes: ['[Tool notice:'] },
+      recall,
+      now: () => NOW,
+    };
+
+    const stdout = await runDirectives(prompt('  [Tool notice: your chats #1844 gate review'), deps);
+    await runDirectives(prompt('[Other] #1844 gate review', 's2'), deps);
+
+    expect(recall).toHaveBeenCalledOnce();
+    expect(contextOf(stdout)).toContain('항상 지킬 지침');
+    expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:skip-prefix']);
+  });
+
   it('logs a searched turn and a notification skip with their own case_search value', async () => {
     await runDirectives(prompt('#1919 hook query'), depsOf(recallOf(['c1', 'x'])));
     await runDirectives(prompt('<task-notification>done</task-notification>', 's2'), depsOf(recallOf()));
@@ -298,6 +316,7 @@ describe('parseDirectiveConfig', () => {
       mode: 'shadow',
       pinnedFile: null,
       logDir: '/home/u/.claude/state/directive-log',
+      skipPrefixes: [],
     });
   });
 
@@ -309,8 +328,10 @@ describe('parseDirectiveConfig', () => {
       MEMENTO_DIRECTIVES_LOG_DIR: '/var/log/d',
     };
     expect(parseDirectiveConfig(env, home)).toEqual({
-      enabled: true, mode: 'live', pinnedFile: '/home/u/pin.md', logDir: '/var/log/d',
+      enabled: true, mode: 'live', pinnedFile: '/home/u/pin.md', logDir: '/var/log/d', skipPrefixes: [],
     });
+    expect(parseDirectiveConfig({ ...env, MEMENTO_DIRECTIVES_SKIP_PREFIXES: ' [Tool: | You have 1 message ||' }, home))
+      .toMatchObject({ skipPrefixes: ['[Tool:', 'You have 1 message'] });
     expect(parseDirectiveConfig({ ...env, MEMENTO_DIRECTIVES_MODE: 'weird' }, home))
       .toMatchObject({ mode: 'shadow' });
   });

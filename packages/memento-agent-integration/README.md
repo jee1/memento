@@ -46,6 +46,7 @@ Claude Code lifecycle을 막지 않도록 exit code 0을 반환한다.
 | `MEMENTO_DIRECTIVES` | `1`/`true`일 때만 켠다 |
 | `MEMENTO_DIRECTIVES_MODE` | `shadow`(기본, 로그만 남기고 주입 안 함) 또는 `live` |
 | `MEMENTO_DIRECTIVES_PINNED_FILE` | 매번 앞에 붙일 고정 지침 파일(1KB 이하) |
+| `MEMENTO_DIRECTIVES_SKIP_PREFIXES` | `\|` 로 나눈 글 목록. 이 글로 시작하는 발화는 case 검색을 건너뜀(고정 지침은 그대로). 기본 비어 있음 |
 | `MEMENTO_DIRECTIVES_LOG_DIR` | 주입 로그 폴더. 기본 `~/.claude/state/directive-log` |
 | `MEMENTO_DIRECTIVES_CASES_DIR` | 서버 없이 읽을 마크다운 case 폴더(설정 시 서버 recall보다 우선) |
 | `MEMENTO_CAPTURE` | `0`이면 lifecycle 캡처를 끈다 (기본: 1) |

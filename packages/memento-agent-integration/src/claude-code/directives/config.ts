@@ -10,10 +10,15 @@ export function parseDirectiveConfig(env: NodeJS.ProcessEnv, homedir: string): D
   if (flag !== '1' && flag !== 'true') return { enabled: false };
   const pinned = env.MEMENTO_DIRECTIVES_PINNED_FILE?.trim();
   const logDir = env.MEMENTO_DIRECTIVES_LOG_DIR?.trim() || '~/.claude/state/directive-log';
+  const skipPrefixes = (env.MEMENTO_DIRECTIVES_SKIP_PREFIXES ?? '')
+    .split('|')
+    .map((prefix) => prefix.trim())
+    .filter((prefix) => prefix !== '');
   return {
     enabled: true,
     mode: env.MEMENTO_DIRECTIVES_MODE?.trim().toLowerCase() === 'live' ? 'live' : 'shadow',
     pinnedFile: pinned ? expandHome(pinned, homedir) : null,
     logDir: expandHome(logDir, homedir),
+    skipPrefixes,
   };
 }

@@ -1,6 +1,6 @@
 import { clipCodePoints, DIRECTIVE_POLICY } from './select.js';
 
-export type CaseSearchSkipReason = 'task-notification' | 'no-topic';
+export type CaseSearchSkipReason = 'task-notification' | 'skip-prefix' | 'no-topic';
 
 export type CaseSearchPlan =
   | { readonly kind: 'skip'; readonly reason: CaseSearchSkipReason }
@@ -90,8 +90,10 @@ function extractTopicTerms(prompt: string): TopicTerms {
  * 지침 훅이 사례 검색을 할지 정한다. LLM 을 부르지 않는다.
  * 질의는 발화 앞 500자 그대로다. 낱말만 남긴 질의는 7일치 재생에서 붙는 사례 줄이 줄어(197줄에서 147줄) 쓰지 않는다.
  */
-export function planCaseSearch(prompt: string): CaseSearchPlan {
-  if (prompt.trimStart().startsWith('<task-notification>')) return { kind: 'skip', reason: 'task-notification' };
+export function planCaseSearch(prompt: string, skipPrefixes: readonly string[] = []): CaseSearchPlan {
+  const lead = prompt.trimStart();
+  if (lead.startsWith('<task-notification>')) return { kind: 'skip', reason: 'task-notification' };
+  if (skipPrefixes.some((prefix) => lead.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
 
   const { strong, words } = extractTopicTerms(prompt);
   if (strong.length === 0 && words.length < MIN_WORDS_WITHOUT_STRONG_TERM) {

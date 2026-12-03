@@ -8,7 +8,7 @@ Korean documentation: [case-directive-injection.md (KO)](../ko/case-directive-in
 
 1. When the host submits a prompt, the hook runs `memento hook claude-code`, `memento hook codex`, or `memento hook cursor`.
 2. The hook picks up to 15 candidates from the first 500 characters of the prompt. Candidates come from memento server `case` memories or from the `MEMENTO_DIRECTIVES_CASES_DIR` markdown folder.
-   Background task notifications (prompts starting with `<task-notification>`) and prompts without a topic ("go on", "ok", a link only, a pasted log only) skip candidate lookup. A prompt has a topic when it has an issue number, a file or path, or an identifier, or at least two words left after greetings and filler words are dropped. No LLM is called, and UUIDs and hash fragments do not count as words. Pinned directives and the log line still apply. The log line records why a lookup was skipped in `case_search` (`searched`, `skipped:no-topic`, `skipped:task-notification`).
+   Background task notifications (prompts starting with `<task-notification>`) and prompts without a topic ("go on", "ok", a link only, a pasted log only) skip candidate lookup. A prompt has a topic when it has an issue number, a file or path, or an identifier, or at least two words left after greetings and filler words are dropped. No LLM is called, and UUIDs and hash fragments do not count as words. Pinned directives and the log line still apply. The log line records why a lookup was skipped in `case_search` (`searched`, `skipped:no-topic`, `skipped:task-notification`, `skipped:skip-prefix`).
 3. It skips cases longer than 300 characters and cases already injected in this session. It then takes the rest in rank order, up to 5 cases and 4,500 bytes of case text.
 4. If a pinned directives file exists, its text goes first.
 5. In `live` mode the hook returns host-shaped stdout. Claude Code and Codex use `hookSpecificOutput.additionalContext`. Cursor (`beforeSubmitPrompt`) uses `additional_context` plus `continue: true`. In `shadow` mode it returns nothing and only writes the log.
@@ -149,6 +149,7 @@ Use the `inj_id` to find in the log which directives were in context at that poi
 | `MEMENTO_DIRECTIVES` | Enabled only when `1` or `true` |
 | `MEMENTO_DIRECTIVES_MODE` | `shadow` (default) or `live` |
 | `MEMENTO_DIRECTIVES_PINNED_FILE` | Pinned directives file prepended every time (1 KB max) |
+| `MEMENTO_DIRECTIVES_SKIP_PREFIXES` | List of strings separated by `\|`. A prompt that starts with one of them (for example a notice a tool adds on its own) skips candidate lookup. Pinned directives and the log line still apply. Empty by default, so nothing is skipped |
 | `MEMENTO_DIRECTIVES_LOG_DIR` | Log folder. Default `~/.claude/state/directive-log` |
 | `MEMENTO_DIRECTIVES_CASES_DIR` | Markdown case folder used without a server. Wins over server recall when set |
 | `MEMENTO_CONFIG_DIR` | Folder that holds `server.json`. Default `~/.memento` |
