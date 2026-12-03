@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import Database from 'better-sqlite3';
-import { closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, statSync } from 'fs';
+import { closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { initializeDatabase } from './init.js';
@@ -160,6 +160,58 @@ describe('Database Initialization', () => {
       try {
         await expect(initializeDatabase(dbPath)).rejects.toThrow(/데이터베이스 무결성 사전 검사 실패/);
       } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('무결성 사전 검사를 다른 스레드에서 돌릴 때 (#1913)', () => {
+    function seedDb(dir: string): string {
+      const dbPath = join(dir, 'memory.db');
+      const seed = new Database(dbPath);
+      seed.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)');
+      seed.exec("INSERT INTO sample(value) VALUES ('x')");
+      seed.pragma('wal_checkpoint(TRUNCATE)');
+      seed.close();
+      return dbPath;
+    }
+
+    it('Given: 손상된 DB, When: off-thread 로 초기화하면, Then: 시작을 중단하고 원본을 한 바이트도 쓰지 않아야 함', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'memento-init-offthread-corrupt-'));
+      const dbPath = seedDb(dir);
+      const fd = openSync(dbPath, 'r+');
+      ftruncateSync(fd, Math.max(100, Math.floor(statSync(dbPath).size / 2)));
+      closeSync(fd);
+      const before = readFileSync(dbPath);
+
+      try {
+        await expect(initializeDatabase(dbPath, { integrityPreflight: 'off-thread' })).rejects.toThrow(
+          /데이터베이스 무결성 사전 검사 실패/
+        );
+        expect(readFileSync(dbPath).equals(before)).toBe(true);
+        expect(existsSync(`${dbPath}-wal`)).toBe(false);
+        expect(existsSync(join(dir, 'quarantine'))).toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('Given: 정상 DB, When: off-thread 로 초기화하면, Then: 검사가 끝나기 전에는 DB 를 열지 않고 끝난 뒤 마이그레이션해야 함', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'memento-init-offthread-ok-'));
+      const dbPath = seedDb(dir);
+      const before = readFileSync(dbPath);
+      let opened: Database.Database | undefined;
+
+      try {
+        const pending = initializeDatabase(dbPath, { integrityPreflight: 'off-thread' });
+        expect(readFileSync(dbPath).equals(before)).toBe(true);
+        expect(existsSync(`${dbPath}-wal`)).toBe(false);
+
+        opened = await pending;
+        const tables = opened.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>;
+        expect(tables.map((t) => t.name)).toContain('sample');
+      } finally {
+        opened?.close();
         rmSync(dir, { recursive: true, force: true });
       }
     });

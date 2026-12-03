@@ -15,17 +15,29 @@ import { logger } from '../../../shared/utils/logger.js';
 import { isDirectRun } from '../../../shared/utils/is-direct-run.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { createCoreMemoryRepository } from '../factories/core-memory-repository.factory.js';
-import { runDatabaseIntegrityPreflight } from './db-integrity-preflight.js';
+import { runDatabaseIntegrityPreflight, runDatabaseIntegrityPreflightOffThread } from './db-integrity-preflight.js';
 import { bootstrapNewDatabaseSchema } from './init-bootstrap-new-db.js';
 import { ensureMemoryEmbeddingMetadataDefaults } from './ensure-memory-embedding-metadata-defaults.js';
 import { log } from './init-log.js';
 import { migrateExistingDatabaseIfNeeded } from './init-migrate-existing.js';
 import { configureSqliteSession } from './init-sqlite-session.js';
 
+export interface InitializeDatabaseOptions {
+  /**
+   * 무결성 사전 검사를 어디서 돌릴지. `inline`(기본)은 호출 스레드에서 동기로 돈다.
+   * `off-thread` 는 quick_check 를 다른 스레드에서 돌려 호출 스레드가 그동안 다른 요청에 답하게 한다 (stdio 서버, #1913).
+   * 어느 쪽이든 검사가 끝나 통과해야 DB 를 열고 마이그레이션을 돌린다.
+   */
+  integrityPreflight?: 'inline' | 'off-thread';
+}
+
 /**
  * @param overrideDbPath DB 경로 오버라이드 (createMementoCore 등 라이브러리 호출 시 사용). 미지정 시 mementoConfig.dbPath 사용.
  */
-export async function initializeDatabase(overrideDbPath?: string): Promise<Database.Database> {
+export async function initializeDatabase(
+  overrideDbPath?: string,
+  options: InitializeDatabaseOptions = {}
+): Promise<Database.Database> {
   log('[init]  SQLite 데이터베이스 초기화 중...');
 
   const dbPath = overrideDbPath ?? mementoConfig.dbPath;
@@ -41,7 +53,11 @@ export async function initializeDatabase(overrideDbPath?: string): Promise<Datab
     }
   }
 
-  runDatabaseIntegrityPreflight(dbPath);
+  if (options.integrityPreflight === 'off-thread') {
+    await runDatabaseIntegrityPreflightOffThread(dbPath);
+  } else {
+    runDatabaseIntegrityPreflight(dbPath);
+  }
 
   try {
     const db = new Database(dbPath);

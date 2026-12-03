@@ -1,6 +1,9 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- DB·백업 경로는 env 설정과 운영자 스크립트 인자에서 온다. HTTP·MCP 입력이 닿지 않는다. */
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { inspect } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import fs from 'fs';
 import { basename, dirname, extname, join } from 'path';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
@@ -251,4 +254,65 @@ export function runDatabaseIntegrityPreflight(dbPath: string, now: Date = new Da
   throw new Error(
     `데이터베이스 무결성 사전 검사 실패: ${quickCheckMessages.join('; ')} | quarantine=${quarantinePath}`
   );
+}
+
+/**
+ * quick_check 만 다른 스레드에서 돈다. 읽기 전용 연결이라 DB 를 바꾸지 않는다.
+ * 워커 코드는 data URL 모듈이라 실행 위치의 package.json 이 type 을 module 로 하든 않든 언제나 ESM 으로 돈다.
+ * (문자열 eval 워커는 cwd 의 package.json 에 따라 CJS 나 ESM 이 달라져 `require` 가 있다 없다 한다.)
+ * better-sqlite3 는 메인 쪽에서 찾은 절대 경로로 불러와 번들 위치(dist, npm 설치본)와 상관없이 같은 모듈을 쓴다.
+ */
+const QUICK_CHECK_WORKER = `
+import { createRequire } from 'node:module';
+import { parentPort, workerData } from 'node:worker_threads';
+const Database = createRequire(workerData.sqlitePath)(workerData.sqlitePath);
+const db = new Database(workerData.dbPath, { readonly: true, fileMustExist: true });
+try {
+  parentPort.postMessage(db.prepare('PRAGMA quick_check').all().map((row) => Object.values(row)[0]));
+} finally {
+  db.close();
+}
+`;
+
+function workerFailureMessage(error: unknown): string {
+  // 워커가 던진 오류는 다른 realm 의 객체라 instanceof Error 가 거짓일 수 있다.
+  const message = (error as { message?: unknown } | null)?.message;
+  return maskError(new Error(typeof message === 'string' ? message : inspect(error, { depth: 1 }))).message;
+}
+
+function quickCheckInWorker(dbPath: string): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const sqlitePath = createRequire(import.meta.url).resolve('better-sqlite3');
+    const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(QUICK_CHECK_WORKER)}`), {
+      workerData: { dbPath, sqlitePath },
+    });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', (code) => reject(new Error(`quick_check worker exited with code ${code}`)));
+  });
+}
+
+/**
+ * {@link runDatabaseIntegrityPreflight} 와 같은 판정을 내리되 첫 quick_check 를 다른 스레드에서 돌려 이벤트 루프를 막지 않는다 (#1913).
+ * 결과가 ok 면 끝이다. ok 가 아니거나 워커가 실패하면 같은 동기 함수가 처음부터 다시 검사하고 격리와 중단을 맡는다.
+ * 그래서 손상 판정, quarantine, 오류 문구는 동기 경로와 같다. 호출자는 이 Promise 가 끝난 뒤에만 DB 를 열어야 한다.
+ */
+export async function runDatabaseIntegrityPreflightOffThread(
+  dbPath: string,
+  now: Date = new Date(),
+  quickCheck: (dbPath: string) => Promise<unknown[]> = quickCheckInWorker
+): Promise<void> {
+  if (shouldSkipPreflight(dbPath)) {
+    return;
+  }
+  try {
+    const messages = (await quickCheck(dbPath)).filter((value): value is string => typeof value === 'string');
+    if (isOkResult(messages)) {
+      return;
+    }
+  } catch (error) {
+    // 워커 실패는 통과 근거가 아니다. 아래 동기 검사가 다시 판정한다. 기동이 느려지므로 흔적은 남긴다.
+    logger.warn('DB integrity quick_check worker failed; running the inline check', { error: workerFailureMessage(error) });
+  }
+  runDatabaseIntegrityPreflight(dbPath, now);
 }

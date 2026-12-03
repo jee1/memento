@@ -2,8 +2,9 @@ import Database from 'better-sqlite3';
 import { closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readdirSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { runDatabaseIntegrityPreflight } from './db-integrity-preflight.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../../../shared/utils/logger.js';
+import { runDatabaseIntegrityPreflight, runDatabaseIntegrityPreflightOffThread } from './db-integrity-preflight.js';
 
 function createDbPath(prefix: string): { dir: string; dbPath: string } {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -189,5 +190,90 @@ describe('runDatabaseIntegrityPreflight', () => {
   it('skips preflight for in-memory and file URI databases', () => {
     expect(() => runDatabaseIntegrityPreflight(':memory:')).not.toThrow();
     expect(() => runDatabaseIntegrityPreflight('file:shared-memory?mode=memory&cache=shared')).not.toThrow();
+  });
+});
+
+describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
+  const cleanupDirs: string[] = [];
+
+  afterEach(() => {
+    while (cleanupDirs.length > 0) {
+      const dir = cleanupDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function seed(prefix: string, { corrupt }: { corrupt: boolean }): { dir: string; dbPath: string } {
+    const { dir, dbPath } = createDbPath(prefix);
+    cleanupDirs.push(dir);
+    const db = new Database(dbPath);
+    db.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)');
+    db.exec("INSERT INTO sample(value) VALUES ('x')");
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.close();
+    if (corrupt) {
+      const fd = openSync(dbPath, 'r+');
+      ftruncateSync(fd, Math.max(100, Math.floor(statSync(dbPath).size / 2)));
+      closeSync(fd);
+    }
+    return { dir, dbPath };
+  }
+
+  it('passes a healthy database through the worker and leaves the event loop free while it runs', async () => {
+    const { dir, dbPath } = seed('memento-offthread-ok-', { corrupt: false });
+    const warn = vi.spyOn(logger, 'warn');
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 1);
+    try {
+      await expect(runDatabaseIntegrityPreflightOffThread(dbPath)).resolves.toBeUndefined();
+    } finally {
+      clearInterval(timer);
+    }
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('quick_check worker failed'), expect.anything());
+    expect(ticks).toBeGreaterThan(0);
+    expect(existsSync(join(dir, 'quarantine'))).toBe(false);
+  });
+
+  it('quarantines and rejects a corrupted database exactly like the inline check', async () => {
+    const { dir, dbPath } = seed('memento-offthread-bad-', { corrupt: true });
+    const now = new Date('2026-12-03T00:00:00.000Z');
+
+    await expect(runDatabaseIntegrityPreflightOffThread(dbPath, now)).rejects.toThrow(/데이터베이스 무결성 사전 검사 실패/);
+
+    expect(existsSync(join(dir, 'quarantine', 'memory-corrupt-2026-12-03T00-00-00-000Z.db'))).toBe(true);
+  });
+
+  it('does not treat a failed worker as a pass: the inline check decides', async () => {
+    const healthy = seed('memento-offthread-workerfail-ok-', { corrupt: false });
+    const broken = seed('memento-offthread-workerfail-bad-', { corrupt: true });
+    const failingWorker = vi.fn().mockRejectedValue(new Error('worker crashed'));
+
+    await expect(runDatabaseIntegrityPreflightOffThread(healthy.dbPath, new Date(), failingWorker)).resolves.toBeUndefined();
+    await expect(runDatabaseIntegrityPreflightOffThread(broken.dbPath, new Date(), failingWorker)).rejects.toThrow(
+      /데이터베이스 무결성 사전 검사 실패/
+    );
+    expect(failingWorker).toHaveBeenCalledTimes(2);
+    expect(existsSync(join(broken.dir, 'quarantine'))).toBe(true);
+  });
+
+  it('does not accept a worker result that is not exactly "ok"', async () => {
+    const { dir, dbPath } = seed('memento-offthread-notok-', { corrupt: true });
+
+    await expect(
+      runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), async () => ['*** in database main ***', 'ok'])
+    ).rejects.toThrow(/데이터베이스 무결성 사전 검사 실패/);
+    expect(existsSync(join(dir, 'quarantine'))).toBe(true);
+  });
+
+  it('skips the worker for a missing file, in-memory and file URI databases', async () => {
+    const { dir, dbPath } = createDbPath('memento-offthread-missing-');
+    cleanupDirs.push(dir);
+    const worker = vi.fn();
+
+    await runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), worker);
+    await runDatabaseIntegrityPreflightOffThread(':memory:', new Date(), worker);
+    await runDatabaseIntegrityPreflightOffThread('file:shared-memory?mode=memory&cache=shared', new Date(), worker);
+
+    expect(worker).not.toHaveBeenCalled();
   });
 });

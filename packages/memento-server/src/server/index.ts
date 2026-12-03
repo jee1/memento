@@ -85,7 +85,7 @@ async function runHeavyInit() {
   try {
     mcpLogger.logServer('info', `Memento MCP Server v${packageJson.version} 초기화 중...`);
     validateConfig();
-    const core = await createMementoCore({ dbPath: currentDbPath() });
+    const core = await createMementoCore({ dbPath: currentDbPath(), integrityPreflight: 'off-thread' });
     db = core.db;
     serverServices = core.services;
     resolveInit();
