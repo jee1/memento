@@ -292,19 +292,33 @@ describe('remember 같은 글 다시 확인됨 (#1938)', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM memory_content_history').get() as { n: number }).n).toBe(0);
   });
 
-  it('태그는 합집합, 중요도는 큰 값이고 본문과 created_at 은 그대로', async () => {
-    const first = await save({ tags: ['a', 'b'], importance: 0.8 });
+  it('태그는 합집합이고 중요도, 본문, created_at 은 그대로', async () => {
+    const first = await save({ tags: ['a', 'b'], importance: 0.2 });
     const before = row(first.memory_id);
-    await save({ tags: ['b', 'c'], importance: 0.3 });
+    await save({ tags: ['b', 'c'], importance: 0.9 });
     const after = row(first.memory_id);
     expect(JSON.parse(after.tags)).toEqual(['a', 'b', 'c']);
-    expect(after.importance).toBe(0.8);
+    expect(after.importance).toBe(0.2);
     expect(after.content).toBe(before.content);
     expect(after.created_at).toBe(before.created_at);
+  });
 
-    await save({ importance: 0.9 });
-    expect(row(first.memory_id).importance).toBe(0.9);
-    expect(JSON.parse(row(first.memory_id).tags)).toEqual(['a', 'b', 'c']);
+  it('호출자가 준 num_times 만큼 더하고, last_mentioned_at 은 더 늦은 값을 남긴다', async () => {
+    const first = await save({}, { numTimes: 2, last_mentioned_at_param: '2026-11-20T00:00:00.000Z' });
+    await save({}, { numTimes: 3, last_mentioned_at_param: '2026-11-01T00:00:00.000Z' });
+    expect(row(first.memory_id).num_times).toBe(5);
+    expect(row(first.memory_id).last_mentioned_at).toBe('2026-11-20T00:00:00.000Z');
+    const third = await save({}, { numTimes: 1, last_mentioned_at_param: '2026-11-25T00:00:00.000Z' });
+    expect(third.reconfirmed.num_times).toBe(6);
+    expect(row(first.memory_id).last_mentioned_at).toBe('2026-11-25T00:00:00.000Z');
+  });
+
+  it('JSON 배열이 아닌 옛 태그는 덮어쓰지 않는다', async () => {
+    const first = await save({ tags: ['a'] });
+    db.prepare('UPDATE memory_item SET tags = ? WHERE id = ?').run('a,b', first.memory_id);
+    const second = await save({ tags: ['c'] });
+    expect(second.reconfirmed.memory_id).toBe(first.memory_id);
+    expect(row(first.memory_id).tags).toBe('a,b');
   });
 
   it('같은 글이 여러 행이면 가장 최근 행을 갱신한다', async () => {

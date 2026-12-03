@@ -238,61 +238,63 @@ export interface MemoryReconfirmResult {
   lastMentionedAt: string;
 }
 
-function parseTagList(raw: string | null | undefined): string[] {
+/** JSON 배열이 아니면 null. 옛 import 가 넣은 다른 꼴의 태그를 덮어쓰지 않게 가른다 */
+function parseTagList(raw: string | null | undefined): string[] | null {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
+    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function laterIso(a: string | null, b: string): string {
+  return a && new Date(a).getTime() > new Date(b).getTime() ? a : b;
 }
 
 /**
  * 같은 범위에 본문이 바이트까지 같은 살아 있는 기억이 있으면 그 행(가장 최근 하나)을 다시 확인됨으로 갱신한다 (#1938).
- * num_times + 1, last_mentioned_at = 지금, 태그는 합집합, 중요도는 큰 값. 본문, created_at, 임베딩, version 은 건드리지 않는다.
- * 대체 포인터가 살아 있는 대상을 가리키는 행은 숨겨진 옛 값이라 제외한다. 없으면 null.
+ * num_times 에 들어온 횟수를 더하고, last_mentioned_at 은 기존 값과 들어온 시각 중 늦은 값, 태그는 합집합.
+ * 본문, created_at, 중요도, 출처, 신뢰도, 임베딩, version 은 그대로다(version 은 expected_version 갱신만 올린다).
+ * 대체 포인터가 살아 있는 대상을 가리키는 행은 숨겨진 옛 값이라 제외한다. 찾기는 잠금 없이 하고, 갱신은 같은 조건을 다시 건다. 없으면 null.
  */
 export function reconfirmSameContentMemory(
   db: Database.Database,
   scope: MemoryReconfirmScope,
   content: string,
-  incoming: { tags: readonly string[] | undefined; importance: number },
+  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string },
 ): MemoryReconfirmResult | null {
-  const run = db.transaction((): MemoryReconfirmResult | null => {
-    const row = db
-      .prepare(
-        `SELECT m.id, m.tags, m.importance, m.num_times
-         FROM memory_item m
-         WHERE m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
-           AND m.content = ?
-           AND COALESCE(m.is_deleted, 0) = 0
-           AND NOT ${supersedeByActiveTargetSql('m')}
-         ORDER BY m.created_at DESC
-         LIMIT 1`,
-      )
-      .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as
-      | { id: string; tags: string | null; importance: number | null; num_times: number | null }
-      | undefined;
-    if (!row) return null;
+  const row = db
+    .prepare(
+      `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at
+       FROM memory_item m
+       WHERE m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
+         AND m.content = ?
+         AND COALESCE(m.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('m')}
+       ORDER BY m.created_at DESC
+       LIMIT 1`,
+    )
+    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as
+    | { id: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null }
+    | undefined;
+  if (!row) return null;
 
-    const tags = [...new Set([...parseTagList(row.tags), ...(incoming.tags ?? [])])];
-    const numTimes = (row.num_times ?? 1) + 1;
-    const lastMentionedAt = new Date().toISOString();
-    db.prepare(
-      `UPDATE memory_item
-       SET num_times = ?, last_mentioned_at = ?, importance = ?, tags = ?
-       WHERE id = ?`,
-    ).run(
-      numTimes,
-      lastMentionedAt,
-      Math.max(row.importance ?? 0, incoming.importance),
-      tags.length > 0 ? JSON.stringify(tags) : row.tags,
-      row.id,
-    );
-    return { memoryId: row.id, numTimes, lastMentionedAt };
-  });
-  return run.immediate();
+  const existingTags = parseTagList(row.tags);
+  const tags = existingTags === null || !incoming.tags?.length
+    ? row.tags
+    : JSON.stringify([...new Set([...existingTags, ...incoming.tags])]);
+  const numTimes = (row.num_times ?? 1) + incoming.numTimes;
+  const lastMentionedAt = laterIso(row.last_mentioned_at, incoming.mentionedAt);
+  const changed = db
+    .prepare(
+      `UPDATE memory_item AS m
+       SET num_times = ?, last_mentioned_at = ?, tags = ?
+       WHERE m.id = ? AND m.content = ? AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`,
+    )
+    .run(numTimes, lastMentionedAt, tags, row.id, content).changes;
+  return changed === 1 ? { memoryId: row.id, numTimes, lastMentionedAt } : null;
 }
 
 /** CAS: 포인터가 비었고 삭제되지 않은 행만 바꾼다. */
