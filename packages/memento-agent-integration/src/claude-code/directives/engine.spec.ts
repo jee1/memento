@@ -193,6 +193,19 @@ describe('runDirectives', () => {
     expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:bundle-only']);
   });
 
+  it('logs no-topic when only a filler is left after the image marker, and skip-prefix when a skipped notice follows it', async () => {
+    const recall = recallOf(['c1', 'x']);
+    const config = parseDirectiveConfig({ MEMENTO_DIRECTIVES: '1', MEMENTO_DIRECTIVES_SKIP_PREFIXES: '[Tool notice:' }, '/home/u');
+    if (!config.enabled) throw new Error('directives should be enabled');
+    const deps: DirectiveDeps = { config: { ...config, logDir: dir }, recall, now: () => NOW };
+
+    await runDirectives(prompt('[Image #1] 응', 's1'), deps);
+    await runDirectives(prompt('[Image #2]\n[Tool notice: auto]', 's2'), deps);
+
+    expect(recall).not.toHaveBeenCalled();
+    expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['skipped:no-topic', 'skipped:skip-prefix']);
+  });
+
   it('logs a searched turn and a notification skip with their own case_search value', async () => {
     await runDirectives(prompt('#1919 hook query'), depsOf(recallOf(['c1', 'x'])));
     await runDirectives(prompt('<task-notification>done</task-notification>', 's2'), depsOf(recallOf()));

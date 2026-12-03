@@ -115,6 +115,12 @@ describe('default rules (#1930)', () => {
     expect(strip('> [Image #1] 이 말이 맞아?\n내 생각은 달라').stripped).toBe(false);
   });
 
+  it('leaves a line whose first ] is not the marker close, like arrays and tags', () => {
+    for (const text of ['[Image #1 에서 배열 arr[0] 문제', '[Image #tags] 설명', '[Image #] 설명', '[Image # 1] 설명']) {
+      expect(strip(text)).toEqual({ text, stripped: false });
+    }
+  });
+
   it('leaves a line that starts like a marker but never closes it, and the lines after it', () => {
     const text = '[Image #1 에 대해 설명해줘\n자세한 건 목록 [1]\n그리고 배포 순서도 알려줘';
     expect(strip(text)).toEqual({ text, stripped: false });

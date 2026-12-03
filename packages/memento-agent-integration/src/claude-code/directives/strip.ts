@@ -12,8 +12,8 @@ export interface StripRule {
    * 못 찾으면 시작한 줄만 뗀다. null 이면 시작한 문단(빈 줄 앞)까지 뗀다.
    */
   readonly close: string | null;
-  /** 참이면 끝글이 시작한 줄 안에 있을 때만 묶음으로 본다. 없으면 그 줄은 사용자 글이라 건드리지 않는다. 설정으로는 못 쓰고 기본 규칙만 쓴다. */
-  readonly sameLineOnly?: boolean;
+  /** 참이면 시작글과 그 줄의 첫 끝글 사이가 숫자뿐일 때만 묶음으로 본다(`[Image #12]`). 아니면 그 줄은 사용자 글이라 건드리지 않는다. 설정으로는 못 쓰고 기본 규칙만 쓴다. */
+  readonly numberedMarker?: boolean;
 }
 
 export interface StripResult {
@@ -26,7 +26,18 @@ export interface StripResult {
  * 이 PC 7일 발화에서 확인된 것은 `[Image #N]` 하나다. 붙여 넣은 글은 훅 문서상 펼쳐진 채 오고, 그 밖의 표시는 확인하지 못해 넣지 않았다.
  * `<task-notification>` 은 사람 글이 없는 알림이라 규칙이 아니라 접두사 검사가 통째로 건너뛴다.
  */
-export const DEFAULT_STRIP_RULES: readonly StripRule[] = [{ open: '[Image #', close: ']', sameLineOnly: true }];
+export const DEFAULT_STRIP_RULES: readonly StripRule[] = Object.freeze([Object.freeze({ open: '[Image #', close: ']', numberedMarker: true })]);
+
+/** `[Image #12]` 꼴인가: 시작글 뒤에서 첫 끝글까지 ASCII 숫자만 있다. 정규식을 쓰지 않는다. */
+function isNumberedMarker(line: string, from: number, close: string): boolean {
+  const end = line.indexOf(close, from);
+  if (end <= from) return false;
+  for (let at = from; at < end; at += 1) {
+    const code = line.charCodeAt(at);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
 
 const RULE_SEPARATOR = '|';
 const CLOSE_SEPARATOR = '=>';
@@ -85,7 +96,7 @@ export function stripBundles(prompt: string, rules: readonly StripRule[]): Strip
     const rule = rules.find(
       (candidate) =>
         line.startsWith(candidate.open, lead) &&
-        (!candidate.sameLineOnly || (candidate.close !== null && line.includes(candidate.close, lead + candidate.open.length))),
+        (!candidate.numberedMarker || (candidate.close !== null && isNumberedMarker(line, lead + candidate.open.length, candidate.close))),
     );
     if (!rule) {
       kept.push(line);

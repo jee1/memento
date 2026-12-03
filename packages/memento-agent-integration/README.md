@@ -47,8 +47,8 @@ Claude Code lifecycle을 막지 않도록 exit code 0을 반환한다.
 | `MEMENTO_DIRECTIVES_MODE` | `shadow`(기본, 로그만 남기고 주입 안 함) 또는 `live` |
 | `MEMENTO_DIRECTIVES_PINNED_FILE` | 매번 앞에 붙일 고정 지침 파일(1KB 이하) |
 | `MEMENTO_DIRECTIVES_SKIP_PREFIXES` | `\|` 로 나눈 글 목록. 이 글로 시작하는 발화는 case 검색을 건너뜀(고정 지침은 그대로). 기본 비어 있음 |
-| `MEMENTO_DIRECTIVES_DEFAULT_STRIP` | `0`/`false`/`off` 이면 기본 묶음 규칙(그림 표시 `[Image #N]`)을 끈다. 설정한 STRIP_BLOCKS 규칙이 먼저 걸리고 기본 규칙이 뒤에 더해진다 |
-| `MEMENTO_DIRECTIVES_STRIP_BLOCKS` | `\|` 로 나눈 규칙 목록. 규칙은 `시작글` 또는 `시작글=>끝글`. 줄 머리가 시작글인 곳부터 끝글(포함)까지, 끝글이 없으면 그 문단 끝까지를 도구 안내 묶음으로 보고 떼어 낸 남은 글로 case 를 검색함(끝글은 시작한 줄 안이나 뒷줄 300줄 안의 그 글로 끝나는 줄, 못 찾으면 시작한 줄만). 남은 글이 없으면 `skipped:bundle-only`. `SKIP_PREFIXES` 에도 걸리면 건너뛰기가 먼저. 기본 비어 있음 |
+| `MEMENTO_DIRECTIVES_DEFAULT_STRIP` | `0`/`false`/`off` 이면 기본 묶음 규칙(그림 표시 `[Image #N]`)을 끈다. 설정한 STRIP_BLOCKS 규칙이 먼저 걸리고 기본 규칙이 뒤에 더해진다. `no`, `disabled` 도 끈다 |
+| `MEMENTO_DIRECTIVES_STRIP_BLOCKS` | `\|` 로 나눈 규칙 목록. 규칙은 `시작글` 또는 `시작글=>끝글`. 줄 머리가 시작글인 곳부터 끝글(포함)까지, 끝글이 없으면 그 문단 끝까지를 도구 안내 묶음으로 보고 떼어 낸 남은 글로 case 를 검색함(끝글은 시작한 줄 안이나 뒷줄 300줄 안의 그 글로 끝나는 줄, 못 찾으면 시작한 줄만). 남은 글이 없으면 `skipped:bundle-only`. `SKIP_PREFIXES` 에도 걸리면 건너뛰기가 먼저. 설정한 규칙이 먼저 걸리고 기본 규칙(`DEFAULT_STRIP`)이 뒤에 더해진다 |
 | `MEMENTO_DIRECTIVES_LOG_DIR` | 주입 로그 폴더. 기본 `~/.claude/state/directive-log` |
 | `MEMENTO_DIRECTIVES_CASES_DIR` | 서버 없이 읽을 마크다운 case 폴더(설정 시 서버 recall보다 우선) |
 | `MEMENTO_CAPTURE` | `0`이면 lifecycle 캡처를 끈다 (기본: 1) |

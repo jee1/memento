@@ -6,7 +6,7 @@ import type { DirectiveConfig } from './types.js';
 const expandHome = (path: string, home: string): string =>
   path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path;
 
-const isOff = (value: string | undefined): boolean => ['0', 'false', 'off'].includes((value ?? '').trim().toLowerCase());
+const isOff = (value: string | undefined): boolean => ['0', 'false', 'off', 'no', 'disabled'].includes((value ?? '').trim().toLowerCase());
 
 export function parseDirectiveConfig(env: NodeJS.ProcessEnv, homedir: string): DirectiveConfig {
   const flag = env.MEMENTO_DIRECTIVES?.trim().toLowerCase();
