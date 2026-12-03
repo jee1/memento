@@ -58,4 +58,12 @@ describe('/api/v1/agent route access declarations', () => {
       expect(next, route.path).toHaveBeenCalledOnce();
     }
   });
+
+  it('checks scope before looking up the session, so a denied caller cannot tell sessions apart', () => {
+    const router = createAgentRouter(null) as unknown as { params: Record<string, unknown[]> };
+    expect(router.params.id ?? []).toEqual([]);
+    for (const route of routes().filter((candidate) => candidate.path.includes(':id'))) {
+      expect(isAccessDeclaration(route.stack[0]?.handle), route.path).toBe(true);
+    }
+  });
 });

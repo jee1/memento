@@ -35,8 +35,8 @@ HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰*
 - **현재 상태**: HTTP 서버는 **분리된 신뢰 모델**을 사용합니다.
   - `/auth/session` — 쿠키 기반 브라우저 세션 시작
   - `/admin/*`, `/api/*` — **브라우저 세션이 필요합니다**
-  - `/tools/*`, `/mcp`, `/messages`, `/api/v1/agent` — **`tools:invoke` 스코프** 토큰 (`Authorization: Bearer` 또는 `X-API-Key`)
-  - `tools:invoke` 대신 `tools:read`, `tools:write` 로 나눈 토큰은 도구와 `/api/v1/agent` 라우트마다 선언된 접근에 맞는 스코프가 필요하다. 저장된 자료를 돌려주면 `tools:read`, 바꾸거나 지우면 `tools:write`, 둘 다면 둘 다. 쓰기 라우트가 기억 본문(주입 글)을 함께 돌려주는 경우 읽기 스코프가 없으면 본문을 빼고 돌려준다.
+  - `/tools/*`, `/mcp`, `/messages`, `/api/v1/agent` — **`tools:invoke` 스코프**, 또는 아래처럼 나눈 `tools:read`, `tools:write` 스코프 토큰 (`Authorization: Bearer` 또는 `X-API-Key`)
+  - `tools:invoke` 대신 `tools:read`, `tools:write` 로 나눈 토큰은 도구와 `/api/v1/agent` 라우트마다 선언된 접근에 맞는 스코프가 필요하다. 저장된 자료를 돌려주면 `tools:read`, 바꾸거나 지우면 `tools:write`, 둘 다면 둘 다. 쓰기 라우트가 기억 본문(주입 글)을 함께 돌려주는 경우 읽기 스코프가 없으면 본문을 빼고 `injection_withheld: "read_scope"` 를 붙이며, 세션 블록은 id 와 상태만 준다.
   - `/api/v1/quality/*`, `/api/v1/maintenance/*`, `/api/v1/audit/*` — **`admin:destructive` 스코프** 토큰 (programmatic 관리 API)
 - **스코프드 토큰 (`MEMENTO_API_TOKENS`)**: JSON 배열로 여러 키를 설정합니다. 각 항목의 `secret`은 최소 32자 이상이어야 합니다(32자 미만 항목은 경고 로그 후 무시). 예:
   ```json

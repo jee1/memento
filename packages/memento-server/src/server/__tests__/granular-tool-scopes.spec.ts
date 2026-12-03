@@ -328,7 +328,8 @@ describe('granular-tool-scopes HTTP integration', () => {
       payload: { client_version: '1.0.0', initial_context: 'continue the work' },
     });
     expect(start.statusCode, start.body).toBe(201);
-    expect(JSON.parse(start.body)).toMatchObject({ initial_injection: null });
+    expect(JSON.parse(start.body)).toMatchObject({ initial_injection: null, injection_withheld: 'read_scope' });
+    expect(Object.keys(JSON.parse(start.body).session).sort()).toEqual(['id', 'status']);
 
     const ingest = await request(port, '/api/v1/agent/observations:ingest', 'POST', auth, {
       events: [{ ...base, event_id: 'e2', event_type: 'USER_PROMPT', occurred_at: '2026-12-03T00:00:01.000Z', sequence_no: 1, payload: { content: 'hello', content_format: 'text' } }],

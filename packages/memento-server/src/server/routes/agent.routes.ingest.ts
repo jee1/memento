@@ -6,9 +6,9 @@ import {
 import type { AgentContextInjectionBundle } from '@memento/core';
 import type { Request, Response } from 'express';
 import { BATCH_EVENTS, BATCH_PAYLOAD_BYTES } from './agent.routes.constants.js';
-import { injectionDto, observationDto, sessionDto } from './agent.routes.dto.js';
+import { injectionDto, observationDto } from './agent.routes.dto.js';
 import { prepareEvent } from './agent.routes.events.js';
-import { callerCanReadMemories } from './agent.routes.access.js';
+import { callerCanReadMemories, injectionWithheld, sessionForCaller } from './agent.routes.access.js';
 import { initialInjectionQuery, injectionScope } from './agent.routes.injection.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { parsePayload, writeError } from './agent.routes.utils.js';
@@ -39,7 +39,7 @@ export async function handlePostSessions(
       recordInjection(injection, prepared.scope.ownerId ?? null, prepared.sessionId);
     }
     return res.status(201).json({
-      session: sessionDto(service.getSession(prepared.sessionId)!),
+      session: sessionForCaller(req, service.getSession(prepared.sessionId)!),
       observation: observationDto(
         new SqliteAgentIntegrationRepository(db).getObservation(result.observationId)!,
       ),
@@ -51,6 +51,7 @@ export async function handlePostSessions(
         late_arrival: result.lateArrival,
       },
       initial_injection: injection ? injectionDto(injection) : null,
+      ...injectionWithheld(req),
     });
   } catch (error) {
     return writeError(res, error);
@@ -202,7 +203,7 @@ export async function handleCaptureSessionEvent(
       recordInjection(injection, session.ownerId, session.id);
     }
     return res.json({
-      session: sessionDto(session),
+      session: sessionForCaller(req, session),
       result: {
         event_id: result.eventId,
         status: result.status,
@@ -211,7 +212,7 @@ export async function handleCaptureSessionEvent(
         late_arrival: result.lateArrival,
       },
       ...(expectedType === 'PRE_COMPACT'
-        ? { injection: injection ? injectionDto(injection) : null }
+        ? { injection: injection ? injectionDto(injection) : null, ...injectionWithheld(req) }
         : { summary_job_id: session.summaryMemoryId }),
     });
   } catch (error) {

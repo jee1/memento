@@ -1,6 +1,7 @@
-import { AgentIntegrationError, type ToolAccess } from '@memento/core';
+import { AgentIntegrationError, type AgentSession, type ToolAccess } from '@memento/core';
 import type { Request, RequestHandler } from 'express';
 import { memoryResourceDenial, scopeAccessDenial } from '../audit-tool-dispatch.js';
+import { sessionDto } from './agent.routes.dto.js';
 import { writeError } from './agent.routes.utils.js';
 
 /**
@@ -26,4 +27,14 @@ export function isAccessDeclaration(handler: unknown): boolean {
 /** 쓰기 라우트가 응답에 기억 본문(주입 글)을 실어도 되는가. 읽기 스코프가 없으면 본문을 빼고 돌려준다. */
 export function callerCanReadMemories(req: Request): boolean {
   return memoryResourceDenial(req.programmaticAuth?.scopes) === null;
+}
+
+/** 읽기 스코프가 없으면 쓰기 응답의 세션 블록은 id 와 상태만 준다(owner, project, 요약 id 같은 저장된 메타데이터는 읽기다). */
+export function sessionForCaller(req: Request, session: AgentSession): Record<string, unknown> {
+  return callerCanReadMemories(req) ? sessionDto(session) : { id: session.id, status: session.status };
+}
+
+/** 주입을 읽기 스코프 때문에 뺐을 때 응답에 남기는 표시. 「기억이 없어서」와 구분된다. */
+export function injectionWithheld(req: Request): { injection_withheld?: 'read_scope' } {
+  return callerCanReadMemories(req) ? {} : { injection_withheld: 'read_scope' };
 }

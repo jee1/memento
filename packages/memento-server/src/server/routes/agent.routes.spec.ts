@@ -186,7 +186,11 @@ describe('agent integration routes', () => {
 
     expect(buildContext).not.toHaveBeenCalled();
     expect(response.status).toHaveBeenCalledWith(201);
-    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ initial_injection: null }));
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      initial_injection: null,
+      injection_withheld: 'read_scope',
+      session: { id: 'session-1', status: expect.any(String) },
+    }));
     expect(JSON.stringify((response.json as ReturnType<typeof vi.fn>).mock.calls)).not.toContain('Reuse the established context packer.');
   });
 

@@ -40,7 +40,7 @@ import {
 } from './agent.routes.status.js';
 import {
   createBoundAgentScope,
-  createBoundSessionParam,
+  createBoundSessionCheck,
   operatorOnly,
 } from './agent.routes.bound-agent.js';
 import type { AgentRouterOptions } from './agent.routes.types.js';
@@ -53,7 +53,7 @@ export function createAgentRouter(
   const router = Router();
   const ctx = buildRouterCtx(db, options);
   router.use(createBoundAgentScope(ctx));
-  router.param('id', createBoundSessionParam(ctx));
+  const ownedSession = createBoundSessionCheck(ctx);
 
   // 라우트마다 접근 선언(requireAccess)이 먼저 온다. 읽기는 tools:read, 쓰기와 지우기는 tools:write 가 필요하다.
   router.get('/capabilities', requireAccess(ACCESS.NONE), (_req, res) => handleGetCapabilities(_req, res, ctx));
@@ -65,22 +65,22 @@ export function createAgentRouter(
   router.post('/sessions', requireAccess(ACCESS.WRITE), (req, res) => handlePostSessions(req, res, ctx));
   router.post('/observations:ingest', requireAccess(ACCESS.WRITE), (req, res) => handlePostObservationsIngest(req, res, ctx));
   router.post('/transcripts/import', requireAccess(ACCESS.WRITE), operatorOnly, (req, res) => handlePostTranscriptsImport(req, res, ctx));
-  router.post('/sessions/:id\\:pre-compact', requireAccess(ACCESS.WRITE), (req, res) => handleCaptureSessionEvent(req, res, ctx, 'PRE_COMPACT'));
-  router.post('/sessions/:id\\:stop', requireAccess(ACCESS.WRITE), (req, res) => handleCaptureSessionEvent(req, res, ctx, 'STOP'));
-  router.post('/sessions/:id/injections/:injectionId/usage', requireAccess(ACCESS.WRITE), (req, res) => handlePostInjectionUsage(req, res, ctx));
+  router.post('/sessions/:id\\:pre-compact', requireAccess(ACCESS.WRITE), ownedSession, (req, res) => handleCaptureSessionEvent(req, res, ctx, 'PRE_COMPACT'));
+  router.post('/sessions/:id\\:stop', requireAccess(ACCESS.WRITE), ownedSession, (req, res) => handleCaptureSessionEvent(req, res, ctx, 'STOP'));
+  router.post('/sessions/:id/injections/:injectionId/usage', requireAccess(ACCESS.WRITE), ownedSession, (req, res) => handlePostInjectionUsage(req, res, ctx));
   router.get('/injections/metrics', requireAccess(ACCESS.READ), operatorOnly, (_req, res) => handleGetInjectionMetrics(_req, res, ctx));
-  router.get('/sessions/:id/injections', requireAccess(ACCESS.READ), (req, res) => handleGetSessionInjections(req, res, ctx));
-  router.get('/sessions/:id', requireAccess(ACCESS.READ), (req, res) => handleGetSessionById(req, res, ctx));
-  router.get('/sessions/:id/observations', requireAccess(ACCESS.READ), (req, res) => handleGetSessionObservations(req, res, ctx));
+  router.get('/sessions/:id/injections', requireAccess(ACCESS.READ), ownedSession, (req, res) => handleGetSessionInjections(req, res, ctx));
+  router.get('/sessions/:id', requireAccess(ACCESS.READ), ownedSession, (req, res) => handleGetSessionById(req, res, ctx));
+  router.get('/sessions/:id/observations', requireAccess(ACCESS.READ), ownedSession, (req, res) => handleGetSessionObservations(req, res, ctx));
   router.post('/provenance', requireAccess(ACCESS.WRITE), operatorOnly, (req, res) => handlePostProvenance(req, res, ctx));
   router.get('/provenance', requireAccess(ACCESS.READ), operatorOnly, (req, res) => handleGetProvenance(req, res, ctx));
   router.get('/provenance/detail', requireAccess(ACCESS.READ), operatorOnly, (req, res) => handleGetProvenanceDetail(req, res, ctx));
   router.get('/memory/promotion-candidates', requireAccess(ACCESS.READ), operatorOnly, (req, res) => handleGetPromotionCandidates(req, res, ctx));
-  router.post('/memory/promotion-candidates/:candidateId\\:approve', requireAccess(ACCESS.WRITE), operatorOnly, (req, res) => handleApproveCandidate(req, res, ctx));
-  router.post('/memory/promotion-candidates/:candidateId\\:reject', requireAccess(ACCESS.WRITE), operatorOnly, (req, res) => handleRejectCandidate(req, res, ctx));
+  router.post('/memory/promotion-candidates/:candidateId\\:approve', requireAccess(ACCESS.READ_WRITE), operatorOnly, (req, res) => handleApproveCandidate(req, res, ctx));
+  router.post('/memory/promotion-candidates/:candidateId\\:reject', requireAccess(ACCESS.READ_WRITE), operatorOnly, (req, res) => handleRejectCandidate(req, res, ctx));
   router.post('/retention:enforce', requireAccess(ACCESS.DELETE), operatorOnly, (_req, res) => handlePostRetentionEnforce(_req, res, ctx));
-  router.get('/sessions/:id/export', requireAccess(ACCESS.READ), (req, res) => handleGetSessionExport(req, res, ctx));
-  router.delete('/sessions/:id', requireAccess(ACCESS.DELETE), (req, res) => handleDeleteSession(req, res, ctx));
+  router.get('/sessions/:id/export', requireAccess(ACCESS.READ), ownedSession, (req, res) => handleGetSessionExport(req, res, ctx));
+  router.delete('/sessions/:id', requireAccess(ACCESS.DELETE), ownedSession, (req, res) => handleDeleteSession(req, res, ctx));
 
   return router;
 }

@@ -107,10 +107,15 @@ export function createBoundAgentScope(ctx: AgentRouterCtx): RequestHandler {
 }
 
 /** `/sessions/:id…` 경로의 세션이 토큰 바인딩 소유인지 확인한다 (router.param). */
-export function createBoundSessionParam(ctx: AgentRouterCtx) {
-  return (req: Request, res: Response, next: NextFunction, sessionId: string): void => {
+/**
+ * :id 세션이 토큰에 묶인 owner·project 의 것인지 확인한다. 라우트의 접근 선언 뒤에 둔다.
+ * 스코프가 막는 요청이 세션 있음/없음에 따라 다른 답(404/403)을 받지 않게 스코프 검사가 먼저다.
+ */
+export function createBoundSessionCheck(ctx: AgentRouterCtx): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
     const binding = bindingOf(req);
-    if (!binding) return next();
+    const sessionId = req.params.id;
+    if (!binding || typeof sessionId !== 'string') return next();
     try {
       assertSessionOwned(ctx, sessionId, binding);
       next();
