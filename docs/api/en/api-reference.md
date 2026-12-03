@@ -814,7 +814,7 @@ Works regardless of `SUPERSEDE_APPLY_ENABLED`. Sets `dismissed_at` and records a
 
 ##### Supersede auto-apply and the auto-applied list (#1940)
 
-When `SUPERSEDE_AUTO_APPLY_ENABLED=true` and `SUPERSEDE_APPLY_ENABLED=true`, the supersede candidate scan job applies, after it finishes, every candidate whose verdict is `confirmed` and whose `evidence_quote` (8+ characters) is found in the new memory's current content, with no human review. Off by default. It only sets the `superseded_by` pointer on the old memory and never deletes, and it runs the same checks as approval (scope, content hash, cycle, already superseded). Backlog candidates are applied even when no LLM is configured or the judge is rate limited. When several confirmed candidates share an old memory, the most recent new memory gets the pointer and the rest stay queued. A pair that was ever applied and then restored is never auto-applied again. Episodic candidates are applied only when `SUPERSEDE_AUTO_APPLY_EPISODIC=true`. `pending` candidates and candidates without a quote stay queued.
+When `SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, and `SUPERSEDE_CANDIDATE_SCAN_ENABLED` are all true (auto-apply runs inside the scan job), the scan job applies, after it finishes, up to 50 candidates per run whose verdict is `confirmed` and whose `evidence_quote` (8+ characters) is found in the new memory's current content, with no human review. Off by default. It only sets the `superseded_by` pointer on the old memory and never deletes, and it runs the same checks as approval (scope, content hash, cycle, already superseded). Backlog candidates are applied even when no LLM is configured or the judge is rate limited. When several confirmed candidates share an old memory, the most recent new memory gets the pointer and the rest stay queued. A pair that was ever applied and then restored is never auto-applied again. Episodic candidates are applied only when `SUPERSEDE_AUTO_APPLY_EPISODIC=true`. `pending` candidates and candidates without a quote stay queued.
 
 An auto-apply is recorded as an `applied` event in `memory_supersede_event` with `actor` `auto:supersede-judge`. A human apply has `actor` `session:<hash>`. Restore uses the restore endpoint below unchanged.
 
@@ -822,7 +822,7 @@ An auto-apply is recorded as an `applied` event in `memory_supersede_event` with
 GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
 ```
 
-- `from` (optional): only auto-applies at or after this time (ISO 8601 date or time).
+- `from` (optional): only auto-applies at or after this time (ISO 8601 date, read as UTC midnight, or a time with `Z` or an offset; a time without a zone returns `400`).
 - `to` (optional): before this time (exclusive).
 - `limit` (optional): 1-500, default 200.
 

@@ -931,7 +931,7 @@ Content-Type: application/json
 
 ##### 대체 후보 자동 적용과 적용 목록 (#1940)
 
-`SUPERSEDE_AUTO_APPLY_ENABLED=true` 이고 `SUPERSEDE_APPLY_ENABLED=true` 일 때, 대체 후보 스캔 잡이 끝난 뒤 판정이 `confirmed` 이고 `evidence_quote` 가 적용 시점의 새 기억 본문에 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. `pending` 이나 인용이 없는 후보는 대기열에 남습니다.
+`SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, `SUPERSEDE_CANDIDATE_SCAN_ENABLED` 가 모두 true 일 때(자동 적용은 스캔 잡 안에서 돕니다), 대체 후보 스캔 잡이 끝난 뒤 한 번에 최대 50건을 판정이 `confirmed` 이고 `evidence_quote` 가 적용 시점의 새 기억 본문에 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. `pending` 이나 인용이 없는 후보는 대기열에 남습니다.
 
 자동 적용은 `memory_supersede_event` 에 `applied` 사건으로 남고 `actor` 가 `auto:supersede-judge` 입니다. 사람이 적용한 사건의 `actor` 는 `session:<해시>` 입니다. 복원은 아래 복원 endpoint 를 그대로 씁니다.
 
@@ -939,7 +939,7 @@ Content-Type: application/json
 GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
 ```
 
-- `from` (선택): 이 시각 이후(포함)의 자동 적용만. ISO 8601 날짜나 시각.
+- `from` (선택): 이 시각 이후(포함)의 자동 적용만. ISO 8601 날짜(UTC 자정)나 `Z`/오프셋이 붙은 시각. 시간대 없는 시각은 `400`.
 - `to` (선택): 이 시각 전(미포함)까지.
 - `limit` (선택): 1~500, 기본 200.
 

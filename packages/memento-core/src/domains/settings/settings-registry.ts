@@ -256,7 +256,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   {
     key: 'SUPERSEDE_AUTO_APPLY_ENABLED',
     description:
-      '대체 후보 스캔이 끝난 뒤 확정 판정에 근거 인용이 있는 후보를 사람 검토 없이 적용한다. 옛 기억에 포인터만 걸고 지우지 않으며 복원할 수 있다. SUPERSEDE_APPLY_ENABLED 도 켜져 있어야 돈다.',
+      '대체 후보 스캔이 끝난 뒤 확정 판정에 근거 인용이 있는 후보를 사람 검토 없이 적용한다. 옛 기억에 포인터만 걸고 지우지 않으며 복원할 수 있다. SUPERSEDE_APPLY_ENABLED 와 SUPERSEDE_CANDIDATE_SCAN_ENABLED 도 켜져 있어야 돈다. 한 번에 최대 50건만 적용한다.',
     kind: 'boolean',
     allowed: boolean,
     defaultValue: 'false',
@@ -267,8 +267,14 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
       mementoConfig.supersedeAutoApplyEnabled = resolveBoolean('SUPERSEDE_AUTO_APPLY_ENABLED', { defaultValue: false });
     },
     current: () => String(mementoConfig.supersedeAutoApplyEnabled),
-    inactiveReason: () =>
-      mementoConfig.supersedeApplyEnabled ? null : '적용 안 됨: SUPERSEDE_APPLY_ENABLED 가 꺼져 있어 자동 적용도 돌지 않는다',
+    inactiveReason: () => {
+      if (!mementoConfig.supersedeApplyEnabled) {
+        return '적용 안 됨: SUPERSEDE_APPLY_ENABLED 가 꺼져 있어 자동 적용도 돌지 않는다';
+      }
+      return resolveBoolean('SUPERSEDE_CANDIDATE_SCAN_ENABLED', { defaultValue: false })
+        ? null
+        : '적용 안 됨: 자동 적용은 대체 후보 스캔 잡 안에서 돌아서 SUPERSEDE_CANDIDATE_SCAN_ENABLED 도 켜야 한다';
+    },
   },
   {
     key: 'SUPERSEDE_AUTO_APPLY_EPISODIC',

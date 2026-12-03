@@ -136,7 +136,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     expect(events()).toEqual([]);
   });
 
-  it('인용이 새 본문에 없거나 너무 짧으면 적용 시점에 거절한다', () => {
+  it('인용이 새 본문에 없으면 적용 시점에 거절하고, 너무 짧은 인용은 후보로 고르지 않는다', () => {
     memory('o1', 10, OLD_TEXT);
     memory('n1', 1, NEW_TEXT);
     memory('o2', 10, OLD_TEXT);
@@ -146,7 +146,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     const tooShort = candidate('o2', 'n2');
     db.prepare('UPDATE memory_supersede_candidate SET evidence_quote = ? WHERE id = ?').run('4층', tooShort);
 
-    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 2, applied: 0, rejected: { evidence_missing: 2 } });
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 1, applied: 0, rejected: { evidence_missing: 1 } });
     expect([pointer('o1'), pointer('o2')]).toEqual([null, null]);
     expect(events()).toEqual([]);
   });
@@ -191,6 +191,17 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
 
     expect(autoApplyConfirmedCandidates(db, { includeEpisodic: true })).toMatchObject({ considered: 1, applied: 1 });
     expect(pointer('eo')).toBe('en');
+  });
+
+  it('한 번에 50건까지만 적용하고 나머지는 다음 sweep 이 맡는다', () => {
+    for (let i = 0; i < 52; i += 1) {
+      memory(`o${i}`, 10, `${OLD_TEXT} ${i}`);
+      memory(`n${i}`, 1, `${NEW_TEXT} ${i}`);
+      candidate(`o${i}`, `n${i}`);
+    }
+
+    expect(autoApplyConfirmedCandidates(db)).toMatchObject({ considered: 50, applied: 50 });
+    expect(autoApplyConfirmedCandidates(db)).toMatchObject({ considered: 2, applied: 2 });
   });
 
   it('두 번째 sweep 은 이미 적용한 후보를 다시 적용하지 않는다', () => {

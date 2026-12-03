@@ -11,7 +11,8 @@ import {
 import { runSupersedeCandidateScan } from '../handlers/batch-scheduler-supersede-handlers.js';
 import type { BatchSchedulerRunContext } from '../handlers/batch-scheduler-run-context.js';
 
-vi.mock('../../../domains/memory/supersede/supersede-llm-resolver.js', () => ({ resolveSupersedeLlm: async () => null }));
+const resolveLlm = vi.hoisted(() => vi.fn());
+vi.mock('../../../domains/memory/supersede/supersede-llm-resolver.js', () => ({ resolveSupersedeLlm: resolveLlm }));
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -34,6 +35,7 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
       .superseded_by;
 
   beforeEach(async () => {
+    resolveLlm.mockResolvedValue(null);
     db = await createSupersedeTestDb();
     const oldText = '회의실은 3층에 있다.';
     const newText = '회의실을 4층으로 옮겼다. 이제 4층이다.';
@@ -66,6 +68,19 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
     expect(result.success).toBe(true);
     expect(pointer()).toBe('new');
     expect(result.details).toMatchObject({ status: 'not_configured', autoApply: { considered: 1, applied: 1 } });
+  });
+
+  it('LLM 초기화가 예외를 던져도 자동 적용은 돌고 잡은 실패로 기록한다', async () => {
+    mementoConfig.supersedeApplyEnabled = true;
+    mementoConfig.supersedeAutoApplyEnabled = true;
+    resolveLlm.mockRejectedValue(new Error('llm 설정 깨짐'));
+
+    const result = await run();
+
+    expect(pointer()).toBe('new');
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual(['llm 설정 깨짐']);
+    expect(result.details).toMatchObject({ autoApply: { applied: 1 } });
   });
 
   it.each([

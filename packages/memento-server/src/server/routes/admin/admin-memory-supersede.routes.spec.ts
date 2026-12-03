@@ -270,7 +270,7 @@ describe('admin supersede approval routes (#1551)', () => {
       limit: 50,
     });
     expect(parseAutoAppliedQuery({})).toEqual({});
-    for (const bad of [{ from: 'x' }, { to: '2026-13-45' }, { limit: '0' }, { limit: '501' }, { limit: '1.5' }, { from: ['a', 'b'] }]) {
+    for (const bad of [{ from: 'x' }, { from: '2026-12-01T00:00:00' }, { to: '2026-13-45' }, { limit: '0' }, { limit: '501' }, { limit: '1.5' }, { from: ['a', 'b'] }]) {
       expect(parseAutoAppliedQuery(bad)).toHaveProperty('error');
     }
   });

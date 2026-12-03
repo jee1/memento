@@ -8,7 +8,10 @@
 import type Database from 'better-sqlite3';
 import { logger } from '../../../shared/utils/logger.js';
 import { listAutoApplySupersedeCandidateIds } from '../repositories/memory-item-repository.js';
-import { applySupersedeCandidate } from './supersede-apply-service.js';
+import { applySupersedeCandidate, AUTO_APPLY_MIN_QUOTE_CHARS } from './supersede-apply-service.js';
+
+/** 켜자마자 쌓인 후보가 한꺼번에 포인터를 받지 않게 한 번에 적용하는 수를 제한한다. 남은 후보는 다음 스캔이 맡는다. */
+const AUTO_APPLY_MAX_PER_RUN = 50;
 
 export interface SupersedeAutoApplySummary {
   considered: number;
@@ -27,7 +30,8 @@ export function autoApplyConfirmedCandidates(
 ): SupersedeAutoApplySummary {
   const ids = listAutoApplySupersedeCandidateIds(db, {
     includeEpisodic: options.includeEpisodic ?? false,
-  });
+    minQuoteChars: AUTO_APPLY_MIN_QUOTE_CHARS,
+  }).slice(0, AUTO_APPLY_MAX_PER_RUN);
   const summary: SupersedeAutoApplySummary = { considered: ids.length, applied: 0, rejected: {} };
   const reject = (reason: string) => {
     summary.rejected[reason] = (summary.rejected[reason] ?? 0) + 1;
@@ -37,8 +41,8 @@ export function autoApplyConfirmedCandidates(
       const outcome = applySupersedeCandidate(db, { candidateId, auto: true });
       if (outcome.kind === 'applied') {
         summary.applied += 1;
-      } else if (outcome.kind === 'rejected') {
-        reject(outcome.reason);
+      } else {
+        reject(outcome.kind === 'rejected' ? outcome.reason : outcome.kind);
       }
     } catch (error) {
       reject('error');

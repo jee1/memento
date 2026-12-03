@@ -22,7 +22,7 @@ const APPLICABLE_VERDICTS: ReadonlySet<SupersedeVerdict> = new Set(['confirmed',
 export const SUPERSEDE_AUTO_APPLY_ACTOR = 'auto:supersede-judge';
 const AUTO_APPLY_REASON = '자동 적용: 확정 판정, 근거 인용이 새 기억 본문에 있음';
 /** 너무 짧은 인용은 본문에 우연히 들어 있을 수 있어 근거로 치지 않는다. */
-const AUTO_APPLY_MIN_QUOTE_CHARS = 8;
+export const AUTO_APPLY_MIN_QUOTE_CHARS = 8;
 
 /** 사람이 승인하면 actor 가 필요하고, 자동 적용(`auto: true`)은 actor 와 사유가 정해져 있다. */
 export type SupersedeApplyInput =

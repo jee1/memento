@@ -166,7 +166,10 @@ export function parseSupersedeCandidateListQuery(
 
 const AUTO_APPLIED_MAX_LIMIT = 500;
 
-/** from/to 는 ISO 8601 날짜나 시각이다. 사건 시각(ISO 문자열)과 사전순으로 비교하므로 UTC 로 정규화한다. */
+/** 날짜(UTC 자정)나 Z, 오프셋이 붙은 시각만 받는다. 시간대 없는 시각은 서버 시간대에 따라 어긋나 거절한다. */
+const AUTO_APPLIED_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$/;
+
+/** from/to 는 사건 시각(ISO 문자열)과 사전순으로 비교하므로 UTC ISO 로 정규화한다. */
 export function parseAutoAppliedQuery(
   query: Record<string, unknown>,
 ): { from?: string; to?: string; limit?: number } | { error: string } {
@@ -177,7 +180,7 @@ export function parseAutoAppliedQuery(
       return { error: raw.error };
     }
     if (raw !== undefined) {
-      const time = Date.parse(raw);
+      const time = AUTO_APPLIED_TIME_PATTERN.test(raw) ? Date.parse(raw) : Number.NaN;
       if (Number.isNaN(time)) {
         return { error: `Invalid ${field} query` };
       }
