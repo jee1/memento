@@ -767,6 +767,45 @@ describe('ForgettingPolicyService', () => {
       expect(isSoftDeleted(id)).toBe(true);
     });
 
+    it('#1938 같은 글을 다시 저장해 last_mentioned_at 이 새로 찍힌 기억은 같은 날 만든 기억보다 늦게 잊힌다', async () => {
+      seedRecentEpisodic(20);
+      const old = new Date(Date.now() - 200 * DAY_MS).toISOString();
+      const accessed = new Date(Date.now() - 5 * DAY_MS).toISOString();
+      const plain = createTestMemory(db, { content: 'plain', type: 'episodic', importance: 0.1 });
+      const reconfirmed = createTestMemory(db, { content: 'reconfirmed', type: 'episodic', importance: 0.1 });
+      for (const id of [plain, reconfirmed]) {
+        DatabaseUtils.run(db, 'UPDATE memory_item SET created_at = ?, last_accessed = ? WHERE id = ?', [old, accessed, id]);
+      }
+      DatabaseUtils.run(db, 'UPDATE memory_item SET last_mentioned_at = ? WHERE id = ?', [new Date().toISOString(), reconfirmed]);
+
+      for (let day = 0; day < 60 && !isSoftDeleted(plain); day++) {
+        await service.executeMemoryCleanup(db);
+        passOneDay();
+        DatabaseUtils.run(db, `UPDATE memory_item SET ${shiftOneDayBack('last_mentioned_at')}`);
+      }
+
+      expect(isSoftDeleted(plain)).toBe(true);
+      expect(isSoftDeleted(reconfirmed)).toBe(false);
+    });
+
+    it('#1938 미래로 찍힌 last_mentioned_at 은 무시해 망각을 무기한 미루지 못한다', async () => {
+      seedRecentEpisodic(20);
+      const id = createTestMemory(db, { content: 'future', type: 'episodic', importance: 0.1 });
+      DatabaseUtils.run(db, 'UPDATE memory_item SET created_at = ?, last_accessed = ?, last_mentioned_at = ? WHERE id = ?', [
+        new Date(Date.now() - 200 * DAY_MS).toISOString(),
+        new Date(Date.now() - 5 * DAY_MS).toISOString(),
+        new Date(Date.now() + 10_000 * DAY_MS).toISOString(),
+        id,
+      ]);
+
+      for (let day = 0; day < 120 && !isSoftDeleted(id); day++) {
+        await service.executeMemoryCleanup(db);
+        passOneDay();
+      }
+
+      expect(isSoftDeleted(id)).toBe(true);
+    });
+
     it('48시간이 지난 working 기억은 중요도가 운영 평균(0.6)이어도 소프트 삭제된다', async () => {
       seedRecentEpisodic(20);
       const id = createTestMemory(db, { content: 'scratch', type: 'working', importance: 0.6 });

@@ -66,7 +66,8 @@ function initializeTestDatabase(db: Database.Database): void {
       project_id TEXT NULL,
       work_record TEXT,
           is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-          deleted_at TEXT
+          deleted_at TEXT,
+          superseded_by TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_memory_item_last_accessed ON memory_item(last_accessed_at DESC);
@@ -427,6 +428,22 @@ describe('RememberTool', () => {
       expect(row.last_mentioned_at).toBeDefined();
       expect(row.source_session_id).toBeNull();
       expect(row.confidence).toBeNull();
+    });
+
+    it('미래의 last_mentioned_at 은 저장할 때 지금으로 자른다 (#1938, 망각을 미리 늦추지 못하게)', async () => {
+      const before = Date.now();
+      const result = await tool.handle({ type: 'semantic', content: 'future mention clamp', last_mentioned_at: '2099-01-01T00:00:00.000Z' }, context);
+      const resultData = JSON.parse(result.content[0].text);
+      const row = DatabaseUtils.get(db, 'SELECT last_mentioned_at FROM memory_item WHERE id = ?', [resultData.memory_id]) as { last_mentioned_at: string };
+      expect(new Date(row.last_mentioned_at).getTime()).toBeLessThanOrEqual(Date.now());
+      expect(new Date(row.last_mentioned_at).getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it('지난 last_mentioned_at 은 그대로 저장한다 (#1938)', async () => {
+      const result = await tool.handle({ type: 'semantic', content: 'past mention kept', last_mentioned_at: '2026-11-01T00:00:00.000Z' }, context);
+      const resultData = JSON.parse(result.content[0].text);
+      const row = DatabaseUtils.get(db, 'SELECT last_mentioned_at FROM memory_item WHERE id = ?', [resultData.memory_id]) as { last_mentioned_at: string };
+      expect(row.last_mentioned_at).toBe('2026-11-01T00:00:00.000Z');
     });
 
     it('Given: importance·privacy_scope 미제공, When: remember 호출 시, Then: DB에 Zod default(importance=0.5, privacy_scope=private) 저장 (regression #582)', async () => {

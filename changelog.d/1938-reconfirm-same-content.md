@@ -1,0 +1,2 @@
+Changed
+- `remember` 가 같은 범위(`type`, `owner_id`, `project_id`, `privacy_scope`)에 본문이 완전히 같은 살아 있는 기억이 있으면 새 행을 만들지 않고 그 기억의 `num_times` 에 들어온 횟수를 더하고 `last_mentioned_at` 을 더 늦은 값으로 갱신한다(태그는 합집합, 중요도와 출처는 그대로). 망각은 `last_mentioned_at` 을 마지막 사용으로 센다. 응답 `memory_id` 는 기존 기억 id 이고 `reconfirmed: { memory_id, num_times, last_mentioned_at }` 가 붙으며 `related_memories`, `similarity_warning` 은 없다. episodic, semantic 만 해당하고 `memory_id` 지정 갱신, working(만료가 저장 시각 기준), procedural, 지운 기억, 살아 있는 대상으로 대체된 기억, 공백이 다른 글은 새 행을 만든다 (#1938)

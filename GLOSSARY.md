@@ -74,6 +74,10 @@ _Avoid_: validity model, version chain
 `remember` 의 자동 병합이 옛 글을 새 글로 덮어도 되는지 정하는 규칙. 옛 글의 사실 토큰(단위와 부호가 붙은 수, 날짜, 번호, 해시, 영문 식별자)이 새 글에 모두 있고 옛 글의 낱말이 새 글에 하한 비율 이상 있을 때만 통과한다. 벡터 유사도와 글자 조각 겹침은 병합을 정하지 않는다. 덮어쓴 옛 본문은 `memory_content_history` 에 남는다.
 _Avoid_: dedup threshold, similarity merge
 
+**Reconfirmation (다시 확인됨, `reconfirmed`)**:
+`remember` 가 새 행을 만들기 직전에, 같은 범위(`type`, `owner_id`, `project_id`, `privacy_scope` 가 모두 같음)에 본문이 바이트까지 같은 살아 있는 기억이 있으면 새 행 없이 그 기억을 갱신하는 동작. 이미 있는 `num_times` 에 들어온 횟수(기본 1)를 더하고, `last_mentioned_at` 은 기존 값과 들어온 시각(없으면 지금) 중 늦은 값, 태그는 합집합을 남긴다. 본문, `created_at`, 중요도, 출처, 신뢰도, 임베딩, `version` 은 그대로다. JSON 배열이 아닌 옛 태그는 덮어쓰지 않는다. 응답의 `memory_id` 는 기존 기억 id 이고 `reconfirmed: { memory_id, num_times, last_mentioned_at }` 가 붙으며, 새 행이 없으니 `related_memories` 와 `similarity_warning` 은 없다. 같은 행이 여럿이면 `created_at` 이 가장 늦은 하나. 망각은 `last_mentioned_at` 을 마지막 사용으로 센다(`remember` 가 미래 값을 저장할 때 지금으로 자르고, 읽을 때도 미래 값은 무시한다). 그래서 다시 확인뿐 아니라 이 칸을 갱신하는 제자리 갱신(incremental, replace, 자동 병합)도 쓰임이다. 쓰지 않는 경우: `memory_id` 로 대상을 명시한 호출, `working`(만료가 `created_at` 기준이라 다시 저장하면 새 행으로 수명을 잇는다), `procedural`, core/vault, 지워진 기억, 살아 있는 대상으로 대체된(`superseded_by`) 기억(되돌아온 값은 새 사실), 공백이나 표현만 다른 글(사실 단위 병합 판정의 몫). `update_mode` 를 `memory_id` 없이 줘도 본문이 같으면 병합보다 먼저 적용되어 이력 표에 같은 본문을 쌓지 않는다.
+_Avoid_: dedup, exact-match merge
+
 **Supersede auto-apply**:
 대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 `evidence_quote` 가 새 기억 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 사람이 복원한 쌍은 다시 적용하지 않는다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
 _Avoid_: 자동 병합(병합은 본문을 덮어쓰는 다른 기능)

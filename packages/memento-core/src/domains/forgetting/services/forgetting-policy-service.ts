@@ -35,7 +35,7 @@ const USER_DIRECTIVE_TAG = 'user-directive';
 interface PolicyMemoryRow {
   id: string;
   created_at: string;
-  /** max(last_recalled_at, created_at, 통계 수집 시작 시각) */
+  /** max(last_recalled_at, created_at, last_mentioned_at(미래 값은 무시), 통계 수집 시작 시각). 같은 글 다시 저장(#1938)도 쓰임이다 */
   last_used_at: string;
   recall_count: number;
   importance: number;
@@ -44,6 +44,11 @@ interface PolicyMemoryRow {
 }
 
 const WORKING_TTL_REASON = 'working TTL 만료';
+
+/** 호출자가 준 미래의 last_mentioned_at 은 믿지 않는다. 지금으로 자르면 날마다 지금이 되어 영영 잊히지 않는다 */
+function pastOrNull(iso: string | null): string | null {
+  return iso && new Date(iso).getTime() <= Date.now() ? iso : null;
+}
 
 function latestIso(...values: Array<string | null>): string {
   return values
@@ -144,18 +149,19 @@ export class ForgettingPolicyService {
       SELECT
         m.id, m.created_at, m.importance, m.pinned, m.type,
         COALESCE(s.recall_count, 0) AS recall_count,
-        s.last_recalled_at
+        s.last_recalled_at,
+        m.last_mentioned_at
       FROM memory_item m
       LEFT JOIN meta_memory_stats s ON s.memory_id = m.id
       WHERE m.pinned = FALSE
         AND (m.is_deleted IS NULL OR m.is_deleted = 0)
         AND NOT ${tagMatchSql('m.tags')}
       ORDER BY m.created_at DESC
-    `, [USER_DIRECTIVE_TAG])) as Array<Omit<PolicyMemoryRow, 'last_used_at'> & { last_recalled_at: string | null }>;
+    `, [USER_DIRECTIVE_TAG])) as Array<Omit<PolicyMemoryRow, 'last_used_at'> & { last_recalled_at: string | null; last_mentioned_at: string | null }>;
 
-    return rows.map(({ last_recalled_at, ...row }) => ({
+    return rows.map(({ last_recalled_at, last_mentioned_at, ...row }) => ({
       ...row,
-      last_used_at: latestIso(row.created_at, last_recalled_at, statsStartedAt),
+      last_used_at: latestIso(row.created_at, last_recalled_at, pastOrNull(last_mentioned_at), statsStartedAt),
     }));
   }
 

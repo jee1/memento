@@ -40,6 +40,7 @@ import {
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
+import { reconfirmSameContentMemory, type MemoryReconfirmResult } from '../repositories/memory-item-repository.js';
 
 export interface MemoryItemContext {
   type: MemoryTypeRequest;
@@ -309,6 +310,27 @@ async function persistMemoryItem(
   return isUpdate && expected_version !== undefined ? { casVersion: expected_version + 1 } : {};
 }
 
+// working 은 만료가 created_at 기준이라, 새 행 대신 옛 행을 다시 확인하면 다시 저장해도 수명이 늘지 않는다
+const RECONFIRM_TYPES: ReadonlySet<string> = new Set(['episodic', 'semantic']);
+
+/**
+ * 명시한 대상이 없고 같은 범위에 본문이 완전히 같은 살아 있는 기억이 있으면 새 행 대신 그 기억을 다시 확인됨으로 갱신한다 (#1938).
+ * procedural 은 판(version series) 의미가, working 은 만료 시각 의미가 있어 제외한다. 갱신했으면 결과를, 아니면 null 을 돌려준다.
+ */
+function reconfirmIfSameContent(
+  db: Database.Database,
+  draft: WriteDraft,
+  ctx: MemoryItemContext,
+): MemoryReconfirmResult | null {
+  if (draft.explicitTarget || !RECONFIRM_TYPES.has(ctx.type)) return null;
+  return reconfirmSameContentMemory(
+    db,
+    { type: ctx.type, ownerId: ctx.ownerId, projectId: draft.projectId, privacyScope: draft.params.privacy_scope },
+    draft.params.content!,
+    { tags: draft.params.tags, numTimes: ctx.numTimes, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
+  );
+}
+
 function shouldSkipNearDupSearch(
   type: MemoryTypeRequest,
   update_mode: RememberParams['update_mode'],
@@ -565,6 +587,7 @@ function recordWriteCompleted(
   id: string,
   contentHash: string,
   draft: WriteDraft,
+  reconfirmed = false,
 ): void {
   const since24h = new Date(Date.now() - 86_400_000).toISOString();
   const isDuplicate =
@@ -579,7 +602,9 @@ function recordWriteCompleted(
       content_hash: contentHash,
       is_duplicate: isDuplicate,
       dedup_mode: mementoConfig.rememberDedupMode,
-      dedup_action: draft.nearDupMerged ? 'merged' : (draft.nearDupCandidates.length > 0 ? 'warned' : undefined),
+      dedup_action: reconfirmed
+        ? 'reconfirmed'
+        : draft.nearDupMerged ? 'merged' : (draft.nearDupCandidates.length > 0 ? 'warned' : undefined),
       update_mode: draft.params.update_mode ?? null,
       ...(draft.mergeJudged
         ? {
@@ -629,6 +654,22 @@ export async function handleMemoryItem(
     : null;
 
   const draft = await resolveWriteTarget(db, params, ctx, host);
+
+  const reconfirmed = reconfirmIfSameContent(db, draft, ctx);
+  if (reconfirmed) {
+    recordWriteCompleted(context, ctx, reconfirmed.memoryId, contentHash, draft, true);
+    return host.createSuccessResult({
+      memory_id: reconfirmed.memoryId,
+      type,
+      reconfirmed: {
+        memory_id: reconfirmed.memoryId,
+        num_times: reconfirmed.numTimes,
+        last_mentioned_at: reconfirmed.lastMentionedAt,
+      },
+      message: `같은 내용의 기억이 이미 있어 다시 확인됨으로 기록했습니다: ${reconfirmed.memoryId}`,
+    });
+  }
+
   await resolveNearDuplicates(db, draft, ctx, context, host);
 
   if (!draft.existingMemoryId && mementoConfig.rememberDedupMode === 'strict' && draft.nearDupCandidates.length > 0) {

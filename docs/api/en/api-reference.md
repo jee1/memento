@@ -67,10 +67,11 @@ interface RememberParams {
 
 ```typescript
 interface RememberResult {
-  memory_id: string;                 // Unique ID of created memory
+  memory_id: string;                 // Unique ID of created memory (the existing memory's ID when reconfirmed is present)
   created_at: string;               // Creation time (ISO 8601)
   type: string;                     // Memory type
   importance: number;               // Importance
+  reconfirmed?: { memory_id: string; num_times: number; last_mentioned_at: string };  // Only when a live memory with identical content exists in the same scope and was reconfirmed instead of creating a new row (#1938). No related_memories or similarity_warning then
   similarity_warning?: object;      // Present when similar memories exist in the same scope (candidates, suggestion, action)
   related_memories?: {              // Only when candidates exist (not with MEMENTO_REMEMBER_DEDUP_MODE=off, an explicit memory_id, or a token scope without read access such as tools:write only). Related, not duplicates (#1920)
     note: string;                   // Fixed English notice sentence

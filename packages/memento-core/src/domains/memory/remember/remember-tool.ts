@@ -26,6 +26,10 @@ import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 
 export type { RememberParams } from './remember-tool-schema.js';
 
+function clampToNow(iso: string | undefined): string | undefined {
+  return iso !== undefined && new Date(iso).getTime() > Date.now() ? new Date().toISOString() : iso;
+}
+
 export class RememberTool extends BaseTool {
   constructor() {
     super(
@@ -231,7 +235,8 @@ export class RememberTool extends BaseTool {
       origin_source,
       startTime,
       project_id_param: parsedParams.project_id ?? (isImplicitTarget ? context.projectId : undefined),
-      last_mentioned_at_param: parsedParams.last_mentioned_at ?? null,
+      // 미래 시각은 지금으로 자른다. 망각이 last_mentioned_at 을 마지막 사용으로 세므로 미리 걸어 두는 연장을 막는다 (#1938)
+      last_mentioned_at_param: clampToNow(parsedParams.last_mentioned_at) ?? null,
     };
   }
 
