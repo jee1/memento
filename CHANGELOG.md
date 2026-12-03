@@ -13,10 +13,6 @@
 
 - 검색 telemetry 에 호출 주체를 남긴다. `recall` 과 `memory_injection` 의 검색 이벤트 `extra_data` 에 `caller`(`hook` 또는 `model`)와 `tool` 이 붙는다. 지침 훅(`memento hook ...`)의 recall 은 `/mcp` 로 `X-Memento-Caller: hook` 헤더를 달고, 헤더가 없거나 허용 값 밖이면 `model` 로 센다. 검색 결과, 순위, 기각 게이트 판정, 도구 스키마는 그대로다 (#1910)
 
-### Changed
-
-- 플러그인 스킬 `memento-memory-loop` 의 조회 안내를 서버 안내문과 맞춘다. 세션이나 새 작업이 시작되면 `memory_injection` 을 먼저 부르고, 저장 전 `recall` 검색 문장은 갱신할 때 `recall` 결과의 `memory_id` 를 넘기는 문장으로 바꾼다. 서버 동작은 그대로다 (#1917)
-
 ## [2.3.14] - 2026-12-03
 
 ### Fixed

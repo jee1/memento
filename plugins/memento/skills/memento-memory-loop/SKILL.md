@@ -68,9 +68,9 @@ Do not paste source into a memory. Record the repository-relative path, the func
 
 Save `semantic` and `procedural` memories only when all three hold. The problem recurs. The note is a decision reason, a multi-step workaround, or a reusable procedure. The next agent searches for it and uses the result. A completed `episodic` record is exempt.
 
-Write a memory whenever a turn produced real work — a code change, a decision, a configuration, a fix. To update an existing memory instead of saving a duplicate, pass its `memory_id` (from `recall`) with `update_mode`.
+Write a memory whenever a turn produced real work — a code change, a decision, a configuration, a fix.
 
-To update, pass `memory_id` with `update_mode`. `content` is never merged: every mode stores exactly what you send, so send the whole text. Input fields you omit, such as `tags`, `source`, `steps`, or `record`, are cleared or reset to defaults; `project_id` is kept. For a memory saved with `record`, send the whole `record` again rather than the labelled text that recall shows.
+To update an existing memory instead of saving a duplicate, pass its `memory_id` (from `recall`) with `update_mode`. `content` is never merged: every mode stores exactly what you send, so send the whole text. Input fields you omit, such as `tags`, `source`, `steps`, or `record`, are cleared or reset to defaults; `project_id` is kept. For a memory saved with `record`, send the whole `record` again rather than the labelled text that recall shows.
 
 Without `memory_id`, `incremental` can still overwrite an existing memory: a close near-duplicate, or for `procedural` the one with the same `workflow_name` and `skill_name`.
 
