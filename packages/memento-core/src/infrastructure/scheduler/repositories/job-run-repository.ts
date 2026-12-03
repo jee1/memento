@@ -50,6 +50,14 @@ export interface JobRunImpactAggregate {
   failedDurationByDay: Array<{ day: string; ms: number }>;
 }
 
+/** 고정 SQL 조각이다(잡 이름만 키로 고르고 사용자 입력은 들어가지 않는다). */
+const COMPLETED_RUN_CONDITIONS: Readonly<Record<string, string>> = {
+  // 판정이 끝나고(completed) 쌍 실패가 없어야 한다. deferred(429), not_configured, skipped(꺼짐)는 제외.
+  supersede_candidate_scan: `json_extract(details_json, '$.status') = 'completed' AND COALESCE(json_extract(details_json, '$.failed'), 0) = 0`,
+  // 실행 결과가 있고, 모델 드리프트로 건너뛰지 않았고, 한도 때문에 미룬 군집이 없어야 한다.
+  sleep_consolidation_batch: `json_extract(details_json, '$.clustersFound') IS NOT NULL AND json_extract(details_json, '$.skipped') IS NULL AND COALESCE(json_extract(details_json, '$.deferred_count'), 0) = 0`,
+};
+
 export class JobRunRepository {
   append(db: Database.Database, input: JobRunInsert): JobRunRow {
     const id = `jr_${Date.now()}_${randomUUID().slice(0, 8)}`;
@@ -84,11 +92,17 @@ export class JobRunRepository {
     return row ?? null;
   }
 
-  /** Issue #1944: 가장 최근 성공 실행의 시작 시각. 기동 때 간격이 안 지난 유료 잡을 건너뛰는 데 쓴다. */
-  lastSuccessStartedAt(db: Database.Database, jobName: string): string | null {
+  /**
+   * Issue #1944: 실제로 끝난 가장 최근 실행의 시작 시각. 기동 때 간격이 안 지난 유료 잡을 건너뛰는 데 쓴다.
+   * 모델 판정이 429 로 밀리거나, 모델이 설정되지 않았거나, 꺼진 채 수동으로 돌린 실행도 success=1 로 남는다.
+   * 그런 실행이 건너뛰기 근거가 되면 판정 없이 하루를 건너뛰므로 잡마다 「끝났다」의 조건을 details_json 으로 더 건다.
+   * 조건이 등록되지 않은 잡은 success=1 만 본다. success 기록과 목록, 대시보드 표시는 바꾸지 않는다.
+   */
+  lastCompletedStartedAt(db: Database.Database, jobName: string): string | null {
+    const completion = COMPLETED_RUN_CONDITIONS[jobName];
     const row = DatabaseUtils.get(
       db,
-      `SELECT MAX(started_at) AS started_at FROM job_run WHERE job_name = ? AND success = 1`,
+      `SELECT MAX(started_at) AS started_at FROM job_run WHERE job_name = ? AND success = 1${completion ? ` AND ${completion}` : ''}`,
       [jobName],
     ) as { started_at: string | null } | undefined;
     return row?.started_at ?? null;

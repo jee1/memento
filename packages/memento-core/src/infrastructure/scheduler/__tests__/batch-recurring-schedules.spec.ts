@@ -57,7 +57,7 @@ function createFakeContext(
         cleanupJob = job;
       }
     },
-    lastSuccessfulRunAt: () => null,
+    lastCompletedRunAt: () => null,
     lastExecution: new Map(),
     intervals: new Map(),
     jobExecutionCoordinator: {
@@ -169,7 +169,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     const hour = 3_600_000;
     const delayFor = (lastSuccessAt: Date | null) => {
       const scheduleJob = vi.fn();
-      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => lastSuccessAt });
+      const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => lastSuccessAt });
       scheduleSupersedeCandidateScan({ ...ctx, config: { ...ctx.config, supersedeCandidateScanInterval: interval } });
       return (scheduleJob.mock.calls[0]![4] as { firstRunDelayMs: number }).firstRunDelayMs;
     };
@@ -190,7 +190,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
       vi.stubEnv('CONSOLIDATION_JUDGE', env.judge);
       vi.stubEnv('CONSOLIDATION_MODE', env.mode);
       const scheduleJob = vi.fn();
-      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => recent });
+      const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => recent });
       scheduleSleepConsolidation(ctx);
       return scheduleJob.mock.calls[0]![4];
     };

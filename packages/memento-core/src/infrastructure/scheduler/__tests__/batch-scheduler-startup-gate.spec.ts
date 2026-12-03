@@ -8,6 +8,7 @@ import {
 import { JobRunRepository } from '../repositories/job-run-repository.js';
 
 const INTERVAL = 86_400_000;
+const COMPLETED_SCAN = JSON.stringify({ status: 'completed', judged: 5, failed: 0 });
 
 function createJobRunDb(): Database.Database {
   const db = new Database(':memory:');
@@ -46,15 +47,15 @@ describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', ()
       addJobToQueue: (name: string) => {
         enqueued.push(name);
         const at = new Date().toISOString();
-        repository.append(db, { job_name: name, trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1 });
+        repository.append(db, { job_name: name, trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1, details_json: COMPLETED_SCAN });
         return true;
       },
     };
     const ctx = {
       config: { supersedeCandidateScanInterval: INTERVAL },
       log: vi.fn(),
-      lastSuccessfulRunAt: (jobName: string) => {
-        const startedAt = repository.lastSuccessStartedAt(db, jobName);
+      lastCompletedRunAt: (jobName: string) => {
+        const startedAt = repository.lastCompletedStartedAt(db, jobName);
         return startedAt ? new Date(startedAt) : null;
       },
       scheduleJob: (name, interval, job, priority, options) =>
@@ -97,7 +98,7 @@ describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', ()
 
   it('23시간 전 성공이면 재기동 뒤 약 1시간 뒤에 실행하고 그 다음은 24시간 뒤다', () => {
     const at = new Date(Date.now() - 23 * 3_600_000).toISOString();
-    repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1 });
+    repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1, details_json: COMPLETED_SCAN });
 
     boot();
     expect(enqueued).toEqual([]);
@@ -116,6 +117,58 @@ describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', ()
     boot();
 
     expect(enqueued).toEqual(['supersede_candidate_scan']);
+  });
+});
+
+describe('실제로 끝난 실행만 건너뛰기 근거가 된다 (#1944)', () => {
+  const repository = new JobRunRepository();
+  const at = '2026-12-03T00:00:00.000Z';
+  const record = (db: Database.Database, jobName: string, details: unknown, success = true) =>
+    repository.append(db, {
+      job_name: jobName,
+      trigger: 'schedule',
+      started_at: at,
+      ended_at: at,
+      success,
+      duration_ms: 1,
+      details_json: details === undefined ? null : JSON.stringify(details),
+    });
+  const lastFor = (jobName: string, details: unknown, success = true) => {
+    const db = createJobRunDb();
+    record(db, jobName, details, success);
+    const last = repository.lastCompletedStartedAt(db, jobName);
+    db.close();
+    return last;
+  };
+
+  it('판정이 밀린 스캔(429), 모델 미설정, 꺼진 채 수동 실행, 쌍 실패가 있던 스캔은 성공으로 남아도 근거가 아니다', () => {
+    expect(lastFor('supersede_candidate_scan', { status: 'deferred', judged: 3 })).toBeNull();
+    expect(lastFor('supersede_candidate_scan', { status: 'not_configured' })).toBeNull();
+    expect(lastFor('supersede_candidate_scan', { status: 'skipped', reason: 'SUPERSEDE_CANDIDATE_SCAN_ENABLED=false' })).toBeNull();
+    expect(lastFor('supersede_candidate_scan', { status: 'completed', failed: 2 })).toBeNull();
+    expect(lastFor('supersede_candidate_scan', undefined)).toBeNull();
+    expect(lastFor('supersede_candidate_scan', { status: 'completed', failed: 0 }, false)).toBeNull();
+  });
+
+  it('끝까지 판정한 스캔은 근거가 된다', () => {
+    expect(lastFor('supersede_candidate_scan', { status: 'completed', failed: 0 })).toBe(at);
+    expect(lastFor('supersede_candidate_scan', { status: 'completed', judged: 0, failed: 0 })).toBe(at);
+  });
+
+  it('스캔 예외로 판정 없이 끝나고 자동 적용만 한 실행(status 없음)은 근거가 아니다', () => {
+    expect(lastFor('supersede_candidate_scan', { runId: 'r', autoApply: { applied: 3 } })).toBeNull();
+  });
+
+  it('수면 정리는 모델 드리프트로 건너뛰었거나 한도로 군집을 미룬 실행이 근거가 아니다', () => {
+    expect(lastFor('sleep_consolidation_batch', { clustersFound: 4, clustersProcessed: 4, deferred_count: 0 })).toBe(at);
+    expect(lastFor('sleep_consolidation_batch', { clustersFound: 4, deferred_count: 2 })).toBeNull();
+    expect(lastFor('sleep_consolidation_batch', { skipped: 'model_drift', drifted: 9, active: 10 })).toBeNull();
+    expect(lastFor('sleep_consolidation_batch', undefined)).toBeNull();
+  });
+
+  it('조건이 등록되지 않은 잡은 success 만 본다', () => {
+    expect(lastFor('cleanup', undefined)).toBe(at);
+    expect(lastFor('cleanup', undefined, false)).toBeNull();
   });
 });
 

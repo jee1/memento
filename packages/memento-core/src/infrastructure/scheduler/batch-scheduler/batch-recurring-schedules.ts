@@ -12,8 +12,8 @@ export interface BatchRecurringScheduleContext {
   readonly hasJobRunCleanup: boolean;
   readonly hasAnchorManager: boolean;
   scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) => void;
-  /** job_run 의 마지막 성공 실행 시작 시각. DB 가 없거나 기록이 없으면 null (#1944). */
-  lastSuccessfulRunAt: (jobName: string) => Date | null;
+  /** job_run 에서 실제로 끝난 마지막 실행의 시작 시각. DB 가 없거나 기록이 없으면 null (#1944). */
+  lastCompletedRunAt: (jobName: string) => Date | null;
   readonly lastExecution: Map<string, Date>;
   readonly intervals: Map<string, ReturnType<typeof setInterval>>;
   readonly jobExecutionCoordinator: BatchJobExecutionCoordinator;
@@ -212,16 +212,16 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
  * 모델 판정을 부르는 잡은 재기동마다 바로 돌지 않는다. 마지막 성공 실행 뒤 간격이 안 지났으면
  * 기동 때 건너뛰고 첫 실행을 (마지막 성공 + 간격) 시각으로 미룬다 (#1944). 마지막 성공이 미래로 찍혀 있어도
  * 지연은 간격을 넘기지 않는다. 수동 실행은 이 경로를 타지 않는다.
- * success=1 이면 모두 성공으로 보므로 429 로 미룬 실행, LLM 미설정, 수동 실행도 근거가 된다.
+ * 판정이 429 로 밀리거나 모델이 없어 실제로 안 돈 실행은 success=1 이어도 근거가 되지 않는다(lastCompletedStartedAt).
  */
 function firstRunDelayMs(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): number {
-  const last = ctx.lastSuccessfulRunAt(jobName);
+  const last = ctx.lastCompletedRunAt(jobName);
   if (last === null) {
     return 0;
   }
   const delay = Math.min(last.getTime() + interval - Date.now(), interval);
   if (delay > 0) {
-    ctx.log(`${jobName} startup run deferred ${delay}ms: last success ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
+    ctx.log(`${jobName} startup run deferred ${delay}ms: last completed run ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
   }
   return Math.max(delay, 0);
 }
