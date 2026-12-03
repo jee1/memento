@@ -58,7 +58,7 @@ describe('planCaseSearch', () => {
   });
 
   it('reads only the first 500 code points', () => {
-    const tail = `${'가'.repeat(600)} #9999`;
+    const tail = `${'네 '.repeat(300)}#9999`;
     expect(skipReason(tail)).toBe('no-topic');
   });
 
@@ -112,5 +112,35 @@ describe('planCaseSearch', () => {
 
   it.each(['2026/12/03 까지 진행해줘', 'OK 진행해줘', '배포했어?', '로그 확인'])('skips: %s', (prompt) => {
     expect(planCaseSearch(prompt).kind).toBe('skip');
+  });
+
+  describe('scripts without a filler list', () => {
+    const FOREIGN = [
+      'デプロイの手順を教えてください',
+      '请帮我检查这个部署问题',
+      'Как настроить деплой сервера',
+      'Comment déployer le serveur en production',
+      'ช่วยตรวจสอบการติดตั้งเซิร์ฟเวอร์ให้หน่อย',
+      'مرحبا كيف أقوم بنشر الخادم',
+    ];
+
+    it.each(FOREIGN)('keeps searching a prompt the 10-character rule searched: %s', (prompt) => {
+      expect(planCaseSearch(prompt).kind).toBe('search');
+    });
+
+    it('never skips a non-Korean, non-English prompt of 10 or more characters that the old rule searched', () => {
+      const oldRuleSearches = (p: string): boolean => [...p.trim()].length >= 10;
+      for (const prompt of [...FOREIGN, '日本語だけの短い文です。', '好的，我明白了，谢谢你的帮助', 'Спасибо большое!!!']) {
+        if (oldRuleSearches(prompt)) expect(planCaseSearch(prompt).kind, prompt).toBe('search');
+      }
+    });
+
+    it('still skips what the old rule skipped when it is short', () => {
+      for (const prompt of ['ありがとう', '谢谢', 'Спасибо']) expect(planCaseSearch(prompt).kind, prompt).toBe('skip');
+    });
+
+    it('counts two words of another script as a topic', () => {
+      expect(planCaseSearch('Привет мир').kind).toBe('search');
+    });
   });
 });

@@ -14,6 +14,8 @@ const IDENTIFIER =
   /\b(?:[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}[A-Z0-9]*(?:_[A-Z0-9]+)+)\b/gu;
 const ENGLISH_WORD = /[A-Za-z]{3,}/gu;
 const KOREAN_WORD = /[가-힣]{2,}/gu;
+// 한글과 영문 밖의 글자(가나, 한자, 키릴, 악센트 라틴 등). 말투 낱말 목록이 없는 글이라 두 글자 이상이면 낱말로 센다.
+const OTHER_SCRIPT_WORD = /(?:(?![A-Za-z가-힣])[\p{L}\p{M}]){2,}/gu;
 const ACRONYM = /(?<![\w-])[A-Z]{2,5}(?![\w-])/gu;
 const VERSION = /(?<![\w.])(?:v?\d+\.\d+\.\d+|v\d+\.\d+)(?![\w.])/gu;
 
@@ -39,7 +41,6 @@ const URL = /https?:\/\/\S+/giu;
 const MIN_WORDS_WITHOUT_STRONG_TERM = 2;
 // 이전 규칙(10자 미만 건너뛰기)이 검색하던 한 낱말 발화(`how to deploy`)는 계속 검색한다.
 const MIN_CHARS_FOR_ONE_WORD = 10;
-const MAX_ONE_WORD_CHARS = 30;
 
 function prose(text: string): string {
   return text
@@ -96,10 +97,11 @@ function extractTopicTerms(prompt: string): TopicTerms {
   const acronyms = (rest.match(ACRONYM) ?? []).filter((w) => !ENGLISH_FILLER.has(w.toLowerCase()));
   const english = (rest.match(ENGLISH_WORD) ?? []).filter((w) => !ENGLISH_FILLER.has(w.toLowerCase()));
   const korean = (rest.match(KOREAN_WORD) ?? []).filter((w) => !KOREAN_FILLER.test(w));
+  const otherScript = rest.match(OTHER_SCRIPT_WORD) ?? [];
   const plainHyphenWords = hyphenated.filter(isPlainHyphenWord);
   return {
     strong: unique([...issues, ...paths, ...identifiers, ...versions, ...acronyms]),
-    words: unique([...plainHyphenWords, ...english, ...korean]),
+    words: unique([...plainHyphenWords, ...english, ...korean, ...otherScript]),
   };
 }
 
@@ -113,7 +115,7 @@ export function planCaseSearch(prompt: string, skipPrefixes: readonly string[] =
   if (skipPrefixes.some((prefix) => lead.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
 
   const { strong, words } = extractTopicTerms(prompt);
-  const oneWordInLongPrompt = words.length === 1 && words[0]!.length <= MAX_ONE_WORD_CHARS && codePointLength(prompt.trim()) >= MIN_CHARS_FOR_ONE_WORD;
+  const oneWordInLongPrompt = words.length === 1 && codePointLength(prompt.trim()) >= MIN_CHARS_FOR_ONE_WORD;
   if (strong.length === 0 && words.length < MIN_WORDS_WITHOUT_STRONG_TERM && !oneWordInLongPrompt) {
     return { kind: 'skip', reason: 'no-topic' };
   }
