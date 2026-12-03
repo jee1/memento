@@ -97,6 +97,8 @@ async function runHeavyInit() {
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     try { if (db) { closeDatabase(db); db = null; } } catch { /* ignore */ }
+    // 프로세스는 살려 두고 도구 호출마다 이 오류를 돌려준다. 원인은 여기서 한 번 남긴다.
+    process.stderr.write(`\n[ERROR] MCP Server initialization failed: ${err.message}\n${DOCTOR_REPORT_HINT}\n`);
     rejectInit(err);
   }
 }

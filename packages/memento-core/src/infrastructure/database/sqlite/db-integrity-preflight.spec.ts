@@ -202,6 +202,7 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
   const cleanupDirs: string[] = [];
 
   afterEach(() => {
+    vi.restoreAllMocks();
     while (cleanupDirs.length > 0) {
       const dir = cleanupDirs.pop();
       if (dir) rmSync(dir, { recursive: true, force: true });
@@ -239,11 +240,13 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
     expect(existsSync(join(dir, 'quarantine'))).toBe(false);
   });
 
-  it('quarantines and rejects a corrupted database exactly like the inline check', async () => {
+  it('quarantines and rejects a corrupted database exactly like the inline check, deciding in the worker', async () => {
     const { dir, dbPath } = seed('memento-offthread-bad-', { corrupt: true });
     const now = new Date('2026-12-03T00:00:00.000Z');
+    const warn = vi.spyOn(logger, 'warn');
 
     await expect(runDatabaseIntegrityPreflightOffThread(dbPath, now)).rejects.toThrow(/데이터베이스 무결성 사전 검사 실패/);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('worker failed'), expect.anything());
 
     expect(existsSync(join(dir, 'quarantine', 'memory-corrupt-2026-12-03T00-00-00-000Z.db'))).toBe(true);
   });
@@ -265,7 +268,10 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
     const { dir, dbPath } = seed('memento-offthread-notok-', { corrupt: true });
 
     await expect(
-      runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), async () => ['*** in database main ***', 'ok'])
+      runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), async () => ({
+        quick: { messages: ['*** in database main ***', 'ok'] },
+        integrity: { messages: ['*** in database main ***'] },
+      }))
     ).rejects.toThrow(/데이터베이스 무결성 사전 검사 실패/);
     expect(existsSync(join(dir, 'quarantine'))).toBe(true);
   });
@@ -289,7 +295,7 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
     const failure = await runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), undefined, 1).catch((error: Error) => error);
 
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain('0초 안에 끝나지 않아');
+    expect((failure as Error).message).toContain('1밀리초 안에 끝나지 않아');
     expect((failure as Error).message).toContain(`sqlite3 "${dbPath}" "PRAGMA quick_check;"`);
     expect((failure as Error).message).toContain('MEMENTO_DB_PRECHECK_TIMEOUT_MS');
     // 손상 DB 인데도 격리 사본이 없다: 동기 재검사로 넘어가지 않았다
@@ -299,6 +305,7 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
 
   it('reads the time limit from MEMENTO_DB_PRECHECK_TIMEOUT_MS and falls back to the default', () => {
     expect(resolvePrecheckTimeoutMs('120000')).toBe(120_000);
+    expect(resolvePrecheckTimeoutMs('99999999999')).toBe(2_147_483_647);
     for (const raw of [undefined, '', '0', '-5', '1.5', 'abc']) {
       expect(resolvePrecheckTimeoutMs(raw), String(raw)).toBe(DEFAULT_PRECHECK_TIMEOUT_MS);
     }
