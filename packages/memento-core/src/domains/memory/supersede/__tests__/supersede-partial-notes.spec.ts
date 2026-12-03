@@ -55,6 +55,7 @@ describe('부분 대체 표시 (#1943)', () => {
     ['옛 글 인용 없음', { oldQuote: null }],
     ['옛 글 인용이 지금 본문에 없음', { oldQuote: '회의실은 5층에 있다' }],
     ['새 글 인용이 지금 본문에 없음', { newQuote: '회의실을 6층으로 옮겼다' }],
+    ['인용이 8자 미만', { oldQuote: '3층' }],
   ])('%s 이면 표시하지 않는다', (_name, options) => {
     candidate(options);
     expect(findPartialSupersedeNotes(db, ['old']).size).toBe(0);
@@ -70,6 +71,19 @@ describe('부분 대체 표시 (#1943)', () => {
     candidate({ createdAt: '2026-12-01T00:00:00.000Z' });
     candidate({ verdict: 'compatible', createdAt: '2026-12-02T00:00:00.000Z' });
     expect(findPartialSupersedeNotes(db, ['old']).size).toBe(0);
+  });
+
+  it('새 기억이 다른 기억에 대체돼 숨었으면 표시하지 않는다', () => {
+    candidate();
+    insertSeedMemory(db, { id: 'newer', content: '회의실을 5층으로 옮겼다.', createdAt: isoDaysAgo(0) });
+    db.prepare("UPDATE memory_item SET superseded_by = 'newer' WHERE id = 'new'").run();
+    expect(findPartialSupersedeNotes(db, ['old']).size).toBe(0);
+  });
+
+  it('같은 시각의 두 판정은 id 가 큰 쪽만 최신으로 본다', () => {
+    const ids = [candidate({ createdAt: '2026-12-01T00:00:00.000Z' }), candidate({ verdict: 'compatible', createdAt: '2026-12-01T00:00:00.000Z' })];
+    const partialIsLatest = ids[0]! > ids[1]!;
+    expect(findPartialSupersedeNotes(db, ['old']).size).toBe(partialIsLatest ? 1 : 0);
   });
 
   it('새 기억이 지워졌으면 표시하지 않는다', () => {

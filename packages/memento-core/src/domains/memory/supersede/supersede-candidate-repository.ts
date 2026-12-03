@@ -179,42 +179,6 @@ export class SupersedeCandidateRepository {
     this.db.prepare('UPDATE memory_supersede_candidate SET rejudge_requested_at = NULL WHERE id = ?').run(candidateId);
   }
 
-  /**
-   * 옛 기억들의 부분 대체 판정(#1943). 기각되지 않았고, 두 인용이 있고, 같은 쌍의 최신 판정인 행.
-   * 인용이 지금 본문에 있는지는 호출부가 본다.
-   */
-  listPartialForOldMemories(oldMemoryIds: readonly string[]): Array<{
-    oldMemoryId: string;
-    newMemoryId: string;
-    evidenceQuote: string;
-    oldEvidenceQuote: string;
-  }> {
-    if (oldMemoryIds.length === 0) {
-      return [];
-    }
-    return this.db
-      .prepare(
-        `SELECT c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId,
-                c.evidence_quote AS evidenceQuote, c.old_evidence_quote AS oldEvidenceQuote
-         FROM memory_supersede_candidate c
-         WHERE c.verdict = 'partial' AND c.dismissed_at IS NULL
-           AND c.evidence_quote IS NOT NULL AND c.old_evidence_quote IS NOT NULL
-           AND c.old_memory_id IN (${oldMemoryIds.map(() => '?').join(', ')})
-           AND NOT EXISTS (
-             SELECT 1 FROM memory_supersede_candidate later
-             WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
-               AND later.created_at > c.created_at
-           )
-         ORDER BY c.created_at DESC, c.id`,
-      )
-      .all(...oldMemoryIds) as Array<{
-      oldMemoryId: string;
-      newMemoryId: string;
-      evidenceQuote: string;
-      oldEvidenceQuote: string;
-    }>;
-  }
-
   markDismissed(candidateId: string, dismissedAt: string): boolean {
     const info = this.db
       .prepare(

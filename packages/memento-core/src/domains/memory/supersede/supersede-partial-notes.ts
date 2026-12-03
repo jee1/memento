@@ -6,35 +6,29 @@
  * (관계 종류 목록은 LLM 관계 추출이 받는 값이기도 하다). 표시를 없애려면 그 후보를 기각한다.
  */
 import type Database from 'better-sqlite3';
-import { findSupersedeApplyMemory } from '../repositories/memory-item-repository.js';
-import { SupersedeCandidateRepository } from './supersede-candidate-repository.js';
+import { findPartialSupersedeRows } from '../repositories/memory-item-repository.js';
+import { AUTO_APPLY_MIN_QUOTE_CHARS } from './supersede-apply-service.js';
 
 export interface PartialSupersedeNote {
   memory_id: string;
   note: string;
 }
 
-/** 옛 기억 id 별 표시. 두 인용이 지금 본문에 있고, 두 기억이 지워지지 않았고, 범위가 같은 판정만 쓴다. */
+/** 옛 기억 id 별 표시. 두 인용(8자 이상)이 지금 두 본문에 있는 판정만 쓴다. 한 번의 조회로 읽는다. */
 export function findPartialSupersedeNotes(
   db: Database.Database,
   oldMemoryIds: readonly string[],
 ): Map<string, PartialSupersedeNote[]> {
   const notes = new Map<string, PartialSupersedeNote[]>();
-  for (const row of new SupersedeCandidateRepository(db).listPartialForOldMemories([...new Set(oldMemoryIds)])) {
-    const old = findSupersedeApplyMemory(db, row.oldMemoryId);
-    const next = findSupersedeApplyMemory(db, row.newMemoryId);
-    if (
-      !old || !next || old.isDeleted || next.isDeleted ||
-      old.ownerId !== next.ownerId || old.projectId !== next.projectId || old.privacyScope !== next.privacyScope ||
-      !old.content.includes(row.oldEvidenceQuote) || !next.content.includes(row.evidenceQuote)
-    ) {
+  for (const row of findPartialSupersedeRows(db, [...new Set(oldMemoryIds)], AUTO_APPLY_MIN_QUOTE_CHARS)) {
+    if (!row.oldContent.includes(row.oldEvidenceQuote) || !row.newContent.includes(row.evidenceQuote)) {
       continue;
     }
-    const list = notes.get(old.id) ?? [];
-    if (!list.some((note) => note.memory_id === next.id)) {
-      list.push({ memory_id: next.id, note: `일부 값이 ${next.id} 로 바뀜` });
+    const list = notes.get(row.oldMemoryId) ?? [];
+    if (!list.some((note) => note.memory_id === row.newMemoryId)) {
+      list.push({ memory_id: row.newMemoryId, note: `일부 값이 ${row.newMemoryId} 로 바뀜` });
     }
-    notes.set(old.id, list);
+    notes.set(row.oldMemoryId, list);
   }
   return notes;
 }

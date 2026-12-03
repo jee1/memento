@@ -228,13 +228,15 @@ function attachPartialSupersedeNotes(
 ): void {
   if (!db || items.length === 0) return;
   try {
-    const notes = findPartialSupersedeNotes(db, items.map(item => item.memory_id));
-    for (const item of items) {
+    // steps_only 처럼 본문을 뺀 항목 꼴에는 붙이지 않는다.
+    const full = items.filter(item => 'content' in item);
+    const notes = findPartialSupersedeNotes(db, full.map(item => item.memory_id));
+    for (const item of full) {
       const found = notes.get(item.memory_id);
       if (found) item.partially_superseded_by = found;
     }
   } catch (error) {
-    host.logInfo('recall_partial_supersede_failed', { error: error instanceof Error ? error.message : String(error) });
+    host.logWarning('recall_partial_supersede_failed', { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
