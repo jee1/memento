@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseStripRules, stripBundles } from './strip.js';
+import { DEFAULT_STRIP_RULES, parseStripRules, stripBundles } from './strip.js';
 
 const FOOTER = '─'.repeat(60);
 
@@ -95,5 +95,58 @@ describe('stripBundles', () => {
     expect(stripBundles('', rules)).toEqual({ text: '', stripped: false });
     expect(stripBundles('[Image #', rules).text).toBe('');
     expect(stripBundles('\n\n[Note:', rules).text).toBe('');
+  });
+});
+
+describe('default rules (#1930)', () => {
+  const strip = (text: string) => stripBundles(text, DEFAULT_STRIP_RULES);
+
+  it('drops the image marker Claude Code puts before the human text', () => {
+    expect(strip('[Image #1] 로그인 화면이 왜 깨져?')).toEqual({ text: '로그인 화면이 왜 깨져?', stripped: true });
+    expect(strip('[Image #1][Image #2] 비교해줘').text).toBe('비교해줘');
+    expect(strip('이거 봐줘\n[Image #3]\n왜 깨져?').text).toBe('이거 봐줘\n왜 깨져?');
+  });
+
+  it('leaves a marker the user mentions in the middle of a line', () => {
+    expect(strip('위 [Image #1] 에서 버튼이 안 보여')).toEqual({ text: '위 [Image #1] 에서 버튼이 안 보여', stripped: false });
+  });
+
+  it('leaves a quote that starts with a marker', () => {
+    expect(strip('> [Image #1] 이 말이 맞아?\n내 생각은 달라').stripped).toBe(false);
+  });
+
+  it('leaves a line whose first ] is not the marker close, like arrays and tags', () => {
+    for (const text of ['[Image #1 에서 배열 arr[0] 문제', '[Image #tags] 설명', '[Image #] 설명', '[Image # 1] 설명']) {
+      expect(strip(text)).toEqual({ text, stripped: false });
+    }
+  });
+
+  it('leaves a line that starts like a marker but never closes it, and the lines after it', () => {
+    const text = '[Image #1 에 대해 설명해줘\n자세한 건 목록 [1]\n그리고 배포 순서도 알려줘';
+    expect(strip(text)).toEqual({ text, stripped: false });
+  });
+
+  it('leaves a marker inside a code fence, and drops one after the fence closes', () => {
+    const fenced = '```\n[Image #1] sample\n```\n이 코드 왜 이래?';
+    expect(strip(fenced)).toEqual({ text: fenced, stripped: false });
+    expect(strip('~~~\n[Image #1] x\n~~~\n[Image #2] 질문').text).toBe('~~~\n[Image #1] x\n~~~\n질문');
+  });
+
+  it('leaves a marker that has text glued right after it, like a link or a particle', () => {
+    for (const text of ['[Image #2](https://example.com/a.png) 이 그림', '[Image #3]의 설명이 틀렸어', '[Image #4]: 캡션']) {
+      expect(strip(text)).toEqual({ text, stripped: false });
+    }
+    expect(strip('[Image #1]\t탭 뒤 질문').text).toBe('탭 뒤 질문');
+    expect(strip('[Image #1][Image #2] 비교해줘').text).toBe('비교해줘');
+  });
+
+  it('does not treat other tool markers as bundles', () => {
+    for (const text of ['[Orca: 안내] 질문', '[Pasted text #1 +3 lines] 질문', '<ide_opened_file>a.ts</ide_opened_file> 질문']) {
+      expect(strip(text)).toEqual({ text, stripped: false });
+    }
+  });
+
+  it('is off for a rule that has no sameLineOnly flag, so a setting can still span lines', () => {
+    expect(stripBundles('[Image #1\n계속\n끝]\n질문', parseStripRules('[Image #=>]')).text).toBe('질문');
   });
 });
