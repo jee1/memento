@@ -17,6 +17,8 @@ export interface QuerySupersedeCandidatesInput {
   verdict?: SupersedeVerdict;
   project_id?: string | null;
   lifecycle_status?: SupersedeCandidateLifecycleStatus;
+  /** true 면 포인터가 살아 있는데 최신 판정이 compatible 이나 partial 인 쌍만 (#1943). */
+  restore_review?: boolean;
   page?: number;
   page_size?: 25 | 50;
 }
@@ -25,12 +27,15 @@ export interface SupersedeCandidateFiltersApplied {
   verdict?: SupersedeVerdict | SupersedeVerdict[];
   project_id?: string | null;
   lifecycle_status?: SupersedeCandidateLifecycleStatus;
+  restore_review?: boolean;
 }
 
 export interface SupersedeCandidateListItem {
   id: string;
   verdict: SupersedeVerdict;
   lifecycle_status: SupersedeCandidateLifecycleStatus;
+  /** 포인터가 이 쌍에 살아 있는데 최신 판정이 compatible 이나 partial 이면 true. 되돌릴지 검토한다 (#1943). */
+  restore_review: boolean;
   /** 현재 옛 기억 행의 superseded_by. 복원 API 의 expected_new_memory_id 와 맞춘다. */
   old_superseded_by: string | null;
   project_id: string | null;

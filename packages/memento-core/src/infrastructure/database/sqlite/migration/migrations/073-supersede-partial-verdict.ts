@@ -4,8 +4,9 @@
  *
  * 대체 후보 판정에 partial(일부 값만 바뀜)을 더하고 옛 기억 본문 쪽 근거 인용 칸을 둔다.
  * verdict CHECK 를 바꾸려면 표를 다시 만들어야 해서 행을 그대로 옮긴다.
- * 옛 판정기(v2)의 확정은 95건 중 2건만 맞았다(#1943 재측정). 미기각 확정을 pending 으로 내리고
- * rejudge_requested_at 을 찍어 스캔이 고친 판정기로 다시 판정하게 한다. 원래 판정은 rationale 앞머리에 남긴다.
+ * 옛 판정기(v2)의 확정은 95건 중 2건만 맞았다(#1943 재측정). 미기각 확정에 rejudge_requested_at 을 찍어 스캔이
+ * 고친 판정기로 다시 판정하게 하고, 적용된 적 없는 쌍은 pending 으로 내린다(원래 판정은 rationale 앞머리에 남긴다).
+ * 적용된 적 있는 쌍은 판정값을 그대로 둔다. 검토 목록이 포인터가 살아 있는 쌍을 판정과 상관없이 보여 되돌릴 수 있다.
  * 되돌리지 않는다: down 은 버전 행만 지운다(partial 행과 새 칸이 남아 옛 CHECK 로 되돌릴 수 없다).
  */
 
@@ -80,11 +81,28 @@ export class SupersedePartialVerdictMigration implements Migration {
         CREATE INDEX IF NOT EXISTS idx_memory_supersede_candidate_new
           ON memory_supersede_candidate(new_memory_id);
       `);
+      const now = new Date().toISOString();
       db.prepare(
-        `UPDATE memory_supersede_candidate
-         SET verdict = 'pending', rationale = @prefix || rationale, rejudge_requested_at = @now
+        `UPDATE memory_supersede_candidate SET rejudge_requested_at = @now
          WHERE verdict = 'confirmed' AND dismissed_at IS NULL AND old_evidence_quote IS NULL`,
-      ).run({ prefix: LEGACY_REJUDGE_RATIONALE_PREFIX, now: new Date().toISOString() });
+      ).run({ now });
+      const hasEvents = db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_supersede_event'`)
+        .get();
+      // 적용된 적 있는 쌍은 판정값을 두고 재판정만 한다. 사건 표가 없으면 적용된 쌍도 없다.
+      db.prepare(
+        hasEvents
+          ? `UPDATE memory_supersede_candidate
+             SET verdict = 'pending', rationale = @prefix || rationale
+             WHERE rejudge_requested_at = @now AND NOT EXISTS (
+               SELECT 1 FROM memory_supersede_event e
+               WHERE e.action = 'applied' AND e.old_memory_id = memory_supersede_candidate.old_memory_id
+                 AND e.new_memory_id = memory_supersede_candidate.new_memory_id
+             )`
+          : `UPDATE memory_supersede_candidate
+             SET verdict = 'pending', rationale = @prefix || rationale
+             WHERE rejudge_requested_at = @now`,
+      ).run({ prefix: LEGACY_REJUDGE_RATIONALE_PREFIX, now });
     })();
   }
 

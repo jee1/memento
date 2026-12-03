@@ -12,6 +12,11 @@
   const state = ns.state;
   const S = ns.S;
 
+  function lifecycleText(row) {
+    const label = S.lifecycleLabel[row.lifecycle_status] || row.lifecycle_status;
+    return row.restore_review ? label + ', ' + S.restoreReview : label;
+  }
+
   function isVerdictApplicable(verdict) {
     return verdict === 'confirmed' || verdict === 'pending';
   }
@@ -121,7 +126,7 @@
     wrap.querySelector('.sc-evidence-quote').textContent =
       S.oldQuoteLabel + quoteText(row.old_evidence_quote) + ' / ' + S.newQuoteLabel + quoteText(row.evidence_quote);
     wrap.querySelector('.sc-judge').textContent =
-      row.provider + ' / ' + row.model + ' · ' + row.judged_at + ' · ' + (S.lifecycleLabel[row.lifecycle_status] || row.lifecycle_status);
+      row.provider + ' / ' + row.model + ' · ' + row.judged_at + ' · ' + lifecycleText(row);
     setApplyRestoreDismissState(row, wrap);
     const applyBtn = wrap.querySelector('.sc-btn-apply');
     applyBtn.addEventListener('click', function () {
@@ -188,7 +193,7 @@
         tr.classList.add('sc-row-selected');
       }
       const tdStatus = document.createElement('td');
-      tdStatus.textContent = S.lifecycleLabel[row.lifecycle_status] || row.lifecycle_status;
+      tdStatus.textContent = lifecycleText(row);
       const tdVerdict = document.createElement('td');
       tdVerdict.textContent = S.verdictLabel[row.verdict] || row.verdict;
       const tdProject = document.createElement('td');

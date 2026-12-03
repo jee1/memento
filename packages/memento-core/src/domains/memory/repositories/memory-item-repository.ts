@@ -220,7 +220,7 @@ export function listAutoApplySupersedeCandidateIds(
            AND NOT EXISTS (
              SELECT 1 FROM memory_supersede_candidate later
              WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
-               AND later.created_at > c.created_at
+               AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
            )
            AND NOT EXISTS (
              SELECT 1 FROM memory_supersede_event e

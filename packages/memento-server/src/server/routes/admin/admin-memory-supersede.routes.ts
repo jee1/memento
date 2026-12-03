@@ -141,6 +141,17 @@ export function parseSupersedeCandidateListQuery(
     input.lifecycle_status = lifecycle as SupersedeCandidateLifecycleStatus;
   }
 
+  const restoreReview = parseQueryString(query.restore_review, 'restore_review');
+  if (typeof restoreReview === 'object') {
+    return restoreReview;
+  }
+  if (restoreReview !== undefined) {
+    if (restoreReview !== 'true') {
+      return { error: 'Invalid restore_review query', status: 400 };
+    }
+    input.restore_review = true;
+  }
+
   const pageSizeRaw = parseQueryString(query.page_size, 'page_size');
   if (typeof pageSizeRaw === 'object') {
     return pageSizeRaw;

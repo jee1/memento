@@ -260,6 +260,12 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.detail.querySelector('.sc-evidence-quote')!.textContent).toBe('옛 글 인용: 인용 근거 없음 / 새 글 인용: 인용 근거 없음');
   });
 
+  it('#1943: marks a live pointer whose latest verdict says keep both as 복원 검토', async () => {
+    const page = createHarness(undefined, [{ ...CANDIDATE, verdict: 'compatible', lifecycle_status: 'applied', restore_review: true }]);
+    await page.init();
+    expect(page.detail.querySelector('.sc-judge')!.textContent).toContain('적용됨, 복원 검토');
+  });
+
   it('#1943: shows the old-side quote next to the new-side quote', async () => {
     const page = createHarness(undefined, [{ ...CANDIDATE, verdict: 'partial', evidence_quote: '4층', old_evidence_quote: '3층' }]);
     await page.init();
