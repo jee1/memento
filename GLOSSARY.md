@@ -70,6 +70,10 @@ _Avoid_: retirement, auto-supersede
 사람이 승인한 대체 후보 하나를 적용한 `memory_item.superseded_by` 값. 같은 owner, project, privacy scope, type 안의 원자적 직접 교체만 뜻한다. 가리키는 기억이 살아 있을 때만 옛 기억이 대체된 상태이고, 그 기억이 지워지면 옛 기억은 다시 현재가 된다. `memory_relation` 의 `supersedes` 관계와 별개이며 관계 편집은 이 상태를 바꾸지 않는다. 적용과 복원은 `memory_supersede_event` 에 남는다.
 _Avoid_: validity model, version chain
 
+**Related memories (관련 기억, `related_memories`)**:
+`remember` 성공 응답에 붙는, 저장 전 near-duplicate 검색이 찾은 앞선 기억 상위 몇 건(`memory_id`, `type`, 짧은 `summary`). 같은 사실이라는 뜻이 아니다. 중복 경고(`similarity_warning`)와 같은 후보에서 나오지만 다른 사실을 가리키는 경우가 많아 중복으로 읽지 않게 따로 둔다. 건수와 요약 길이는 `MEMENTO_REMEMBER_RELATED_MAX`, `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` 로 정한다.
+_Avoid_: duplicates, similar memories
+
 ## 검색
 
 **Hybrid search**:
