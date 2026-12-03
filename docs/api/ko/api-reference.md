@@ -72,7 +72,7 @@ interface RememberResult {
   type: string;                     // 기억 타입
   importance: number;               // 중요도
   similarity_warning?: object;      // 같은 스코프에 비슷한 기억이 있을 때 (후보, suggestion, action)
-  related_memories?: {              // 후보가 있을 때만. 중복이 아니라 관련 기억 (#1920)
+  related_memories?: {              // 후보가 있을 때만(MEMENTO_REMEMBER_DEDUP_MODE=off 나 memory_id 지정 갱신이면 없음). 중복이 아니라 관련 기억 (#1920)
     note: string;                   // 고정 영어 안내 문장
     items: { memory_id: string; type: string; summary: string }[];  // 상위 N건, 병합 대상 제외
   };

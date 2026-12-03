@@ -72,7 +72,7 @@ interface RememberResult {
   type: string;                     // Memory type
   importance: number;               // Importance
   similarity_warning?: object;      // Present when similar memories exist in the same scope (candidates, suggestion, action)
-  related_memories?: {              // Only when candidates exist. Related, not duplicates (#1920)
+  related_memories?: {              // Only when candidates exist (not with MEMENTO_REMEMBER_DEDUP_MODE=off or an explicit memory_id). Related, not duplicates (#1920)
     note: string;                   // Fixed English notice sentence
     items: { memory_id: string; type: string; summary: string }[];  // Top N, merge target excluded
   };

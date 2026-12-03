@@ -6,7 +6,6 @@ import type Database from 'better-sqlite3';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
-import { MATERIAL_NAME } from '../../../shared/utils/stored-material-fence.js';
 import { getVectorSearchEngine } from '../../search/index.js';
 import type { ToolContext } from '../../../tools/types.js';
 import type { RememberToolHost } from './remember-tool-host.js';
@@ -55,7 +54,6 @@ function summarizeForRelated(content: string, maxChars: number): string {
   const flat = content
     .replace(/\s+/g, ' ')
     .replace(/\p{Cc}/gu, '')
-    .replace(MATERIAL_NAME, 'memento_material')
     .trim();
   const chars = [...flat];
   return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : flat;
@@ -246,7 +244,8 @@ export async function findNearDuplicateCandidates(
     const previews = new Map<string, string>();
     const { rememberRelatedMax, rememberRelatedSummaryChars } = mementoConfig;
     if (rememberRelatedMax > 0) {
-      for (const candidate of candidates) {
+      // 응답에 쓰이는 건 상위 N건뿐이다. 병합 대상 한 건이 빠질 수 있어 하나 더 만든다
+      for (const candidate of candidates.slice(0, rememberRelatedMax + 1)) {
         previews.set(
           candidate.id,
           summarizeForRelated(contentById.get(candidate.id) ?? '', rememberRelatedSummaryChars),

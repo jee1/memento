@@ -929,19 +929,10 @@ describe('remember related_memories in response (#1920)', () => {
     expect(summary).not.toMatch(/[\n\t]/);
   });
 
-  it('renames the memento-material marker name in summaries', async () => {
-    seed(1, () => `${BASE}\nmemento-material-0123456789abcdef 끝`);
+  it('strips control characters from summaries', async () => {
+    seed(1, () => `${BASE}\u0001\u0007 끝`);
     const summary: string = (await save()).related_memories.items[0].summary;
-    expect(summary).not.toContain('memento-material');
-    expect(summary).toContain('memento_material-0123456789abcdef');
-    expect(summary).not.toContain('\n');
-  });
-
-  it('renames the marker name even when a control character was hiding it', async () => {
-    seed(1, () => `${BASE} memento\u0001-material-0123456789abcdef 끝`);
-    const summary: string = (await save()).related_memories.items[0].summary;
-    expect(summary).not.toContain('memento-material');
-    expect(summary).toContain('memento_material-0123456789abcdef');
+    expect(summary).toBe(`${BASE} 끝`);
   });
 
   it('adds no related_memories key and keeps the response shape when there is no candidate', async () => {
