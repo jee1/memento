@@ -18,14 +18,19 @@ const TSX = import.meta.resolve('tsx');
 
 type RpcMessage = { id?: number; result?: { content?: Array<{ text: string }>; isError?: boolean }; error?: unknown };
 
-function startStdioServer(dir: string, dbPath: string) {
+function startStdioServer(dir: string, dbPath: string, extraEnv: Record<string, string> = {}) {
   const child = spawn(process.execPath, ['--import', TSX, STDIO_SERVER], {
     cwd: dir,
-    env: { PATH: process.env.PATH ?? '', HOME: join(dir, 'home'), DB_PATH: dbPath, NODE_ENV: 'production', EMBEDDING_PROVIDER: 'tfidf' },
+    env: { PATH: process.env.PATH ?? '', HOME: join(dir, 'home'), DB_PATH: dbPath, NODE_ENV: 'production', EMBEDDING_PROVIDER: 'tfidf', ...extraEnv },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const pending = new Map<number, (m: RpcMessage) => void>();
-  const exited = new Promise<void>((done) => child.once('exit', () => done()));
+  // 서버가 죽으면 기다리던 호출은 응답 대신 exited 표시를 받는다(시간 제한까지 매달리지 않게)
+  const exited = new Promise<void>((done) => child.once('exit', (code) => {
+    for (const resolveCall of pending.values()) resolveCall({ error: { exited: code } });
+    pending.clear();
+    done();
+  }));
   let buffer = '';
   child.stdout.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8');
@@ -37,10 +42,18 @@ function startStdioServer(dir: string, dbPath: string) {
       if (message.id !== undefined) pending.get(message.id)?.(message);
     }
   });
-  child.stderr.resume();
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+  const waitForStderr = async (text: string) => {
+    for (let waited = 0; !stderr.includes(text); waited += 50) {
+      if (waited > 60_000 || child.exitCode !== null) throw new Error(`stderr never showed ${text}:\n${stderr.slice(-2000)}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
   let nextId = 1;
   const rpc = (method: string, params: unknown) =>
     new Promise<RpcMessage>((resolveCall) => {
+      if (child.exitCode !== null) return resolveCall({ error: { exited: child.exitCode } });
       const id = nextId++;
       pending.set(id, resolveCall);
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
@@ -49,7 +62,7 @@ function startStdioServer(dir: string, dbPath: string) {
     if (child.exitCode === null) child.kill('SIGTERM');
     await exited;
   };
-  return { rpc, stop };
+  return { rpc, stop, waitForStderr };
 }
 
 const INITIALIZE = { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'startup-1913', version: '0' } };
@@ -103,7 +116,7 @@ describe('stdio server startup integrity check (#1913)', () => {
     try {
       const [init, write] = await Promise.all([server.rpc('initialize', INITIALIZE), server.rpc('tools/call', WRITE)]);
       expect(init.result).toBeDefined();
-      expect(Boolean(write.error) || write.result?.isError === true, JSON.stringify(write)).toBe(true);
+      expect(JSON.stringify(write)).toContain('데이터베이스 무결성 사전 검사 실패');
     } finally {
       await server.stop();
     }
@@ -112,5 +125,28 @@ describe('stdio server startup integrity check (#1913)', () => {
     // 읽기 전용 검사 연결이 WAL 모드 DB 에 빈 -wal 을 만들 수는 있어도 내용은 쓰지 않는다
     expect(existsSync(`${dbPath}-wal`) ? statSync(`${dbPath}-wal`).size : 0).toBe(0);
     expect(existsSync(join(dir, 'data', 'quarantine'))).toBe(true);
+  }, 180_000);
+
+  it('returns an error to tool calls instead of waiting forever when the check runs out of time', async () => {
+    const dbPath = join(dir, 'data', 'memory.db');
+    const original = gunzipSync(readFileSync(FIXTURE));
+    writeFileSync(dbPath, original);
+    const server = startStdioServer(dir, dbPath, { MEMENTO_DB_PRECHECK_TIMEOUT_MS: '1' });
+
+    try {
+      // 실패가 호출보다 먼저 나도 서버가 살아서 호출마다 오류를 돌려줘야 한다
+      await server.waitForStderr('timed out');
+      const init = await server.rpc('initialize', INITIALIZE);
+      expect(init.result).toBeDefined();
+      const write = await server.rpc('tools/call', WRITE);
+      expect(JSON.stringify(write)).toContain('초 안에 끝나지 않아');
+      const again = await server.rpc('tools/call', { name: 'recall', arguments: { query: 'x', type: 'semantic' } });
+      expect(JSON.stringify(again)).toContain('초 안에 끝나지 않아');
+    } finally {
+      await server.stop();
+    }
+
+    expect(readFileSync(dbPath).equals(original)).toBe(true);
+    expect(existsSync(join(dir, 'data', 'quarantine'))).toBe(false);
   }, 180_000);
 });

@@ -4,7 +4,12 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../../shared/utils/logger.js';
-import { runDatabaseIntegrityPreflight, runDatabaseIntegrityPreflightOffThread } from './db-integrity-preflight.js';
+import {
+  DEFAULT_PRECHECK_TIMEOUT_MS,
+  resolvePrecheckTimeoutMs,
+  runDatabaseIntegrityPreflight,
+  runDatabaseIntegrityPreflightOffThread,
+} from './db-integrity-preflight.js';
 
 function createDbPath(prefix: string): { dir: string; dbPath: string } {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -275,5 +280,27 @@ describe('runDatabaseIntegrityPreflightOffThread (#1913)', () => {
     await runDatabaseIntegrityPreflightOffThread('file:shared-memory?mode=memory&cache=shared', new Date(), worker);
 
     expect(worker).not.toHaveBeenCalled();
+  });
+
+  it('stops with an actionable error when the check does not finish in time, without re-checking inline', async () => {
+    const { dir, dbPath } = seed('memento-offthread-timeout-', { corrupt: true });
+    const started = Date.now();
+
+    const failure = await runDatabaseIntegrityPreflightOffThread(dbPath, new Date(), undefined, 1).catch((error: Error) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain('0초 안에 끝나지 않아');
+    expect((failure as Error).message).toContain(`sqlite3 "${dbPath}" "PRAGMA quick_check;"`);
+    expect((failure as Error).message).toContain('MEMENTO_DB_PRECHECK_TIMEOUT_MS');
+    // 손상 DB 인데도 격리 사본이 없다: 동기 재검사로 넘어가지 않았다
+    expect(existsSync(join(dir, 'quarantine'))).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('reads the time limit from MEMENTO_DB_PRECHECK_TIMEOUT_MS and falls back to the default', () => {
+    expect(resolvePrecheckTimeoutMs('120000')).toBe(120_000);
+    for (const raw of [undefined, '', '0', '-5', '1.5', 'abc']) {
+      expect(resolvePrecheckTimeoutMs(raw), String(raw)).toBe(DEFAULT_PRECHECK_TIMEOUT_MS);
+    }
   });
 });

@@ -282,37 +282,79 @@ function workerFailureMessage(error: unknown): string {
   return maskError(new Error(typeof message === 'string' ? message : inspect(error, { depth: 1 }))).message;
 }
 
-function quickCheckInWorker(dbPath: string): Promise<unknown[]> {
+/**
+ * 다른 스레드 검사의 시간 제한 기본값. 운영 DB 사본(305MB)의 찬 기동 검사가 2.5초(약 120MB/s)였다.
+ * 60초면 그 속도로 약 7GB, 느린 디스크(50MB/s)로 약 3GB 까지 끝난다. 더 큰 DB 는 MEMENTO_DB_PRECHECK_TIMEOUT_MS 로 늘린다.
+ */
+export const DEFAULT_PRECHECK_TIMEOUT_MS = 60_000;
+
+export function resolvePrecheckTimeoutMs(raw: string | undefined = process.env.MEMENTO_DB_PRECHECK_TIMEOUT_MS): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_PRECHECK_TIMEOUT_MS;
+}
+
+class PrecheckTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`quick_check did not finish within ${timeoutMs}ms`);
+    this.name = 'PrecheckTimeoutError';
+  }
+}
+
+function quickCheckInWorker(dbPath: string, timeoutMs: number): Promise<unknown[]> {
   return new Promise((resolve, reject) => {
     const sqlitePath = createRequire(import.meta.url).resolve('better-sqlite3');
     const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(QUICK_CHECK_WORKER)}`), {
       workerData: { dbPath, sqlitePath },
     });
-    worker.once('message', resolve);
-    worker.once('error', reject);
-    worker.once('exit', (code) => reject(new Error(`quick_check worker exited with code ${code}`)));
+    const timer = setTimeout(() => {
+      reject(new PrecheckTimeoutError(timeoutMs));
+      void worker.terminate();
+    }, timeoutMs);
+    const settle = <T>(fn: (value: T) => void) => (value: T) => {
+      clearTimeout(timer);
+      fn(value);
+    };
+    worker.once('message', settle(resolve));
+    worker.once('error', settle(reject));
+    worker.once('exit', settle((code: number) => reject(new Error(`quick_check worker exited with code ${code}`))));
   });
+}
+
+function precheckTimeoutMessage(dbPath: string, timeoutMs: number): string {
+  const seconds = Math.round(timeoutMs / 100) / 10;
+  return (
+    `데이터베이스 무결성 사전 검사가 ${seconds}초 안에 끝나지 않아 DB 를 열지 않고 시작을 멈췄습니다. ` +
+    `디스크가 느리거나 멈췄는지 확인하고, 서버를 끈 채 직접 검사하세요: sqlite3 "${dbPath}" "PRAGMA quick_check;". ` +
+    `결과가 ok 이고 DB 가 커서 오래 걸린 것이면 MEMENTO_DB_PRECHECK_TIMEOUT_MS(밀리초)로 제한을 늘리세요.`
+  );
 }
 
 /**
  * {@link runDatabaseIntegrityPreflight} 와 같은 판정을 내리되 첫 quick_check 를 다른 스레드에서 돌려 이벤트 루프를 막지 않는다 (#1913).
  * 결과가 ok 면 끝이다. ok 가 아니거나 워커가 실패하면 같은 동기 함수가 처음부터 다시 검사하고 격리와 중단을 맡는다.
  * 그래서 손상 판정, quarantine, 오류 문구는 동기 경로와 같다. 호출자는 이 Promise 가 끝난 뒤에만 DB 를 열어야 한다.
+ * 검사가 timeoutMs 안에 끝나지 않으면 워커를 끝내고 오류로 멈춘다. 같은 자리에서 다시 멈출 동기 재검사는 하지 않고,
+ * 검사 없이 DB 를 여는 길도 없다.
  */
 export async function runDatabaseIntegrityPreflightOffThread(
   dbPath: string,
   now: Date = new Date(),
-  quickCheck: (dbPath: string) => Promise<unknown[]> = quickCheckInWorker
+  quickCheck: (dbPath: string, timeoutMs: number) => Promise<unknown[]> = quickCheckInWorker,
+  timeoutMs: number = resolvePrecheckTimeoutMs()
 ): Promise<void> {
   if (shouldSkipPreflight(dbPath)) {
     return;
   }
   try {
-    const messages = (await quickCheck(dbPath)).filter((value): value is string => typeof value === 'string');
+    const messages = (await quickCheck(dbPath, timeoutMs)).filter((value): value is string => typeof value === 'string');
     if (isOkResult(messages)) {
       return;
     }
   } catch (error) {
+    if (error instanceof PrecheckTimeoutError) {
+      logger.error('❌ DB integrity preflight timed out; startup aborted', { dbPath, timeoutMs });
+      throw new Error(precheckTimeoutMessage(dbPath, timeoutMs), { cause: error });
+    }
     // 워커 실패는 통과 근거가 아니다. 아래 동기 검사가 다시 판정한다. 기동이 느려지므로 흔적은 남긴다.
     logger.warn('DB integrity quick_check worker failed; running the inline check', { error: workerFailureMessage(error) });
   }

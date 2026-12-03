@@ -63,6 +63,9 @@ const initPromise = new Promise<void>((resolve, reject) => {
   resolveInit = resolve;
   rejectInit = reject;
 });
+// 초기화 실패(DB 검사 실패, 시간 초과)는 도구 호출마다 오류로 돌려준다. 호출이 오기 전에 실패해도
+// 처리되지 않은 거부로 프로세스가 죽어 클라이언트가 이유 없이 연결을 잃지 않게 여기서 받아 둔다 (#1913).
+initPromise.catch(() => undefined);
 
 // process.stderr.write 가드 (Issue #179 방어)
 // Node 20+에서 stderr.write(undefined/null) 호출 시 발생하는 ERR_INVALID_ARG_TYPE 방지
