@@ -332,6 +332,118 @@ export function getMemoryContentById(db: Database.Database, id: string): string 
   return row?.content;
 }
 
+/** 연관 기억(#1932) 후보를 읽는 범위. 호출자 토큰 스코프에 요청의 owner_id, project_id 필터를 겹친다. 빈 배열은 그 필터가 없다는 뜻이다 */
+export interface RelatedReadScope {
+  caller: CallerMemoryScope;
+  ownerIds: readonly string[];
+  projectIds: readonly string[];
+}
+
+export interface RelatedMemoryRow {
+  id: string;
+  type: string;
+  content: string;
+  created_at: string;
+}
+
+function relatedScopeSql(scope: RelatedReadScope): { sql: string; params: string[] } {
+  const caller = callerMemoryScopeSql(scope.caller);
+  const sql = [caller.sql];
+  const params = [...caller.params];
+  if (scope.ownerIds.length > 0) {
+    sql.push(` AND owner_id IN (${scope.ownerIds.map(() => '?').join(',')})`);
+    params.push(...scope.ownerIds);
+  }
+  if (scope.projectIds.length > 0) {
+    sql.push(` AND project_id IN (${scope.projectIds.map(() => '?').join(',')})`);
+    params.push(...scope.projectIds);
+  }
+  return { sql: sql.join(''), params };
+}
+
+/** 살아 있고 대체되지 않았으며 `scope` 안인 기억의 행. 없거나 범위 밖인 id 는 빠진다 */
+export function findCurrentRelatedRows(
+  db: Database.Database,
+  ids: readonly string[],
+  scope: RelatedReadScope,
+): RelatedMemoryRow[] {
+  if (ids.length === 0) return [];
+  const { sql, params } = relatedScopeSql(scope);
+  return db
+    .prepare(
+      `SELECT id, type, content, created_at FROM memory_item mi
+       WHERE id IN (${ids.map(() => '?').join(',')})
+         AND COALESCE(is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}`,
+    )
+    .all(...ids, ...params) as RelatedMemoryRow[];
+}
+
+/**
+ * 본문에 이슈 번호 `issue`(숫자만)가 나오는 현재 기억 후보를 최근 순으로 `limit` 건. 본문(content 칸) FTS 색인의 접두 질의라
+ * `#1932가` 처럼 조사가 붙은 꼴도 잡고 `19320` 같은 거짓 양성도 섞인다. 호출부가 정규식으로 다시 확인한다 (#1932).
+ * 본문 전체를 훑는 instr 는 번호 하나에 약 25ms 라 쓰지 않는다(FTS 는 0.2ms).
+ */
+export function findCurrentRowsMentioningIssue(
+  db: Database.Database,
+  issue: string,
+  scope: RelatedReadScope,
+  limit: number,
+): RelatedMemoryRow[] {
+  if (!/^\d+$/.test(issue)) return [];
+  const { sql, params } = relatedScopeSql(scope);
+  const match = `content : (${[issue, `이슈${issue}`, `pr${issue}`, `issue${issue}`].map((token) => `"${token}"*`).join(' OR ')})`;
+  return db
+    .prepare(
+      `SELECT mi.id, mi.type, mi.content, mi.created_at FROM memory_item_fts f
+       JOIN memory_item mi ON mi.rowid = f.rowid
+       WHERE memory_item_fts MATCH ?
+         AND COALESCE(mi.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}
+       ORDER BY mi.created_at DESC, mi.rowid DESC
+       LIMIT ?`,
+    )
+    .all(match, ...params, limit) as RelatedMemoryRow[];
+}
+
+export interface RelationEdgeRow {
+  source_id: string;
+  target_id: string;
+  relation_type: string;
+  confidence: number;
+}
+
+/**
+ * `ids` 중 하나에 끝이 닿는 관계(양방향)를 신뢰도 큰 순으로 `limit` 건. 반대쪽 기억이 살아 있고 대체되지 않았으며
+ * `scope` 안이고 `skipIds` 밖인 것만 센다. 거르기 전에 자르면 범위 밖 관계가 상한을 채워 범위 안 이웃이 빠진다.
+ */
+export function findRelationEdgesTouching(
+  db: Database.Database,
+  ids: readonly string[],
+  relationTypes: readonly string[],
+  scope: RelatedReadScope,
+  skipIds: readonly string[],
+  limit: number,
+): RelationEdgeRow[] {
+  if (ids.length === 0 || relationTypes.length === 0) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const { sql, params } = relatedScopeSql(scope);
+  const skip = skipIds.length > 0 ? ` AND mi.id NOT IN (${skipIds.map(() => '?').join(',')})` : '';
+  return db
+    .prepare(
+      `SELECT r.source_id, r.target_id, r.relation_type, r.confidence FROM memory_relation r
+       JOIN memory_item mi
+         ON mi.id = CASE WHEN r.source_id IN (${placeholders}) THEN r.target_id ELSE r.source_id END
+       WHERE (r.source_id IN (${placeholders}) OR r.target_id IN (${placeholders}))
+         AND r.relation_type IN (${relationTypes.map(() => '?').join(',')})
+         AND COALESCE(mi.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}${skip}
+       ORDER BY r.confidence DESC
+       LIMIT ?`,
+    )
+    .all(...ids, ...ids, ...ids, ...relationTypes, ...params, ...skipIds, limit) as RelationEdgeRow[];
+}
+
 export function findAnchorMemorySummaryById(
   db: Database.Database,
   id: string,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  parseRelatedMemoriesMax,
   parseRememberRelatedMax,
   parseRememberRelatedSummaryChars,
 } from '../remember-dedup-config.js';
@@ -35,5 +36,14 @@ describe('remember related config parsers (#1920)', () => {
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     expect(parseRememberRelatedSummaryChars(value)).toBe(120);
     expect(write).toHaveBeenCalledWith(expect.stringContaining('MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS'));
+  });
+
+  it('MEMENTO_RELATED_MEMORIES_MAX 는 기본 0(끔)이고 범위 밖 값은 경고 뒤 0 이다 (#1932)', () => {
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(parseRelatedMemoriesMax(undefined)).toBe(0);
+    expect(parseRelatedMemoriesMax('3')).toBe(3);
+    expect(write).not.toHaveBeenCalled();
+    expect(parseRelatedMemoriesMax('11')).toBe(0);
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('MEMENTO_RELATED_MEMORIES_MAX'));
   });
 });

@@ -10,8 +10,8 @@ import {
   buildRelatedMemories,
   findNearDuplicateCandidates,
   lexicalOverlap,
-  RELATED_MEMORIES_NOTE,
 } from '../remember-tool-near-duplicate.js';
+import { RELATED_MEMORIES_NOTE } from '../../related/related-memories.js';
 import type { RememberParams } from '../remember-tool-schema.js';
 
 const OVERLAPPING_BASE = '프로젝트 memento near-dup 어휘 겹침 테스트 공통 문장 본문';

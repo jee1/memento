@@ -125,6 +125,14 @@ export function parseRememberRelatedMax(envValue: string | undefined): number {
 }
 
 /**
+ * @param envValue - MEMENTO_RELATED_MEMORIES_MAX
+ * @returns integer in [0, 10] or default 0 (recall, memory_injection 연관 기억 꺼짐, #1932)
+ */
+export function parseRelatedMemoriesMax(envValue: string | undefined): number {
+  return parseBoundedInt('MEMENTO_RELATED_MEMORIES_MAX', envValue, 0, 10, 0);
+}
+
+/**
  * @param envValue - MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS
  * @returns integer in [20, 400] or default 120
  */

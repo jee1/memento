@@ -7,8 +7,10 @@ import { buildIntrospectionHint } from '../../../shared/constants/introspection-
 import type { EmbeddingProvider } from '../../../shared/types/embedding.types.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { emitTfidfFallbackWarningIfNeeded } from '../../../shared/utils/embedding-provider-diagnostics.js';
-import type { ToolResult } from '../../../tools/types.js';
+import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { NeighborMemory } from '../services/memory-neighbor-service.js';
+import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { buildResponseRelatedMemories } from '../related/related-memories.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import { getAppliedRecallFilters } from './recall-tool-filters.js';
 import { handleAutoSetAnchor, type AnchorSetResult, type RecallAnchorContext } from './recall-tool-anchor-rotation.js';
@@ -34,7 +36,8 @@ type RecallEnvelopeContext = RecallContext<
   'hybridSearchEngine' | 'metaMemoryService' | 'telemetryService' | 'introspectionScanCache'
 > &
   RecallAnchorContext &
-  RecallNeighborsContext;
+  RecallNeighborsContext &
+  Pick<ToolContext, 'canReadMemories'>;
 
 /**
  * Meta Memory Statistics 조회
@@ -278,6 +281,15 @@ export async function finalizeMemoryItemRecallEnvelope(
   if (introspectionHint) {
     resultObj.introspection_hint = introspectionHint;
   }
+  // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다
   recordRecallOutcome(context, input);
+  const related = await buildResponseRelatedMemories(context, {
+    resultIds: processedResults.flatMap(item => item.memory_id || item.id || []),
+    callerScope: callerMemoryScope(context),
+    ownerId: filters.owner_id,
+    projectId: filters.project_id,
+    alsoShownIds: processedResults.flatMap(item => (item.neighbors ?? []).map(neighbor => neighbor.id)),
+  });
+  if (related) resultObj.related_memories = related;
   return host.createSuccessResult(resultObj);
 }
