@@ -463,4 +463,27 @@ describe('runtime transport parity (all four tool wrappers)', () => {
     expect((secondResponse.result as { agent_id?: string }).agent_id).toBe('agent-b');
     expect(subscribers.get('agent-b')?.get(ws as unknown as WebSocket)).toEqual({ owner_id: 'agent-b' });
   });
+
+  it('applies the read scope rule to anchor_map_updates subscriptions', async () => {
+    for (const [scopes, allowed] of [[['tools:write'], false], [['tools:read'], true], [['tools:invoke'], true]] as const) {
+      const wss = new FakeWebSocketServer();
+      const subscribers: AnchorMapSubscribers = new Map();
+      setupWebSocketServer(
+        wss as unknown as WebSocketServer,
+        subscribers,
+        () => ctx.db,
+        () => ctx.services,
+        () => 'agent-b',
+        () => undefined,
+        () => [...scopes],
+      );
+      const ws = new FakeWebSocket();
+      wss.emit('connection', ws as unknown as WebSocket);
+      ws.emit('message', Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'subscribe', params: { type: 'anchor_map_updates' } })));
+      const response = await waitForMessage(ws);
+      if (allowed) expect(response.error, scopes.join(',')).toBeUndefined();
+      else expect(response.error, scopes.join(',')).toMatchObject({ code: -32003 });
+      expect(subscribers.get('agent-b')?.has(ws as unknown as WebSocket) ?? false, scopes.join(',')).toBe(allowed);
+    }
+  });
 });

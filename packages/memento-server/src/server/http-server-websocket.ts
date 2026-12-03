@@ -9,7 +9,7 @@ import type Database from 'better-sqlite3';
 import type { IncomingMessage } from 'http';
 import type { VerifyClientCallbackAsync, WebSocket } from 'ws';
 import type { WebSocketServer } from 'ws';
-import { dispatchTool, mapToolDispatchError } from './audit-tool-dispatch.js';
+import { dispatchTool, mapToolDispatchError, memoryResourceDenial } from './audit-tool-dispatch.js';
 import { hasAnyScope, type ApiTokenRegistry } from './auth/api-token-registry.js';
 import type { SessionStore } from './auth/session-store.js';
 import { recordWebSocketRequestAudit } from './middleware/http-audit.middleware.js';
@@ -92,6 +92,12 @@ export function setupWebSocketServer(
         message = JSON.parse(data.toString()) as WebSocketMessage;
 
         if (message.method === 'subscribe' && message.params?.type === 'anchor_map_updates') {
+          // 앵커 맵 갱신에는 기억 본문 발췌가 실려 도구와 같은 읽기 스코프 규칙을 따른다
+          const denial = memoryResourceDenial(scopes);
+          if (denial) {
+            ws.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32003, message: denial, data: denial } }));
+            return;
+          }
           const requested = typeof message.params.agent_id === 'string' ? message.params.agent_id : undefined;
           if (boundAgentId && requested !== undefined && requested !== 'default' && requested !== boundAgentId) {
             ws.send(JSON.stringify({

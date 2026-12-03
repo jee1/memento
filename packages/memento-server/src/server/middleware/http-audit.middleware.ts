@@ -13,6 +13,7 @@ import {
 } from '@memento/core';
 import type Database from 'better-sqlite3';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { auditActionForTool } from '../audit-tool-dispatch.js';
 
 export type HttpAuditEntry = {
   ts: string;
@@ -165,9 +166,10 @@ function extractTargetUri(req: Request): string | null {
 function resolveAuditAction(req: Request, status: number, tool: string | null, transport: AuditTransport): AuditAction {
   if (status === 401 || status === 403) return 'auth_denied';
   if (transport === 'http_admin') return 'admin';
-  if (req.method === 'DELETE' || tool === 'forget' || tool?.startsWith('remove_')) return 'delete';
-  if (tool === 'recall' || tool === 'get_relations' || tool === 'export' || req.method === 'GET') return 'read';
-  return 'write';
+  // 도구 요청은 도구별 선언(TOOL_ACCESS)을 따른다. 디스패치 감사 행과 같은 action 이 남는다.
+  if (tool) return auditActionForTool(tool);
+  if (req.method === 'DELETE') return 'delete';
+  return req.method === 'GET' ? 'read' : 'write';
 }
 
 function resolveAuditResultStatus(status: number): 'success' | 'failure' | 'denied' {

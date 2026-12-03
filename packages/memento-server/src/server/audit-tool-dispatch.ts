@@ -112,8 +112,8 @@ export function auditActionForTool(name: string): AuditAction {
   return access.writes ? 'write' : 'read';
 }
 
-/** 기억 본문을 돌려주는 MCP 자원 읽기(resources/list, resources/read)가 도구와 같은 규칙을 쓰게 하는 선언. */
-const MEMORY_RESOURCE_ACCESS: ToolAccess = { reads: true, writes: false, deletes: false };
+/** 기억 본문을 돌려주는 도구 밖 경로(MCP 자원, 앵커 맵 구독)는 recall 의 선언을 그대로 따른다. */
+const MEMORY_RESOURCE_ACCESS: ToolAccess = toolAccess('recall');
 
 /**
  * 스코프가 이 접근을 허용하지 않으면 거부 문구를, 허용하면 null 을 돌려준다.
@@ -163,7 +163,7 @@ function scopesPermitRead(
   return toolScopeDenial('recall', scopes, boundAgentId, boundProjectId) === null;
 }
 
-/** MCP 자원으로 기억을 읽을 수 있는가. 스코프가 없는 연결(stdio, 토큰 없는 로컬)은 지금처럼 허용한다. */
+/** 도구 밖 경로로 기억을 읽을 수 있는가. 스코프가 없는 연결(stdio, 토큰 없는 로컬)은 지금처럼 허용한다. */
 export function memoryResourceDenial(scopes?: readonly ApiScope[]): string | null {
   if (!scopes || scopes.length === 0) return null;
   return accessDenial(MEMORY_RESOURCE_ACCESS, scopes);
