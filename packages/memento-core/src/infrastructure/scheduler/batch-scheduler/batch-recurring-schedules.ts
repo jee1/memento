@@ -1,5 +1,6 @@
 import type { BatchJobConfig, BatchJobResult } from './batch-scheduler-types.js';
 import type { BatchJobExecutionCoordinator } from './batch-job-execution-coordinator.js';
+import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
 
 export interface BatchRecurringScheduleContext {
   readonly config: BatchJobConfig;
@@ -8,7 +9,9 @@ export interface BatchRecurringScheduleContext {
   readonly hasForgettingEventCleanup: boolean;
   readonly hasJobRunCleanup: boolean;
   readonly hasAnchorManager: boolean;
-  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number) => void;
+  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) => void;
+  /** job_run 의 마지막 성공 실행 시작 시각. DB 가 없거나 기록이 없으면 null (#1944). */
+  lastSuccessfulRunAt: (jobName: string) => Date | null;
   readonly lastExecution: Map<string, Date>;
   readonly intervals: Map<string, ReturnType<typeof setInterval>>;
   readonly jobExecutionCoordinator: BatchJobExecutionCoordinator;
@@ -194,12 +197,32 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
   );
 }
 
+/**
+ * 모델 판정을 부르는 잡은 재기동마다 바로 돌지 않는다. 마지막 성공 실행 뒤 간격이 안 지났으면
+ * 기동 때 건너뛰고 첫 실행을 (마지막 성공 + 간격) 시각으로 미룬다 (#1944). 마지막 성공이 미래로 찍혀 있어도
+ * 지연은 간격을 넘기지 않는다. 수동 실행은 이 경로를 타지 않는다.
+ * success=1 이면 모두 성공으로 보므로 429 로 미룬 실행, LLM 미설정, 수동 실행도 근거가 된다.
+ */
+function firstRunDelayMs(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): number {
+  const last = ctx.lastSuccessfulRunAt(jobName);
+  if (last === null) {
+    return 0;
+  }
+  const delay = Math.min(last.getTime() + interval - Date.now(), interval);
+  if (delay > 0) {
+    ctx.log(`${jobName} startup run deferred ${delay}ms: last success ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
+  }
+  return Math.max(delay, 0);
+}
+
 export function scheduleSupersedeCandidateScan(ctx: BatchRecurringScheduleContext): void {
+  const interval = ctx.config.supersedeCandidateScanInterval;
   ctx.scheduleJob(
     'supersede_candidate_scan',
-    ctx.config.supersedeCandidateScanInterval,
+    interval,
     () => ctx.runSupersedeCandidateScan(),
-    8
+    8,
+    { firstRunDelayMs: firstRunDelayMs(ctx, 'supersede_candidate_scan', interval) }
   );
 }
 

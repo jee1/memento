@@ -51,6 +51,7 @@ import {
   stopBatchSchedulerJob
 } from './batch-scheduler-job-control.js';
 import { isRegisteredManualBatchJobType } from './batch-scheduler-job-runners.js';
+import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
 import {
   checkBatchSchedulerSchedulerHealth,
   getBatchSchedulerDetailedStatsReport,
@@ -174,8 +175,8 @@ export class BatchScheduler implements IBatchScheduler {
 
   private getJobRunnerCallbacks() {
     return {
-      scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number) =>
-        this.scheduleJob(name, interval, job, priority),
+      scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) =>
+        this.scheduleJob(name, interval, job, priority, options),
       runMemoryCleanup: () => this.runMemoryCleanup(),
       runMemoryReviewCandidatesJob: () => this.runMemoryReviewCandidatesJob(),
       runMonitoring: () => this.runMonitoring(),
@@ -302,7 +303,13 @@ export class BatchScheduler implements IBatchScheduler {
     );
   }
 
-  private scheduleJob(name: string, interval: number, job: () => Promise<unknown>, priority: number): void {
+  private scheduleJob(
+    name: string,
+    interval: number,
+    job: () => Promise<unknown>,
+    priority: number,
+    options?: ScheduleBatchJobOptions
+  ): void {
     scheduleBatchSchedulerJob(
       this.getRecurringState(),
       this.jobQueue,
@@ -310,7 +317,8 @@ export class BatchScheduler implements IBatchScheduler {
       name,
       interval,
       job,
-      priority
+      priority,
+      options
     );
   }
 

@@ -1,0 +1,156 @@
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { scheduleBatchJob } from '../batch-scheduler/batch-scheduler-interval.js';
+import {
+  scheduleSupersedeCandidateScan,
+  type BatchRecurringScheduleContext,
+} from '../batch-scheduler/batch-recurring-schedules.js';
+import { JobRunRepository } from '../repositories/job-run-repository.js';
+
+const INTERVAL = 86_400_000;
+
+function createJobRunDb(): Database.Database {
+  const db = new Database(':memory:');
+  db.exec(`CREATE TABLE job_run (
+    id TEXT PRIMARY KEY, job_name TEXT NOT NULL, trigger TEXT NOT NULL, started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL, success INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+    processed INTEGER, error_count INTEGER, details_json TEXT
+  )`);
+  return db;
+}
+
+describe('재기동 때 간격이 안 지난 스캔은 건너뛴다 (#1944)', () => {
+  const repository = new JobRunRepository();
+  let db: Database.Database;
+  let intervals: Map<string, ReturnType<typeof setInterval>>;
+  let enqueued: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-12-03T00:00:00Z') });
+    db = createJobRunDb();
+    intervals = new Map();
+    enqueued = [];
+  });
+
+  afterEach(() => {
+    for (const id of intervals.values()) {
+      clearInterval(id);
+    }
+    db.close();
+    vi.useRealTimers();
+  });
+
+  /** 서버 한 번 기동: 스캔 잡을 등록하고, 큐에 들어간 잡은 실행해 job_run 에 성공을 남긴다. */
+  function boot(): void {
+    const coordinator = {
+      addJobToQueue: (name: string) => {
+        enqueued.push(name);
+        const at = new Date().toISOString();
+        repository.append(db, { job_name: name, trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1 });
+        return true;
+      },
+    };
+    const ctx = {
+      config: { supersedeCandidateScanInterval: INTERVAL },
+      log: vi.fn(),
+      lastSuccessfulRunAt: (jobName: string) => {
+        const startedAt = repository.lastSuccessStartedAt(db, jobName);
+        return startedAt ? new Date(startedAt) : null;
+      },
+      scheduleJob: (name, interval, job, priority, options) =>
+        scheduleBatchJob(
+          { jobExecutionCoordinator: coordinator, intervals, jobQueue: undefined, log: vi.fn() } as never,
+          name,
+          interval,
+          job,
+          priority,
+          options,
+        ),
+      runSupersedeCandidateScan: vi.fn(),
+    } as unknown as BatchRecurringScheduleContext;
+    for (const id of intervals.values()) {
+      clearInterval(id);
+    }
+    scheduleSupersedeCandidateScan(ctx);
+  }
+
+  it('간격 안에서 세 번 재기동해도 스캔은 처음 한 번만 돈다', () => {
+    boot();
+    vi.advanceTimersByTime(3_600_000);
+    boot();
+    vi.advanceTimersByTime(3_600_000);
+    boot();
+    vi.advanceTimersByTime(3_600_000);
+    boot();
+
+    expect(enqueued).toEqual(['supersede_candidate_scan']);
+  });
+
+  it('간격이 지난 뒤 재기동하면 다시 돌고, 재기동 없이도 interval 마다 돈다', () => {
+    boot();
+    vi.advanceTimersByTime(INTERVAL);
+    expect(enqueued).toHaveLength(2);
+
+    vi.advanceTimersByTime(INTERVAL);
+    expect(enqueued).toHaveLength(3);
+  });
+
+  it('23시간 전 성공이면 재기동 뒤 약 1시간 뒤에 실행하고 그 다음은 24시간 뒤다', () => {
+    const at = new Date(Date.now() - 23 * 3_600_000).toISOString();
+    repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: true, duration_ms: 1 });
+
+    boot();
+    expect(enqueued).toEqual([]);
+    vi.advanceTimersByTime(3_600_000 - 1);
+    expect(enqueued).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(enqueued).toEqual(['supersede_candidate_scan']);
+    vi.advanceTimersByTime(INTERVAL);
+    expect(enqueued).toHaveLength(2);
+  });
+
+  it('실패한 실행은 성공으로 치지 않아 재기동하면 다시 돈다', () => {
+    const at = new Date().toISOString();
+    repository.append(db, { job_name: 'supersede_candidate_scan', trigger: 'schedule', started_at: at, ended_at: at, success: false, duration_ms: 1 });
+
+    boot();
+
+    expect(enqueued).toEqual(['supersede_candidate_scan']);
+  });
+});
+
+describe('scheduleBatchJob firstRunDelayMs', () => {
+  const setup = () => {
+    vi.useFakeTimers();
+    const addJobToQueue = vi.fn();
+    const intervals = new Map<string, ReturnType<typeof setInterval>>();
+    const deps = { jobExecutionCoordinator: { addJobToQueue }, intervals, jobQueue: undefined, log: vi.fn() } as never;
+    return { addJobToQueue, intervals, deps };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('지연이 있으면 등록 때 큐가 비고, 지연 뒤 첫 실행이 들어간 다음 interval 로 이어진다', () => {
+    const { addJobToQueue, intervals, deps } = setup();
+
+    scheduleBatchJob(deps, 'j', 1000, async () => undefined, 5, { firstRunDelayMs: 400 });
+    expect(addJobToQueue).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(399);
+    expect(addJobToQueue).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(addJobToQueue).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(addJobToQueue).toHaveBeenCalledTimes(2);
+
+    clearInterval(intervals.get('j'));
+  });
+
+  it('대기 중에도 intervals 맵의 타이머를 지우면 첫 실행이 일어나지 않는다(stopJob, restartJob)', () => {
+    const { addJobToQueue, intervals, deps } = setup();
+
+    scheduleBatchJob(deps, 'j', 1000, async () => undefined, 5, { firstRunDelayMs: 400 });
+    clearInterval(intervals.get('j'));
+    vi.advanceTimersByTime(5000);
+
+    expect(addJobToQueue).not.toHaveBeenCalled();
+  });
+});

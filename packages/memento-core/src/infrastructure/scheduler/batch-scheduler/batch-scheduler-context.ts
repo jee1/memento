@@ -21,6 +21,8 @@ import type {
   MutableJobRef
 } from '../handlers/batch-scheduler-run-context.js';
 import type { BatchRecurringScheduleContext } from './batch-recurring-schedules.js';
+import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
+import { JobRunRepository } from '../repositories/job-run-repository.js';
 
 export interface BatchSchedulerContextSource {
   db: Database.Database | null;
@@ -48,7 +50,7 @@ export interface BatchSchedulerContextSource {
 export interface BatchSchedulerRecurringContextSource extends BatchSchedulerContextSource {
   intervals: Map<string, ReturnType<typeof setInterval>>;
   jobExecutionCoordinator: BatchJobExecutionCoordinator;
-  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number) => void;
+  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) => void;
   runMemoryCleanup: () => Promise<BatchJobResult>;
   runMonitoring: () => Promise<BatchJobResult>;
   runHealthCheck: () => Promise<BatchJobResult>;
@@ -131,6 +133,17 @@ export function buildBatchRecurringScheduleContext(
     hasJobRunCleanup: source.db != null,
     hasAnchorManager: source.anchorManager != null,
     scheduleJob: source.scheduleJob,
+    lastSuccessfulRunAt: jobName => {
+      if (!source.db) {
+        return null;
+      }
+      try {
+        const startedAt = new JobRunRepository().lastSuccessStartedAt(source.db, jobName);
+        return startedAt ? new Date(startedAt) : null;
+      } catch {
+        return null;
+      }
+    },
     lastExecution: source.lastExecution,
     intervals: source.intervals,
     jobExecutionCoordinator: source.jobExecutionCoordinator,

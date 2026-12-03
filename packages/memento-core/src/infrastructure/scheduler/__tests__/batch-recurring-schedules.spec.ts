@@ -6,6 +6,7 @@ import {
   scheduleCleanupJob,
   scheduleEmbeddingReconciliation,
   scheduleSleepConsolidation,
+  scheduleSupersedeCandidateScan,
 } from '../batch-scheduler/batch-recurring-schedules.js';
 
 function createFakeContext(
@@ -56,6 +57,7 @@ function createFakeContext(
         cleanupJob = job;
       }
     },
+    lastSuccessfulRunAt: () => null,
     lastExecution: new Map(),
     intervals: new Map(),
     jobExecutionCoordinator: {
@@ -152,12 +154,33 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
       'supersede_candidate_scan',
       ctx.config.supersedeCandidateScanInterval,
       expect.any(Function),
-      8
+      8,
+      { firstRunDelayMs: 0 }
     );
 
     const job = scheduleJob.mock.calls.find(call => call[0] === 'supersede_candidate_scan')?.[2] as () => Promise<unknown>;
     await job();
     expect(runSupersedeCandidateScan).toHaveBeenCalledOnce();
+  });
+
+  it('supersede 후보 scan 은 마지막 성공 + 간격까지만 첫 실행을 미루고 간격 이상으로는 미루지 않는다 (#1944)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-04T00:00:00Z') });
+    const interval = 86_400_000;
+    const hour = 3_600_000;
+    const delayFor = (lastSuccessAt: Date | null) => {
+      const scheduleJob = vi.fn();
+      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => lastSuccessAt });
+      scheduleSupersedeCandidateScan({ ...ctx, config: { ...ctx.config, supersedeCandidateScanInterval: interval } });
+      return (scheduleJob.mock.calls[0]![4] as { firstRunDelayMs: number }).firstRunDelayMs;
+    };
+
+    expect(delayFor(new Date(Date.now() - 23 * hour))).toBe(hour);
+    expect(delayFor(new Date(Date.now() - 2 * hour))).toBe(22 * hour);
+    expect(delayFor(new Date(Date.now() - interval))).toBe(0);
+    expect(delayFor(new Date(Date.now() - interval - 1000))).toBe(0);
+    expect(delayFor(new Date(Date.now() + 5 * interval))).toBe(interval);
+    expect(delayFor(null)).toBe(0);
+    vi.useRealTimers();
   });
 
   it('기각 게이트 드리프트 점검은 flag 없이 설정 주기로 항상 예약한다 (#1681)', async () => {
