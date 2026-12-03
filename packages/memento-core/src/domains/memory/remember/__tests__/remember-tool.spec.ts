@@ -66,7 +66,8 @@ function initializeTestDatabase(db: Database.Database): void {
       project_id TEXT NULL,
       work_record TEXT,
           is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-          deleted_at TEXT
+          deleted_at TEXT,
+          superseded_by TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_memory_item_last_accessed ON memory_item(last_accessed_at DESC);

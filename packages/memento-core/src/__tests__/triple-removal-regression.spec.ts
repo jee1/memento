@@ -50,7 +50,8 @@ function initializeRegressionDatabase(db: Database.Database): void {
       confidence REAL,
       work_record TEXT,
       is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-      deleted_at TEXT
+      deleted_at TEXT,
+      superseded_by TEXT
     );
 
     CREATE TABLE IF NOT EXISTS memory_relation (

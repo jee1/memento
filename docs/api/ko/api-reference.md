@@ -67,10 +67,11 @@ interface RememberParams {
 
 ```typescript
 interface RememberResult {
-  memory_id: string;                 // 생성된 기억의 고유 ID
+  memory_id: string;                 // 생성된 기억의 고유 ID (reconfirmed 가 있으면 기존 기억의 ID)
   created_at: string;               // 생성 시간 (ISO 8601)
   type: string;                     // 기억 타입
   importance: number;               // 중요도
+  reconfirmed?: { memory_id: string; num_times: number; last_mentioned_at: string };  // 같은 스코프에 본문이 같은 살아 있는 기억이 있어 새 행 없이 다시 확인됨으로 갱신했을 때만 (#1938). 이때 related_memories, similarity_warning 없음
   similarity_warning?: object;      // 같은 스코프에 비슷한 기억이 있을 때 (후보, suggestion, action)
   related_memories?: {              // 후보가 있을 때만(MEMENTO_REMEMBER_DEDUP_MODE=off, memory_id 지정 갱신, 읽기 권한이 없는 토큰 스코프(tools:write 만)면 없음). 중복이 아니라 관련 기억 (#1920)
     note: string;                   // 고정 영어 안내 문장
