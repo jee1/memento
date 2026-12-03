@@ -13,12 +13,16 @@ export const sessionId = (value: string): SessionId => value as SessionId;
 
 export type DirectiveMode = 'live' | 'shadow';
 
+export type CaseSearchSkipReason = 'task-notification' | 'skip-prefix' | 'no-topic';
+
 export type DirectiveConfig =
   | { readonly enabled: false }
   | {
       readonly enabled: true;
       readonly mode: DirectiveMode;
       readonly pinnedFile: string | null;
+      /** 이 글로 시작하는 발화는 사례 검색을 건너뛴다. 없으면 건너뛰는 접두사가 없다. */
+      readonly skipPrefixes?: readonly string[];
       readonly logDir: string;
     };
 
@@ -73,6 +77,8 @@ export interface InjectionLine {
   /** 300자를 넘어 건너뛴 case id. 예산 때문에 못 고른 case 는 기록하지 않는다. */
   readonly skipped: readonly CaseId[];
   readonly fallback: boolean;
+  /** 사례 검색을 했는지, 건너뛰었다면 왜인지. 이 칸이 생기기 전 로그 줄에는 없다. */
+  readonly case_search?: 'searched' | `skipped:${CaseSearchSkipReason}`;
   readonly context_text: string;
   readonly pinned_skipped?: true;
 }
