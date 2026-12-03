@@ -88,7 +88,7 @@ async function run(input: DirectiveRunInput, deps: DirectiveDeps): Promise<strin
 
   const work = async (): Promise<string> => {
     if (!recall) throw new Error('SERVER_UNAVAILABLE');
-    const search = planCaseSearch(input.prompt, config.skipPrefixes);
+    const search = planCaseSearch(input.prompt, config.skipPrefixes, config.stripBlocks);
     const fetchCandidates = async (): Promise<CaseCandidate[]> => {
       if (search.kind === 'skip') return [];
       const raw = await recall(
@@ -115,6 +115,7 @@ async function run(input: DirectiveRunInput, deps: DirectiveDeps): Promise<strin
         skipped: plan.skipped,
         fallback: false,
         case_search: search.kind === 'skip' ? `skipped:${search.reason}` : 'searched',
+        ...(search.kind === 'search' && search.stripped ? { case_query_stripped: true as const } : {}),
         context_text: context,
         ...(pinned.skipped ? { pinned_skipped: true as const } : {}),
       }, now());

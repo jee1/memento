@@ -1,11 +1,12 @@
 import { clipCodePoints, codePointLength, DIRECTIVE_POLICY } from './select.js';
+import { stripBundles, type StripRule } from './strip.js';
 import type { CaseSearchSkipReason } from './types.js';
 
 export type { CaseSearchSkipReason } from './types.js';
 
 export type CaseSearchPlan =
   | { readonly kind: 'skip'; readonly reason: CaseSearchSkipReason }
-  | { readonly kind: 'search'; readonly query: string };
+  | { readonly kind: 'search'; readonly query: string; readonly stripped: boolean };
 
 const ISSUE_REF = /(?:#|이슈\s*|(?<![a-z])(?:issue|pr|pull\s*request)\s*)(\d{2,5})(?!\d)/giu;
 const PATH_OR_FILE =
@@ -108,16 +109,31 @@ function extractTopicTerms(prompt: string): TopicTerms {
 /**
  * 지침 훅이 사례 검색을 할지 정한다. LLM 을 부르지 않는다.
  * 질의는 발화 앞 500자 그대로다. 낱말만 남긴 질의는 7일치 재생에서 붙는 사례 줄이 줄어(197줄에서 147줄) 쓰지 않는다.
+ * 건너뛸 접두사로 시작하면 통째로 건너뛴다. 그렇지 않으면 떼어 낼 안내 묶음(stripRules)을 뗀 남은 글로 검색한다.
+ * 묶음만 있던 발화는 건너뛴다. 규칙이 없거나 걸리는 묶음이 없으면 발화 전체가 질의 후보다.
  */
-export function planCaseSearch(prompt: string, skipPrefixes: readonly string[] = []): CaseSearchPlan {
+export function planCaseSearch(
+  prompt: string,
+  skipPrefixes: readonly string[] = [],
+  stripRules: readonly StripRule[] = [],
+): CaseSearchPlan {
   const lead = prompt.trimStart();
   if (lead.startsWith('<task-notification>')) return { kind: 'skip', reason: 'task-notification' };
   if (skipPrefixes.some((prefix) => lead.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
 
-  const { strong, words } = extractTopicTerms(prompt);
-  const oneWordInLongPrompt = words.length === 1 && codePointLength(prompt.trim()) >= MIN_CHARS_FOR_ONE_WORD;
+  const { text, stripped } = stripBundles(prompt, stripRules);
+  if (stripped) {
+    if (text === '') return { kind: 'skip', reason: 'bundle-only' };
+    // 묶음 뒤에 알림이나 건너뛸 안내가 이어지는 발화도 알아본다.
+    if (text.startsWith('<task-notification>')) return { kind: 'skip', reason: 'task-notification' };
+    if (skipPrefixes.some((prefix) => text.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
+  }
+  const body = stripped ? text : prompt;
+
+  const { strong, words } = extractTopicTerms(body);
+  const oneWordInLongPrompt = words.length === 1 && codePointLength(body.trim()) >= MIN_CHARS_FOR_ONE_WORD;
   if (strong.length === 0 && words.length < MIN_WORDS_WITHOUT_STRONG_TERM && !oneWordInLongPrompt) {
     return { kind: 'skip', reason: 'no-topic' };
   }
-  return { kind: 'search', query: clipCodePoints(prompt, DIRECTIVE_POLICY.queryMaxChars) };
+  return { kind: 'search', query: clipCodePoints(body, DIRECTIVE_POLICY.queryMaxChars), stripped };
 }
