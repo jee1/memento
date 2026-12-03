@@ -310,11 +310,12 @@ async function persistMemoryItem(
   return isUpdate && expected_version !== undefined ? { casVersion: expected_version + 1 } : {};
 }
 
-const RECONFIRM_TYPES: ReadonlySet<string> = new Set(['working', 'episodic', 'semantic']);
+// working 은 만료가 created_at 기준이라, 새 행 대신 옛 행을 다시 확인하면 다시 저장해도 수명이 늘지 않는다
+const RECONFIRM_TYPES: ReadonlySet<string> = new Set(['episodic', 'semantic']);
 
 /**
  * 명시한 대상이 없고 같은 범위에 본문이 완전히 같은 살아 있는 기억이 있으면 새 행 대신 그 기억을 다시 확인됨으로 갱신한다 (#1938).
- * procedural 은 판(version series) 의미가 있어 제외한다. 갱신했으면 결과를, 아니면 null 을 돌려준다.
+ * procedural 은 판(version series) 의미가, working 은 만료 시각 의미가 있어 제외한다. 갱신했으면 결과를, 아니면 null 을 돌려준다.
  */
 function reconfirmIfSameContent(
   db: Database.Database,

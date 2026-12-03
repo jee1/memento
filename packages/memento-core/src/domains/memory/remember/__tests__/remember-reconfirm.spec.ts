@@ -277,6 +277,14 @@ describe('remember 같은 글 다시 확인됨 (#1938)', () => {
     expect(rowCount()).toBe(2);
   });
 
+  it('working 은 이 경로를 타지 않는다(만료가 created_at 기준이라 다시 저장하면 새 행으로 수명을 잇는다)', async () => {
+    const first = await save({ type: 'working' });
+    const second = await save({ type: 'working' });
+    expect(second).not.toHaveProperty('reconfirmed');
+    expect(second.memory_id).not.toBe(first.memory_id);
+    expect(rowCount()).toBe(2);
+  });
+
   it('update_mode=incremental 이어도 본문이 같으면 이력 없이 다시 확인됨', async () => {
     const first = await save();
     const second = await save({ update_mode: 'incremental' });
