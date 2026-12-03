@@ -146,6 +146,16 @@ describe('같은 이슈 출처', () => {
     expect(new Set(ids(out))).toEqual(new Set(['particle', 'glued', 'pr-glued']));
   });
 
+  it('번호 뒤에 영문이 이어진 식별자(issue1932x, #1932abc)는 같은 이슈로 치지 않는다', async () => {
+    mem('seed', '#1932 시작');
+    mem('glued-latin', 'issue1932x 와 #1932abc 는 다른 식별자');
+    mem('particle', '#1932가 머지됐다');
+
+    const out = await select({}, { ...DEFAULT_RELATED_SELECTION, max: 10, sources: ['same_issue'] });
+
+    expect(ids(out)).toEqual(['particle']);
+  });
+
   it('영문 낱말 안의 pr(Apr 2026)이나 더 긴 수(#123456)를 이슈 번호로 읽지 않는다', async () => {
     mem('seed', 'deployed Apr 2026, color #123456');
     mem('date', 'released Apr 2026');
