@@ -13,6 +13,8 @@ export const sessionId = (value: string): SessionId => value as SessionId;
 
 export type DirectiveMode = 'live' | 'shadow';
 
+export type CaseSearchSkipReason = 'task-notification' | 'skip-prefix' | 'no-topic';
+
 export type DirectiveConfig =
   | { readonly enabled: false }
   | {
@@ -76,7 +78,7 @@ export interface InjectionLine {
   readonly skipped: readonly CaseId[];
   readonly fallback: boolean;
   /** 사례 검색을 했는지, 건너뛰었다면 왜인지. 이 칸이 생기기 전 로그 줄에는 없다. */
-  readonly case_search?: 'searched' | `skipped:${string}`;
+  readonly case_search?: 'searched' | `skipped:${CaseSearchSkipReason}`;
   readonly context_text: string;
   readonly pinned_skipped?: true;
 }

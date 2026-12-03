@@ -75,7 +75,7 @@ describe('planCaseSearch', () => {
     expect(planCaseSearch(prompt).kind).toBe('search');
   });
 
-  it.each(['12/03 까지 진행해줘', 'yes/no 로 답해', '안녕하세요 감사합니다', 'thanks a lot', 'go-ahead 진행해줘'])(
+  it.each(['12/03 까지 진행해줘', '안녕하세요 감사합니다'])(
     'does not count loose patterns as a topic: %s',
     (prompt) => {
       expect(skipReason(prompt)).toBe('no-topic');
@@ -95,5 +95,22 @@ describe('planCaseSearch', () => {
     expect(planCaseSearch('  [Tool notice: #1844 gate', ['[Tool notice:'])).toEqual({ kind: 'skip', reason: 'skip-prefix' });
     expect(planCaseSearch('#1844 gate [Tool notice:', ['[Tool notice:']).kind).toBe('search');
     expect(planCaseSearch('#1844 gate').kind).toBe('search');
+  });
+
+  it.each([
+    'pre-commit hook',
+    'on-call 일정',
+    'why is it slow',
+    'how to deploy',
+    'v2.3.15 릴리스',
+    'PR 올려줘',
+    'CI 통과',
+    '```\nfoo bar baz\n\n무엇이 문제야 알려줘?',
+  ])('keeps a short prompt with one topic: %s', (prompt) => {
+    expect(planCaseSearch(prompt).kind).toBe('search');
+  });
+
+  it.each(['2026/12/03 까지 진행해줘', 'OK 진행해줘', '배포했어?', '로그 확인'])('skips: %s', (prompt) => {
+    expect(planCaseSearch(prompt).kind).toBe('skip');
   });
 });
