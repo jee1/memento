@@ -126,8 +126,18 @@ describe('default rules (#1930)', () => {
     expect(strip(text)).toEqual({ text, stripped: false });
   });
 
-  it('only drops the marker at the start of a line inside a code block', () => {
-    expect(strip('```\n[Image #1] sample\n```\n이 코드 왜 이래?').text).toBe('```\nsample\n```\n이 코드 왜 이래?');
+  it('leaves a marker inside a code fence, and drops one after the fence closes', () => {
+    const fenced = '```\n[Image #1] sample\n```\n이 코드 왜 이래?';
+    expect(strip(fenced)).toEqual({ text: fenced, stripped: false });
+    expect(strip('~~~\n[Image #1] x\n~~~\n[Image #2] 질문').text).toBe('~~~\n[Image #1] x\n~~~\n질문');
+  });
+
+  it('leaves a marker that has text glued right after it, like a link or a particle', () => {
+    for (const text of ['[Image #2](https://example.com/a.png) 이 그림', '[Image #3]의 설명이 틀렸어', '[Image #4]: 캡션']) {
+      expect(strip(text)).toEqual({ text, stripped: false });
+    }
+    expect(strip('[Image #1]\t탭 뒤 질문').text).toBe('탭 뒤 질문');
+    expect(strip('[Image #1][Image #2] 비교해줘').text).toBe('비교해줘');
   });
 
   it('does not treat other tool markers as bundles', () => {

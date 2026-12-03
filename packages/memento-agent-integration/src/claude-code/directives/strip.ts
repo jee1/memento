@@ -28,16 +28,26 @@ export interface StripResult {
  */
 export const DEFAULT_STRIP_RULES: readonly StripRule[] = Object.freeze([Object.freeze({ open: '[Image #', close: ']', numberedMarker: true })]);
 
-/** `[Image #12]` 꼴인가: 시작글 뒤에서 첫 끝글까지 ASCII 숫자만 있다. 정규식을 쓰지 않는다. */
-function isNumberedMarker(line: string, from: number, close: string): boolean {
+/**
+ * `[Image #12]` 꼴인가: 시작글 뒤에서 첫 끝글까지 ASCII 숫자만 있고, 끝글 뒤가 줄 끝, 공백, 또는 다음 표시다.
+ * `[Image #2](url)`, `[Image #3]의 설명` 처럼 끝글 뒤에 글자가 붙으면 사용자가 쓴 글로 본다. 정규식을 쓰지 않는다.
+ */
+function isNumberedMarker(line: string, from: number, open: string, close: string): boolean {
   const end = line.indexOf(close, from);
   if (end <= from) return false;
   for (let at = from; at < end; at += 1) {
     const code = line.charCodeAt(at);
     if (code < 48 || code > 57) return false;
   }
-  return true;
+  const after = end + close.length;
+  return after >= line.length || line[after] === ' ' || line[after] === '\t' || line.startsWith(open, after);
 }
+
+/** 코드 울타리 줄(``` 이나 ~~~ 로 시작)인가. 울타리 안의 줄은 사용자가 붙인 글이라 기본 규칙을 걸지 않는다. */
+const isFence = (line: string): boolean => {
+  const head = line.trimStart();
+  return head.startsWith('```') || head.startsWith('~~~');
+};
 
 const RULE_SEPARATOR = '|';
 const CLOSE_SEPARATOR = '=>';
@@ -90,15 +100,18 @@ export function stripBundles(prompt: string, rules: readonly StripRule[]): Strip
   const kept: string[] = [];
   let stripped = false;
   let at = 0;
+  let inFence = false;
   while (at < lines.length) {
     const line = lines[at] ?? '';
     const lead = line.length - line.trimStart().length;
     const rule = rules.find(
       (candidate) =>
         line.startsWith(candidate.open, lead) &&
-        (!candidate.numberedMarker || (candidate.close !== null && isNumberedMarker(line, lead + candidate.open.length, candidate.close))),
+        (!candidate.numberedMarker ||
+          (!inFence && candidate.close !== null && isNumberedMarker(line, lead + candidate.open.length, candidate.open, candidate.close))),
     );
     if (!rule) {
+      if (isFence(line)) inFence = !inFence;
       kept.push(line);
       at += 1;
       continue;
