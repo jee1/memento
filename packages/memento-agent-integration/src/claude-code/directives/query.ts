@@ -6,7 +6,7 @@ export type { CaseSearchSkipReason } from './types.js';
 
 export type CaseSearchPlan =
   | { readonly kind: 'skip'; readonly reason: CaseSearchSkipReason }
-  | { readonly kind: 'search'; readonly query: string };
+  | { readonly kind: 'search'; readonly query: string; readonly stripped: boolean };
 
 const ISSUE_REF = /(?:#|이슈\s*|(?<![a-z])(?:issue|pr|pull\s*request)\s*)(\d{2,5})(?!\d)/giu;
 const PATH_OR_FILE =
@@ -122,7 +122,12 @@ export function planCaseSearch(
   if (skipPrefixes.some((prefix) => lead.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
 
   const { text, stripped } = stripBundles(prompt, stripRules);
-  if (stripped && text === '') return { kind: 'skip', reason: 'bundle-only' };
+  if (stripped) {
+    if (text === '') return { kind: 'skip', reason: 'bundle-only' };
+    // 묶음 뒤에 알림이나 건너뛸 안내가 이어지는 발화도 알아본다.
+    if (text.startsWith('<task-notification>')) return { kind: 'skip', reason: 'task-notification' };
+    if (skipPrefixes.some((prefix) => text.startsWith(prefix))) return { kind: 'skip', reason: 'skip-prefix' };
+  }
   const body = stripped ? text : prompt;
 
   const { strong, words } = extractTopicTerms(body);
@@ -130,5 +135,5 @@ export function planCaseSearch(
   if (strong.length === 0 && words.length < MIN_WORDS_WITHOUT_STRONG_TERM && !oneWordInLongPrompt) {
     return { kind: 'skip', reason: 'no-topic' };
   }
-  return { kind: 'search', query: clipCodePoints(body, DIRECTIVE_POLICY.queryMaxChars) };
+  return { kind: 'search', query: clipCodePoints(body, DIRECTIVE_POLICY.queryMaxChars), stripped };
 }

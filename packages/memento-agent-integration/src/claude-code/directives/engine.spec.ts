@@ -174,7 +174,9 @@ describe('runDirectives', () => {
 
     expect(recall).toHaveBeenCalledOnce();
     expect(vi.mocked(recall).mock.calls[0]?.[0]).toMatchObject({ query: '배포 순서가 왜 바뀌었는지 알려줘' });
-    expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:bundle-only']);
+    const lines = await logLines();
+    expect(lines.map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:bundle-only']);
+    expect(lines.filter((l) => l.case_query_stripped === true)).toHaveLength(1);
   });
 
   it('logs a searched turn and a notification skip with their own case_search value', async () => {

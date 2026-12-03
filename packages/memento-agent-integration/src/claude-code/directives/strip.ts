@@ -1,13 +1,16 @@
 /**
  * 도구가 사람 발화 앞뒤에 붙이는 안내 묶음(안내문, 전달 메일 틀, 그림 표시)을 발화에서 떼어 낸다.
  * 규칙은 설정에서 온다. 규칙이 없거나 어느 규칙에도 걸리지 않으면 글을 그대로 돌려준다.
- * 사용자 글을 정규식으로 쓰지 않는다. 글자 비교와 indexOf 만 쓴다.
+ * 사용자 글을 정규식으로 쓰지 않는다. 줄 단위 글자 비교만 쓴다.
  */
 
 export interface StripRule {
   /** 줄 머리(앞 공백 제외)에서 이 글로 시작하면 묶음이 시작한다. */
   readonly open: string;
-  /** 묶음 끝 글. 시작 글 뒤에서 처음 만나는 곳까지(끝 글 포함) 뗀다. null 이면 시작한 문단(빈 줄 앞)까지 뗀다. */
+  /**
+   * 묶음 끝 글. 시작한 줄 안에서 시작 글 뒤에 있으면 거기까지, 아니면 이 글로 끝나는 뒷줄(최대 MAX_BUNDLE_LINES 줄 안)까지 뗀다.
+   * 못 찾으면 시작한 줄만 뗀다. null 이면 시작한 문단(빈 줄 앞)까지 뗀다.
+   */
   readonly close: string | null;
 }
 
@@ -18,9 +21,13 @@ export interface StripResult {
 
 const RULE_SEPARATOR = '|';
 const CLOSE_SEPARATOR = '=>';
-const BLANK_LINE = /\n[ \t]*\n/u;
+// 끝글을 찾아볼 뒷줄 수. 이보다 먼 줄의 같은 글은 다른 묶음의 것으로 본다.
+const MAX_BUNDLE_LINES = 300;
 
-/** `시작글` 또는 `시작글=>끝글` 을 `|` 로 이은 설정 값. 시작 글이 비면 그 항목은 버린다. */
+/**
+ * `시작글` 또는 `시작글=>끝글` 을 `|` 로 이은 설정 값. 앞뒤 공백은 지운다. 시작 글이 비면 그 항목은 버린다.
+ * `|` 와 `=>` 는 글에 쓸 수 없다.
+ */
 export function parseStripRules(raw: string | undefined): StripRule[] {
   const rules: StripRule[] = [];
   for (const entry of (raw ?? '').split(RULE_SEPARATOR)) {
@@ -33,39 +40,44 @@ export function parseStripRules(raw: string | undefined): StripRule[] {
   return rules;
 }
 
-function paragraphEnd(text: string, from: number): number {
-  const rest = text.slice(from);
-  const blank = BLANK_LINE.exec(rest);
-  return blank ? from + blank.index : text.length;
-}
-
-function spanEnd(text: string, rule: StripRule, afterOpen: number): number {
-  if (rule.close !== null) {
-    const at = text.indexOf(rule.close, afterOpen);
-    if (at >= 0) return at + rule.close.length;
+/** 시작한 줄(openedAt 번째)에서 시작해, 떼어 낼 마지막 줄 번호와 그 줄에서 남길 뒷부분을 돌려준다. */
+function spanOf(lines: readonly string[], openedAt: number, afterOpen: number, rule: StripRule): { last: number; rest: string } {
+  const first = lines[openedAt] ?? '';
+  if (rule.close === null) {
+    let last = openedAt;
+    while (last + 1 < lines.length && (lines[last + 1] ?? '').trim() !== '') last += 1;
+    return { last, rest: '' };
   }
-  return paragraphEnd(text, afterOpen);
+  const inLine = first.indexOf(rule.close, afterOpen);
+  if (inLine >= 0) return { last: openedAt, rest: first.slice(inLine + rule.close.length) };
+  const limit = Math.min(lines.length - 1, openedAt + MAX_BUNDLE_LINES);
+  for (let at = openedAt + 1; at <= limit; at += 1) {
+    if ((lines[at] ?? '').trimEnd().endsWith(rule.close)) return { last: at, rest: '' };
+  }
+  return { last: openedAt, rest: '' };
 }
 
 export function stripBundles(prompt: string, rules: readonly StripRule[]): StripResult {
   if (rules.length === 0) return { text: prompt, stripped: false };
+  const lines = prompt.replace(/\r\n?/gu, '\n').split('\n');
   const kept: string[] = [];
   let stripped = false;
-  let cursor = 0;
-  while (cursor < prompt.length) {
-    const lineEnd = prompt.indexOf('\n', cursor);
-    const end = lineEnd < 0 ? prompt.length : lineEnd + 1;
-    const line = prompt.slice(cursor, end);
+  let at = 0;
+  while (at < lines.length) {
+    const line = lines[at] ?? '';
     const lead = line.length - line.trimStart().length;
     const rule = rules.find((candidate) => line.startsWith(candidate.open, lead));
     if (!rule) {
       kept.push(line);
-      cursor = end;
+      at += 1;
       continue;
     }
     stripped = true;
-    cursor = spanEnd(prompt, rule, cursor + lead + rule.open.length);
-    while (prompt[cursor] === ' ' || prompt[cursor] === '\t') cursor += 1;
+    const { last, rest } = spanOf(lines, at, lead + rule.open.length, rule);
+    at = last + 1;
+    // 같은 줄에서 끝글 뒤에 남은 글은 다시 규칙에 걸 수 있다(`[Image #1][Image #2] 질문`).
+    if (rest.trim() !== '') lines.splice(at, 0, rest.trimStart());
   }
-  return { text: kept.join('').trim(), stripped };
+  const text = kept.join('\n').replace(/\n{3,}/gu, '\n\n').trim();
+  return { text, stripped };
 }

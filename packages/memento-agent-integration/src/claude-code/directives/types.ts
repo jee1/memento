@@ -82,6 +82,8 @@ export interface InjectionLine {
   readonly fallback: boolean;
   /** 사례 검색을 했는지, 건너뛰었다면 왜인지. 이 칸이 생기기 전 로그 줄에는 없다. */
   readonly case_search?: 'searched' | `skipped:${CaseSearchSkipReason}`;
+  /** 도구 안내 묶음을 떼고 남은 글로 검색한 턴. 질의가 발화와 다르다는 표시. */
+  readonly case_query_stripped?: true;
   readonly context_text: string;
   readonly pinned_skipped?: true;
 }

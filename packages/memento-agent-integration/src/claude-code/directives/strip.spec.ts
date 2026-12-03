@@ -47,9 +47,29 @@ describe('stripBundles', () => {
     expect(stripBundles(prompt, rules).text).toBe('사람이 쓴 질문');
   });
 
-  it('ends an unclosed bundle at its paragraph, not at the end of the prompt', () => {
+  it('ends a rule without a close at its paragraph', () => {
     expect(stripBundles('[Note: 안내 첫 줄\n안내 둘째 줄\n\n사람 글', rules)).toEqual({ text: '사람 글', stripped: true });
-    expect(stripBundles('[Tool: 끝 글이 없는 안내\n\n사람 글', rules).text).toBe('사람 글');
+  });
+
+  it('removes only the opening line when the close is not found', () => {
+    expect(stripBundles('[Tool: 끝 글이 없는 안내\n사람 글 한 줄\n\n사람 글 둘', rules).text).toBe('사람 글 한 줄\n\n사람 글 둘');
+    expect(stripBundles('[Image #1 질문 하나\n다음 줄 질문 ] 끝', rules).text).toBe('다음 줄 질문 ] 끝');
+  });
+
+  it('accepts a close only at the end of a later line, within the line window', () => {
+    const far = `[Tool: 안내\n${'본문\n'.repeat(400)}${FOOTER}\n사람 글`;
+    expect(stripBundles(far, rules).text).toContain('사람 글');
+    expect(stripBundles(far, rules).text.split('\n').length).toBeGreaterThan(300);
+    expect(stripBundles(`[Tool: 안내\n본문 ${FOOTER} 가운데\n${FOOTER}\n사람 글`, rules).text).toBe('사람 글');
+  });
+
+  it('handles CRLF line endings', () => {
+    expect(stripBundles('[Note: 안내\r\n\r\n사람 글', rules).text).toBe('사람 글');
+    expect(stripBundles(`[Tool: 안내\r\n${FOOTER}\r\n\r\n사람 글`, rules).text).toBe('사람 글');
+  });
+
+  it('collapses the blank lines a removed bundle leaves behind', () => {
+    expect(stripBundles('질문\n\n[Image #1]\n\n뒤', rules).text).toBe('질문\n\n뒤');
   });
 
   it('matches only at the start of a line', () => {

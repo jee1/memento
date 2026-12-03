@@ -115,6 +115,7 @@ async function run(input: DirectiveRunInput, deps: DirectiveDeps): Promise<strin
         skipped: plan.skipped,
         fallback: false,
         case_search: search.kind === 'skip' ? `skipped:${search.reason}` : 'searched',
+        ...(search.kind === 'search' && search.stripped ? { case_query_stripped: true as const } : {}),
         context_text: context,
         ...(pinned.skipped ? { pinned_skipped: true as const } : {}),
       }, now());

@@ -7,7 +7,7 @@
 ## 동작
 
 1. 호스트가 프롬프트를 보내면 훅이 `memento hook claude-code` / `memento hook codex` / `memento hook cursor` 를 실행합니다.
-2. 훅은 프롬프트 앞 500자로 후보를 고릅니다(최대 15개). 후보는 memento 서버 `case` 기억이거나, `MEMENTO_DIRECTIVES_CASES_DIR` 마크다운 폴더입니다.
+2. 훅은 프롬프트(`MEMENTO_DIRECTIVES_STRIP_BLOCKS` 로 떼어 낼 묶음을 정했다면 그 묶음을 뗀 글) 앞 500자로 후보를 고릅니다(최대 15개). 후보는 memento 서버 `case` 기억이거나, `MEMENTO_DIRECTIVES_CASES_DIR` 마크다운 폴더입니다.
    `<task-notification>` 으로 시작하는 백그라운드 작업 알림과 주제가 없는 발화(`진행해줘`, `네 좋아`, 링크만 붙인 글, 로그만 붙인 글)는 후보를 찾지 않습니다. 주제가 있다는 것은 이슈 번호, 파일이나 경로, 식별자 중 하나가 있거나, 인사와 말투 낱말을 뺀 낱말이 둘 이상이라는 뜻입니다. LLM 은 부르지 않고, UUID 와 해시 조각은 낱말로 세지 않습니다. pinned 지침과 로그 한 줄은 그대로 남습니다. 도구가 사람 발화 앞뒤에 붙이는 안내 묶음(안내문, 전달 메일 틀, 그림 표시)은 `MEMENTO_DIRECTIVES_STRIP_BLOCKS` 로 떼어 낼 수 있고, 떼고 남은 글로 사례를 찾습니다. 남은 글이 없을 때만 건너뜁니다. 건너뛴 이유는 로그 줄의 `case_search`(`searched`, `skipped:no-topic`, `skipped:task-notification`, `skipped:skip-prefix`, `skipped:bundle-only`)에 남습니다.
 3. 300자를 넘는 case 는 건너뛰고, 이 세션에서 이미 넣은 case 도 뺍니다. 남은 것을 순위대로 최대 5개, 본문 합계 4,500 bytes 까지 고릅니다.
 4. 고정 지침 파일(pinned)이 있으면 맨 앞에 붙입니다.
@@ -153,7 +153,7 @@ jq -c 'select(.inj_id) | {ts, n: (.cases | length), fallback, ids: [.cases[].id]
 | `MEMENTO_DIRECTIVES_MODE` | `shadow`(기본) 또는 `live` |
 | `MEMENTO_DIRECTIVES_PINNED_FILE` | 매번 앞에 붙일 고정 지침 파일(1KB 이하) |
 | `MEMENTO_DIRECTIVES_SKIP_PREFIXES` | `\|` 로 나눈 글 목록. 이 글로 시작하는 발화(도구가 자동으로 붙이는 안내문 등)는 case 검색을 건너뜁니다. 고정 지침과 로그는 그대로입니다. 기본은 비어 있어 아무것도 건너뛰지 않습니다 |
-| `MEMENTO_DIRECTIVES_STRIP_BLOCKS` | `\|` 로 나눈 규칙 목록. 규칙은 `시작글` 또는 `시작글=>끝글` 입니다. 줄 머리(앞 공백 제외)가 시작글인 곳부터 끝글까지(끝글 포함), 끝글이 없으면 그 문단(빈 줄 앞)까지를 도구 안내 묶음으로 보고 발화에서 떼어 냅니다. 안내 묶음 뒤에 사람이 쓴 글이 이어지는 발화는 그 글로 case 를 찾습니다. 남은 글이 없으면 건너뛰고 로그에 `skipped:bundle-only` 를 남깁니다. 끝글을 못 찾으면 시작한 문단까지만 뗍니다. 예: `[Image #=>]`(그림 표시), `[Tool notice:=>────────────`(여러 줄 안내). 같은 발화가 `MEMENTO_DIRECTIVES_SKIP_PREFIXES` 에도 걸리면 건너뛰기가 먼저입니다. 기본은 비어 있어 아무것도 떼지 않습니다 |
+| `MEMENTO_DIRECTIVES_STRIP_BLOCKS` | `\|` 로 나눈 규칙 목록. 규칙은 `시작글` 또는 `시작글=>끝글` 입니다. 줄 머리(앞 공백 제외)가 시작글인 곳부터 끝글까지(끝글 포함), 끝글이 없으면 그 문단(빈 줄 앞)까지를 도구 안내 묶음으로 보고 발화에서 떼어 냅니다. 안내 묶음 뒤에 사람이 쓴 글이 이어지는 발화는 그 글로 case 를 찾습니다. 남은 글이 없으면 건너뛰고 로그에 `skipped:bundle-only` 를 남깁니다. 끝글은 시작한 줄 안에 있거나, 뒷줄 300줄 안에서 그 글로 끝나는 줄에 있어야 하고 못 찾으면 시작한 줄만 뗍니다(끝글이 없는 규칙은 시작한 문단까지). 규칙의 앞뒤 공백은 지워지고 `|` 와 `=>` 는 글에 쓸 수 없습니다. 묶음을 뗀 발화는 로그 줄에 `case_query_stripped: true` 가 남습니다. 예: `[Image #=>]`(그림 표시), `[Tool notice:=>────────────`(여러 줄 안내). 같은 발화가 `MEMENTO_DIRECTIVES_SKIP_PREFIXES` 에도 걸리면 건너뛰기가 먼저입니다. 기본은 비어 있어 아무것도 떼지 않습니다 |
 | `MEMENTO_DIRECTIVES_LOG_DIR` | 로그 폴더. 기본 `~/.claude/state/directive-log` |
 | `MEMENTO_DIRECTIVES_CASES_DIR` | 서버 없이 읽을 마크다운 case 폴더. 설정 시 서버 recall 보다 우선 |
 | `MEMENTO_CONFIG_DIR` | `server.json` 이 있는 폴더. 기본 `~/.memento` |

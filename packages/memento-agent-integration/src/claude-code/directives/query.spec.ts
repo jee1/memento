@@ -160,11 +160,12 @@ describe('planCaseSearch', () => {
       expect(plan(`${bundle}\n\n배포 순서가 왜 바뀌었는지 알려줘`)).toEqual({
         kind: 'search',
         query: '배포 순서가 왜 바뀌었는지 알려줘',
+        stripped: true,
       });
     });
 
     it('searches with the question after an image placeholder', () => {
-      expect(plan('[Image #1] 로그인 화면이 왜 깨져?')).toEqual({ kind: 'search', query: '로그인 화면이 왜 깨져?' });
+      expect(plan('[Image #1] 로그인 화면이 왜 깨져?')).toEqual({ kind: 'search', query: '로그인 화면이 왜 깨져?', stripped: true });
     });
 
     it('applies the no-topic rule to what is left', () => {
@@ -185,9 +186,14 @@ describe('planCaseSearch', () => {
       expect(plan(`${bundle}\n\n질문이 있습니다 배포 순서`, ['[Tool:'])).toEqual({ kind: 'skip', reason: 'skip-prefix' });
     });
 
+    it('still recognises a notification or a skip prefix that follows a bundle', () => {
+      expect(plan('[Image #1]\n<task-notification>build done</task-notification>')).toEqual({ kind: 'skip', reason: 'task-notification' });
+      expect(plan('[Image #1]\n[Tool notice: #1844 gate review', ['[Tool notice:'])).toEqual({ kind: 'skip', reason: 'skip-prefix' });
+    });
+
     it('keeps the default behaviour without rules', () => {
       const prompt = `${bundle}\n\n배포 순서가 왜 바뀌었는지 알려줘`;
-      expect(planCaseSearch(prompt)).toEqual({ kind: 'search', query: [...prompt].slice(0, 500).join('') });
+      expect(planCaseSearch(prompt)).toEqual({ kind: 'search', query: [...prompt].slice(0, 500).join(''), stripped: false });
     });
   });
 });
