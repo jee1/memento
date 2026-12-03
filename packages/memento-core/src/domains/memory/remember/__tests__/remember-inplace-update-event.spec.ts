@@ -177,7 +177,8 @@ describe('remember in-place update telemetry (#1676)', () => {
       rememberDedupMode: 'off',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     context = {

@@ -1,3 +1,4 @@
+import { memoryContentHistoryDdl } from '../../../../infrastructure/database/sqlite/migration/migrations/072-memory-content-history.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
@@ -165,6 +166,7 @@ describe('remember near-duplicate write path (#730, #997)', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     initializeTestDatabase(db);
+    db.exec(memoryContentHistoryDdl());
 
     searchMock = vi.fn().mockResolvedValue([]);
     vi.spyOn(vectorSearchModule, 'getVectorSearchEngine').mockReturnValue({
@@ -177,7 +179,8 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       rememberDedupMode: 'warn',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     const unifiedEmbedding = {
@@ -481,7 +484,8 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       rememberDedupMode: 'warn',
       rememberDedupThreshold: 0.99,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     insertMemory(db, {
@@ -512,7 +516,8 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       rememberDedupMode: 'strict',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     insertMemory(db, {
@@ -552,7 +557,8 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       rememberDedupMode: 'off',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     insertMemory(db, {
@@ -617,6 +623,169 @@ describe('remember near-duplicate write path (#730, #997)', () => {
 
     const count = DatabaseUtils.get(db, 'SELECT COUNT(*) AS c FROM memory_item', []) as { c: number };
     expect(count.c).toBe(1);
+  });
+
+  describe('fact-based merge judge (#1923)', () => {
+    const OLD_TEXT = '검색 랭킹 지침: recency scale 은 0.30 으로 둔다. 근거는 1175 운영 5건 통과';
+    const NEW_TEXT = `${OLD_TEXT}, 야간 4건도 통과`;
+    const OTHER_TEXT = '검색 랭킹 지침: recency scale 은 0.20 으로 둔다. 근거는 1180 운영 3건 통과';
+
+    const hit = (id: string, similarity: number) => ({
+      memory_id: id, similarity, type: 'semantic', owner_id: 'owner-a', project_id: 'proj-a',
+    });
+
+    function seedPair(): void {
+      insertMemory(db, { id: 'mem_top', type: 'semantic', content: OTHER_TEXT, owner_id: 'owner-a', project_id: 'proj-a' });
+      insertMemory(db, {
+        id: 'mem_old', type: 'semantic', content: OLD_TEXT, owner_id: 'owner-a', project_id: 'proj-a',
+        importance: 0.4, tags: '["a"]', num_times: 2,
+      });
+      searchMock.mockResolvedValue([hit('mem_top', 0.95), hit('mem_old', 0.9)]);
+    }
+
+    const save = async (update_mode?: 'incremental') => parsePayload(await handleMemoryItem(
+      { type: 'semantic', content: NEW_TEXT, ...(update_mode ? { update_mode } : {}) },
+      context,
+      baseCtx('semantic'),
+      host,
+    ));
+
+    it('merges into the first candidate that passes the judge, not the vector top-1', async () => {
+      seedPair();
+      const data = await save('incremental');
+
+      expect(data.memory_id).toBe('mem_old');
+      expect(data.similarity_warning.action).toBe('merged');
+      expect(data.similarity_warning.suggestion).toBe('incremental');
+      const top = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_top']) as { content: string };
+      const merged = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_old']) as { content: string };
+      expect(top.content).toBe(OTHER_TEXT);
+      expect(merged.content).toBe(NEW_TEXT);
+    });
+
+    it('keeps the overwritten text in memory_content_history with the judge values', async () => {
+      seedPair();
+      await save('incremental');
+
+      const rows = DatabaseUtils.all(db, 'SELECT * FROM memory_content_history', []) as Array<Record<string, unknown>>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        memory_id: 'mem_old',
+        reason: 'near_duplicate_merge',
+        content: OLD_TEXT,
+        importance: 0.4,
+        num_times: 2,
+        fact_containment: 1,
+        word_containment: 1,
+      });
+      expect(JSON.parse(rows[0]!.tags as string)).toEqual(['a']);
+      expect(rows[0]!.content_sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(rows[0]!.replaced_by_content_sha256).toMatch(/^[0-9a-f]{64}$/);
+      const snapshot = JSON.parse(rows[0]!.row_snapshot as string);
+      expect(snapshot).toMatchObject({ id: 'mem_old', type: 'semantic', owner_id: 'owner-a', project_id: 'proj-a', privacy_scope: 'private' });
+      expect(snapshot).not.toHaveProperty('content');
+      expect(rows[0]!.content_sha256).not.toBe(rows[0]!.replaced_by_content_sha256);
+    });
+
+    it('inserts a new row and gives no incremental hint when no candidate passes', async () => {
+      insertMemory(db, { id: 'mem_top', type: 'semantic', content: OTHER_TEXT, owner_id: 'owner-a', project_id: 'proj-a' });
+      searchMock.mockResolvedValue([hit('mem_top', 0.95)]);
+
+      const data = await save('incremental');
+
+      expect(data.memory_id).not.toBe('mem_top');
+      expect(data.similarity_warning.action).toBe('warned');
+      expect(data.similarity_warning.suggestion).toBeUndefined();
+      expect(DatabaseUtils.all(db, 'SELECT id FROM memory_content_history', [])).toHaveLength(0);
+      const top = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_top']) as { content: string };
+      expect(top.content).toBe(OTHER_TEXT);
+    });
+
+    it('gives the incremental hint on a plain save when a candidate passes, without merging', async () => {
+      seedPair();
+      const data = await save();
+
+      expect(data.memory_id).not.toBe('mem_old');
+      expect(data.similarity_warning.action).toBe('warned');
+      expect(data.similarity_warning.suggestion).toBe('incremental');
+      expect(DatabaseUtils.all(db, 'SELECT id FROM memory_content_history', [])).toHaveLength(0);
+    });
+
+    it('does not merge when the history table is missing, because the old text could not be kept', async () => {
+      seedPair();
+      db.exec('DROP TABLE memory_content_history');
+
+      const data = await save('incremental');
+
+      expect(data.memory_id).not.toBe('mem_old');
+      expect(data.similarity_warning.suggestion).toBeUndefined();
+      const old = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_old']) as { content: string };
+      expect(old.content).toBe(OLD_TEXT);
+    });
+
+    it('records update_mode and the judge values in the write telemetry', async () => {
+      seedPair();
+      const record = vi.fn();
+      context.services.telemetryService = {
+        record,
+        hasPriorWriteWithContentHash: () => false,
+      } as unknown as NonNullable<ToolContext['services']['telemetryService']>;
+
+      await save('incremental');
+
+      const completed = record.mock.calls.map(([event]) => event).find((e) => e.eventType === 'memory.write.completed');
+      expect(completed.extraData).toMatchObject({
+        dedup_action: 'merged',
+        update_mode: 'incremental',
+        merge_judge: { accepted: true, merged: true, fact_containment: 1, word_containment: 1 },
+      });
+    });
+
+    it('re-judges on the text read just before overwriting and records those values', async () => {
+      insertMemory(db, { id: 'mem_old', type: 'semantic', content: OLD_TEXT, owner_id: 'owner-a', project_id: 'proj-a' });
+      searchMock.mockResolvedValue([hit('mem_old', 0.9)]);
+      const allSpy = vi.spyOn(DatabaseUtils, 'all').mockImplementation((_db, sql, params) => {
+        if (String(sql).includes('SELECT id, content FROM memory_item')) {
+          // 검색 때는 옛 본문을 돌려주고, 그 뒤에 다른 쓰기가 본문을 바꾼 것으로 만든다
+          db.prepare('UPDATE memory_item SET content = ? WHERE id = ?').run(OTHER_TEXT, 'mem_old');
+          return [{ id: 'mem_old', content: OLD_TEXT }] as never;
+        }
+        return [] as never;
+      });
+      const record = vi.fn();
+      context.services.telemetryService = {
+        record,
+        hasPriorWriteWithContentHash: () => false,
+      } as unknown as NonNullable<ToolContext['services']['telemetryService']>;
+
+      const data = await save('incremental');
+      allSpy.mockRestore();
+
+      expect(data.memory_id).not.toBe('mem_old');
+      expect(data.similarity_warning.suggestion).toBeUndefined();
+      const row = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_old']) as { content: string };
+      expect(row.content).toBe(OTHER_TEXT);
+      const completed = record.mock.calls.map(([event]) => event).find((e) => e.eventType === 'memory.write.completed');
+      expect(completed.extraData.merge_judge).toMatchObject({ accepted: false, merged: false });
+      expect(completed.extraData.merge_judge.fact_containment).toBeLessThan(1);
+    });
+
+    it('records the judge values of the first candidate when none passes', async () => {
+      insertMemory(db, { id: 'mem_top', type: 'semantic', content: OTHER_TEXT, owner_id: 'owner-a', project_id: 'proj-a' });
+      searchMock.mockResolvedValue([hit('mem_top', 0.95)]);
+      const record = vi.fn();
+      context.services.telemetryService = {
+        record,
+        hasPriorWriteWithContentHash: () => false,
+      } as unknown as NonNullable<ToolContext['services']['telemetryService']>;
+
+      await save();
+
+      const completed = record.mock.calls.map(([event]) => event).find((e) => e.eventType === 'memory.write.completed');
+      expect(completed.extraData.update_mode).toBeNull();
+      expect(completed.extraData.merge_judge).toMatchObject({ accepted: false });
+      expect(completed.extraData.merge_judge.fact_containment).toBeLessThan(1);
+    });
   });
 
   it('incremental without candidates inserts new row', async () => {
@@ -723,7 +892,8 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       rememberDedupMode: 'warn',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     insertMemory(db, {
@@ -843,6 +1013,7 @@ describe('remember related_memories in response (#1920)', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     initializeTestDatabase(db);
+    db.exec(memoryContentHistoryDdl());
     searchMock = vi.fn().mockResolvedValue([]);
     embedMock = vi.fn().mockResolvedValue({ embedding: [0.1, 0.2, 0.3] });
     configSpy = vi.spyOn(configModule, 'mementoConfig', 'get').mockReturnValue({
@@ -850,7 +1021,6 @@ describe('remember related_memories in response (#1920)', () => {
       rememberDedupMode: 'warn',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
       rememberRelatedMax: 3,
       rememberRelatedSummaryChars: 120,
     });

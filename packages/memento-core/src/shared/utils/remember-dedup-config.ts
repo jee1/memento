@@ -8,7 +8,8 @@ type RememberDedupMode = 'warn' | 'strict' | 'off';
 
 const DEFAULT_THRESHOLD = LOCAL_EMBEDDING_MODEL.memorySimilarity.rememberDedup;
 const DEFAULT_LEXICAL_FLOOR = 0.3;
-const DEFAULT_MERGE_LEXICAL_FLOOR = 0.7;
+const DEFAULT_MERGE_FACT_FLOOR = 1;
+const DEFAULT_MERGE_WORD_FLOOR = 1;
 
 /**
  * @param envValue - MEMENTO_REMEMBER_DEDUP_THRESHOLD
@@ -70,24 +71,36 @@ export function parseRememberDedupLexicalFloor(envValue: string | undefined): nu
   return parsed;
 }
 
-/**
- * @param envValue - MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR
- * @returns valid floor in [0, 1] or default 0.7 (0 = merge gate disabled)
- */
-export function parseRememberDedupMergeLexicalFloor(envValue: string | undefined): number {
+function parseFloor(name: string, envValue: string | undefined, fallback: number): number {
   if (!envValue) {
-    return DEFAULT_MERGE_LEXICAL_FLOOR;
+    return fallback;
   }
 
   const parsed = Number(envValue.trim());
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
-    process.stderr.write(
-      `[CONFIG WARN] Invalid MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR value: ${envValue}. Using default '${DEFAULT_MERGE_LEXICAL_FLOOR}'.\n`,
-    );
-    return DEFAULT_MERGE_LEXICAL_FLOOR;
+    process.stderr.write(`[CONFIG WARN] Invalid ${name} value: ${envValue}. Using default '${fallback}'.\n`);
+    return fallback;
   }
 
   return parsed;
+}
+
+/**
+ * 옛 글의 사실 토큰(숫자, 날짜, 번호, 해시, 영문 식별자) 중 새 글에 있어야 하는 비율의 하한 (#1923).
+ * @param envValue - MEMENTO_REMEMBER_MERGE_FACT_FLOOR
+ * @returns [0, 1] 안의 값 또는 기본 1
+ */
+export function parseRememberMergeFactFloor(envValue: string | undefined): number {
+  return parseFloor('MEMENTO_REMEMBER_MERGE_FACT_FLOOR', envValue, DEFAULT_MERGE_FACT_FLOOR);
+}
+
+/**
+ * 옛 글의 낱말 중 새 글에 있어야 하는 비율의 하한 (#1923). 기본 1: 옛 글의 낱말을 하나도 잃지 않을 때만 병합한다.
+ * @param envValue - MEMENTO_REMEMBER_MERGE_WORD_FLOOR
+ * @returns [0, 1] 안의 값 또는 기본 1
+ */
+export function parseRememberMergeWordFloor(envValue: string | undefined): number {
+  return parseFloor('MEMENTO_REMEMBER_MERGE_WORD_FLOOR', envValue, DEFAULT_MERGE_WORD_FLOOR);
 }
 
 const DEFAULT_RELATED_MAX = 3;

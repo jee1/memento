@@ -213,7 +213,8 @@ describe('remember CAS update (Issue #1093 Phase 1)', () => {
       rememberDedupMode: 'off',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     context = createContext(db, searchMock);

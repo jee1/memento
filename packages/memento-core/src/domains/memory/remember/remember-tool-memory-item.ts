@@ -23,15 +23,19 @@ import { findExistingProceduralMemory } from './remember-tool-db-helpers.js';
 import { prepareReflectionNotes } from './remember-tool-reflection.js';
 import { launchBackgroundAugmentation } from './remember-tool-augmentation.js';
 import { resolveStoredContent } from './work-record.js';
+import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
+import { createMergeJudge, type MergeJudgement } from './remember-merge-judge.js';
 import {
   applyNearDupMergeInputs,
   buildRelatedMemories,
+  buildRelatedPreviews,
   buildSimilarityWarningFromCandidates,
   findNearDuplicateCandidates,
-  isAutoMergeable,
   isNearDupMergeType,
   loadMemoryItemById,
+  selectMergeTarget,
+  type MergeTarget,
   type NearDuplicateCandidate,
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
@@ -277,7 +281,8 @@ async function persistMemoryItem(
   ctx: MemoryItemContext,
   existingMemory: ProceduralMemoryItem | null,
   finalReflectionNotes: string | null,
-  host: RememberToolHost
+  host: RememberToolHost,
+  mergeHistory: MergeHistoryInput | null = null,
 ): Promise<{ casVersion?: number }> {
   const { update_mode, expected_version } = params;
   const isUpdate = isInPlaceUpdate(existingMemory, update_mode);
@@ -288,6 +293,7 @@ async function persistMemoryItem(
       const createdAt = new Date().toISOString();
       const sharedValues = buildSharedColumnValues(params, ctx, previous, finalReflectionNotes, createdAt, host);
       if (isUpdate) {
+        if (mergeHistory) insertMergeHistory(db, mergeHistory);
         await updateMemoryItemRow(db, id, sharedValues, ctx.ownerId, ctx.project_id_param ?? null, expected_version);
       } else {
         await insertMemoryItemRow(db, id, sharedValues, ctx, createdAt, existingMemory, update_mode, host);
@@ -326,6 +332,13 @@ interface WriteDraft {
   proceduralHit: boolean;
   nearDupCandidates: NearDuplicateCandidate[];
   nearDupTruncated: boolean;
+  nearDupContents: Map<string, string>;
+  /** 사실 단위 판정을 통과한 첫 후보. 없으면 null */
+  mergeTarget: MergeTarget | null;
+  /** 병합 대상이 없을 때도 남기는 첫 후보의 판정값 (telemetry) */
+  mergeJudged: MergeJudgement | null;
+  /** 병합으로 덮어쓰는 옛 본문. 같은 트랜잭션에서 이력 표에 남긴다 */
+  mergeHistory: MergeHistoryInput | null;
   nearDupPreviews: Map<string, string>;
   nearDupMerged: boolean;
 }
@@ -390,6 +403,10 @@ async function resolveWriteTarget(
     proceduralHit: false,
     nearDupCandidates: [],
     nearDupTruncated: false,
+    nearDupContents: new Map(),
+    mergeTarget: null,
+    mergeJudged: null,
+    mergeHistory: null,
     nearDupPreviews: new Map(),
     nearDupMerged: false,
   };
@@ -408,31 +425,47 @@ async function resolveWriteTarget(
   return draft;
 }
 
-/** 대상이 없는 incremental 저장이면 가장 가까운 near-duplicate 에 자동 병합한다 */
+/** 대상이 없는 incremental 저장이면 사실 단위 판정을 통과한 첫 near-duplicate 에 자동 병합한다 (#1923) */
 async function applyNearDupAutoMerge(
   db: Database.Database,
   draft: WriteDraft,
   type: MemoryTypeRequest,
   host: RememberToolHost,
 ): Promise<void> {
-  const top = draft.nearDupCandidates[0];
+  const target = draft.mergeTarget;
   if (
     draft.existingMemoryId
     || draft.params.update_mode !== 'incremental'
-    || !top
+    || !target
     || !isNearDupMergeType(type)
-    || !isAutoMergeable(top, mementoConfig.rememberDedupMergeLexicalFloor)
+    || !canRecordMergeHistory(db)
   ) {
     return;
   }
-  const loaded = await loadMemoryItemById(db, top.id, host);
+  const loaded = await loadMemoryItemById(db, target.candidate.id, host);
   if (!loaded) return;
+  // 후보 본문은 검색 때 읽은 값이다. 그 뒤 다른 쓰기가 끼었을 수 있어, 덮을 글로 다시 판정한다
+  const judged = createMergeJudge(draft.params.content!, {
+    factFloor: mementoConfig.rememberMergeFactFloor,
+    wordFloor: mementoConfig.rememberMergeWordFloor,
+  })(loaded.content);
+  draft.mergeJudged = judged;
+  if (!judged.accept) {
+    draft.mergeTarget = null;
+    return;
+  }
   const merged = applyNearDupMergeInputs(draft.params, draft.numTimes, loaded, type);
   draft.params = { ...merged.params, update_mode: 'incremental' };
   draft.numTimes = merged.numTimes;
   draft.existingMemory = merged.existing;
-  draft.existingMemoryId = top.id;
+  draft.existingMemoryId = target.candidate.id;
   draft.nearDupMerged = true;
+  draft.mergeHistory = {
+    memoryId: loaded.id,
+    replacedByContent: draft.params.content!,
+    factContainment: judged.factContainment,
+    wordContainment: judged.wordContainment,
+  };
 }
 
 /** near-duplicate 검색 후 병합 입력을 draft 에 반영한다 */
@@ -455,7 +488,17 @@ async function resolveNearDuplicates(
     );
     draft.nearDupCandidates = nearDupResult.candidates;
     draft.nearDupTruncated = nearDupResult.truncated;
-    draft.nearDupPreviews = nearDupResult.previews;
+    draft.nearDupContents = nearDupResult.contents;
+    draft.nearDupPreviews = buildRelatedPreviews(nearDupResult.candidates, nearDupResult.contents, context);
+    if (isNearDupMergeType(type) && nearDupResult.candidates.length > 0) {
+      const selected = selectMergeTarget(nearDupResult.candidates, nearDupResult.contents, draft.params.content!, {
+        factFloor: mementoConfig.rememberMergeFactFloor,
+        wordFloor: mementoConfig.rememberMergeWordFloor,
+      });
+      // 이력을 남길 수 없는 DB(마이그레이션 전)에서는 병합이 안 되므로 대상도 힌트도 없다
+      draft.mergeTarget = canRecordMergeHistory(db) ? selected.target : null;
+      draft.mergeJudged = selected.judged;
+    }
   }
 
   await applyNearDupAutoMerge(db, draft, type, host);
@@ -470,7 +513,7 @@ async function resolveNearDuplicates(
 
 function buildResultSimilarityWarning(draft: WriteDraft): SimilarityWarning | undefined {
   const options = {
-    mergeLexicalFloor: mementoConfig.rememberDedupMergeLexicalFloor,
+    mergeTargetId: draft.mergeTarget?.candidate.id ?? null,
     truncated: draft.nearDupTruncated,
   };
   if (draft.nearDupMerged) {
@@ -537,6 +580,17 @@ function recordWriteCompleted(
       is_duplicate: isDuplicate,
       dedup_mode: mementoConfig.rememberDedupMode,
       dedup_action: draft.nearDupMerged ? 'merged' : (draft.nearDupCandidates.length > 0 ? 'warned' : undefined),
+      update_mode: draft.params.update_mode ?? null,
+      ...(draft.mergeJudged
+        ? {
+            merge_judge: {
+              accepted: draft.mergeTarget !== null,
+              merged: draft.nearDupMerged,
+              fact_containment: Math.round(draft.mergeJudged.factContainment * 1000) / 1000,
+              word_containment: Math.round(draft.mergeJudged.wordContainment * 1000) / 1000,
+            },
+          }
+        : {}),
     }
   });
 }
@@ -579,7 +633,7 @@ export async function handleMemoryItem(
 
   if (!draft.existingMemoryId && mementoConfig.rememberDedupMode === 'strict' && draft.nearDupCandidates.length > 0) {
     const similarity_warning = buildSimilarityWarningFromCandidates(draft.nearDupCandidates, 'rejected', {
-      mergeLexicalFloor: mementoConfig.rememberDedupMergeLexicalFloor,
+      mergeTargetId: draft.mergeTarget?.candidate.id ?? null,
       truncated: draft.nearDupTruncated,
     });
     return host.createErrorResult(
@@ -599,6 +653,7 @@ export async function handleMemoryItem(
     draft.existingMemory,
     finalReflectionNotes,
     host,
+    draft.mergeHistory,
   );
 
   recordInPlaceUpdateEvent(context, draft, id);

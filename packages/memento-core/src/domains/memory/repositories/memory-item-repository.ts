@@ -327,6 +327,11 @@ export function forEachSupersedeScopeMemory(
   return { withoutEmbedding };
 }
 
+/** 행 전체. 자동 병합이 덮기 전의 행을 이력에 남길 때 읽는다 (#1923) */
+export function findMemoryItemRowById(db: Database.Database, id: string): Record<string, unknown> | undefined {
+  return db.prepare('SELECT * FROM memory_item WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+}
+
 export function getMemoryContentById(db: Database.Database, id: string): string | undefined {
   const row = db.prepare('SELECT content FROM memory_item WHERE id = ?').get(id) as { content: string } | undefined;
   return row?.content;

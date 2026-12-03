@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+
+import { extractFactTokens, extractWords, judgeMerge } from './remember-merge-judge.js';
+
+const T = { factFloor: 1, wordFloor: 0.8 };
+const accepts = (oldText: string, newText: string): boolean => judgeMerge(oldText, newText, T).accept;
+
+describe('judgeMerge: 다른 사실은 덮지 않는다 (지어낸 글, 유형별)', () => {
+  it('A 같은 틀에 날짜나 회차만 다르다', () => {
+    const old = '뉴스레터 요약 2026-11-15 호: 항목 세 건, 추천 도구 alpha 와 beta 소개, 다음 호 예고';
+    const next = '뉴스레터 요약 2026-11-28 호: 항목 세 건, 추천 도구 alpha 와 beta 소개, 다음 호 예고';
+    expect(accepts(old, next)).toBe(false);
+    expect(judgeMerge(old, next, T).factContainment).toBeLessThan(1);
+  });
+
+  it('B 같은 틀에 이슈나 PR 번호 묶음이 다르다', () => {
+    const old = '[2026-12-02] 위키 반영: 이슈 1909, 이슈 1910, PR 1911 을 log 에 옮겼다';
+    const next = '[2026-12-02] 위키 반영: 이슈 1914, PR 1915, PR 1912 를 log 에 옮겼다';
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('C 같은 종류의 점검인데 대상 이름이 다르다', () => {
+    const old = 'Threads 글 점검: SkillOpt 소개 글의 주장과 출처를 대조했다. 결과 이상 없음';
+    const next = 'Threads 글 점검: ARIS 소개 글의 주장과 출처를 대조했다. 결과 이상 없음';
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('D 같은 건의 다른 단계다(이슈 등록과 그 구현)', () => {
+    const old = '이슈 1857 등록: 카드 전환 실패 보고, 원인 조사 전';
+    const next = 'PR 1858 구현: 카드 전환 수정, 시험 추가, 머지 대기';
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('E 한쪽에만 있던 사실이 사라진다', () => {
+    const old = '땜질 금지 지시: 원인을 고친다. 정리 PR 은 담당이 머지하지 않고 오르카가 머지한다. 기한은 12월 3일';
+    const next = '땜질 금지 지시: 원인을 고친다. 재발 방지까지 바꾼다';
+    expect(accepts(old, next)).toBe(false);
+  });
+});
+
+describe('judgeMerge: 같은 사실을 고쳐 쓴 글은 덮는다', () => {
+  it('옛 글의 사실과 낱말이 모두 남고 새 내용이 더해진다', () => {
+    const old = '검색 랭킹 지침: recency scale 은 0.30 으로 둔다. 근거는 1175 운영 5건 통과';
+    const next = '검색 랭킹 지침: recency scale 은 0.30 으로 둔다. 근거는 1175 운영 5건 통과, 야간 4건도 통과';
+    const j = judgeMerge(old, next, T);
+    expect(j.accept).toBe(true);
+    expect(j.factContainment).toBe(1);
+  });
+
+  it('놓침 꼴: 옛 글의 날짜와 메시지 번호가 새 글에서 빠지면 같은 사실이어도 거절한다(병합 안 하고 새 행으로 저장)', () => {
+    const old = '주인 지시 2026-11-29 msg_7cb68049b336: 문제 수정은 땜질 말고 개선한다. 원인을 먼저 고친다';
+    const next = '문제 수정은 땜질 말고 개선한다. 원인을 먼저 고치고 재발 방지까지 바꾼다';
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('비교할 것이 없는 옛 글은 덮지 않는다', () => {
+    expect(accepts('', '아무 글')).toBe(false);
+    expect(accepts('!!', '아무 글')).toBe(false);
+  });
+});
+
+describe('judgeMerge: 한글, 영문 밖 글자에서도 사실과 낱말이 비지 않는다', () => {
+  it('숫자는 글자 종류와 상관없이 사실 토큰이다', () => {
+    expect([...extractFactTokens('デプロイは 2026-12-03 に 3 回実行した')].sort()).toEqual(['2026-12-03', '3']);
+    expect([...extractFactTokens('版本 2.3.15 于 12 月发布')].sort()).toEqual(['12', '2.3.15']);
+    expect([...extractFactTokens('Релиз 2.3.15 вышел 3 декабря')].sort()).toEqual(['2.3.15', '3']);
+  });
+
+  it('전각 숫자도 같은 사실로 본다', () => {
+    expect([...extractFactTokens('回数は１２回')]).toEqual(['12回']);
+  });
+
+  it.each([
+    ['일본어', 'デプロイの手順を教えてください', 'デプロイの手順を教えてください。ステージングでも確認する'],
+    ['중국어', '请帮我检查这个部署问题', '请帮我检查这个部署问题，并补充回滚步骤'],
+    ['러시아어', 'Как настроить деплой сервера', 'Как настроить деплой сервера и откат'],
+    ['태국어', 'ช่วยตรวจสอบการติดตั้งเซิร์ฟเวอร์', 'ช่วยตรวจสอบการติดตั้งเซิร์ฟเวอร์ และขั้นตอนย้อนกลับ'],
+  ])('%s 는 낱말이 비지 않고 덧붙인 글은 받는다', (_name, old, next) => {
+    expect(extractWords(old).size).toBeGreaterThan(0);
+    expect(accepts(old, next)).toBe(true);
+  });
+
+  it.each([
+    ['일본어', '本番環境へのデプロイ手順と注意点を書いた', 'データベース移行のバックアップ方法を整理した'],
+    ['중국어', '部署流程和注意事项已经写好', '数据库迁移的备份方法已经整理'],
+    ['러시아어', 'Инструкция по деплою сервера в продакшен', 'Резервное копирование базы данных перед миграцией'],
+  ])('%s 는 다른 내용이면 거절한다', (_name, old, next) => {
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('한 글자짜리 글자만 있는 글에서도 낱말 추출이 던지지 않는다', () => {
+    expect(() => judgeMerge('あ', 'い', T)).not.toThrow();
+    expect(() => judgeMerge('😀', '😀😀', T)).not.toThrow();
+  });
+});
+
+describe('judgeMerge: 단위가 붙은 수는 단위까지 한 사실이다', () => {
+  it.each([
+    ['한글 단위', '타임아웃은 30초로 둔다', '타임아웃은 30분으로 둔다'],
+    ['영문 단위', 'timeout is 30s', 'timeout is 30m'],
+    ['용량 단위', '디스크 50MB 사용', '디스크 50GB 사용'],
+    ['일본어 단위', '30秒でタイムアウト', '30分でタイムアウト'],
+    ['러시아어 단위', 'таймаут 30 сек', 'таймаут 30 мин'],
+    ['단위 붙은 수의 자리 바꿈', '파티션 12개 동시 40건', '파티션 40개 동시 12건'],
+    ['부호', '온도 -5도', '온도 5도'],
+    ['퍼센트', '성공률 95%', '성공률 59%'],
+  ])('단위나 부호만 다른 글은 거절한다: %s', (_name, old, next) => {
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('같은 단위의 수에 새 내용이 더해진 글은 받는다', () => {
+    expect(accepts('타임아웃은 30초로 둔다', '타임아웃은 30초로 둔다. 재시도는 3회')).toBe(true);
+    expect([...extractFactTokens('디스크 50MB 와 12.5% 사용')].sort()).toEqual(['12.5%', '50mb']);
+  });
+
+  it('숫자가 식별자 안에 있으면 식별자는 그대로 사실이다', () => {
+    expect([...extractFactTokens('k8s 클러스터 3sygjy1s')].sort()).toContain('3');
+  });
+});
+
+describe('judgeMerge: 대소문자와 조사 차이로 거절하지 않는다', () => {
+  it('옛 글의 대문자 영문 낱말이 새 글에 소문자로 있어도 사실이 남은 것으로 본다', () => {
+    const old = 'Redis timeout fixed in v2';
+    const next = 'redis timeout fixed in v2 and verified';
+    expect(judgeMerge(old, next, T)).toMatchObject({ accept: true, factContainment: 1 });
+  });
+
+  it('조사만 바뀐 한글 낱말은 하나로 센다', () => {
+    const old = '서버가 재시작됐다 그리고 로그를 확인했다';
+    const next = '서버를 재시작됐다 그리고 로그가 확인했다 추가 내용';
+    expect(judgeMerge(old, next, { factFloor: 1, wordFloor: 0.8 }).wordContainment).toBe(1);
+  });
+});
+
+describe('judgeMerge: 문턱은 설정 값이다', () => {
+  it('낱말 문턱을 낮추면 낱말이 일부 빠진 글도 받는다', () => {
+    const old = '알파 베타 감마 델타 입실론';
+    const next = '알파 베타 감마';
+    expect(judgeMerge(old, next, { factFloor: 1, wordFloor: 0.8 }).accept).toBe(false);
+    expect(judgeMerge(old, next, { factFloor: 1, wordFloor: 0.5 }).accept).toBe(true);
+  });
+
+  it('사실 문턱을 낮추면 사실이 일부 빠진 글도 받는다', () => {
+    const old = '기록 2026-11-29 와 2026-11-30 두 날';
+    const next = '기록 2026-11-29 한 날';
+    expect(judgeMerge(old, next, { factFloor: 1, wordFloor: 0 }).accept).toBe(false);
+    expect(judgeMerge(old, next, { factFloor: 0.5, wordFloor: 0 }).accept).toBe(true);
+  });
+});

@@ -32,6 +32,7 @@ export const MEMORY_JSONL_TABLE_CLASS = {
   memory_review_candidate: 'excluded_user_data',
   memory_supersede_candidate: 'excluded_user_data',
   memory_supersede_event: 'excluded_user_data',
+  memory_content_history: 'excluded_user_data',
   procedural_execution_evidence: 'excluded_user_data',
   setting_override: 'excluded_user_data',
   setting_override_event: 'excluded_user_data',

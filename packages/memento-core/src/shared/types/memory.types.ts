@@ -169,7 +169,10 @@ export interface MementoConfig {
   rememberDedupThreshold: number;
   rememberDedupMode: 'warn' | 'strict' | 'off';
   rememberDedupLexicalFloor: number;
-  rememberDedupMergeLexicalFloor: number;
+  /** 자동 병합: 옛 글의 사실 토큰 포함 비율 하한 (#1923). Env: MEMENTO_REMEMBER_MERGE_FACT_FLOOR */
+  rememberMergeFactFloor: number;
+  /** 자동 병합: 옛 글의 낱말 포함 비율 하한 (#1923). Env: MEMENTO_REMEMBER_MERGE_WORD_FLOOR */
+  rememberMergeWordFloor: number;
   /** remember 응답 related_memories 최대 건수, 0 이면 끔 (#1920). Env: MEMENTO_REMEMBER_RELATED_MAX */
   rememberRelatedMax: number;
   /** related_memories 요약 최대 글자 수 (#1920). Env: MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS */

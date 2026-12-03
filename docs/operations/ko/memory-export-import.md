@@ -2,7 +2,7 @@
 
 Issue #668 — `memory_item` 행과 선택적 `memory_relation`을 JSONL로 내보내고, 새 DB에 복원하는 운영 워크플로입니다.
 
-**전체 복원이 아닙니다.** 이 형식은 `memory_item` 과 `memory_relation` 만 담습니다. 아래 사용자 데이터 표는 담지 않습니다: `core_memory`, `knowledge_vault`(remember 의 core, vault 타입), `feedback_event`, `anchor`, `memory_link`, `memory_tag`, `memory_item_tag`, `memory_provenance`, `memory_review_candidate`, `memory_supersede_candidate`, `memory_supersede_event`, `procedural_execution_evidence`, `setting_override`, `setting_override_event`, `agent_session`, `agent_observation`, `agent_memory_promotion_candidate`, `process_attribute`. export 와 import 결과에 이 표들의 행 수가 나옵니다(`not_exported_user_data`, `not_imported_user_data`). **DB 전체를 되살리려면 `npm run db:backup` 파일 백업을 씁니다.**
+**전체 복원이 아닙니다.** 이 형식은 `memory_item` 과 `memory_relation` 만 담습니다. 아래 사용자 데이터 표는 담지 않습니다: `core_memory`, `knowledge_vault`(remember 의 core, vault 타입), `feedback_event`, `anchor`, `memory_link`, `memory_tag`, `memory_item_tag`, `memory_provenance`, `memory_review_candidate`, `memory_supersede_candidate`, `memory_supersede_event`, `memory_content_history`, `procedural_execution_evidence`, `setting_override`, `setting_override_event`, `agent_session`, `agent_observation`, `agent_memory_promotion_candidate`, `process_attribute`. export 와 import 결과에 이 표들의 행 수가 나옵니다(`not_exported_user_data`, `not_imported_user_data`). **DB 전체를 되살리려면 `npm run db:backup` 파일 백업을 씁니다.**
 
 ## 언제 사용하나
 
