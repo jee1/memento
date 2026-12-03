@@ -77,6 +77,20 @@ describe('stripBundles', () => {
     expect(stripBundles('질문입니다\n  [Image #1] 이거요', rules).text).toBe('질문입니다\n이거요');
   });
 
+  it('pairs a nested bundle of the same rule with its own close', () => {
+    const nested = parseStripRules('<<<=>>>>');
+    expect(stripBundles('<<<\na\n<<<\nb\n>>>\nc\n>>>\n사람 글', nested).text).toBe('사람 글');
+    expect(stripBundles('```\n코드\n```\n사람 글', parseStripRules('```=>```')).text).toBe('사람 글');
+  });
+
+  it('stays linear on a large paste of placeholder lines', () => {
+    const big = '[Image #1] 질문 줄\n'.repeat(80_000);
+    const started = performance.now();
+    const result = stripBundles(big, rules);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(result.text.split('\n')).toHaveLength(80_000);
+  });
+
   it('never loops on odd input', () => {
     expect(stripBundles('', rules)).toEqual({ text: '', stripped: false });
     expect(stripBundles('[Image #', rules).text).toBe('');

@@ -51,8 +51,15 @@ function spanOf(lines: readonly string[], openedAt: number, afterOpen: number, r
   const inLine = first.indexOf(rule.close, afterOpen);
   if (inLine >= 0) return { last: openedAt, rest: first.slice(inLine + rule.close.length) };
   const limit = Math.min(lines.length - 1, openedAt + MAX_BUNDLE_LINES);
+  // 같은 규칙의 묶음이 안에 또 열리면 그 끝글까지 짝을 맞춘다. 시작글과 끝글이 같으면(``` 같은 울타리) 짝을 세지 않는다.
+  const nests = rule.open !== rule.close;
+  let depth = 0;
   for (let at = openedAt + 1; at <= limit; at += 1) {
-    if ((lines[at] ?? '').trimEnd().endsWith(rule.close)) return { last: at, rest: '' };
+    const line = lines[at] ?? '';
+    if (nests && line.trimStart().startsWith(rule.open)) depth += 1;
+    if (!line.trimEnd().endsWith(rule.close)) continue;
+    if (depth === 0) return { last: at, rest: '' };
+    depth -= 1;
   }
   return { last: openedAt, rest: '' };
 }
@@ -74,9 +81,14 @@ export function stripBundles(prompt: string, rules: readonly StripRule[]): Strip
     }
     stripped = true;
     const { last, rest } = spanOf(lines, at, lead + rule.open.length, rule);
-    at = last + 1;
-    // 같은 줄에서 끝글 뒤에 남은 글은 다시 규칙에 걸 수 있다(`[Image #1][Image #2] 질문`).
-    if (rest.trim() !== '') lines.splice(at, 0, rest.trimStart());
+    // 같은 줄에서 끝글 뒤에 남은 글은 그 줄 자리에 두고 다시 규칙에 건다(`[Image #1][Image #2] 질문`).
+    // 배열 가운데에 끼워 넣으면 줄 수에 대해 제곱으로 느려진다. 남은 글은 원래 줄보다 짧아 반복이 끝난다.
+    if (rest.trim() !== '') {
+      lines[last] = rest.trimStart();
+      at = last;
+    } else {
+      at = last + 1;
+    }
   }
   const text = kept.join('\n').replace(/\n{3,}/gu, '\n\n').trim();
   return { text, stripped };
