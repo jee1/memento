@@ -891,7 +891,7 @@ CREATE TABLE IF NOT EXISTS llm_usage_logical (
 CREATE INDEX IF NOT EXISTS idx_llm_usage_logical_pacific_feature
   ON llm_usage_logical(pacific_date, feature);
 
--- Supersede candidates (migration 059, Issue #1548): 판정 기록만 남기고 memory_item 은 바꾸지 않는다
+-- Supersede candidates (migration 059, Issue #1548; partial 과 old_evidence_quote 는 migration 073, #1943): 판정 기록만 남기고 memory_item 은 바꾸지 않는다
 CREATE TABLE IF NOT EXISTS memory_supersede_candidate (
   id                     TEXT PRIMARY KEY,
   old_memory_id          TEXT NOT NULL,
@@ -900,9 +900,11 @@ CREATE TABLE IF NOT EXISTS memory_supersede_candidate (
   project_id             TEXT,
   privacy_scope          TEXT NOT NULL,
   memory_type            TEXT NOT NULL,
-  verdict                TEXT NOT NULL CHECK (verdict IN ('confirmed', 'pending', 'compatible')),
+  verdict                TEXT NOT NULL CHECK (verdict IN ('confirmed', 'partial', 'pending', 'compatible')),
   rationale              TEXT NOT NULL,
   evidence_quote         TEXT,
+  old_evidence_quote     TEXT,
+  rejudge_requested_at   TEXT,
   old_content_sha256     TEXT NOT NULL,
   new_content_sha256     TEXT NOT NULL,
   provider               TEXT NOT NULL,

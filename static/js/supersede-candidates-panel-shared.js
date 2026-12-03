@@ -9,6 +9,7 @@
     empty: '표시할 후보가 없습니다.',
     applyDisabled: '대체 승인이 꺼져 있어 승인할 수 없습니다. 설정 탭에서 켜세요.',
     verdictNotApplicable: '양립 판정 같은 비승인 판정(확정 대체와 확인 대기만 승인)은 서버에서 거절됩니다.',
+    partialNotApplicable: '부분 대체: 옛 기억에 아직 참인 다른 사실이 남아 있어 숨기지 않습니다. 바뀐 값만 옛 기억에서 고치거나 그대로 두세요.',
     alreadySupersededBlocked:
       '옛 기억이 이미 다른 대상으로 대체되었습니다. 추가 승인은 서버에서 거절됩니다. 필요하면 되돌린 뒤 거절하세요.',
     targetDeletedApplyHint:
@@ -17,11 +18,15 @@
       '끊긴 연결입니다. 먼저 되돌리기로 옛 기억의 연결을 정리한 뒤 승인하세요.',
     selectRow: '목록에서 후보를 선택하세요.',
     evidenceQuoteMissing: '인용 근거 없음',
+    oldQuoteLabel: '옛 글 인용: ',
+    restoreReview: '복원 검토(다시 판정해 보니 숨기면 안 되는 쌍)',
+    newQuoteLabel: '새 글 인용: ',
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
     },
     verdictLabel: {
       confirmed: '확정 대체',
+      partial: '부분 대체',
       pending: '확인 대기',
       compatible: '양립',
     },

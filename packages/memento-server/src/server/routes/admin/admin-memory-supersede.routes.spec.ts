@@ -260,6 +260,8 @@ describe('admin supersede approval routes (#1551)', () => {
       page: 2,
     });
     expect(parseSupersedeCandidateListQuery({ verdict: 'nope' })).toMatchObject({ status: 400 });
+    expect(parseSupersedeCandidateListQuery({ restore_review: 'true' })).toEqual({ restore_review: true });
+    expect(parseSupersedeCandidateListQuery({ restore_review: 'yes' })).toMatchObject({ status: 400 });
   });
 
   it('lists only auto-applied events, filtered by period, and requires a session (#1940)', async () => {

@@ -25,7 +25,8 @@ import { wilson95 } from './lib/rejection-sweep.js';
 const DEFAULT_FIXTURE_DIR = join(process.cwd(), 'tests/fixtures/search-quality/adoption-ko-panel-v1');
 const DEFAULT_STORE_PATH = join(process.cwd(), '.local/issue-1548-supersede-verdicts.jsonl');
 
-const verdictSchema = z.enum(['confirmed', 'pending', 'compatible']);
+// partial(#1943)은 옛 기억을 숨기지 않으니 채점에서는 유지(confirmed 아님)로 센다.
+const verdictSchema = z.enum(['confirmed', 'partial', 'pending', 'compatible']);
 const verdictRowSchema = z.object({
   case_id: z.string().min(1),
   verdict: verdictSchema,

@@ -17,6 +17,7 @@ const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').diges
 const OLD_TEXT = '회의실은 3층에 있다.';
 const NEW_TEXT = '회의실을 4층으로 옮겼다. 이제 4층이다.';
 const QUOTE = '회의실을 4층으로 옮겼다';
+const OLD_QUOTE = '회의실은 3층에 있다';
 
 describe('확정 대체 후보 자동 적용 (#1940)', () => {
   let db: Database.Database;
@@ -34,7 +35,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
   function candidate(
     oldId: string,
     newId: string,
-    options: { verdict?: string; quote?: string | null; createdAt?: string } = {},
+    options: { verdict?: string; quote?: string | null; oldQuote?: string | null; createdAt?: string } = {},
   ): string {
     const read = (id: string) =>
       db.prepare('SELECT content, type FROM memory_item WHERE id = ?').get(id) as { content: string; type: string };
@@ -42,9 +43,9 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     db.prepare(
       `INSERT INTO memory_supersede_candidate (
          id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict,
-         rationale, evidence_quote, old_content_sha256, new_content_sha256, provider, model,
+         rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256, provider, model,
          prompt_version, input_hash, llm_logical_request_id, created_at
-       ) VALUES (?, ?, ?, NULL, NULL, 'private', ?, ?, '근거', ?, ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
+       ) VALUES (?, ?, ?, NULL, NULL, 'private', ?, ?, '근거', ?, ?, ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
     ).run(
       id,
       oldId,
@@ -52,6 +53,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
       read(newId).type,
       options.verdict ?? 'confirmed',
       options.quote === undefined ? QUOTE : options.quote,
+      options.oldQuote === undefined ? OLD_QUOTE : options.oldQuote,
       sha256(read(oldId).content),
       sha256(read(newId).content),
       id,
@@ -149,6 +151,50 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 1, applied: 0, rejected: { evidence_missing: 1 } });
     expect([pointer('o1'), pointer('o2')]).toEqual([null, null]);
     expect(events()).toEqual([]);
+  });
+
+  it('옛 글 쪽 인용이 없거나 옛 본문에 없으면 적용하지 않는다 (#1943)', () => {
+    memory('o1', 10, OLD_TEXT);
+    memory('n1', 1, NEW_TEXT);
+    memory('o2', 10, OLD_TEXT);
+    memory('n2', 1, NEW_TEXT);
+    candidate('o1', 'n1', { oldQuote: null });
+    candidate('o2', 'n2', { oldQuote: '회의실은 5층에 있다' });
+
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 1, applied: 0, rejected: { evidence_missing: 1 } });
+    expect([pointer('o1'), pointer('o2')]).toEqual([null, null]);
+  });
+
+  it('옛 글에 인용 밖의 다른 사실이 새 글에 없으면 적용하지 않는다 (#1943)', () => {
+    memory('o1', 10, `${OLD_TEXT} 프로젝터는 2대이고 예약은 사내 메신저로 받는다.`);
+    memory('n1', 1, NEW_TEXT);
+    memory('o2', 10, `${OLD_TEXT} 예약은 사내 메신저로 받는다.`);
+    memory('n2', 1, `${NEW_TEXT} 예약은 사내 메신저로 받는다.`);
+    candidate('o1', 'n1');
+    candidate('o2', 'n2');
+
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 2, applied: 1, rejected: { old_facts_outside_quote: 1 } });
+    expect([pointer('o1'), pointer('o2')]).toEqual([null, 'n2']);
+  });
+
+  it('같은 쌍을 다시 판정했으면 최신 판정만 본다 (#1943)', () => {
+    memory('o1', 10, OLD_TEXT);
+    memory('n1', 1, NEW_TEXT);
+    candidate('o1', 'n1', { createdAt: '2026-12-01T00:00:00.000Z' });
+    candidate('o1', 'n1', { verdict: 'compatible', createdAt: '2026-12-02T00:00:00.000Z' });
+
+    expect(autoApplyConfirmedCandidates(db)).toMatchObject({ considered: 0, applied: 0 });
+    expect(querySupersedeCandidates(db, { verdict: 'confirmed' }).candidates).toEqual([]);
+    expect(querySupersedeCandidates(db, { verdict: 'compatible' }).candidates).toHaveLength(1);
+  });
+
+  it('partial 판정은 자동 적용하지 않는다 (#1943)', () => {
+    memory('o1', 10, OLD_TEXT);
+    memory('n1', 1, NEW_TEXT);
+    candidate('o1', 'n1', { verdict: 'partial' });
+
+    expect(autoApplyConfirmedCandidates(db)).toMatchObject({ considered: 0, applied: 0 });
+    expect(pointer('o1')).toBeNull();
   });
 
   it('판정 뒤 본문이 바뀌었으면 거절한다', () => {

@@ -12,6 +12,7 @@ export interface SupersedeCandidateInsert {
   verdict: SupersedeVerdict;
   rationale: string;
   evidenceQuote: string | null;
+  oldEvidenceQuote: string | null;
   oldContentSha256: string;
   newContentSha256: string;
   provider: string;
@@ -31,6 +32,7 @@ export interface SupersedeCandidateRow {
   memoryType: string;
   verdict: SupersedeVerdict;
   evidenceQuote: string | null;
+  oldEvidenceQuote: string | null;
   oldContentSha256: string;
   newContentSha256: string;
   dismissedAt: string | null;
@@ -103,11 +105,11 @@ export class SupersedeCandidateRepository {
       .prepare(
         `INSERT OR IGNORE INTO memory_supersede_candidate (
           id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type,
-          verdict, rationale, evidence_quote, old_content_sha256, new_content_sha256,
+          verdict, rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256,
           provider, model, prompt_version, input_hash, llm_logical_request_id, created_at
         ) VALUES (
           @id, @oldMemoryId, @newMemoryId, @ownerId, @projectId, @privacyScope, @memoryType,
-          @verdict, @rationale, @evidenceQuote, @oldContentSha256, @newContentSha256,
+          @verdict, @rationale, @evidenceQuote, @oldEvidenceQuote, @oldContentSha256, @newContentSha256,
           @provider, @model, @promptVersion, @inputHash, @llmLogicalRequestId, @createdAt
         )`,
       )
@@ -119,7 +121,7 @@ export class SupersedeCandidateRepository {
       .prepare(
         `SELECT id, old_memory_id AS oldMemoryId, new_memory_id AS newMemoryId, owner_id AS ownerId,
                 project_id AS projectId, privacy_scope AS privacyScope, memory_type AS memoryType, verdict,
-                evidence_quote AS evidenceQuote, old_content_sha256 AS oldContentSha256, new_content_sha256 AS newContentSha256,
+                evidence_quote AS evidenceQuote, old_evidence_quote AS oldEvidenceQuote, old_content_sha256 AS oldContentSha256, new_content_sha256 AS newContentSha256,
                 dismissed_at AS dismissedAt
          FROM memory_supersede_candidate WHERE id = ?`,
       )
@@ -136,6 +138,45 @@ export class SupersedeCandidateRepository {
         )
         .get(oldMemoryId, newMemoryId) !== undefined
     );
+  }
+
+  /**
+   * 고친 판정기로 다시 판정할 옛 판정(#1943). 표시가 있고, 기각되지 않았고, 같은 쌍에 더 나중 판정이 없는 행.
+   * 다시 판정한 새 행이 생기면 더는 고르지 않는다.
+   */
+  listRejudgeRequested(limit: number): Array<{
+    id: string;
+    oldMemoryId: string;
+    newMemoryId: string;
+    oldContentSha256: string;
+    newContentSha256: string;
+  }> {
+    return this.db
+      .prepare(
+        `SELECT c.id, c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId,
+                c.old_content_sha256 AS oldContentSha256, c.new_content_sha256 AS newContentSha256
+         FROM memory_supersede_candidate c
+         WHERE c.rejudge_requested_at IS NOT NULL AND c.dismissed_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM memory_supersede_candidate later
+             WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+               AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
+           )
+         ORDER BY c.created_at DESC, c.id
+         LIMIT ?`,
+      )
+      .all(limit) as Array<{
+      id: string;
+      oldMemoryId: string;
+      newMemoryId: string;
+      oldContentSha256: string;
+      newContentSha256: string;
+    }>;
+  }
+
+  /** 본문이 바뀌었거나 기억이 사라져 다시 판정할 수 없는 옛 판정의 표시를 지운다. 바뀐 본문은 새 스캔이 판정한다. */
+  clearRejudgeRequest(candidateId: string): void {
+    this.db.prepare('UPDATE memory_supersede_candidate SET rejudge_requested_at = NULL WHERE id = ?').run(candidateId);
   }
 
   markDismissed(candidateId: string, dismissedAt: string): boolean {

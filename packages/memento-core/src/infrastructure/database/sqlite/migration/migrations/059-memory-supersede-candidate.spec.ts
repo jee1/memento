@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MemorySupersedeCandidateMigration } from './059-memory-supersede-candidate.js';
 import { SupersedeCandidateDismissMigration } from './065-supersede-candidate-dismiss.js';
+import { SupersedePartialVerdictMigration } from './073-supersede-partial-verdict.js';
 
 const schemaSql = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'schema.sql'),
@@ -75,6 +76,7 @@ describe('059-memory-supersede-candidate', () => {
     const fromMigration = seededDb();
     await new MemorySupersedeCandidateMigration().up(fromMigration);
     await new SupersedeCandidateDismissMigration().up(fromMigration);
+    await new SupersedePartialVerdictMigration().up(fromMigration);
 
     const fromSchema = seededDb();
     const statements = schemaSql.match(

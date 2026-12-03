@@ -10,6 +10,7 @@ import { LlmUsageTelemetryMigration } from '../../../../infrastructure/database/
 import { MemorySupersedeCandidateMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/059-memory-supersede-candidate.js';
 import { MemorySupersedePointerMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/060-memory-supersede-pointer.js';
 import { SupersedeCandidateDismissMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/065-supersede-candidate-dismiss.js';
+import { SupersedePartialVerdictMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/073-supersede-partial-verdict.js';
 import { applyConsolidationTestSchema } from '../../../consolidation/__tests__/consolidation-test-schema.js';
 
 export async function createSupersedeTestDb(): Promise<Database.Database> {
@@ -28,6 +29,7 @@ export async function createSupersedeTestDb(): Promise<Database.Database> {
   await new MemorySupersedeCandidateMigration().up(db);
   await new MemorySupersedePointerMigration().up(db);
   await new SupersedeCandidateDismissMigration().up(db);
+  await new SupersedePartialVerdictMigration().up(db);
   setLlmUsageRepository(new LlmUsageRepository(db));
   return db;
 }
@@ -97,10 +99,12 @@ export function fakeChatPort(
   };
 }
 
+/** newQuote 는 새 기억 본문, oldQuote 는 옛 기억 본문에서 옮긴 인용이다 (#1943). */
 export function judgeReply(
   verdict: string,
   rationale = '판정 근거',
-  evidenceQuote: string | null = null,
+  newQuote: string | null = null,
+  oldQuote: string | null = null,
 ): string {
-  return JSON.stringify({ verdict, rationale, evidence_quote: evidenceQuote });
+  return JSON.stringify({ verdict, rationale, old_quote: oldQuote, new_quote: newQuote });
 }

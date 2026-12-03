@@ -17,10 +17,14 @@ const SUPERSEDE_LIFECYCLE_STATUS_EXPR = `CASE
   WHEN m_old.superseded_by IS NOT NULL AND NOT (${supersedeByActiveTargetSql('m_old')}) THEN 'dangling_pointer'
   WHEN m_old.superseded_by IS NULL AND EXISTS (
     SELECT 1 FROM memory_supersede_event e_applied
-    WHERE e_applied.candidate_id = c.id AND e_applied.action = 'applied'
+    WHERE e_applied.old_memory_id = c.old_memory_id AND e_applied.new_memory_id = c.new_memory_id
+      AND e_applied.action = 'applied'
   ) THEN 'restored'
   ELSE 'not_applied'
 END`;
+
+/** 포인터가 이 쌍에 살아 있는데 최신 판정이 숨기면 안 된다고 본 쌍(#1943). 사람이 되돌릴지 본다. */
+const RESTORE_REVIEW_EXPR = `(m_old.superseded_by = c.new_memory_id AND c.verdict IN ('compatible', 'partial'))`;
 
 const FROM_JOIN = `
   FROM memory_supersede_candidate c
@@ -34,8 +38,15 @@ interface BuiltSupersedeListSql {
   filtersApplied: SupersedeCandidateFiltersApplied;
 }
 
+/** 같은 쌍을 다시 판정했으면(#1943) 최신 판정만 보인다. */
+const LATEST_JUDGMENT_FOR_PAIR = `NOT EXISTS (
+    SELECT 1 FROM memory_supersede_candidate later
+    WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+      AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
+  )`;
+
 export function buildSupersedeCandidateListSql(input: QuerySupersedeCandidatesInput): BuiltSupersedeListSql {
-  const clauses: string[] = [];
+  const clauses: string[] = [LATEST_JUDGMENT_FOR_PAIR];
   const params: Record<string, unknown> = {};
   const filtersApplied: SupersedeCandidateFiltersApplied = {};
 
@@ -44,7 +55,10 @@ export function buildSupersedeCandidateListSql(input: QuerySupersedeCandidatesIn
     params.verdict = input.verdict;
     filtersApplied.verdict = input.verdict;
   } else {
-    clauses.push(`c.verdict IN (${SUPERSEDE_LIST_DEFAULT_VERDICTS.map((_, i) => `@verdict_${i}`).join(', ')})`);
+    // 포인터가 살아 있는 쌍은 판정과 상관없이 보여 되돌릴 길을 남긴다 (#1943).
+    clauses.push(
+      `(c.verdict IN (${SUPERSEDE_LIST_DEFAULT_VERDICTS.map((_, i) => `@verdict_${i}`).join(', ')}) OR m_old.superseded_by = c.new_memory_id)`,
+    );
     SUPERSEDE_LIST_DEFAULT_VERDICTS.forEach((verdict, index) => {
       params[`verdict_${index}`] = verdict;
     });
@@ -59,6 +73,11 @@ export function buildSupersedeCandidateListSql(input: QuerySupersedeCandidatesIn
       params.project_id = input.project_id;
     }
     filtersApplied.project_id = input.project_id;
+  }
+
+  if (input.restore_review === true) {
+    clauses.push(RESTORE_REVIEW_EXPR);
+    filtersApplied.restore_review = true;
   }
 
   if (input.lifecycle_status !== undefined) {
@@ -103,13 +122,15 @@ export function buildSupersedeCandidateSelectSql(
       m_old.superseded_by AS old_superseded_by,
       c.rationale,
       c.evidence_quote,
+      c.old_evidence_quote,
       c.provider,
       c.model,
       c.created_at AS judged_at,
       c.dismissed_at,
       m_old.content AS old_content,
       m_new.content AS new_content,
-      ${SUPERSEDE_LIFECYCLE_STATUS_EXPR} AS lifecycle_status
+      ${SUPERSEDE_LIFECYCLE_STATUS_EXPR} AS lifecycle_status,
+      ${RESTORE_REVIEW_EXPR} AS restore_review
       ${FROM_JOIN}
       ${built.whereSql}
       ORDER BY c.created_at DESC
@@ -117,6 +138,9 @@ export function buildSupersedeCandidateSelectSql(
     params,
   };
 }
+
+const nonBlank = (value: unknown): string | null =>
+  value == null || String(value).trim() === '' ? null : String(value);
 
 export function mapSupersedeCandidateListRow(
   row: Record<string, unknown>,
@@ -127,6 +151,7 @@ export function mapSupersedeCandidateListRow(
     id: String(row.id),
     verdict: row.verdict as SupersedeVerdict,
     lifecycle_status: row.lifecycle_status as SupersedeCandidateLifecycleStatus,
+    restore_review: Number(row.restore_review) === 1,
     old_superseded_by: row.old_superseded_by == null ? null : String(row.old_superseded_by),
     project_id: row.project_id == null ? null : String(row.project_id),
     memory_type: String(row.memory_type),
@@ -135,10 +160,8 @@ export function mapSupersedeCandidateListRow(
     old_content_preview: preview(row.old_content),
     new_content_preview: preview(row.new_content),
     rationale: String(row.rationale),
-    evidence_quote:
-      row.evidence_quote == null || String(row.evidence_quote).trim() === ''
-        ? null
-        : String(row.evidence_quote),
+    evidence_quote: nonBlank(row.evidence_quote),
+    old_evidence_quote: nonBlank(row.old_evidence_quote),
     provider: String(row.provider),
     model: String(row.model),
     judged_at: String(row.judged_at),

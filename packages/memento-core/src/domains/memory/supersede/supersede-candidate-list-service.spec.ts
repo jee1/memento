@@ -27,7 +27,7 @@ describe('querySupersedeCandidates (#1618)', () => {
   function insertCandidate(
     oldId: string,
     newId: string,
-    opts: { projectId?: string | null; verdict?: string } = {},
+    opts: { projectId?: string | null; verdict?: string; createdAt?: string } = {},
   ): string {
     const id = randomUUID();
     const old = db.prepare('SELECT content FROM memory_item WHERE id = ?').get(oldId) as { content: string };
@@ -47,10 +47,38 @@ describe('querySupersedeCandidates (#1618)', () => {
       sha256(old.content),
       sha256(next.content),
       id,
-      '2026-11-01T00:00:00.000Z',
+      opts.createdAt ?? '2026-11-01T00:00:00.000Z',
     );
     return id;
   }
+
+  it('#1943: 포인터가 살아 있는 쌍은 최신 판정이 compatible 이어도 기본 목록에 나오고 복원 검토로 표시되며 되돌릴 수 있다', () => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    const applied = insertCandidate('mem_A', 'mem_B');
+    expect(applySupersedeCandidate(db, { candidateId: applied, actor: 'session:abc' })).toMatchObject({ kind: 'applied' });
+    const rejudged = insertCandidate('mem_A', 'mem_B', { verdict: 'compatible', createdAt: '2026-12-05T00:00:00.000Z' });
+
+    const listed = querySupersedeCandidates(db, {}).candidates;
+    expect(listed.map((row) => [row.id, row.verdict, row.lifecycle_status, row.restore_review])).toEqual([
+      [rejudged, 'compatible', 'applied', true],
+    ]);
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates.map((row) => row.id)).toEqual([rejudged]);
+
+    expect(restoreSupersededMemory(db, { oldMemoryId: 'mem_A', expectedNewMemoryId: 'mem_B', actor: 'session:abc' })).toMatchObject({
+      kind: 'restored',
+    });
+    expect(querySupersedeCandidates(db, {}).candidates).toEqual([]);
+    expect(querySupersedeCandidates(db, { verdict: 'compatible' }).candidates.map((row) => row.lifecycle_status)).toEqual(['restored']);
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+  });
+
+  it('#1943: 같은 시각의 두 판정은 id 가 큰 쪽만 최신으로 본다', () => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    const ids = [insertCandidate('mem_A', 'mem_B'), insertCandidate('mem_A', 'mem_B', { verdict: 'pending' })].sort();
+    expect(querySupersedeCandidates(db, {}).candidates.map((row) => row.id)).toEqual([ids[1]]);
+  });
 
   it('defaults to confirmed and pending without dismissed rows', () => {
     insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10), projectId: 'p1' });

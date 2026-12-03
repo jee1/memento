@@ -12,17 +12,43 @@ import {
   findSupersedeApplyMemory,
   type SupersedeApplyMemoryRow,
 } from '../repositories/memory-item-repository.js';
+import { extractWords } from '../remember/remember-merge-judge.js';
 import { SupersedeCandidateRepository, type SupersedeCandidateRow } from './supersede-candidate-repository.js';
 import { sha256Hex, type SupersedeVerdict } from './supersede-judge.js';
 
-/** compatible 은 둘 다 참이라는 판정이라 대체로 적용하지 않는다. pending 은 승인이 곧 확인이다. */
+/**
+ * compatible 은 둘 다 참이라는 판정이라 대체로 적용하지 않는다. pending 은 승인이 곧 확인이다.
+ * partial 은 옛 기억에 아직 참인 사실이 남는다는 판정이라 옛 기억을 숨기지 않는다 (#1943).
+ */
 const APPLICABLE_VERDICTS: ReadonlySet<SupersedeVerdict> = new Set(['confirmed', 'pending']);
 
 /** 자동 적용 사건의 actor. 사람이 적용한 사건의 actor 는 `session:<해시>` 라서 접두사로 가른다. */
 export const SUPERSEDE_AUTO_APPLY_ACTOR = 'auto:supersede-judge';
-const AUTO_APPLY_REASON = '자동 적용: 확정 판정, 근거 인용이 새 기억 본문에 있음';
+const AUTO_APPLY_REASON = '자동 적용: 확정 판정, 근거 인용이 옛 기억과 새 기억 본문에 있음';
 /** 너무 짧은 인용은 본문에 우연히 들어 있을 수 있어 근거로 치지 않는다. */
 export const AUTO_APPLY_MIN_QUOTE_CHARS = 8;
+/**
+ * 옛 글에서 인용 구간을 뺀 나머지 낱말 중 새 글에도 있는 비율의 하한 (#1943).
+ * 나머지가 새 글에 없으면 옛 글에 아직 참인 다른 사실이 남는다(부분 대체). 확정 판정 12쌍에서
+ * 통째 대체는 0.67, 0.71, 부분 대체와 진행 기록은 0.37 이하였다.
+ */
+const AUTO_APPLY_MIN_OUTSIDE_WORD_COVERAGE = 0.5;
+
+/** 옛 글에서 인용을 뺀 나머지 낱말 중 새 글에 있는 비율. 나머지에 낱말이 없으면 1. */
+function outsideQuoteWordCoverage(oldContent: string, oldQuote: string, newContent: string): number {
+  const outside = extractWords(oldContent.replace(oldQuote, ' '));
+  if (outside.size === 0) {
+    return 1;
+  }
+  const inNew = extractWords(newContent);
+  let kept = 0;
+  for (const word of outside) {
+    if (inNew.has(word)) {
+      kept += 1;
+    }
+  }
+  return kept / outside.size;
+}
 
 /** 사람이 승인하면 actor 가 필요하고, 자동 적용(`auto: true`)은 actor 와 사유가 정해져 있다. */
 export type SupersedeApplyInput =
@@ -41,6 +67,7 @@ export type SupersedeApplyRejection =
   | 'already_superseded'
   | 'dangling_pointer'
   | 'evidence_missing'
+  | 'old_facts_outside_quote'
   | 'previously_applied';
 
 export type SupersedeApplyOutcome =
@@ -110,10 +137,18 @@ function applyInTransaction(
     return reject('input_changed');
   }
   if (auto) {
-    // 인용은 판정 때 한 번 걸렀지만 적용 시점의 새 기억 본문으로 다시 본다.
-    const quote = candidate.evidenceQuote?.trim() ?? '';
-    if (quote.length < AUTO_APPLY_MIN_QUOTE_CHARS || !next.content.includes(quote)) {
+    // 인용은 판정 때 한 번 걸렀지만 적용 시점의 두 본문으로 다시 본다. 옛 쪽 인용이 없는 판정(#1943 전)은 적용하지 않는다.
+    const quoted = (quote: string | null, content: string) => {
+      const trimmed = quote?.trim() ?? '';
+      return trimmed.length >= AUTO_APPLY_MIN_QUOTE_CHARS && content.includes(trimmed);
+    };
+    if (!quoted(candidate.evidenceQuote, next.content) || !quoted(candidate.oldEvidenceQuote, old.content)) {
       return reject('evidence_missing');
+    }
+    // 판정기가 확정이라 해도 옛 글의 나머지가 새 글에 없으면 숨길 때 아직 참인 사실을 잃는다.
+    const coverage = outsideQuoteWordCoverage(old.content, candidate.oldEvidenceQuote!.trim(), next.content);
+    if (coverage < AUTO_APPLY_MIN_OUTSIDE_WORD_COVERAGE) {
+      return reject('old_facts_outside_quote');
     }
     if (repository.hasAppliedEventForPair(old.id, next.id)) {
       return reject('previously_applied');
