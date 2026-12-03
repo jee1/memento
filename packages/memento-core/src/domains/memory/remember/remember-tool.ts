@@ -30,7 +30,7 @@ export class RememberTool extends BaseTool {
   constructor() {
     super(
       'remember',
-      '새로운 기억을 저장합니다',
+      'Save a memory for later sessions.',
       {
         type: 'object',
         properties: {

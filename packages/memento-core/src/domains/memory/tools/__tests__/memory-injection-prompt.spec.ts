@@ -83,7 +83,7 @@ describe('MemoryInjectionPrompt', () => {
       const definition = tool.getDefinition();
 
       // Then: 올바른 설명
-      expect(definition.description).toContain('관련 기억');
+      expect(definition.description).toContain('related memories');
     });
 
     it('올바른 입력 스키마를 가져야 함', () => {
@@ -820,7 +820,7 @@ describe('MemoryInjectionPrompt', () => {
       const definition = tool.getDefinition();
 
       // Then: 올바른 설명
-      expect(definition.description).toBe('관련 기억을 요약하여 프롬프트에 주입');
+      expect(definition.description).toBe('Load a short digest of related memories. Call it first when a session or a new task starts.');
     });
 
     it('입력 스키마에 query가 필수여야 함', () => {

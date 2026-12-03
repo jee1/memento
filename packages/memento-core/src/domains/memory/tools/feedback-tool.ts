@@ -99,24 +99,24 @@ export class FeedbackTool extends BaseTool {
           helpful: { type: 'boolean', description: 'true=helpful, false=not_helpful' },
           comment: {
             type: 'string',
-            description: `선택 코멘트 (@jee1/memento-client feedback과 동일), 최대 ${FEEDBACK_COMMENT_MAX_LEN}자`,
+            description: `선택 코멘트, 최대 ${FEEDBACK_COMMENT_MAX_LEN}자`,
             maxLength: FEEDBACK_COMMENT_MAX_LEN
           },
           score: { type: 'number', description: '선택 점수' },
           session_id: {
             type: 'string',
-            description: 'MCP 세션 ID (선택)',
+            description: 'MCP 세션 ID',
             maxLength: FEEDBACK_ATTRIBUTION_ID_MAX_LEN
           },
           agent_id: {
             type: 'string',
-            description: '에이전트 식별자 (선택)',
+            description: '에이전트 식별자',
             maxLength: FEEDBACK_ATTRIBUTION_ID_MAX_LEN
           },
           score_breakdown: {
             type: 'object',
             description:
-              `선택 recall score_breakdown 스냅샷(US3). JSON으로 직렬화 시 최대 ${FEEDBACK_SCORE_BREAKDOWN_JSON_MAX}자`,
+              `선택 recall score_breakdown 스냅샷. JSON 최대 ${FEEDBACK_SCORE_BREAKDOWN_JSON_MAX}자`,
             additionalProperties: true
           }
         },

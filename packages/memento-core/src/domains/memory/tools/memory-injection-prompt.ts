@@ -114,7 +114,7 @@ export class MemoryInjectionPrompt extends BaseTool {
   constructor() {
     super(
       'memory_injection',
-      '관련 기억을 요약하여 프롬프트에 주입',
+      'Load a short digest of related memories. Call it first when a session or a new task starts.',
       {
         type: 'object',
         properties: {
@@ -138,7 +138,7 @@ export class MemoryInjectionPrompt extends BaseTool {
               type: 'string',
               enum: ['working', 'episodic', 'semantic', 'procedural', 'core', 'vault']
             },
-            description: '포함할 기억 타입들 (core/vault는 자동으로 제거됩니다)',
+            description: '포함할 기억 타입들',
             default: ['working', 'episodic', 'semantic', 'procedural']
           },
           importance_threshold: {
@@ -156,7 +156,7 @@ export class MemoryInjectionPrompt extends BaseTool {
               { type: 'string' },
               { type: 'array', items: { type: 'string' } }
             ],
-            description: '소유자(owner) 범위로 결과를 제한합니다.'
+            description: '소유자 범위로 결과를 제한'
           },
           include_project_brief: {
             type: 'boolean',

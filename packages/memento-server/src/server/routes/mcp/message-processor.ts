@@ -191,7 +191,7 @@ function memoryInjectionPromptDefinition(): {
 } {
   return {
     name: 'memory_injection',
-    description: '관련 기억을 요약하여 프롬프트에 주입',
+    description: 'Load a short digest of related memories. Call it first when a session or a new task starts.',
     arguments: [
       {
         name: 'query',

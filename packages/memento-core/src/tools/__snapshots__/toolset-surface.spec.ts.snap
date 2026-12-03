@@ -121,12 +121,12 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
       "inputSchema": {
         "properties": {
           "agent_id": {
-            "description": "에이전트 식별자 (선택)",
+            "description": "에이전트 식별자",
             "maxLength": 512,
             "type": "string",
           },
           "comment": {
-            "description": "선택 코멘트 (@jee1/memento-client feedback과 동일), 최대 4096자",
+            "description": "선택 코멘트, 최대 4096자",
             "maxLength": 4096,
             "type": "string",
           },
@@ -145,11 +145,11 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "score_breakdown": {
             "additionalProperties": true,
-            "description": "선택 recall score_breakdown 스냅샷(US3). JSON으로 직렬화 시 최대 32768자",
+            "description": "선택 recall score_breakdown 스냅샷. JSON 최대 32768자",
             "type": "object",
           },
           "session_id": {
-            "description": "MCP 세션 ID (선택)",
+            "description": "MCP 세션 ID",
             "maxLength": 512,
             "type": "string",
           },
@@ -338,7 +338,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
       "name": "get_telemetry_summary",
     },
     {
-      "description": "관련 기억을 요약하여 프롬프트에 주입",
+      "description": "Load a short digest of related memories. Call it first when a session or a new task starts.",
       "inputSchema": {
         "properties": {
           "importance_threshold": {
@@ -362,7 +362,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
               "semantic",
               "procedural",
             ],
-            "description": "포함할 기억 타입들 (core/vault는 자동으로 제거됩니다)",
+            "description": "포함할 기억 타입들",
             "items": {
               "enum": [
                 "working",
@@ -377,7 +377,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
             "type": "array",
           },
           "owner_id": {
-            "description": "소유자(owner) 범위로 결과를 제한합니다.",
+            "description": "소유자 범위로 결과를 제한",
             "oneOf": [
               {
                 "type": "string",
@@ -493,7 +493,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
       "name": "procedural_rollback",
     },
     {
-      "description": "관련 기억을 검색합니다. 응답의 filters_applied 는 요청 에코가 아니라 텍스트·벡터 두 레인 모두에 실제로 적용된 필터입니다.",
+      "description": "Search memories from earlier sessions. Use it before a task that may depend on past work.",
       "inputSchema": {
         "anyOf": [
           {
@@ -513,7 +513,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "auto_set_anchor": {
             "default": true,
-            "description": "첫 결과를 슬롯 A 앵커로 자동 설정 (MEMENTO_AUTO_SET_ANCHOR_DEFAULT=false 로 끔)",
+            "description": "첫 결과를 슬롯 A 앵커로 자동 설정",
             "type": "boolean",
           },
           "enable_hybrid": {
@@ -549,7 +549,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "include_score_breakdown": {
             "default": false,
-            "description": "각 결과에 score_breakdown 포함. include_metadata=false 면 무시",
+            "description": "각 결과에 score_breakdown 포함",
             "type": "boolean",
           },
           "include_superseded": {
@@ -724,7 +724,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
       "name": "recall",
     },
     {
-      "description": "새로운 기억을 저장합니다",
+      "description": "Save a memory for later sessions.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

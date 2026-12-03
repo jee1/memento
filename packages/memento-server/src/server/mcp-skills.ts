@@ -30,7 +30,7 @@ const SKILL_DEFINITIONS: SkillDefinition[] = [
     frontmatter: {
       name: 'memento-usage',
       description:
-        'When and how to use the Memento memory tools. Use before answering when a task or topic starts, or when the user mentions an issue number, file, feature, person, or earlier decision. Use after finishing work the next session should know.',
+        'When and how to use the Memento memory tools. Use before answering when a session starts or a new task arrives, or when the user mentions an issue number, file, feature, person, or earlier decision. Use after finishing work the next session should know.',
     },
     body: `# Memento usage
 
@@ -39,9 +39,11 @@ Memento keeps your memory across sessions. It helps only if you read it before y
 ## Before you answer or start work
 
 Call \`memory_injection\` with the key words of the task, before your first answer, when:
-- a task or topic starts, including "continue" or "where were we";
+- a session starts or you receive a new task, including "continue" or "where were we";
 - the user names an issue number, file, feature, person, or earlier decision;
 - what the user says may contradict an earlier decision.
+
+Skip it for greetings and general questions.
 
 Use \`recall\` when you need a specific memory or its \`memory_id\`, to update it or to send \`feedback\`. \`recall\` needs \`type\` or \`memory_types\`.
 

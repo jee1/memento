@@ -10,7 +10,7 @@
       "name": "memento",
       "source": "./plugins/memento",
       "displayName": "Memento Memory",
-      "description": "Long-term memory for Claude Code: recall before work, remember after, with forgetting and procedural version control.",
+      "description": "Long-term memory for Claude Code: memory_injection when a session or task starts, remember after, with forgetting and procedural version control.",
       "author": {
         "name": "jee1",
         "url": "https://github.com/jee1"
