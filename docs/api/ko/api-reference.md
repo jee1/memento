@@ -71,8 +71,15 @@ interface RememberResult {
   created_at: string;               // 생성 시간 (ISO 8601)
   type: string;                     // 기억 타입
   importance: number;               // 중요도
+  similarity_warning?: object;      // 같은 스코프에 비슷한 기억이 있을 때 (후보, suggestion, action)
+  related_memories?: {              // 후보가 있을 때만(MEMENTO_REMEMBER_DEDUP_MODE=off, memory_id 지정 갱신, 읽기 권한이 없는 토큰 스코프(tools:write 만)면 없음). 중복이 아니라 관련 기억 (#1920)
+    note: string;                   // 고정 영어 안내 문장
+    items: { memory_id: string; type: string; summary: string }[];  // 상위 N건, 병합 대상 제외
+  };
 }
 ```
+
+`related_memories` 건수와 요약 길이는 `MEMENTO_REMEMBER_RELATED_MAX`(기본 3, 0이면 끔)와 `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS`(기본 120)로 정합니다.
 
 #### 사용 예시
 

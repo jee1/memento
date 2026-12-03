@@ -170,6 +170,10 @@ export interface MementoConfig {
   rememberDedupMode: 'warn' | 'strict' | 'off';
   rememberDedupLexicalFloor: number;
   rememberDedupMergeLexicalFloor: number;
+  /** remember 응답 related_memories 최대 건수, 0 이면 끔 (#1920). Env: MEMENTO_REMEMBER_RELATED_MAX */
+  rememberRelatedMax: number;
+  /** related_memories 요약 최대 글자 수 (#1920). Env: MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS */
+  rememberRelatedSummaryChars: number;
   /** HTTP MCP dual-era rollback gate (#840). Env: MEMENTO_MCP_ERA */
   mcpEra: 'dual' | 'legacy' | 'modern';
   /** 오프라인 모드 강제 (#1094). Env: MEMENTO_OFFLINE_STRICT */

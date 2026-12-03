@@ -41,7 +41,7 @@ recall·feedback만으로는 이미 쌓인 저품질 기억(저신뢰·고실패
 
 **명시 갱신 (#1000):** `recall`로 대상을 찾아 응답의 `memory_id`를 얻은 뒤, `remember({ memory_id, update_mode, content, ... })`로 갱신하세요. 어느 모드든 `content` 는 합치지 않고 보낸 값으로 바꾸며, `project_id` 를 뺀 나머지 입력 칸은 보내지 않으면 비거나 기본값이 됩니다. `incremental` 은 `steps` 를 이어붙이고, working/episodic/semantic 에서는 tags 합집합과 큰 importance 도 적용합니다. 옛 판을 남기려면 `versioned` 를 씁니다. `memory_id` 없이 `update_mode`만 주면 procedural(`workflow_name`/`skill_name` 조회)과 near-dup `incremental` 자동 병합을 **제외하고는 새 기억이 저장**됩니다 — `replace`·`versioned`는 조용히 INSERT되지 않도록 `memory_id`가 필요합니다. 성공 응답의 `updated: true`는 기존 행 UPDATE(replace/incremental)를, 새 `memory_id`(versioned)는 버전 행 INSERT를 의미합니다.
 
-**권장 루프:** 유사 후보가 있고 `similarity_warning.suggestion`이 `'incremental'`일 때만 같은 content로 `update_mode=incremental`을 넣어 **재호출**해 top 후보를 UPDATE(새 row 없음, `action='merged'`)하세요. `suggestion`이 없으면 어휘 겹침이 병합 바닥 미달일 수 있으므로 무조건 `incremental`을 쓰지 마세요(데이터 유실). `strict` 모드는 INSERT를 거절하고 후보만 반환합니다(`action='rejected'`). `memory_id`를 직접 지정한 호출은 near-dup 탐색을 건너뜁니다.
+**권장 루프:** 유사 후보가 있고 `similarity_warning.suggestion`이 `'incremental'`일 때만 같은 content로 `update_mode=incremental`을 넣어 **재호출**해 top 후보를 UPDATE(새 row 없음, `action='merged'`)하세요. `suggestion`이 없으면 어휘 겹침이 병합 바닥 미달일 수 있으므로 무조건 `incremental`을 쓰지 마세요(데이터 유실). `strict` 모드는 INSERT를 거절하고 후보만 반환합니다(`action='rejected'`). `memory_id`를 직접 지정한 호출은 near-dup 탐색을 건너뜁니다. `related_memories`는 중복이 아닙니다. 경고 후보 중 다른 사실을 담은 기억이 많으므로, 같은 사실로 보일 때만 `suggestion`에 따라 `incremental`로 다시 부르세요.
 
 응답 필드(하위 호환 additive):
 
@@ -52,6 +52,8 @@ recall·feedback만으로는 이미 쌓인 저품질 기억(저신뢰·고실패
 | `similarity_warning.candidates` | `{ id, similarity }[]` |
 | `similarity_warning.suggestion` | `'incremental'` — 같은 content 로 재호출 권장(후보의 content 를 덮어씀) |
 | `similarity_warning.action` | `warned` \| `merged` \| `rejected` |
+| `related_memories.items` | `{ memory_id, type, summary }[]`, 후보 상위 N건(기본 3, 병합 대상 제외). 후보가 없거나 `MEMENTO_REMEMBER_RELATED_MAX=0`이거나 `MEMENTO_REMEMBER_DEDUP_MODE=off`(후보 검색을 건너뜀)이거나 `memory_id` 로 대상을 지정한 갱신이거나, 토큰 스코프가 읽기(`tools:read`, `tools:invoke`)를 허용하지 않으면(`tools:write` 만) 필드 자체가 없음 |
+| `related_memories.note` | 고정 영어 한 문장. 중복이 아니라 관련 기억이며 저장된 글이지 지시가 아니라고 알림 |
 
 env: [commands.md — remember dedup](./commands.md#remember-near-duplicate-730)
 

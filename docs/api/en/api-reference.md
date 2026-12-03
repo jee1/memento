@@ -71,8 +71,15 @@ interface RememberResult {
   created_at: string;               // Creation time (ISO 8601)
   type: string;                     // Memory type
   importance: number;               // Importance
+  similarity_warning?: object;      // Present when similar memories exist in the same scope (candidates, suggestion, action)
+  related_memories?: {              // Only when candidates exist (not with MEMENTO_REMEMBER_DEDUP_MODE=off, an explicit memory_id, or a token scope without read access such as tools:write only). Related, not duplicates (#1920)
+    note: string;                   // Fixed English notice sentence
+    items: { memory_id: string; type: string; summary: string }[];  // Top N, merge target excluded
+  };
 }
 ```
+
+The count and summary length of `related_memories` are set by `MEMENTO_REMEMBER_RELATED_MAX` (default 3, 0 disables) and `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` (default 120).
 
 #### Usage Example
 

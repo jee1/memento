@@ -113,44 +113,45 @@ export function auditActionForTool(name: string): AuditAction {
   return 'write';
 }
 
+/** 스코프가 이 도구를 막는 까닭. 허용이면 null (#1920 이 읽기 가능 여부를 예외 없이 알려고 나눴다) */
+function toolScopeDenial(
+  name: string,
+  scopes?: readonly ApiScope[],
+  boundAgentId?: string | null,
+  boundProjectId?: string | null,
+): string | null {
+  if ((boundAgentId || boundProjectId) && OPERATOR_ONLY_TOOLS.has(name)) {
+    return `${name} is not available to agent- or project-bound API tokens`;
+  }
+  if (!scopes || scopes.length === 0) return null;
+  if (name === 'wipe_memory') {
+    return scopes.includes('admin:destructive') ? null : 'wipe_memory requires admin:destructive scope';
+  }
+  if (!mementoConfig.granularToolScopesEnabled) return null;
+  if (scopes.includes('tools:invoke')) return null;
+  const action = auditActionForTool(name);
+  const needed = action === 'read' ? 'tools:read' : action === 'write' || action === 'delete' ? 'tools:write' : null;
+  if (needed && scopes.includes(needed)) return null;
+  return `scope ${scopes.join(',')} does not permit action ${action}`;
+}
+
 export function assertToolScope(
   name: string,
   scopes?: readonly ApiScope[],
   boundAgentId?: string | null,
   boundProjectId?: string | null,
 ): void {
-  if ((boundAgentId || boundProjectId) && OPERATOR_ONLY_TOOLS.has(name)) {
-    throw new ToolScopeForbiddenError(`${name} is not available to agent- or project-bound API tokens`);
-  }
-  if (!scopes || scopes.length === 0) {
-    return;
-  }
-  if (name === 'wipe_memory') {
-    if (!scopes.includes('admin:destructive')) {
-      throw new ToolScopeForbiddenError('wipe_memory requires admin:destructive scope');
-    }
-    return;
-  }
-  if (!mementoConfig.granularToolScopesEnabled) {
-    return;
-  }
-  if (scopes.includes('tools:invoke')) {
-    return;
-  }
-  const action = auditActionForTool(name);
-  if (action === 'read') {
-    if (!scopes.includes('tools:read')) {
-      throw new ToolScopeForbiddenError(`scope ${scopes.join(',')} does not permit action read`);
-    }
-    return;
-  }
-  if (action === 'write' || action === 'delete') {
-    if (!scopes.includes('tools:write')) {
-      throw new ToolScopeForbiddenError(`scope ${scopes.join(',')} does not permit action ${action}`);
-    }
-    return;
-  }
-  throw new ToolScopeForbiddenError(`scope ${scopes.join(',')} does not permit action ${action}`);
+  const denial = toolScopeDenial(name, scopes, boundAgentId, boundProjectId);
+  if (denial) throw new ToolScopeForbiddenError(denial);
+}
+
+/** 이 스코프가 recall 을 부를 수 있는가. 읽기 허용 규칙을 한 곳(toolScopeDenial)에서 가져온다 (#1920) */
+function scopesPermitRead(
+  scopes?: readonly ApiScope[],
+  boundAgentId?: string | null,
+  boundProjectId?: string | null,
+): boolean {
+  return toolScopeDenial('recall', scopes, boundAgentId, boundProjectId) === null;
 }
 
 function stringArgument(args: unknown, key: string): string | null {
@@ -318,6 +319,7 @@ export function createToolDispatcher(options: {
         ...(auditContext.boundProjectId ? { boundProjectId: auditContext.boundProjectId } : {}),
         ...(auditContext.projectId ? { projectId: auditContext.projectId } : {}),
         ...(auditContext.caller ? { caller: auditContext.caller } : {}),
+        canReadMemories: scopesPermitRead(auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId),
       });
       const result = await (options.execute ?? executeTool)(name, args, context);
       recordToolAudit(db, name, args, auditContext, 'success');

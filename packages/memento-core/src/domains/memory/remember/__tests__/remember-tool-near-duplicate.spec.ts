@@ -7,8 +7,10 @@ import type { ToolContext } from '../../../../tools/types.js';
 import * as configModule from '../../../../shared/config/index.js';
 import * as vectorSearchModule from '../../../search/algorithms/vector-search-engine.js';
 import {
+  buildRelatedMemories,
   findNearDuplicateCandidates,
   lexicalOverlap,
+  RELATED_MEMORIES_NOTE,
 } from '../remember-tool-near-duplicate.js';
 import type { RememberParams } from '../remember-tool-schema.js';
 
@@ -796,5 +798,241 @@ describe('remember near-duplicate write path (#730, #997)', () => {
     );
 
     allSpy.mockRestore();
+  });
+});
+
+describe('buildRelatedMemories (#1920)', () => {
+  const cand = (id: string) => ({ id, similarity: 0.9, lexical_overlap: 0.5 });
+  const opts = { type: 'semantic' as const, excludeId: null, max: 3, note: 'n' };
+
+  it('keeps order and stops at max', () => {
+    const previews = new Map([['a', 'A'], ['b', 'B'], ['c', 'C']]);
+    const out = buildRelatedMemories([cand('a'), cand('b'), cand('c')], previews, { ...opts, max: 2 });
+    expect(out?.items.map((i) => i.memory_id)).toEqual(['a', 'b']);
+    expect(out?.items[0]).toEqual({ memory_id: 'a', type: 'semantic', summary: 'A' });
+  });
+
+  it('skips excludeId and empty summaries, then fills up to max', () => {
+    const previews = new Map([['a', 'A'], ['b', ''], ['c', 'C'], ['d', 'D']]);
+    const out = buildRelatedMemories(
+      [cand('a'), cand('b'), cand('c'), cand('d')],
+      previews,
+      { ...opts, excludeId: 'a', max: 2 },
+    );
+    expect(out?.items.map((i) => i.memory_id)).toEqual(['c', 'd']);
+  });
+
+  it('returns undefined for max 0 or no usable item', () => {
+    const previews = new Map([['a', 'A']]);
+    expect(buildRelatedMemories([cand('a')], previews, { ...opts, max: 0 })).toBeUndefined();
+    expect(buildRelatedMemories([cand('a')], previews, { ...opts, excludeId: 'a' })).toBeUndefined();
+    expect(buildRelatedMemories([], previews, opts)).toBeUndefined();
+  });
+});
+
+describe('remember related_memories in response (#1920)', () => {
+  let db: Database.Database;
+  let context: ToolContext;
+  let host: RememberToolHost;
+  let searchMock: ReturnType<typeof vi.fn>;
+  let embedMock: ReturnType<typeof vi.fn>;
+  let configSpy: ReturnType<typeof vi.spyOn>;
+
+  const BASE = '프로젝트 memento near-dup 어휘 겹침 테스트 공통 문장 본문';
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    initializeTestDatabase(db);
+    searchMock = vi.fn().mockResolvedValue([]);
+    embedMock = vi.fn().mockResolvedValue({ embedding: [0.1, 0.2, 0.3] });
+    configSpy = vi.spyOn(configModule, 'mementoConfig', 'get').mockReturnValue({
+      ...configModule.mementoConfig,
+      rememberDedupMode: 'warn',
+      rememberDedupThreshold: 0.85,
+      rememberDedupLexicalFloor: 0.3,
+      rememberDedupMergeLexicalFloor: 0.7,
+      rememberRelatedMax: 3,
+      rememberRelatedSummaryChars: 120,
+    });
+    const unified = {
+      generateEmbedding: embedMock,
+      getCurrentProviderName: vi.fn().mockReturnValue('mock'),
+    };
+    context = {
+      db,
+      services: {
+        embeddingService: {
+          isAvailable: () => true,
+          getUnifiedEmbeddingService: () => unified,
+        } as ToolContext['services']['embeddingService'],
+        vectorSearchEngine: {
+          initialize: vi.fn(),
+          search: searchMock,
+        } as unknown as ToolContext['services']['vectorSearchEngine'],
+      },
+    };
+    host = createHost();
+  });
+
+  afterEach(() => {
+    db.close();
+    vi.restoreAllMocks();
+  });
+
+  function seed(count: number, content: (i: number) => string = () => BASE): string[] {
+    const ids: string[] = [];
+    const hits = [];
+    for (let i = 0; i < count; i++) {
+      const id = `mem_${i}`;
+      ids.push(id);
+      insertMemory(db, { id, type: 'semantic', content: content(i), owner_id: 'owner-a', project_id: 'proj-a' });
+      hits.push({
+        memory_id: id,
+        similarity: 0.95 - i * 0.01,
+        type: 'semantic',
+        owner_id: 'owner-a',
+        project_id: 'proj-a',
+      });
+    }
+    searchMock.mockResolvedValue(hits);
+    return ids;
+  }
+
+  async function save(params: Partial<RememberParams> = {}) {
+    const result = await handleMemoryItem(
+      { type: 'semantic', content: `${BASE} 추가`, ...params } as RememberParams,
+      context,
+      baseCtx('semantic'),
+      host,
+    );
+    return JSON.parse(result.content[0].text);
+  }
+
+  it('lists top N candidates in similarity order and cuts at N', async () => {
+    seed(5);
+    const data = await save();
+    expect(data.related_memories.note).toBe(RELATED_MEMORIES_NOTE);
+    expect(data.related_memories.items).toEqual([
+      { memory_id: 'mem_0', type: 'semantic', summary: BASE },
+      { memory_id: 'mem_1', type: 'semantic', summary: BASE },
+      { memory_id: 'mem_2', type: 'semantic', summary: BASE },
+    ]);
+    expect(data.similarity_warning.count).toBe(5);
+  });
+
+  it('truncates summaries to M code points plus an ellipsis and flattens whitespace', async () => {
+    configSpy.mockReturnValue({ ...configModule.mementoConfig, rememberRelatedSummaryChars: 20 });
+    seed(1, () => `프로젝트 memento\n어휘 겹침\t테스트 공통 문장 본문 ${BASE}`);
+    const summary: string = (await save()).related_memories.items[0].summary;
+    expect([...summary]).toHaveLength(21);
+    expect(summary.endsWith('…')).toBe(true);
+    expect(summary).not.toMatch(/[\n\t]/);
+  });
+
+  it('strips control and format characters from summaries', async () => {
+    seed(1, () => `${BASE}\u0001\u0007\u200b\u202e\u{e0041} 끝`);
+    const summary: string = (await save()).related_memories.items[0].summary;
+    expect(summary).toBe(`${BASE} 끝`);
+  });
+
+  it('leaves related_memories out for a caller scope that cannot read memories, and similarity_warning carries no text', async () => {
+    seed(3);
+    context.canReadMemories = false;
+    const data = await save();
+    expect(data).not.toHaveProperty('related_memories');
+    expect(data.similarity_warning.count).toBe(3);
+    for (const candidate of data.similarity_warning.candidates) {
+      expect(Object.keys(candidate).sort()).toEqual(['id', 'lexical_overlap', 'similarity']);
+    }
+    expect(JSON.stringify(data)).not.toContain(BASE);
+  });
+
+  it('keeps related_memories for a caller scope that can read memories', async () => {
+    seed(3);
+    context.canReadMemories = true;
+    const data = await save();
+    expect(data.related_memories.items).toHaveLength(3);
+  });
+
+  it('never reaches another owner through the owner argument: a read-only-blocked caller gets nothing, a reading caller only its own scope', async () => {
+    seed(3);
+    context.canReadMemories = false;
+    const blocked = await handleMemoryItem(
+      { type: 'semantic', content: `${BASE} 추가` } as RememberParams,
+      context,
+      baseCtx('semantic', { ownerId: 'owner-a' }),
+      host,
+    );
+    expect(JSON.parse(blocked.content[0].text)).not.toHaveProperty('related_memories');
+
+    context.canReadMemories = true;
+    const otherOwner = await handleMemoryItem(
+      { type: 'semantic', content: `${BASE} 추가` } as RememberParams,
+      context,
+      baseCtx('semantic', { ownerId: 'owner-b' }),
+      host,
+    );
+    const data = JSON.parse(otherOwner.content[0].text);
+    expect(data).not.toHaveProperty('related_memories');
+    expect(data).not.toHaveProperty('similarity_warning');
+  });
+
+  it('adds no related_memories key and keeps the response shape when there is no candidate', async () => {
+    const data = await save();
+    expect(data).not.toHaveProperty('related_memories');
+    expect(Object.keys(data).sort()).toEqual(
+      ['embedding_pending', 'memory_id', 'message', 'type'].sort(),
+    );
+  });
+
+  it('omits related_memories but keeps similarity_warning when max is 0', async () => {
+    seed(2);
+    configSpy.mockReturnValue({ ...configModule.mementoConfig, rememberRelatedMax: 0 });
+    const data = await save();
+    expect(data).not.toHaveProperty('related_memories');
+    expect(data.similarity_warning.count).toBe(2);
+  });
+
+  it('leaves the merge target out of related_memories on auto merge', async () => {
+    seed(3);
+    const data = await save({ update_mode: 'incremental' });
+    expect(data.similarity_warning.action).toBe('merged');
+    expect(data.memory_id).toBe('mem_0');
+    expect(data.related_memories.items.map((i: { memory_id: string }) => i.memory_id)).toEqual(['mem_1', 'mem_2']);
+  });
+
+  it('still fills N items after the merge target is left out', async () => {
+    seed(5);
+    const data = await save({ update_mode: 'incremental' });
+    expect(data.related_memories.items.map((i: { memory_id: string }) => i.memory_id)).toEqual(['mem_1', 'mem_2', 'mem_3']);
+  });
+
+  it('costs no extra vector search, embedding, or content SELECT', async () => {
+    const selectSpy = vi.spyOn(DatabaseUtils, 'all');
+    const countContentSelects = () => selectSpy.mock.calls.filter(
+      (call) => String(call[1]).includes('SELECT id, content FROM memory_item'),
+    ).length;
+
+    await save();
+    expect([searchMock.mock.calls.length, embedMock.mock.calls.length, countContentSelects()]).toEqual([1, 1, 0]);
+
+    searchMock.mockClear();
+    embedMock.mockClear();
+    selectSpy.mockClear();
+    seed(4);
+    await save();
+    expect([searchMock.mock.calls.length, embedMock.mock.calls.length, countContentSelects()]).toEqual([1, 1, 1]);
+  });
+
+  it('caps the serialized size at note + N * (M + 80) + 200 chars (<= half that in tokens, chars/2)', async () => {
+    seed(8, () => `가나다라마바사 ${'한국어 본문 '.repeat(100)}`);
+    const data = await save({ content: `가나다라마바사 ${'한국어 본문 '.repeat(100)} 추가` });
+    const N = 3;
+    const M = 120;
+    const limit = RELATED_MEMORIES_NOTE.length + N * (M + 80) + 200;
+    const size = JSON.stringify(data.related_memories).length;
+    expect(data.related_memories.items).toHaveLength(N);
+    expect(size).toBeLessThanOrEqual(limit);
+    expect(Math.ceil(size / 2)).toBeLessThanOrEqual(Math.ceil(limit / 2));
   });
 });

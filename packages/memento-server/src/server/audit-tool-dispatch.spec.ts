@@ -8,6 +8,7 @@ import {
   AuditTransportExpansionMigration,
   AUDIT_MODE_ENV,
   MemoryVersionConflictError,
+  mementoConfig,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
   type ServerServices,
 } from '@memento/core';
@@ -122,6 +123,34 @@ describe('tool dispatch audit', () => {
       { agentId: 'from-header', boundAgentId: undefined },
       { agentId: 'agent-a', boundAgentId: 'agent-a' },
     ]);
+  });
+
+  it.each([
+    { scopes: ['tools:write'], boundAgentId: undefined, canRead: false },
+    { scopes: ['tools:write'], boundAgentId: 'agent-a', canRead: false },
+    { scopes: ['tools:read'], boundAgentId: undefined, canRead: true, tool: 'recall' },
+    { scopes: ['tools:invoke'], boundAgentId: undefined, canRead: true },
+    { scopes: ['tools:write', 'tools:read'], boundAgentId: 'agent-a', canRead: true },
+    { scopes: undefined, boundAgentId: undefined, canRead: true },
+    { scopes: [], boundAgentId: undefined, canRead: true },
+  ] as const)('tells tools whether the caller scope may read memory text: $scopes bound=$boundAgentId', async ({ scopes, boundAgentId, canRead, ...rest }) => {
+    const seen: Array<boolean | undefined> = [];
+    const granularBefore = mementoConfig.granularToolScopesEnabled;
+    Object.assign(mementoConfig, { granularToolScopesEnabled: true });
+    const dispatch = auditDispatch.createToolDispatcher({
+      execute: async (_name, _args, context) => {
+        seen.push(context.canReadMemories);
+        return { content: [] };
+      },
+    });
+
+    await dispatch('tool' in rest ? rest.tool : 'remember', {}, db, {} as ServerServices, {
+      transport: 'mcp_http',
+      ...(scopes ? { scopes: [...scopes] } : {}),
+      ...(boundAgentId ? { agentId: boundAgentId, boundAgentId } : {}),
+    } as auditDispatch.ToolAuditContext).finally(() => Object.assign(mementoConfig, { granularToolScopesEnabled: granularBefore }));
+
+    expect(seen).toEqual([canRead]);
   });
 
   it('rejects mismatched camelCase ownerId and allows matching ownerId when boundAgentId is set', async () => {

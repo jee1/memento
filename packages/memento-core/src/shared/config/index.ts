@@ -13,6 +13,8 @@ import {
   parseRememberDedupMergeLexicalFloor,
   parseRememberDedupMode,
   parseRememberDedupThreshold,
+  parseRememberRelatedMax,
+  parseRememberRelatedSummaryChars,
 } from '../utils/remember-dedup-config.js';
 import { parseMcpEraMode } from '../utils/mcp-era-mode.js';
 import { loadLlmProviderOverrideFromEnv } from './llm-provider-override.js';
@@ -269,6 +271,8 @@ export const mementoConfig: MementoConfig = {
   rememberDedupMode: parseRememberDedupMode(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_MODE')),
   rememberDedupLexicalFloor: parseRememberDedupLexicalFloor(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_LEXICAL_FLOOR')),
   rememberDedupMergeLexicalFloor: parseRememberDedupMergeLexicalFloor(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR')),
+  rememberRelatedMax: parseRememberRelatedMax(getRawEnvValue('MEMENTO_REMEMBER_RELATED_MAX')),
+  rememberRelatedSummaryChars: parseRememberRelatedSummaryChars(getRawEnvValue('MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS')),
   mcpEra: parseMcpEraMode(getRawEnvValue('MEMENTO_MCP_ERA')),
   offlineStrict: resolveBoolean('MEMENTO_OFFLINE_STRICT', { defaultValue: false }),
   projectScopeEnabled: resolveBoolean('MEMENTO_PROJECT_SCOPE_ENABLED', { defaultValue: true }),
