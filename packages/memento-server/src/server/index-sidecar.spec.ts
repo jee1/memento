@@ -67,7 +67,7 @@ describe('stdio HTTP sidecar', () => {
     vi.stubEnv('DB_PATH', dbPath);
     await __test.runHeavyInit();
     expect(mocks.createCore).toHaveBeenCalledOnce();
-    expect(mocks.createCore).toHaveBeenCalledWith({ dbPath: expectedPath });
+    expect(mocks.createCore).toHaveBeenCalledWith({ dbPath: expectedPath, integrityPreflight: 'off-thread' });
     expect(mocks.startHttp).toHaveBeenCalledWith({ database, serverServices: services });
     expect(mocks.acquire).toHaveBeenCalledWith(expectedPath);
   });

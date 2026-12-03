@@ -3,13 +3,15 @@
  * createMementoCore로 DB·서비스 초기화 후 서버/앱에서 ToolContext·getToolRegistry 사용.
  */
 
-import { initializeDatabase, closeDatabase as closeDb } from './infrastructure/database/sqlite/init.js';
+import { initializeDatabase, closeDatabase as closeDb, type InitializeDatabaseOptions } from './infrastructure/database/sqlite/init.js';
 import { initializeServices } from './bootstrap.js';
 import { validateAndNormalizeDbPath } from './shared/utils/db-path.js';
 import { applyStoredSettingOverrides } from './domains/settings/setting-override-service.js';
 
 export interface MementoCoreOptions {
   dbPath: string;
+  /** DB 무결성 사전 검사 위치. stdio 서버가 `off-thread` 로 부른다 (#1913). 기본은 호출 스레드에서 동기. */
+  integrityPreflight?: InitializeDatabaseOptions['integrityPreflight'];
   config?: Partial<Record<string, unknown>>;
 }
 
@@ -25,7 +27,7 @@ export interface MementoCoreInstance {
  */
 export async function createMementoCore(options: MementoCoreOptions): Promise<MementoCoreInstance> {
   const dbPath = validateAndNormalizeDbPath(options.dbPath);
-  const db = await initializeDatabase(dbPath);
+  const db = await initializeDatabase(dbPath, { integrityPreflight: options.integrityPreflight });
   applyStoredSettingOverrides(db);
   const services = await initializeServices(db);
   return { db, services };

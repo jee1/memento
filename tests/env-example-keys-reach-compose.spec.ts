@@ -72,6 +72,7 @@ const NOT_FORWARDED: Record<string, string> = {
   MCP_PUBLISH_HOST:
     '호스트 쪽 값이다. docker-compose.yml `ports:` 의 앞자리라 컨테이너 env 가 아니다.',
   MEMENTO_BACKUP_DIR: '호스트 CLI 백업 경로 (#963). 컨테이너 안에서 쓰이지 않는다.',
+  MEMENTO_DB_PRECHECK_TIMEOUT_MS: 'stdio 서버 기동 때의 DB 사전 검사 시간 제한 (#1913). 컨테이너는 HTTP 서버라 이 경로를 타지 않는다.',
 };
 
 describe('#1133: env.example 이 문서화한 키가 컨테이너에 도달한다', () => {
