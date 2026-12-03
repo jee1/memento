@@ -158,7 +158,7 @@ export function scheduleSleepConsolidation(ctx: BatchRecurringScheduleContext): 
     () => ctx.runSleepConsolidationBatch(),
     8,
     sleepConsolidationCallsPaidModel()
-      ? { runAtStart: runAtStartUnlessRecent(ctx, 'sleep_consolidation_batch', interval) }
+      ? { firstRunDelayMs: firstRunDelayMs(ctx, 'sleep_consolidation_batch', interval) }
       : undefined
   );
 }

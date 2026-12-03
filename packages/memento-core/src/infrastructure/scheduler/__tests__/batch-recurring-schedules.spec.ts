@@ -184,6 +184,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
   });
 
   it('수면 정리는 유료 판정이 켜져 있을 때만 기동 게이트를 건다 (#1944)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-04T00:00:00Z') });
     const recent = new Date(Date.now() - 60_000);
     const optionsFor = (env: { judge: string; mode: string }) => {
       vi.stubEnv('CONSOLIDATION_JUDGE', env.judge);
@@ -194,10 +195,11 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
       return scheduleJob.mock.calls[0]![4];
     };
 
-    expect(optionsFor({ judge: 'typesafe', mode: 'link' })).toEqual({ runAtStart: false });
-    expect(optionsFor({ judge: 'off', mode: 'summarize' })).toEqual({ runAtStart: false });
+    expect(optionsFor({ judge: 'typesafe', mode: 'link' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
+    expect(optionsFor({ judge: 'off', mode: 'summarize' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
     expect(optionsFor({ judge: 'off', mode: 'link' })).toBeUndefined();
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
   it('기각 게이트 드리프트 점검은 flag 없이 설정 주기로 항상 예약한다 (#1681)', async () => {
