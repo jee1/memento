@@ -8,6 +8,7 @@ import type { Request, Response } from 'express';
 import { BATCH_EVENTS, BATCH_PAYLOAD_BYTES } from './agent.routes.constants.js';
 import { injectionDto, observationDto, sessionDto } from './agent.routes.dto.js';
 import { prepareEvent } from './agent.routes.events.js';
+import { callerCanReadMemories } from './agent.routes.access.js';
 import { initialInjectionQuery, injectionScope } from './agent.routes.injection.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { parsePayload, writeError } from './agent.routes.utils.js';
@@ -25,7 +26,8 @@ export async function handlePostSessions(
       throw new AgentIntegrationError('SESSION_START is required', 'INTERNAL_ERROR', 400);
     }
     const result = service.capture(prepared);
-    const injection = injectionService
+    // 주입 묶음은 기억 본문이다. 읽기 스코프가 없는 토큰에는 만들지도 돌려주지도 않는다(기록은 그대로 받는다).
+    const injection = injectionService && callerCanReadMemories(req)
       ? await buildInjection({
           trigger: 'session_start',
           query: initialInjectionQuery(prepared),
@@ -193,7 +195,7 @@ export async function handleCaptureSessionEvent(
     const tokenBudget = typeof payload.token_budget === 'number'
       ? payload.token_budget
       : initialInjectionTokenBudget;
-    const injection = expectedType === 'PRE_COMPACT'
+    const injection = expectedType === 'PRE_COMPACT' && callerCanReadMemories(req)
       ? await maybePreCompactInjection(ctx, prepared, payload, tokenBudget)
       : null;
     if (injection) {

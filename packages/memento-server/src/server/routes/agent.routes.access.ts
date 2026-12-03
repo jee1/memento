@@ -1,0 +1,29 @@
+import { AgentIntegrationError, type ToolAccess } from '@memento/core';
+import type { Request, RequestHandler } from 'express';
+import { memoryResourceDenial, scopeAccessDenial } from '../audit-tool-dispatch.js';
+import { writeError } from './agent.routes.utils.js';
+
+/**
+ * /api/v1/agent 라우트마다 읽기/쓰기 접근을 선언하고, MCP 도구와 같은 스코프 규칙(선언 표)으로 검사한다.
+ * 라우트를 더할 때 선언을 빠뜨리면 agent.routes.access.spec.ts 가 실패한다.
+ */
+const declarations = new WeakSet<RequestHandler>();
+
+export function requireAccess(access: ToolAccess): RequestHandler {
+  const handler: RequestHandler = (req, res, next) => {
+    const denial = scopeAccessDenial(access, req.programmaticAuth?.scopes);
+    if (denial) return void writeError(res, new AgentIntegrationError(denial, 'AUTH_FAILED', 403));
+    next();
+  };
+  declarations.add(handler);
+  return handler;
+}
+
+export function isAccessDeclaration(handler: unknown): boolean {
+  return typeof handler === 'function' && declarations.has(handler as RequestHandler);
+}
+
+/** 쓰기 라우트가 응답에 기억 본문(주입 글)을 실어도 되는가. 읽기 스코프가 없으면 본문을 빼고 돌려준다. */
+export function callerCanReadMemories(req: Request): boolean {
+  return memoryResourceDenial(req.programmaticAuth?.scopes) === null;
+}

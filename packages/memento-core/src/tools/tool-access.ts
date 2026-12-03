@@ -12,9 +12,13 @@ export interface ToolAccess {
   readonly deletes: boolean;
 }
 
+const NONE: ToolAccess = { reads: false, writes: false, deletes: false };
 const READ: ToolAccess = { reads: true, writes: false, deletes: false };
 const WRITE: ToolAccess = { reads: false, writes: true, deletes: false };
 const DELETE: ToolAccess = { reads: false, writes: true, deletes: true };
+
+/** 도구 밖 경로(HTTP 라우트 등)가 같은 선언을 쓰도록 내보낸다. NONE 은 저장된 자료를 읽지도 바꾸지도 않는 경로다. */
+export const ACCESS = { NONE, READ, WRITE, DELETE } as const;
 
 export const TOOL_ACCESS = {
   remember: WRITE,
