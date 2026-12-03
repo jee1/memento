@@ -50,6 +50,8 @@ export interface KnowledgeContextBundle {
   promptText: string;
   /** 요약에 포함된 기억 개수 */
   itemCount: number;
+  /** 프롬프트에 실린 기억 id, 프롬프트 순서 (#1932) */
+  memoryIds: string[];
   tokenEstimate: number;
   /** Agent Loop 메타용 한 줄 요약 */
   contextSummary: string;
@@ -352,6 +354,7 @@ export async function buildKnowledgeContextBundle(
     return {
       promptText: emptyText,
       itemCount: 0,
+      memoryIds: [],
       tokenEstimate: 0,
       contextSummary: '관련 기억 0건',
       query,
@@ -391,6 +394,7 @@ export async function buildKnowledgeContextBundle(
   return {
     promptText: formattedPrompt,
     itemCount: summary.length,
+    memoryIds: summary.map((row) => row.id),
     tokenEstimate,
     contextSummary,
     query,

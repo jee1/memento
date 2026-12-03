@@ -32,11 +32,10 @@ import {
   isAutoMergeable,
   isNearDupMergeType,
   loadMemoryItemById,
-  RELATED_MEMORIES_NOTE,
-  relatedMemoriesLimit,
   type NearDuplicateCandidate,
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
+import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
 
 export interface MemoryItemContext {
   type: MemoryTypeRequest;
@@ -621,7 +620,7 @@ export async function handleMemoryItem(
   const related_memories = buildRelatedMemories(draft.nearDupCandidates, draft.nearDupPreviews, {
     type,
     excludeId: draft.existingMemoryId,
-    max: relatedMemoriesLimit(context),
+    max: relatedMemoriesLimit(context, mementoConfig.rememberRelatedMax),
     note: RELATED_MEMORIES_NOTE,
   });
 

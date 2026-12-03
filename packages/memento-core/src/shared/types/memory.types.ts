@@ -174,6 +174,8 @@ export interface MementoConfig {
   rememberRelatedMax: number;
   /** related_memories 요약 최대 글자 수 (#1920). Env: MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS */
   rememberRelatedSummaryChars: number;
+  /** recall, memory_injection 응답 연관 기억 최대 건수, 0 이면 끔 (#1932). Env: MEMENTO_RELATED_MEMORIES_MAX */
+  relatedMemoriesMax: number;
   /** HTTP MCP dual-era rollback gate (#840). Env: MEMENTO_MCP_ERA */
   mcpEra: 'dual' | 'legacy' | 'modern';
   /** 오프라인 모드 강제 (#1094). Env: MEMENTO_OFFLINE_STRICT */

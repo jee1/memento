@@ -332,6 +332,100 @@ export function getMemoryContentById(db: Database.Database, id: string): string 
   return row?.content;
 }
 
+/** 연관 기억(#1932) 후보를 읽는 범위. 호출자 토큰 스코프에 요청의 owner_id, project_id 필터를 겹친다. 빈 배열은 그 필터가 없다는 뜻이다 */
+export interface RelatedReadScope {
+  caller: CallerMemoryScope;
+  ownerIds: readonly string[];
+  projectIds: readonly string[];
+}
+
+export interface RelatedMemoryRow {
+  id: string;
+  type: string;
+  content: string;
+  created_at: string;
+}
+
+function relatedScopeSql(scope: RelatedReadScope): { sql: string; params: string[] } {
+  const caller = callerMemoryScopeSql(scope.caller);
+  const sql = [caller.sql];
+  const params = [...caller.params];
+  if (scope.ownerIds.length > 0) {
+    sql.push(` AND owner_id IN (${scope.ownerIds.map(() => '?').join(',')})`);
+    params.push(...scope.ownerIds);
+  }
+  if (scope.projectIds.length > 0) {
+    sql.push(` AND project_id IN (${scope.projectIds.map(() => '?').join(',')})`);
+    params.push(...scope.projectIds);
+  }
+  return { sql: sql.join(''), params };
+}
+
+/** 살아 있고 대체되지 않았으며 `scope` 안인 기억의 행. 없거나 범위 밖인 id 는 빠진다 */
+export function findCurrentRelatedRows(
+  db: Database.Database,
+  ids: readonly string[],
+  scope: RelatedReadScope,
+): RelatedMemoryRow[] {
+  if (ids.length === 0) return [];
+  const { sql, params } = relatedScopeSql(scope);
+  return db
+    .prepare(
+      `SELECT id, type, content, created_at FROM memory_item mi
+       WHERE id IN (${ids.map(() => '?').join(',')})
+         AND COALESCE(is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}`,
+    )
+    .all(...ids, ...params) as RelatedMemoryRow[];
+}
+
+/** 본문에 `needle` 이 들어 있는 현재 기억을 최근 순으로 `limit` 건. 같은 이슈 번호 후보의 거친 1차 거름이라 호출부가 정규식으로 다시 확인한다 */
+export function findCurrentRowsContaining(
+  db: Database.Database,
+  needle: string,
+  scope: RelatedReadScope,
+  limit: number,
+): RelatedMemoryRow[] {
+  const { sql, params } = relatedScopeSql(scope);
+  return db
+    .prepare(
+      `SELECT id, type, content, created_at FROM memory_item mi
+       WHERE instr(content, ?) > 0
+         AND COALESCE(is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}
+       ORDER BY created_at DESC, rowid DESC
+       LIMIT ?`,
+    )
+    .all(needle, ...params, limit) as RelatedMemoryRow[];
+}
+
+export interface RelationEdgeRow {
+  source_id: string;
+  target_id: string;
+  relation_type: string;
+  confidence: number;
+}
+
+/** `ids` 중 하나에 끝이 닿는 관계(양방향). 신뢰도 큰 순으로 `limit` 건 */
+export function findRelationEdgesTouching(
+  db: Database.Database,
+  ids: readonly string[],
+  relationTypes: readonly string[],
+  limit: number,
+): RelationEdgeRow[] {
+  if (ids.length === 0 || relationTypes.length === 0) return [];
+  const idList = ids.map(() => '?').join(',');
+  return db
+    .prepare(
+      `SELECT source_id, target_id, relation_type, confidence FROM memory_relation
+       WHERE (source_id IN (${idList}) OR target_id IN (${idList}))
+         AND relation_type IN (${relationTypes.map(() => '?').join(',')})
+       ORDER BY confidence DESC
+       LIMIT ?`,
+    )
+    .all(...ids, ...ids, ...relationTypes, limit) as RelationEdgeRow[];
+}
+
 export function findAnchorMemorySummaryById(
   db: Database.Database,
   id: string,

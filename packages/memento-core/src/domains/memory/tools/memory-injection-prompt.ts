@@ -9,6 +9,7 @@ import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
 import { BaseTool } from '../../../tools/base-tool.js';
+import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import { CommonSchemas, type ToolContext, type ToolResult } from '../../../tools/types.js';
 import {
   buildKnowledgeContextBundle,
@@ -16,6 +17,7 @@ import {
   type KnowledgeContextBundle,
 } from '../services/knowledge-context-bundle-builder.js';
 import { normalizeMemoryTypesForHybridItemSearch } from '../utils/normalize-memory-types-for-item-search.js';
+import { buildResponseRelatedMemories, formatRelatedMemoriesSection } from '../related/related-memories.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
@@ -267,9 +269,17 @@ export class MemoryInjectionPrompt extends BaseTool {
       const briefProjectId = project_id || context.projectId;
       const brief = briefProjectId ? findProjectBrief(context.db, briefProjectId, owner_id) : undefined;
       const label = brief ? `project-brief v${brief.version ?? 1} (${briefProjectId}, memory_id ${brief.id})` : '';
+      const related = await buildResponseRelatedMemories(context, {
+        resultIds: bundle.memoryIds,
+        callerScope: callerMemoryScope(context),
+        ownerId: owner_id,
+        projectId: project_id,
+      });
       const material = [
         brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
-        bundle.itemCount > 0 ? bundle.promptText : '',
+        bundle.itemCount > 0
+          ? [bundle.promptText, related ? formatRelatedMemoriesSection(related) : ''].filter(Boolean).join('\n\n')
+          : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
@@ -294,6 +304,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         token_estimate: bundle.tokenEstimate,
         query: bundle.query,
         item_filter: itemFilter,
+        ...(related ? { related_count: related.items.length } : {}),
         ...(brief ? {
           project_brief: {
             memory_id: brief.id,

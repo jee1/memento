@@ -13,6 +13,7 @@ import {
   parseRememberDedupMergeLexicalFloor,
   parseRememberDedupMode,
   parseRememberDedupThreshold,
+  parseRelatedMemoriesMax,
   parseRememberRelatedMax,
   parseRememberRelatedSummaryChars,
 } from '../utils/remember-dedup-config.js';
@@ -273,6 +274,7 @@ export const mementoConfig: MementoConfig = {
   rememberDedupMergeLexicalFloor: parseRememberDedupMergeLexicalFloor(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR')),
   rememberRelatedMax: parseRememberRelatedMax(getRawEnvValue('MEMENTO_REMEMBER_RELATED_MAX')),
   rememberRelatedSummaryChars: parseRememberRelatedSummaryChars(getRawEnvValue('MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS')),
+  relatedMemoriesMax: parseRelatedMemoriesMax(getRawEnvValue('MEMENTO_RELATED_MEMORIES_MAX')),
   mcpEra: parseMcpEraMode(getRawEnvValue('MEMENTO_MCP_ERA')),
   offlineStrict: resolveBoolean('MEMENTO_OFFLINE_STRICT', { defaultValue: false }),
   projectScopeEnabled: resolveBoolean('MEMENTO_PROJECT_SCOPE_ENABLED', { defaultValue: true }),
