@@ -224,7 +224,8 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 | `MEMENTO_REMEMBER_DEDUP_THRESHOLD` | `0.794` | 유사도 임계값 `(0, 1]`; invalid → 기본값 + stderr. 기본값은 `LOCAL_EMBEDDING_MODEL.memorySimilarity.rememberDedup`(raw 코사인, 질의 점수 사상 없음, #1729) |
 | `MEMENTO_REMEMBER_DEDUP_MODE` | `warn` | `warn`(저장+경고) \| `strict`(거절) \| `off`(검색 스킵) |
 | `MEMENTO_REMEMBER_DEDUP_LEXICAL_FLOOR` | `0.3` | 어휘 겹침 후보 필터 `[0, 1]`; `0`이면 게이트 비활성 |
-| `MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR` | `0.7` | `incremental` 자동 병합 어휘 바닥 `[0, 1]` |
+| `MEMENTO_REMEMBER_MERGE_FACT_FLOOR` | `1` | `incremental` 자동 병합: 옛 글의 사실 토큰(단위와 부호가 붙은 수, 날짜, 번호, 해시, 영문 식별자) 중 새 글에 있어야 하는 비율 하한 `[0, 1]`. 병합 판정은 이 값과 아래 낱말 하한을 모두 넘어야 한다(벡터와 어휘 겹침은 병합을 정하지 않는다) (#1923) |
+| `MEMENTO_REMEMBER_MERGE_WORD_FLOOR` | `1` | `incremental` 자동 병합: 옛 글의 낱말 중 새 글에 있어야 하는 비율 하한 `[0, 1]`. 기본 `1`은 옛 글 낱말을 하나도 잃지 않을 때만 병합한다. 근거는 `docs/agents/agent-workflow.md` remember 절(#1923) |
 | `MEMENTO_REMEMBER_RELATED_MAX` | `3` | 응답 `related_memories` 최대 건수, 정수 `[0, 10]`; `0`이면 끔 |
 | `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` | `120` | `related_memories` 요약 최대 글자 수, 정수 `[20, 400]`. recall, memory_injection 연관 기억도 이 길이를 쓴다 |
 | `MEMENTO_RELATED_MEMORIES_MAX` | `0` | recall, memory_injection 응답 연관 기억 최대 건수, 정수 `[0, 10]`; `0`이면 끔(조회도 하지 않음) |

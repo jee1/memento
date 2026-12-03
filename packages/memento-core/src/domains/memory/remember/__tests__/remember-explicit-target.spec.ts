@@ -1,3 +1,4 @@
+import { memoryContentHistoryDdl } from '../../../../infrastructure/database/sqlite/migration/migrations/072-memory-content-history.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
@@ -148,6 +149,7 @@ describe('remember explicit memory_id target (#1000)', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     initializeTestDatabase(db);
+    db.exec(memoryContentHistoryDdl());
 
     searchMock = vi.fn().mockResolvedValue([]);
     generateEmbeddingMock = vi.fn().mockResolvedValue({ embedding: [0.1, 0.2, 0.3] });
@@ -162,7 +164,8 @@ describe('remember explicit memory_id target (#1000)', () => {
       rememberDedupMode: 'warn',
       rememberDedupThreshold: 0.85,
       rememberDedupLexicalFloor: 0.3,
-      rememberDedupMergeLexicalFloor: 0.7,
+      rememberMergeFactFloor: 1,
+      rememberMergeWordFloor: 1,
     });
 
     context = {

@@ -4,9 +4,10 @@ import { LOCAL_EMBEDDING_MODEL } from '../config/embedding-models.js';
 const DEDUP_DEFAULT = LOCAL_EMBEDDING_MODEL.memorySimilarity.rememberDedup;
 import {
   parseRememberDedupLexicalFloor,
-  parseRememberDedupMergeLexicalFloor,
   parseRememberDedupMode,
   parseRememberDedupThreshold,
+  parseRememberMergeFactFloor,
+  parseRememberMergeWordFloor,
 } from './remember-dedup-config.js';
 
 describe('parseRememberDedupThreshold', () => {
@@ -82,27 +83,30 @@ describe('parseRememberDedupLexicalFloor', () => {
   });
 });
 
-describe('parseRememberDedupMergeLexicalFloor', () => {
+describe('parseRememberMergeFactFloor, parseRememberMergeWordFloor (#1923)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to 0.7 when unset', () => {
-    expect(parseRememberDedupMergeLexicalFloor(undefined)).toBe(0.7);
-    expect(parseRememberDedupMergeLexicalFloor('')).toBe(0.7);
+  it('defaults to 1 for the fact floor and 1 for the word floor when unset', () => {
+    expect(parseRememberMergeFactFloor(undefined)).toBe(1);
+    expect(parseRememberMergeFactFloor('')).toBe(1);
+    expect(parseRememberMergeWordFloor(undefined)).toBe(1);
+    expect(parseRememberMergeWordFloor('')).toBe(1);
   });
 
   it('accepts valid values in [0, 1] including 0', () => {
-    expect(parseRememberDedupMergeLexicalFloor('0')).toBe(0);
-    expect(parseRememberDedupMergeLexicalFloor('0.7')).toBe(0.7);
-    expect(parseRememberDedupMergeLexicalFloor('1')).toBe(1);
+    expect(parseRememberMergeFactFloor('0')).toBe(0);
+    expect(parseRememberMergeFactFloor('0.9')).toBe(0.9);
+    expect(parseRememberMergeWordFloor('0.5')).toBe(0.5);
+    expect(parseRememberMergeWordFloor('0.9')).toBe(0.9);
   });
 
-  it('falls back to 0.7 for invalid values', () => {
+  it('falls back to the default for invalid values', () => {
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    expect(parseRememberDedupMergeLexicalFloor('-0.1')).toBe(0.7);
-    expect(parseRememberDedupMergeLexicalFloor('2')).toBe(0.7);
-    expect(parseRememberDedupMergeLexicalFloor('abc')).toBe(0.7);
+    expect(parseRememberMergeFactFloor('-0.1')).toBe(1);
+    expect(parseRememberMergeFactFloor('abc')).toBe(1);
+    expect(parseRememberMergeWordFloor('2')).toBe(1);
     expect(stderrSpy).toHaveBeenCalled();
   });
 });

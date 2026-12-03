@@ -5,6 +5,7 @@
 import type Database from 'better-sqlite3';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { createMergeJudge, type MergeJudgement, type MergeJudgeThresholds } from './remember-merge-judge.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { getVectorSearchEngine } from '../../search/index.js';
 import type { ToolContext } from '../../../tools/types.js';
@@ -38,8 +39,8 @@ export interface SimilarityWarning {
 interface NearDuplicateSearchResult {
   candidates: NearDuplicateCandidate[];
   truncated: boolean;
-  /** 후보 id 별 요약. 응답에 직렬화되는 candidates 에 content 를 싣지 않으려 따로 둔다 */
-  previews: Map<string, string>;
+  /** 후보 id 별 본문. 병합 판정이 쓴다. 이미 읽은 값이라 조회가 늘지 않는다 */
+  contents: Map<string, string>;
 }
 
 export function buildRelatedMemories(
@@ -56,6 +57,24 @@ export function buildRelatedMemories(
     items.push({ memory_id: candidate.id, type: options.type, summary });
   }
   return items.length > 0 ? { note: options.note, items } : undefined;
+}
+
+/**
+ * related_memories 요약을 만든다. 이미 읽은 후보 본문(contents)에서 만들어 조회가 늘지 않는다.
+ * 응답에 쓰이는 건 상위 N건뿐이고 병합 대상 한 건이 빠질 수 있어 하나 더 만든다. 읽기가 막힌 호출자에는 만들지 않는다 (#1920)
+ */
+export function buildRelatedPreviews(
+  candidates: NearDuplicateCandidate[],
+  contents: Map<string, string>,
+  context: Pick<ToolContext, 'canReadMemories'>,
+): Map<string, string> {
+  const previews = new Map<string, string>();
+  const max = relatedMemoriesLimit(context, mementoConfig.rememberRelatedMax);
+  if (max <= 0) return previews;
+  for (const candidate of candidates.slice(0, max + 1)) {
+    previews.set(candidate.id, summarizeForRelated(contents.get(candidate.id) ?? '', mementoConfig.rememberRelatedSummaryChars));
+  }
+  return previews;
 }
 
 const NEAR_DUP_MERGE_TYPES = new Set<MemoryTypeRequest>(['working', 'episodic', 'semantic']);
@@ -97,18 +116,39 @@ export function lexicalOverlap(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
-export function isAutoMergeable(
-  candidate: NearDuplicateCandidate,
-  mergeLexicalFloor: number,
-): boolean {
-  return candidate.lexical_overlap >= mergeLexicalFloor;
+export interface MergeTarget {
+  candidate: NearDuplicateCandidate;
+  judgement: MergeJudgement;
+}
+
+/**
+ * 후보를 벡터 순서대로 보며 사실 단위 판정을 통과한 첫 후보를 병합 대상으로 고른다 (#1923).
+ * judged 는 대상이 없을 때 telemetry 에 남길 첫 후보의 판정값이다.
+ */
+export function selectMergeTarget(
+  candidates: NearDuplicateCandidate[],
+  contents: Map<string, string>,
+  newContent: string,
+  thresholds: MergeJudgeThresholds,
+): { target: MergeTarget | null; judged: MergeJudgement | null } {
+  let judged: MergeJudgement | null = null;
+  const judge = createMergeJudge(newContent, thresholds);
+  for (const candidate of candidates) {
+    const oldContent = contents.get(candidate.id);
+    if (oldContent === undefined) continue;
+    const judgement = judge(oldContent);
+    judged ??= judgement;
+    if (judgement.accept) return { target: { candidate, judgement }, judged: judgement };
+  }
+  return { target: null, judged };
 }
 
 export function buildSimilarityWarningFromCandidates(
   candidates: NearDuplicateCandidate[],
   action?: SimilarityWarning['action'],
   options?: {
-    mergeLexicalFloor?: number;
+    /** 사실 단위 판정을 통과한 병합 대상. 있을 때만 incremental 힌트를 준다 */
+    mergeTargetId?: string | null;
     truncated?: boolean;
   },
 ): SimilarityWarning | undefined {
@@ -116,14 +156,11 @@ export function buildSimilarityWarningFromCandidates(
     return undefined;
   }
 
-  const mergeFloor = options?.mergeLexicalFloor ?? mementoConfig.rememberDedupMergeLexicalFloor;
-  const topMergeable = isAutoMergeable(candidates[0]!, mergeFloor);
-
   return {
     count: candidates.length,
     similar_ids: candidates.map((c) => c.id),
     candidates,
-    ...(topMergeable ? { suggestion: 'incremental' } : {}),
+    ...(options?.mergeTargetId ? { suggestion: 'incremental' } : {}),
     ...(action ? { action } : {}),
     ...(options?.truncated ? { truncated: true } : {}),
   };
@@ -176,7 +213,7 @@ export async function findNearDuplicateCandidates(
   try {
     const embSvc = context.services.embeddingService;
     if (!embSvc?.isAvailable()) {
-      return { candidates: [], truncated: false, previews: new Map() };
+      return { candidates: [], truncated: false, contents: new Map() };
     }
 
     const vecEng = context.services.vectorSearchEngine ?? getVectorSearchEngine();
@@ -184,7 +221,7 @@ export async function findNearDuplicateCandidates(
     const unified = embSvc.getUnifiedEmbeddingService();
     const qEmb = await unified.generateEmbedding(content);
     if (!qEmb?.embedding || !Array.isArray(qEmb.embedding)) {
-      return { candidates: [], truncated: false, previews: new Map() };
+      return { candidates: [], truncated: false, contents: new Map() };
     }
 
     const prov = unified.getCurrentProviderName() ?? 'tfidf';
@@ -203,12 +240,12 @@ export async function findNearDuplicateCandidates(
     const truncated = hits.length >= NEAR_DUP_VECTOR_LIMIT;
     const scopedHits = hits.filter((hit) => hit.similarity >= threshold && scopeMatchesHit(scope, hit));
     if (scopedHits.length === 0) {
-      return { candidates: [], truncated, previews: new Map() };
+      return { candidates: [], truncated, contents: new Map() };
     }
 
     const contentById = await loadCandidateContents(db, scopedHits.map((hit) => hit.memory_id), host);
     if (!contentById) {
-      return { candidates: [], truncated, previews: new Map() };
+      return { candidates: [], truncated, contents: new Map() };
     }
 
     const lexicalFloor = mementoConfig.rememberDedupLexicalFloor;
@@ -224,26 +261,13 @@ export async function findNearDuplicateCandidates(
       })
       .filter((candidate) => lexicalFloor === 0 || candidate.lexical_overlap >= lexicalFloor);
 
-    const previews = new Map<string, string>();
-    const rememberRelatedMax = relatedMemoriesLimit(context, mementoConfig.rememberRelatedMax);
-    const { rememberRelatedSummaryChars } = mementoConfig;
-    if (rememberRelatedMax > 0) {
-      // 응답에 쓰이는 건 상위 N건뿐이다. 빠지는 후보는 병합 대상 한 건뿐이라(excludeId) 하나 더 만든다
-      for (const candidate of candidates.slice(0, rememberRelatedMax + 1)) {
-        previews.set(
-          candidate.id,
-          summarizeForRelated(contentById.get(candidate.id) ?? '', rememberRelatedSummaryChars),
-        );
-      }
-    }
-
-    return { candidates, truncated, previews };
+    return { candidates, truncated, contents: new Map(candidates.map((c) => [c.id, contentById.get(c.id) ?? ''])) };
   } catch (error) {
     host?.logWarning('near-dup candidate search failed (fail-open)', {
       error: error instanceof Error ? error.message : String(error),
       type: scope.type,
     });
-    return { candidates: [], truncated: false, previews: new Map() };
+    return { candidates: [], truncated: false, contents: new Map() };
   }
 }
 

@@ -10,7 +10,8 @@ import { isValidConfigurationEnvironment } from '../utils/environment-check.js';
 import { parseOwnerScopeMode } from '../utils/owner-scope-mode.js';
 import {
   parseRememberDedupLexicalFloor,
-  parseRememberDedupMergeLexicalFloor,
+  parseRememberMergeFactFloor,
+  parseRememberMergeWordFloor,
   parseRememberDedupMode,
   parseRememberDedupThreshold,
   parseRelatedMemoriesMax,
@@ -271,7 +272,8 @@ export const mementoConfig: MementoConfig = {
   rememberDedupThreshold: parseRememberDedupThreshold(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_THRESHOLD')),
   rememberDedupMode: parseRememberDedupMode(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_MODE')),
   rememberDedupLexicalFloor: parseRememberDedupLexicalFloor(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_LEXICAL_FLOOR')),
-  rememberDedupMergeLexicalFloor: parseRememberDedupMergeLexicalFloor(getRawEnvValue('MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR')),
+  rememberMergeFactFloor: parseRememberMergeFactFloor(getRawEnvValue('MEMENTO_REMEMBER_MERGE_FACT_FLOOR')),
+  rememberMergeWordFloor: parseRememberMergeWordFloor(getRawEnvValue('MEMENTO_REMEMBER_MERGE_WORD_FLOOR')),
   rememberRelatedMax: parseRememberRelatedMax(getRawEnvValue('MEMENTO_REMEMBER_RELATED_MAX')),
   rememberRelatedSummaryChars: parseRememberRelatedSummaryChars(getRawEnvValue('MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS')),
   relatedMemoriesMax: parseRelatedMemoriesMax(getRawEnvValue('MEMENTO_RELATED_MEMORIES_MAX')),

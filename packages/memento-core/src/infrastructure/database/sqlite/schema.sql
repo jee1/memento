@@ -502,6 +502,32 @@ CREATE TABLE IF NOT EXISTS usage_daily_count (
   CHECK ((outcome = 'success') = (error_code = 0))
 ) WITHOUT ROWID;
 
+-- 자동 병합이 덮어쓴 옛 본문 이력 (migration 072, #1923). 이 정의는 072-memory-content-history.ts 의 memoryContentHistoryDdl() 과 같아야 한다(spec 이 대조한다).
+CREATE TABLE IF NOT EXISTS memory_content_history (
+  id                         TEXT PRIMARY KEY,
+  memory_id                  TEXT NOT NULL,
+  reason                     TEXT NOT NULL CHECK (reason IN ('near_duplicate_merge')),
+  content                    TEXT NOT NULL,
+  content_sha256             TEXT NOT NULL,
+  tags                       TEXT,
+  importance                 REAL,
+  num_times                  INTEGER,
+  replaced_by_content_sha256 TEXT NOT NULL,
+  fact_containment           REAL,
+  word_containment           REAL,
+  row_snapshot               TEXT,
+  created_at                 TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  FOREIGN KEY (memory_id) REFERENCES memory_item(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_memory_content_history_memory
+  ON memory_content_history(memory_id, created_at);
+CREATE TRIGGER IF NOT EXISTS trg_memory_content_history_purge
+  AFTER UPDATE OF is_deleted ON memory_item
+  WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
+BEGIN
+  DELETE FROM memory_content_history WHERE memory_id = NEW.id;
+END;
+
 -- Quality assurance (migration 009: 009-quality-assurance-schema.sql)
 -- 품질 측정 이력: measurement_type 'batch'|'test'|'manual', status 'success'|'warning'|'error'
 CREATE TABLE IF NOT EXISTS quality_measurement_history (
