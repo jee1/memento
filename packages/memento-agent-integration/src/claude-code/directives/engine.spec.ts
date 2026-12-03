@@ -108,13 +108,14 @@ describe('runDirectives', () => {
 
   it('queries semantic memories tagged case with the clipped prompt', async () => {
     const recall = recallOf();
-    await runDirectives(prompt('😀'.repeat(DIRECTIVE_POLICY.queryMaxChars + 50)), depsOf(recall));
+    await runDirectives(prompt(`PR 1844 ${'😀'.repeat(DIRECTIVE_POLICY.queryMaxChars + 50)}`), depsOf(recall));
 
     const [request] = vi.mocked(recall).mock.calls[0]!;
     expect(request.type).toBe('semantic');
     expect(request.tags).toEqual(['case']);
     expect(request.limit).toBe(DIRECTIVE_POLICY.recallLimit);
     expect(Array.from(request.query)).toHaveLength(DIRECTIVE_POLICY.queryMaxChars);
+    expect(request.query.startsWith('PR 1844 ')).toBe(true);
   });
 
   it.each([
@@ -129,19 +130,23 @@ describe('runDirectives', () => {
     expect(await logLines()).toMatchObject([{ fallback: false, cases: [], candidates: [] }]);
   });
 
-  it('skips recall for a trim-boundary short prompt but recalls at minQueryChars', async () => {
-    // Literals pin the shipped floor (10). Relative-only asserts survive minQueryChars 9/11 drift (#1661).
-    expect(DIRECTIVE_POLICY.minQueryChars).toBe(10);
-    const short = `  ${'x'.repeat(9)}  `;
-    const exact = `  ${'x'.repeat(10)}  `;
-    const shortRecall = recallOf(['c1', 'x']);
-    const exactRecall = recallOf(['c1', 'x']);
+  it('logs why the case search was skipped and still injects the pinned directives', async () => {
+    const pinnedFile = join(dir, 'pinned.md');
+    await writeFile(pinnedFile, '항상 지킬 지침');
+    const recall = recallOf(['c1', 'x']);
 
-    await runDirectives(prompt(short), depsOf(shortRecall));
-    await runDirectives(prompt(exact), depsOf(exactRecall));
+    const stdout = await runDirectives(prompt('진행해줘'), depsOf(recall, 'live', pinnedFile));
 
-    expect(shortRecall).not.toHaveBeenCalled();
-    expect(exactRecall).toHaveBeenCalledOnce();
+    expect(recall).not.toHaveBeenCalled();
+    expect(contextOf(stdout)).toContain('항상 지킬 지침');
+    expect(await logLines()).toMatchObject([{ case_search: 'skipped:no-topic', cases: [], candidates: [] }]);
+  });
+
+  it('logs a searched turn and a notification skip with their own case_search value', async () => {
+    await runDirectives(prompt('#1919 hook query'), depsOf(recallOf(['c1', 'x'])));
+    await runDirectives(prompt('<task-notification>done</task-notification>', 's2'), depsOf(recallOf()));
+
+    expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:task-notification']);
   });
 
   it('still recalls when <task-notification> appears only mid-prompt', async () => {

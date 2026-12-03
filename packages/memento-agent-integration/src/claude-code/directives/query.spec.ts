@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+
+import { planCaseSearch } from './query.js';
+
+const searchQuery = (prompt: string): string => {
+  const plan = planCaseSearch(prompt);
+  if (plan.kind !== 'search') throw new Error(`expected search, got skip:${plan.reason}`);
+  return plan.query;
+};
+
+const skipReason = (prompt: string): string => {
+  const plan = planCaseSearch(prompt);
+  if (plan.kind !== 'skip') throw new Error(`expected skip, got query:${plan.query}`);
+  return plan.reason;
+};
+
+describe('planCaseSearch', () => {
+  it('skips background task notifications', () => {
+    expect(skipReason('<task-notification>build finished</task-notification>')).toBe('task-notification');
+  });
+
+  it.each(['진행해줘', '네 좋아 계속 진행해', 'ok', 'yes please continue', '이어서 마무리해줘', '확인했어 맞아'])(
+    'skips an utterance without a topic: %s',
+    (prompt) => {
+      expect(skipReason(prompt)).toBe('no-topic');
+    },
+  );
+
+  it('skips a link-only prompt and a pasted log without prose', () => {
+    expect(skipReason('https://example.com/blog/some-article?id=1')).toBe('no-topic');
+    expect(
+      skipReason('2026-12-01T10:00:00Z INFO start\n2026-12-01T10:00:01Z ERROR failed\n    at run (/a/b.js:1:1)'),
+    ).toBe('no-topic');
+    expect(skipReason('```\nnpm ERR! code E404\nnpm ERR! 404 Not Found\n```')).toBe('no-topic');
+  });
+
+  it('searches with the first 500 code points of the prompt as written', () => {
+    const prompt = `PR 1844 리뷰해줘 ${'가'.repeat(600)}`;
+    expect([...searchQuery(prompt)]).toHaveLength(500);
+    expect(searchQuery(prompt)).toBe([...prompt].slice(0, 500).join(''));
+  });
+
+  it('accepts a single strong term even when the sentence is short', () => {
+    expect(searchQuery('#1919 봐줘')).toBe('#1919 봐줘');
+    expect(searchQuery('README.md 확인')).toBe('README.md 확인');
+  });
+
+  it('accepts a two-word topic without any strong term', () => {
+    expect(searchQuery('은행 등록 어떻게 해야해?')).toBe('은행 등록 어떻게 해야해?');
+  });
+
+  it('does not count opaque ids as a topic', () => {
+    expect(skipReason('term_0c8397ca-ce3c-4e23-9ea0-ffe292fce199')).toBe('no-topic');
+  });
+
+  it('keeps a line that merely starts with a bracket', () => {
+    expect(planCaseSearch('[브리핑] PR 1863 재리뷰 요청').kind).toBe('search');
+  });
+
+  it('reads only the first 500 code points', () => {
+    const tail = `${'가'.repeat(600)} #9999`;
+    expect(skipReason(tail)).toBe('no-topic');
+  });
+});
