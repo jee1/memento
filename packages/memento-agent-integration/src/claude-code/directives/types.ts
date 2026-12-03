@@ -1,4 +1,5 @@
 import type { AgentEventEnvelope } from '../../types.js';
+import type { StripRule } from './strip.js';
 
 declare const brand: unique symbol;
 type Brand<T, B extends string> = T & { readonly [brand]: B };
@@ -13,7 +14,7 @@ export const sessionId = (value: string): SessionId => value as SessionId;
 
 export type DirectiveMode = 'live' | 'shadow';
 
-export type CaseSearchSkipReason = 'task-notification' | 'skip-prefix' | 'no-topic';
+export type CaseSearchSkipReason = 'task-notification' | 'skip-prefix' | 'bundle-only' | 'no-topic';
 
 export type DirectiveConfig =
   | { readonly enabled: false }
@@ -23,6 +24,8 @@ export type DirectiveConfig =
       readonly pinnedFile: string | null;
       /** 이 글로 시작하는 발화는 사례 검색을 건너뛴다. 없으면 건너뛰는 접두사가 없다. */
       readonly skipPrefixes?: readonly string[];
+      /** 발화에서 떼어 낼 도구 안내 묶음. 떼고 남은 글로 사례를 검색한다. 없으면 떼지 않는다. */
+      readonly stripBlocks?: readonly StripRule[];
       readonly logDir: string;
     };
 

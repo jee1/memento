@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { parseStripRules } from './strip.js';
 import type { DirectiveConfig } from './types.js';
 
 const expandHome = (path: string, home: string): string =>
@@ -20,5 +21,6 @@ export function parseDirectiveConfig(env: NodeJS.ProcessEnv, homedir: string): D
     pinnedFile: pinned ? expandHome(pinned, homedir) : null,
     logDir: expandHome(logDir, homedir),
     skipPrefixes,
+    stripBlocks: parseStripRules(env.MEMENTO_DIRECTIVES_STRIP_BLOCKS),
   };
 }

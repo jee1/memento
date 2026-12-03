@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { planCaseSearch } from './query.js';
+import { parseStripRules } from './strip.js';
 
 const searchQuery = (prompt: string): string => {
   const plan = planCaseSearch(prompt);
@@ -141,6 +142,52 @@ describe('planCaseSearch', () => {
 
     it('counts two words of another script as a topic', () => {
       expect(planCaseSearch('Привет мир').kind).toBe('search');
+    });
+  });
+
+  describe('with bundle strip rules', () => {
+    const FOOTER = '─'.repeat(60);
+    const rules = parseStripRules(`[Tool: =>${FOOTER}|[Image #=>]`);
+    const plan = (prompt: string, skip: readonly string[] = []) => planCaseSearch(prompt, skip, rules);
+    const bundle = `[Tool: 이 알림은 자동으로 붙은 안내입니다\n──── From: bot ────\nSubject: 가짜 보고 (항목 7)\n본문 줄\n${FOOTER}`;
+
+    it('skips a prompt that is only a bundle', () => {
+      expect(plan(bundle)).toEqual({ kind: 'skip', reason: 'bundle-only' });
+      expect(plan('[Image #4]')).toEqual({ kind: 'skip', reason: 'bundle-only' });
+    });
+
+    it('searches with the human text left after a bundle, not with the bundle', () => {
+      expect(plan(`${bundle}\n\n배포 순서가 왜 바뀌었는지 알려줘`)).toEqual({
+        kind: 'search',
+        query: '배포 순서가 왜 바뀌었는지 알려줘',
+      });
+    });
+
+    it('searches with the question after an image placeholder', () => {
+      expect(plan('[Image #1] 로그인 화면이 왜 깨져?')).toEqual({ kind: 'search', query: '로그인 화면이 왜 깨져?' });
+    });
+
+    it('applies the no-topic rule to what is left', () => {
+      expect(plan(`${bundle}\n\n진행해줘`)).toEqual({ kind: 'skip', reason: 'no-topic' });
+      expect(plan('[Image #1] 계속')).toEqual({ kind: 'skip', reason: 'no-topic' });
+    });
+
+    it.each([
+      ['일본어', '[Image #1] 設定ファイルの場所を教えて'],
+      ['러시아어', '[Image #1] Почему падает сборка проекта'],
+      ['악센트 라틴', '[Image #1] ¿Cómo configuro la autenticación?'],
+      ['한자', '[Image #1] 資料庫連線失敗 原因是什麼'],
+    ])('keeps a topic written in %s', (_name, prompt) => {
+      expect(plan(prompt).kind).toBe('search');
+    });
+
+    it('lets a skip prefix win over the strip rules', () => {
+      expect(plan(`${bundle}\n\n질문이 있습니다 배포 순서`, ['[Tool:'])).toEqual({ kind: 'skip', reason: 'skip-prefix' });
+    });
+
+    it('keeps the default behaviour without rules', () => {
+      const prompt = `${bundle}\n\n배포 순서가 왜 바뀌었는지 알려줘`;
+      expect(planCaseSearch(prompt)).toEqual({ kind: 'search', query: [...prompt].slice(0, 500).join('') });
     });
   });
 });

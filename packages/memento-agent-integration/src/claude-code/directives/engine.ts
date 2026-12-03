@@ -88,7 +88,7 @@ async function run(input: DirectiveRunInput, deps: DirectiveDeps): Promise<strin
 
   const work = async (): Promise<string> => {
     if (!recall) throw new Error('SERVER_UNAVAILABLE');
-    const search = planCaseSearch(input.prompt, config.skipPrefixes);
+    const search = planCaseSearch(input.prompt, config.skipPrefixes, config.stripBlocks);
     const fetchCandidates = async (): Promise<CaseCandidate[]> => {
       if (search.kind === 'skip') return [];
       const raw = await recall(

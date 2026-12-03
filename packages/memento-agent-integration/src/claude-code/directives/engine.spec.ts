@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDirectiveConfig } from './config.js';
 import { runDirectives } from './engine.js';
 import { DIRECTIVE_POLICY } from './select.js';
+import { parseStripRules } from './strip.js';
 import type { DirectiveConfig, DirectiveDeps, DirectiveRunInput, InjectionLine, RecallPort } from './types.js';
 
 const NOW = new Date(2026, 9, 25, 12, 0, 0).getTime();
@@ -158,6 +159,22 @@ describe('runDirectives', () => {
     expect(recall).toHaveBeenCalledOnce();
     expect(contextOf(stdout)).toContain('항상 지킬 지침');
     expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:skip-prefix']);
+  });
+
+  it('searches with the text left after a bundle and logs a bundle-only turn as skipped', async () => {
+    const recall = recallOf(['c1', 'x']);
+    const deps: DirectiveDeps = {
+      config: { enabled: true, mode: 'live', pinnedFile: null, logDir: dir, stripBlocks: parseStripRules('[Tool: =>]') },
+      recall,
+      now: () => NOW,
+    };
+
+    await runDirectives(prompt('[Tool: 자동 안내 #1844]\n\n배포 순서가 왜 바뀌었는지 알려줘'), deps);
+    await runDirectives(prompt('[Tool: 자동 안내 #1844]', 's2'), deps);
+
+    expect(recall).toHaveBeenCalledOnce();
+    expect(vi.mocked(recall).mock.calls[0]?.[0]).toMatchObject({ query: '배포 순서가 왜 바뀌었는지 알려줘' });
+    expect((await logLines()).map((l) => l.case_search).sort()).toEqual(['searched', 'skipped:bundle-only']);
   });
 
   it('logs a searched turn and a notification skip with their own case_search value', async () => {
@@ -317,6 +334,7 @@ describe('parseDirectiveConfig', () => {
       pinnedFile: null,
       logDir: '/home/u/.claude/state/directive-log',
       skipPrefixes: [],
+      stripBlocks: [],
     });
   });
 
@@ -328,10 +346,12 @@ describe('parseDirectiveConfig', () => {
       MEMENTO_DIRECTIVES_LOG_DIR: '/var/log/d',
     };
     expect(parseDirectiveConfig(env, home)).toEqual({
-      enabled: true, mode: 'live', pinnedFile: '/home/u/pin.md', logDir: '/var/log/d', skipPrefixes: [],
+      enabled: true, mode: 'live', pinnedFile: '/home/u/pin.md', logDir: '/var/log/d', skipPrefixes: [], stripBlocks: [],
     });
     expect(parseDirectiveConfig({ ...env, MEMENTO_DIRECTIVES_SKIP_PREFIXES: ' [Tool: | You have 1 message ||' }, home))
       .toMatchObject({ skipPrefixes: ['[Tool:', 'You have 1 message'] });
+    expect(parseDirectiveConfig({ ...env, MEMENTO_DIRECTIVES_STRIP_BLOCKS: '[Tool: => | [Image #=>]' }, home))
+      .toMatchObject({ stripBlocks: [{ open: '[Tool:', close: null }, { open: '[Image #', close: ']' }] });
     expect(parseDirectiveConfig({ ...env, MEMENTO_DIRECTIVES_MODE: 'weird' }, home))
       .toMatchObject({ mode: 'shadow' });
   });
