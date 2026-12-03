@@ -225,6 +225,8 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 | `MEMENTO_REMEMBER_DEDUP_MODE` | `warn` | `warn`(저장+경고) \| `strict`(거절) \| `off`(검색 스킵) |
 | `MEMENTO_REMEMBER_DEDUP_LEXICAL_FLOOR` | `0.3` | 어휘 겹침 후보 필터 `[0, 1]`; `0`이면 게이트 비활성 |
 | `MEMENTO_REMEMBER_DEDUP_MERGE_LEXICAL_FLOOR` | `0.7` | `incremental` 자동 병합 어휘 바닥 `[0, 1]` |
+| `MEMENTO_REMEMBER_RELATED_MAX` | `3` | 응답 `related_memories` 최대 건수, 정수 `[0, 10]`; `0`이면 끔 |
+| `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` | `120` | `related_memories` 요약 최대 글자 수, 정수 `[20, 400]` |
 
 에이전트 습관(warn → `update_mode=incremental` 재호출): [agent-workflow.md](./agent-workflow.md#remember-near-duplicate-write-path-730)
 

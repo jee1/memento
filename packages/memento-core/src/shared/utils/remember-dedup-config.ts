@@ -89,3 +89,51 @@ export function parseRememberDedupMergeLexicalFloor(envValue: string | undefined
 
   return parsed;
 }
+
+const DEFAULT_RELATED_MAX = 3;
+const DEFAULT_RELATED_SUMMARY_CHARS = 120;
+
+function parseBoundedInt(
+  name: string,
+  envValue: string | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const trimmed = envValue?.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    process.stderr.write(
+      `[CONFIG WARN] Invalid ${name} value: ${envValue}. Using default '${fallback}'.\n`,
+    );
+    return fallback;
+  }
+
+  return parsed;
+}
+
+/**
+ * @param envValue - MEMENTO_REMEMBER_RELATED_MAX
+ * @returns integer in [0, 10] or default 3 (0 = related_memories off)
+ */
+export function parseRememberRelatedMax(envValue: string | undefined): number {
+  return parseBoundedInt('MEMENTO_REMEMBER_RELATED_MAX', envValue, 0, 10, DEFAULT_RELATED_MAX);
+}
+
+/**
+ * @param envValue - MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS
+ * @returns integer in [20, 400] or default 120
+ */
+export function parseRememberRelatedSummaryChars(envValue: string | undefined): number {
+  return parseBoundedInt(
+    'MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS',
+    envValue,
+    20,
+    400,
+    DEFAULT_RELATED_SUMMARY_CHARS,
+  );
+}

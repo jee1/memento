@@ -26,11 +26,13 @@ import { resolveStoredContent } from './work-record.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import {
   applyNearDupMergeInputs,
+  buildRelatedMemories,
   buildSimilarityWarningFromCandidates,
   findNearDuplicateCandidates,
   isAutoMergeable,
   isNearDupMergeType,
   loadMemoryItemById,
+  RELATED_MEMORIES_NOTE,
   type NearDuplicateCandidate,
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
@@ -324,6 +326,7 @@ interface WriteDraft {
   proceduralHit: boolean;
   nearDupCandidates: NearDuplicateCandidate[];
   nearDupTruncated: boolean;
+  nearDupPreviews: Map<string, string>;
   nearDupMerged: boolean;
 }
 
@@ -387,6 +390,7 @@ async function resolveWriteTarget(
     proceduralHit: false,
     nearDupCandidates: [],
     nearDupTruncated: false,
+    nearDupPreviews: new Map(),
     nearDupMerged: false,
   };
 
@@ -451,6 +455,7 @@ async function resolveNearDuplicates(
     );
     draft.nearDupCandidates = nearDupResult.candidates;
     draft.nearDupTruncated = nearDupResult.truncated;
+    draft.nearDupPreviews = nearDupResult.previews;
   }
 
   await applyNearDupAutoMerge(db, draft, type, host);
@@ -612,6 +617,12 @@ export async function handleMemoryItem(
 
   recordWriteCompleted(context, ctx, id, contentHash, draft);
   const similarity_warning = buildResultSimilarityWarning(draft);
+  const related_memories = buildRelatedMemories(draft.nearDupCandidates, draft.nearDupPreviews, {
+    type,
+    excludeId: draft.existingMemoryId,
+    max: mementoConfig.rememberRelatedMax,
+    note: RELATED_MEMORIES_NOTE,
+  });
 
   return host.createSuccessResult({
     memory_id: id,
@@ -622,6 +633,7 @@ export async function handleMemoryItem(
       ? `기억이 갱신되었습니다: ${id}`
       : `기억이 저장되었습니다: ${id}`,
     embedding_pending: true,
-    ...(similarity_warning ? { similarity_warning } : {})
+    ...(similarity_warning ? { similarity_warning } : {}),
+    ...(related_memories ? { related_memories } : {}),
   });
 }
