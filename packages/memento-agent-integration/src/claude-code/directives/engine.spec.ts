@@ -121,7 +121,7 @@ describe('runDirectives', () => {
   it.each([
     ['a task notification', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "Wait for CI" completed (exit code 0)</summary>\n</task-notification>'],
     ['a greeting', '안녕'],
-    ['a short instruction', '진행상황 알려줘'],
+    ['a short instruction', '계속 진행해줘'],
   ])('does not recall for %s', async (_label, text) => {
     const recall = recallOf(['c1', 'x']);
     await runDirectives(prompt(text), depsOf(recall));

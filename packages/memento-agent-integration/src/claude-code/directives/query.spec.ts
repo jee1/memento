@@ -61,4 +61,33 @@ describe('planCaseSearch', () => {
     const tail = `${'가'.repeat(600)} #9999`;
     expect(skipReason(tail)).toBe('no-topic');
   });
+
+  it.each([
+    'Debug why PR 1844 fails to load',
+    'Error handling in engine.ts looks wrong',
+    'Info 1919 봐줘',
+    '> 인용문\n이거 어떻게 생각해?',
+    '[1] 이 기능을 설명해줘 자세히',
+    '그래프 봐줘',
+    '이어폰 연결 확인서 작성',
+    '/home/jee1lee/git/memento/packages/agent/src/claude/directives/query/thing/another/dir/query.ts 봐줘',
+  ])('keeps a prompt with a topic: %s', (prompt) => {
+    expect(planCaseSearch(prompt).kind).toBe('search');
+  });
+
+  it.each(['12/03 까지 진행해줘', 'yes/no 로 답해', '안녕하세요 감사합니다', 'thanks a lot', 'go-ahead 진행해줘'])(
+    'does not count loose patterns as a topic: %s',
+    (prompt) => {
+      expect(skipReason(prompt)).toBe('no-topic');
+    },
+  );
+
+  it('treats one topic word plus a filler verb as no topic', () => {
+    expect(skipReason('배포 진행해줘')).toBe('no-topic');
+  });
+
+  it('skips a log-level line but keeps the prose around it', () => {
+    expect(skipReason('[ERROR] connection refused\nERROR: boom')).toBe('no-topic');
+    expect(planCaseSearch('[ERROR] connection refused\n#1919 원인 봐줘').kind).toBe('search');
+  });
 });
