@@ -9,10 +9,6 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
-### Changed
-
-- stdio 서버가 기동 때 도는 DB 무결성 사전 검사(`PRAGMA quick_check`)를 다른 스레드로 옮긴다. 큰 DB 를 찬 상태로 처음 여는 기동에서 이 검사가 이벤트 루프를 몇 초 막아 `server/discover` 응답이 3초를 넘기고, 그러면 클라이언트가 서버가 내보내는 사용법 스킬을 건너뛰었다. 이제 연결 응답은 검사를 기다리지 않는다. DB 는 검사가 통과한 뒤에야 열리므로 그 사이 들어온 `recall`, `remember` 는 검사 뒤에 처리된다. 검사가 실패하면 지금처럼 격리 사본을 남기고 시작을 중단한다. HTTP 서버, Docker 기동, 배포 스크립트의 검사는 그대로다 (#1913)
-
 ### Added
 
 - 검색 telemetry 에 호출 주체를 남긴다. `recall` 과 `memory_injection` 의 검색 이벤트 `extra_data` 에 `caller`(`hook` 또는 `model`)와 `tool` 이 붙는다. 지침 훅(`memento hook ...`)의 recall 은 `/mcp` 로 `X-Memento-Caller: hook` 헤더를 달고, 헤더가 없거나 허용 값 밖이면 `model` 로 센다. 검색 결과, 순위, 기각 게이트 판정, 도구 스키마는 그대로다 (#1910)

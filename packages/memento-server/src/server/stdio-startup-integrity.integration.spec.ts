@@ -1,7 +1,8 @@
 /**
- * #1913 — stdio 서버는 DB 무결성 사전 검사(quick_check)를 다른 스레드에서 돌려 연결 응답을 먼저 낸다.
- * 검사가 끝나 통과하기 전에는 DB 를 열지 않으므로, 그 사이 들어온 쓰기는 기다렸다가 검사 뒤에 처리되고
- * 검사가 실패하면 쓰기는 거절되며 원본 DB 는 한 바이트도 바뀌지 않는다.
+ * #1913 — stdio 서버는 DB 무결성 사전 검사(quick_check)를 다른 스레드에서 돌린다.
+ * 검사가 끝나기 전에 DB 를 열지 않는다는 순서 보장은 core 의 init-offthread-order.spec.ts 가 지연 가능한 검사로 고정한다.
+ * 여기서는 서버 전체를 띄워, initialize 와 같이 보낸 쓰기가 정상 DB 에서는 처리되고
+ * 손상 DB 에서는 거절되며 원본이 바뀌지 않는지 본다.
  */
 import { spawn } from 'node:child_process';
 import Database from 'better-sqlite3';
@@ -67,7 +68,7 @@ describe('stdio server startup integrity check (#1913)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('answers initialize at once and runs a write sent before the check ends only after it passes', async () => {
+  it('answers initialize and processes a write sent together with it on a healthy DB', async () => {
     const dbPath = join(dir, 'data', 'memory.db');
     writeFileSync(dbPath, gunzipSync(readFileSync(FIXTURE)));
     const server = startStdioServer(dir, dbPath);

@@ -267,11 +267,13 @@ import { createRequire } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 const Database = createRequire(workerData.sqlitePath)(workerData.sqlitePath);
 const db = new Database(workerData.dbPath, { readonly: true, fileMustExist: true });
+let messages;
 try {
-  parentPort.postMessage(db.prepare('PRAGMA quick_check').all().map((row) => Object.values(row)[0]));
+  messages = db.prepare('PRAGMA quick_check').all().map((row) => Object.values(row)[0]);
 } finally {
   db.close();
 }
+parentPort.postMessage(messages);
 `;
 
 function workerFailureMessage(error: unknown): string {

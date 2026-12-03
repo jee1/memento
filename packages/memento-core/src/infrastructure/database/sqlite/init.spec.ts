@@ -196,18 +196,13 @@ describe('Database Initialization', () => {
       }
     });
 
-    it('Given: 정상 DB, When: off-thread 로 초기화하면, Then: 검사가 끝나기 전에는 DB 를 열지 않고 끝난 뒤 마이그레이션해야 함', async () => {
+    it('Given: 정상 DB, When: off-thread 로 초기화하면, Then: 마이그레이션 뒤 정상 연결을 돌려줘야 함', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'memento-init-offthread-ok-'));
       const dbPath = seedDb(dir);
-      const before = readFileSync(dbPath);
       let opened: Database.Database | undefined;
 
       try {
-        const pending = initializeDatabase(dbPath, { integrityPreflight: 'off-thread' });
-        expect(readFileSync(dbPath).equals(before)).toBe(true);
-        expect(existsSync(`${dbPath}-wal`)).toBe(false);
-
-        opened = await pending;
+        opened = await initializeDatabase(dbPath, { integrityPreflight: 'off-thread' });
         const tables = opened.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>;
         expect(tables.map((t) => t.name)).toContain('sample');
       } finally {
