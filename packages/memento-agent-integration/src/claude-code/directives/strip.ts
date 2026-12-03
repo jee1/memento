@@ -12,12 +12,21 @@ export interface StripRule {
    * 못 찾으면 시작한 줄만 뗀다. null 이면 시작한 문단(빈 줄 앞)까지 뗀다.
    */
   readonly close: string | null;
+  /** 참이면 끝글이 시작한 줄 안에 있을 때만 묶음으로 본다. 없으면 그 줄은 사용자 글이라 건드리지 않는다. 설정으로는 못 쓰고 기본 규칙만 쓴다. */
+  readonly sameLineOnly?: boolean;
 }
 
 export interface StripResult {
   readonly text: string;
   readonly stripped: boolean;
 }
+
+/**
+ * 설정 없이 쓰는 기본 규칙 (#1930). Claude Code 가 사람 글 앞에 붙이는 표시만 넣는다.
+ * 이 PC 7일 발화에서 확인된 것은 `[Image #N]` 하나다. 붙여 넣은 글은 훅 문서상 펼쳐진 채 오고, 그 밖의 표시는 확인하지 못해 넣지 않았다.
+ * `<task-notification>` 은 사람 글이 없는 알림이라 규칙이 아니라 접두사 검사가 통째로 건너뛴다.
+ */
+export const DEFAULT_STRIP_RULES: readonly StripRule[] = [{ open: '[Image #', close: ']', sameLineOnly: true }];
 
 const RULE_SEPARATOR = '|';
 const CLOSE_SEPARATOR = '=>';
@@ -73,7 +82,11 @@ export function stripBundles(prompt: string, rules: readonly StripRule[]): Strip
   while (at < lines.length) {
     const line = lines[at] ?? '';
     const lead = line.length - line.trimStart().length;
-    const rule = rules.find((candidate) => line.startsWith(candidate.open, lead));
+    const rule = rules.find(
+      (candidate) =>
+        line.startsWith(candidate.open, lead) &&
+        (!candidate.sameLineOnly || (candidate.close !== null && line.includes(candidate.close, lead + candidate.open.length))),
+    );
     if (!rule) {
       kept.push(line);
       at += 1;
