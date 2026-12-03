@@ -146,7 +146,7 @@ export function assertToolScope(
 }
 
 /** 이 스코프가 recall 을 부를 수 있는가. 읽기 허용 규칙을 한 곳(toolScopeDenial)에서 가져온다 (#1920) */
-export function scopesPermitRead(
+function scopesPermitRead(
   scopes?: readonly ApiScope[],
   boundAgentId?: string | null,
   boundProjectId?: string | null,
