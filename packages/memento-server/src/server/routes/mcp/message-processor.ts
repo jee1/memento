@@ -13,6 +13,7 @@ import {
 import {
   dispatchTool,
   mapToolDispatchError,
+  memoryResourceDenial,
   type ToolAuditContext,
 } from '../../audit-tool-dispatch.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from '../../mcp-instructions.js';
@@ -159,8 +160,8 @@ export async function processMcpMessage(
     return handleToolsCall(message, db, serverServices, auditContext);
   }
 
-  if (message.method === 'resources/list') {
-    return handleResourcesList(message, db, callerMemoryScope(auditContext));
+  if (message.method === 'resources/list' || message.method === 'resources/read') {
+    return handleResources(message, db, serverServices, auditContext);
   }
 
   if (message.method === 'skills/list') {
@@ -177,11 +178,24 @@ export async function processMcpMessage(
       : createJsonRpcError(message.id, -32602, 'Invalid params', `Skill not found: ${String(message.params?.['uri'])}`);
   }
 
-  if (message.method === 'resources/read') {
-    return handleResourcesRead(message, db, serverServices, callerMemoryScope(auditContext));
-  }
-
   return createJsonRpcError(message.id, -32601, 'Method not found');
+}
+
+/** MCP 자원(기억 목록과 기억 읽기)은 도구와 같은 읽기 스코프 규칙을 따른다. 사용법 스킬 파일은 기억이 아니라 묻지 않는다. */
+function handleResources(
+  message: McpRequestMessage,
+  db: Database.Database | null,
+  serverServices: ServerServices | null,
+  auditContext: ToolAuditContext,
+): Promise<JsonRpcResponse> {
+  const uri = message.params?.['uri'];
+  const skillFile = message.method === 'resources/read' && typeof uri === 'string' && isSkillUri(uri);
+  const denial = skillFile ? null : memoryResourceDenial(auditContext.scopes);
+  if (denial) return Promise.resolve(createJsonRpcError(message.id, -32003, denial, denial));
+  const scope = callerMemoryScope(auditContext);
+  return message.method === 'resources/list'
+    ? handleResourcesList(message, db, scope)
+    : handleResourcesRead(message, db, serverServices, scope);
 }
 
 function memoryInjectionPromptDefinition(): {

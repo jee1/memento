@@ -7,7 +7,9 @@ import {
   getAuditMode,
   isStrictAuditAction,
   mementoConfig,
+  toolAccess,
   type ApiScope,
+  type ToolAccess,
   type AuditAction,
   type AuditTransport,
   type SearchCaller,
@@ -105,12 +107,24 @@ class Semaphore {
 }
 
 export function auditActionForTool(name: string): AuditAction {
-  if (name === 'forget' || name === 'wipe_memory' || name.startsWith('remove_') || name.startsWith('delete_')) return 'delete';
-  if (
-    name === 'recall' || name === 'memory_injection' || name === 'export'
-    || name.startsWith('get_') || name.startsWith('search_') || name.startsWith('list_')
-  ) return 'read';
-  return 'write';
+  const access = toolAccess(name);
+  if (access.deletes) return 'delete';
+  return access.writes ? 'write' : 'read';
+}
+
+/** 기억 본문을 돌려주는 MCP 자원 읽기(resources/list, resources/read)가 도구와 같은 규칙을 쓰게 하는 선언. */
+const MEMORY_RESOURCE_ACCESS: ToolAccess = { reads: true, writes: false, deletes: false };
+
+/**
+ * 스코프가 이 접근을 허용하지 않으면 거부 문구를, 허용하면 null 을 돌려준다.
+ * 읽는 도구는 tools:read, 쓰거나 지우는 도구는 tools:write, 둘 다 하는 도구는 둘 다 필요하다. tools:invoke 는 모두 허용.
+ */
+function accessDenial(access: ToolAccess, scopes: readonly ApiScope[]): string | null {
+  if (!mementoConfig.granularToolScopesEnabled || scopes.includes('tools:invoke')) return null;
+  const missing: string[] = [];
+  if (access.reads && !scopes.includes('tools:read')) missing.push('read');
+  if ((access.writes || access.deletes) && !scopes.includes('tools:write')) missing.push(access.deletes ? 'delete' : 'write');
+  return missing.length === 0 ? null : `scope ${scopes.join(',')} does not permit action ${missing.join(' and ')}`;
 }
 
 /** 스코프가 이 도구를 막는 까닭. 허용이면 null (#1920 이 읽기 가능 여부를 예외 없이 알려고 나눴다) */
@@ -127,12 +141,7 @@ function toolScopeDenial(
   if (name === 'wipe_memory') {
     return scopes.includes('admin:destructive') ? null : 'wipe_memory requires admin:destructive scope';
   }
-  if (!mementoConfig.granularToolScopesEnabled) return null;
-  if (scopes.includes('tools:invoke')) return null;
-  const action = auditActionForTool(name);
-  const needed = action === 'read' ? 'tools:read' : action === 'write' || action === 'delete' ? 'tools:write' : null;
-  if (needed && scopes.includes(needed)) return null;
-  return `scope ${scopes.join(',')} does not permit action ${action}`;
+  return accessDenial(toolAccess(name), scopes);
 }
 
 export function assertToolScope(
@@ -145,13 +154,19 @@ export function assertToolScope(
   if (denial) throw new ToolScopeForbiddenError(denial);
 }
 
-/** 이 스코프가 recall 을 부를 수 있는가. 읽기 허용 규칙을 한 곳(toolScopeDenial)에서 가져온다 (#1920) */
+/** 이 스코프가 기억 본문을 읽을 수 있는가(ToolContext.canReadMemories). recall 과 같은 규칙이다 (#1920) */
 function scopesPermitRead(
   scopes?: readonly ApiScope[],
   boundAgentId?: string | null,
   boundProjectId?: string | null,
 ): boolean {
   return toolScopeDenial('recall', scopes, boundAgentId, boundProjectId) === null;
+}
+
+/** MCP 자원으로 기억을 읽을 수 있는가. 스코프가 없는 연결(stdio, 토큰 없는 로컬)은 지금처럼 허용한다. */
+export function memoryResourceDenial(scopes?: readonly ApiScope[]): string | null {
+  if (!scopes || scopes.length === 0) return null;
+  return accessDenial(MEMORY_RESOURCE_ACCESS, scopes);
 }
 
 function stringArgument(args: unknown, key: string): string | null {
