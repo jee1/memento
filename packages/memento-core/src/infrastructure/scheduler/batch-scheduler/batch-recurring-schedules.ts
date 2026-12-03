@@ -1,6 +1,8 @@
 import type { BatchJobConfig, BatchJobResult } from './batch-scheduler-types.js';
 import type { BatchJobExecutionCoordinator } from './batch-job-execution-coordinator.js';
 import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
+import { isClusterJudgeEnabled } from '../../../shared/config/cluster-judge-config.js';
+import { getConsolidationMode } from '../../../shared/config/consolidation-mode-config.js';
 
 export interface BatchRecurringScheduleContext {
   readonly config: BatchJobConfig;
@@ -143,12 +145,21 @@ function scheduleMetaMemoryAndReviewJobs(ctx: BatchRecurringScheduleContext): vo
   }
 }
 
+/** 군집 판정기(typesafe)나 요약 모드(summarize)가 켜져 있으면 실행마다 유료 모델을 부른다. link 모드에 판정기 꺼짐이면 로컬 계산뿐이다. */
+function sleepConsolidationCallsPaidModel(): boolean {
+  return isClusterJudgeEnabled() || getConsolidationMode() === 'summarize';
+}
+
 export function scheduleSleepConsolidation(ctx: BatchRecurringScheduleContext): void {
+  const interval = ctx.config.sleepConsolidationInterval;
   ctx.scheduleJob(
     'sleep_consolidation_batch',
-    ctx.config.sleepConsolidationInterval,
+    interval,
     () => ctx.runSleepConsolidationBatch(),
-    8
+    8,
+    sleepConsolidationCallsPaidModel()
+      ? { runAtStart: runAtStartUnlessRecent(ctx, 'sleep_consolidation_batch', interval) }
+      : undefined
   );
 }
 

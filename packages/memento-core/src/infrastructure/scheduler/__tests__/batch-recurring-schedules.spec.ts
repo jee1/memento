@@ -183,6 +183,23 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     vi.useRealTimers();
   });
 
+  it('수면 정리는 유료 판정이 켜져 있을 때만 기동 게이트를 건다 (#1944)', () => {
+    const recent = new Date(Date.now() - 60_000);
+    const optionsFor = (env: { judge: string; mode: string }) => {
+      vi.stubEnv('CONSOLIDATION_JUDGE', env.judge);
+      vi.stubEnv('CONSOLIDATION_MODE', env.mode);
+      const scheduleJob = vi.fn();
+      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => recent });
+      scheduleSleepConsolidation(ctx);
+      return scheduleJob.mock.calls[0]![4];
+    };
+
+    expect(optionsFor({ judge: 'typesafe', mode: 'link' })).toEqual({ runAtStart: false });
+    expect(optionsFor({ judge: 'off', mode: 'summarize' })).toEqual({ runAtStart: false });
+    expect(optionsFor({ judge: 'off', mode: 'link' })).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it('기각 게이트 드리프트 점검은 flag 없이 설정 주기로 항상 예약한다 (#1681)', async () => {
     const scheduleJob = vi.fn();
     const runRejectionGateDriftCheck = vi.fn().mockResolvedValue({ success: true });

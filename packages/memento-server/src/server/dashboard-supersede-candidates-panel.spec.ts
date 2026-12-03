@@ -354,6 +354,7 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     page.detail.querySelector('.sc-btn-restore')!.listeners.click![0]!();
     await flushPromises();
     expect(page.restoreBodies.some((b) => b.includes('"expected_new_memory_id":"mem_gone"'))).toBe(true);
+    expect(page.restoreBodies.some((b) => b.includes('"reason":"거절 사유"'))).toBe(true);
   });
 
   it('#1647 I1: target_deleted keeps dismiss disabled until restore; hint names order', async () => {
