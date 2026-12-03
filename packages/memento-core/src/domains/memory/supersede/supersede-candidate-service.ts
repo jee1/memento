@@ -11,6 +11,7 @@ import { recordLlmUsageLogicalFinal } from '../../../shared/services/llm-usage/l
 import { cosineSimilarity } from '../../../shared/utils/vector-math.js';
 import {
   findRecentSupersedeScopeMemories,
+  findSupersedeApplyMemory,
   forEachSupersedeScopeMemory,
   getMemoryContentById,
   type SupersedeScopeMemoryRow,
@@ -50,6 +51,8 @@ export interface SupersedeScanSummary {
   skippedDismissed: number;
   skippedNoEmbedding: number;
   failed: number;
+  /** 옛 판정기 확정을 다시 판정하려고 부른 수 (#1943). judged 와 byVerdict 에도 들어간다. */
+  rejudged: number;
   byVerdict: Record<SupersedeVerdict, number>;
 }
 
@@ -158,6 +161,7 @@ export class SupersedeCandidateService {
       skippedDismissed: 0,
       skippedNoEmbedding: 0,
       failed: 0,
+      rejudged: 0,
       byVerdict: { confirmed: 0, partial: 0, pending: 0, compatible: 0 },
     };
 
@@ -178,6 +182,60 @@ export class SupersedeCandidateService {
 
     let attempts = 0;
     let consecutiveFailures = 0;
+    const judgeOne = (oldScoped: ScopedMemory, nextScoped: ScopedMemory, oldContentSha256: string, newContentSha256: string) =>
+      runWithLlmUsageLogicalContext('supersede_judge', options.runId, async (): Promise<'judged' | 'rate_limited' | 'failed'> => {
+        const outcome = await judgeSupersedePair(port, model, oldScoped, nextScoped);
+        const usage = { provider: port.provider, model };
+        if (outcome.kind === 'judged') {
+          const { judgment } = outcome;
+          this.repository.insertCandidate({
+            oldMemoryId: oldScoped.id,
+            newMemoryId: nextScoped.id,
+            ownerId: nextScoped.ownerId,
+            projectId: nextScoped.projectId,
+            privacyScope: nextScoped.privacyScope,
+            memoryType: nextScoped.type,
+            verdict: judgment.verdict,
+            rationale: judgment.rationale,
+            evidenceQuote: judgment.evidenceQuote,
+            oldEvidenceQuote: judgment.oldEvidenceQuote,
+            oldContentSha256,
+            newContentSha256,
+            provider: port.provider,
+            model,
+            promptVersion: SUPERSEDE_PROMPT_VERSION,
+            inputHash: computeSupersedeInputHash({
+              promptVersion: SUPERSEDE_PROMPT_VERSION,
+              provider: port.provider,
+              model,
+              old: oldScoped,
+              next: nextScoped,
+            }),
+            llmLogicalRequestId: getLlmUsageLogicalContext()?.logicalRequestId ?? null,
+          });
+          summary.judged += 1;
+          summary.byVerdict[judgment.verdict] += 1;
+          recordLlmUsageLogicalFinal({ finalPath: 'llm', ...usage });
+          return 'judged';
+        }
+        if (outcome.kind === 'rate_limited') {
+          recordLlmUsageLogicalFinal({ finalPath: 'deferred', finalReason: 'rate_limited', ...usage });
+          return 'rate_limited';
+        }
+        recordLlmUsageLogicalFinal({ finalPath: 'failed', finalReason: outcome.reason, ...usage });
+        summary.failed += 1;
+        return 'failed';
+      });
+    /** false 면 이 run 을 멈춘다. */
+    const record = (step: 'judged' | 'rate_limited' | 'failed'): boolean => {
+      consecutiveFailures = step === 'failed' ? consecutiveFailures + 1 : 0;
+      if (step === 'rate_limited' || consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+        summary.status = 'deferred';
+        return false;
+      }
+      return true;
+    };
+
     let nextId: string | null = null;
     let nextText: string | undefined;
     for (const { old, next } of pairs) {
@@ -189,15 +247,6 @@ export class SupersedeCandidateService {
       if (oldText === undefined || nextText === undefined) {
         continue;
       }
-      const oldScoped = toScoped(old, oldText);
-      const nextScoped = toScoped(next, nextText);
-      const inputHash = computeSupersedeInputHash({
-        promptVersion: SUPERSEDE_PROMPT_VERSION,
-        provider: port.provider,
-        model,
-        old: oldScoped,
-        next: nextScoped,
-      });
       const oldContentSha256 = sha256Hex(oldText);
       const newContentSha256 = sha256Hex(nextText);
       if (this.repository.hasDismissedPair(old.id, next.id, oldContentSha256, newContentSha256)) {
@@ -224,49 +273,28 @@ export class SupersedeCandidateService {
         break;
       }
       attempts += 1;
-
-      const step = await runWithLlmUsageLogicalContext('supersede_judge', options.runId, async (): Promise<'judged' | 'rate_limited' | 'failed'> => {
-        const outcome = await judgeSupersedePair(port, model, oldScoped, nextScoped);
-        const usage = { provider: port.provider, model };
-        if (outcome.kind === 'judged') {
-          const { judgment } = outcome;
-          this.repository.insertCandidate({
-            oldMemoryId: old.id,
-            newMemoryId: next.id,
-            ownerId: next.ownerId,
-            projectId: next.projectId,
-            privacyScope: next.privacyScope,
-            memoryType: next.type,
-            verdict: judgment.verdict,
-            rationale: judgment.rationale,
-            evidenceQuote: judgment.evidenceQuote,
-            oldEvidenceQuote: judgment.oldEvidenceQuote,
-            oldContentSha256,
-            newContentSha256,
-            provider: port.provider,
-            model,
-            promptVersion: SUPERSEDE_PROMPT_VERSION,
-            inputHash,
-            llmLogicalRequestId: getLlmUsageLogicalContext()?.logicalRequestId ?? null,
-          });
-          summary.judged += 1;
-          summary.byVerdict[judgment.verdict] += 1;
-          recordLlmUsageLogicalFinal({ finalPath: 'llm', ...usage });
-          return 'judged';
-        }
-        if (outcome.kind === 'rate_limited') {
-          recordLlmUsageLogicalFinal({ finalPath: 'deferred', finalReason: 'rate_limited', ...usage });
-          return 'rate_limited';
-        }
-        recordLlmUsageLogicalFinal({ finalPath: 'failed', finalReason: outcome.reason, ...usage });
-        summary.failed += 1;
-        return 'failed';
-      });
-
-      consecutiveFailures = step === 'failed' ? consecutiveFailures + 1 : 0;
-      if (step === 'rate_limited' || consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-        summary.status = 'deferred';
+      if (!record(await judgeOne(toScoped(old, oldText), toScoped(next, nextText), oldContentSha256, newContentSha256))) {
         break;
+      }
+    }
+
+    // #1943: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
+    if (summary.status === 'completed' && attempts < maxPairs) {
+      for (const row of this.repository.listRejudgeRequested(maxPairs - attempts)) {
+        const old = findSupersedeApplyMemory(this.deps.db, row.oldMemoryId);
+        const next = findSupersedeApplyMemory(this.deps.db, row.newMemoryId);
+        if (
+          !old || !next || old.isDeleted || next.isDeleted ||
+          sha256Hex(old.content) !== row.oldContentSha256 || sha256Hex(next.content) !== row.newContentSha256
+        ) {
+          this.repository.clearRejudgeRequest(row.id);
+          continue;
+        }
+        attempts += 1;
+        summary.rejudged += 1;
+        if (!record(await judgeOne(old, next, row.oldContentSha256, row.newContentSha256))) {
+          break;
+        }
       }
     }
     return summary;

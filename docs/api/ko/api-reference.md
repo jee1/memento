@@ -911,12 +911,12 @@ Content-Type: application/json
 GET /admin/memory/supersede-candidates?verdict=confirmed&project_id=proj&lifecycle_status=not_applied&page_size=25&page=1
 ```
 
-- `verdict` (선택): `confirmed` \| `partial` \| `pending` \| `compatible`. 생략 시 `confirmed`, `partial`, `pending` 만.
+- `verdict` (선택): `confirmed` \| `partial` \| `pending` \| `compatible`. 생략 시 `confirmed`, `partial`, `pending` 만. 같은 쌍을 다시 판정했으면 가장 나중 판정만 보입니다(#1943).
 - `project_id` (선택): 프로젝트 id. `null` 이면 project 없는 후보만.
 - `lifecycle_status` (선택): `not_applied` \| `applied` \| `target_deleted` \| `dangling_pointer` \| `restored` \| `dismissed`. 생략 시 거절(`dismissed_at`) 후보는 제외.
 - `page_size`: `25` \| `50`. `page` 는 `page_size` 와 함께.
 
-각 행에 old/new id·옛 기억의 현재 `old_superseded_by` 포인터·본문 앞 200자·유형·project·판정·`rationale`·`evidence_quote`(새 기억 쪽 LLM 인용 근거, 없으면 `null`)·`old_evidence_quote`(옛 기억 쪽 인용 근거, #1943 전 판정은 `null`)·LLM provider/model·`judged_at`·`lifecycle_status`·`supersede_apply_enabled`(현재 프로세스의 `SUPERSEDE_APPLY_ENABLED`)가 포함됩니다. 대시보드 상세는 `evidence_quote` 를 텍스트로 보여 주고, 값이 없으면 「인용 근거 없음」을 표시합니다 (#1640).
+각 행에 old/new id, 옛 기억의 현재 `old_superseded_by` 포인터, 본문 앞 200자, 유형, project, 판정, `rationale`, `evidence_quote`(새 기억 쪽 LLM 인용 근거, 없으면 `null`), `old_evidence_quote`(옛 기억 쪽 인용 근거, #1943 전 판정은 `null`), LLM provider/model, `judged_at`, `lifecycle_status`, `supersede_apply_enabled`(현재 프로세스의 `SUPERSEDE_APPLY_ENABLED`)가 포함됩니다. 대시보드 상세는 `evidence_quote` 를 텍스트로 보여 주고, 값이 없으면 「인용 근거 없음」을 표시합니다 (#1640).
 
 대시보드 상세 화면은 `GET /admin/memory/items/:memory_id`로 옛 기억과 새 기억의 전체 본문을 가져옵니다. 긴 본문은 각 본문 영역을 스크롤해 읽습니다. 두 본문을 모두 불러오기 전에는 승인을 막습니다. 기억 삭제·네트워크 오류 등으로 조회에 실패하면 승인 버튼을 끄고 이유를 표시합니다. 새로고침으로 다시 조회합니다.
 
@@ -931,7 +931,7 @@ Content-Type: application/json
 
 ##### 대체 후보 자동 적용과 적용 목록 (#1940)
 
-`SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, `SUPERSEDE_CANDIDATE_SCAN_ENABLED` 가 모두 true 일 때(자동 적용은 스캔 잡 안에서 돕니다), 대체 후보 스캔 잡이 끝난 뒤 한 번에 최대 50건을 판정이 `confirmed` 이고 두 인용(`old_evidence_quote`, `evidence_quote`)이 적용 시점의 옛 기억과 새 기억 본문에 각각 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. `partial`, `pending`, 인용이 하나라도 없는 후보(옛 기억 쪽 인용이 없는 #1943 전 판정 포함)는 대기열에 남습니다.
+`SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, `SUPERSEDE_CANDIDATE_SCAN_ENABLED` 가 모두 true 일 때(자동 적용은 스캔 잡 안에서 돕니다), 대체 후보 스캔 잡이 끝난 뒤 한 번에 최대 50건을 판정이 `confirmed` 이고 두 인용(`old_evidence_quote`, `evidence_quote`)이 적용 시점의 옛 기억과 새 기억 본문에 각각 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. 옛 기억에서 인용 구간을 뺀 나머지 낱말 중 새 기억에 있는 비율이 0.5 미만이면 옛 기억에 아직 참인 다른 사실이 남는 것으로 보고 적용하지 않습니다(`old_facts_outside_quote`). `partial`, `pending`, 인용이 하나라도 없는 후보(옛 기억 쪽 인용이 없는 #1943 전 판정 포함)는 대기열에 남습니다. 마이그레이션 073 은 #1943 전 판정기의 미기각 `confirmed` 를 `pending` 으로 내리고(근거 앞에 「v2 확정, #1943 재판정 대기」) 재판정 표시를 남깁니다. 대체 후보 스캔은 새 쌍을 판정하고 남은 예산(`SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`) 안에서 이 행들을 고친 판정기로 한 번씩 다시 판정합니다(잡 결과의 `rejudged`).
 
 자동 적용은 `memory_supersede_event` 에 `applied` 사건으로 남고 `actor` 가 `auto:supersede-judge` 입니다. 사람이 적용한 사건의 `actor` 는 `session:<해시>` 입니다. 복원은 아래 복원 endpoint 를 그대로 씁니다.
 

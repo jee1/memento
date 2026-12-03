@@ -19,6 +19,7 @@ export interface SupersedeAutoAppliedItem {
   project_id: string | null;
   rationale: string | null;
   evidence_quote: string | null;
+  old_evidence_quote: string | null;
   provider: string | null;
   model: string | null;
   old_content_preview: string;
@@ -54,7 +55,7 @@ export function querySupersedeAutoApplied(
   const rows = db
     .prepare(
       `SELECT e.id AS event_id, e.created_at AS applied_at, e.candidate_id, e.old_memory_id, e.new_memory_id,
-              c.memory_type, c.project_id, c.rationale, c.evidence_quote, c.provider, c.model,
+              c.memory_type, c.project_id, c.rationale, c.evidence_quote, c.old_evidence_quote, c.provider, c.model,
               (SELECT MIN(r.created_at) FROM memory_supersede_event r
                 WHERE r.action = 'restored' AND r.old_memory_id = e.old_memory_id
                   AND r.new_memory_id = e.new_memory_id AND r.created_at >= e.created_at) AS restored_at

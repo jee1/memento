@@ -119,6 +119,59 @@ describe('SupersedeCandidateService (#1548)', () => {
     expect(candidates()[0]).toMatchObject({ verdict: 'pending', evidence_quote: null, old_evidence_quote: '3층이다' });
   });
 
+  it('재판정 표시가 있는 옛 판정은 남은 예산 안에서 한 번 다시 판정한다 (#1943)', async () => {
+    insertSeedMemory(db, { id: 'lo', content: '회의실은 3층이다.', createdAt: isoDaysAgo(40) });
+    insertSeedMemory(db, { id: 'ln', content: '회의실을 4층으로 옮겼다.', createdAt: isoDaysAgo(30), vec: [0.9, 0.1, 0] });
+    db.prepare(
+      `INSERT INTO memory_supersede_candidate (
+         id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+         evidence_quote, old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash,
+         llm_logical_request_id, created_at, rejudge_requested_at
+       ) VALUES ('legacy', 'lo', 'ln', NULL, NULL, 'private', 'semantic', 'pending', '[v2 확정, #1943 재판정 대기] 옛 근거',
+                 NULL, ?, ?, 'gemini', 'old-model', 'supersede-v2-x', 'legacy-hash', NULL, ?, ?)`,
+    ).run(sha256('회의실은 3층이다.'), sha256('회의실을 4층으로 옮겼다.'), isoDaysAgo(20), isoDaysAgo(1));
+    const port = fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '4층으로 옮겼다', '3층이다'));
+
+    const first = await service(port).scan({ runId: 'run-1' });
+    const second = await service(port).scan({ runId: 'run-2' });
+
+    expect(port.calls).toHaveLength(1);
+    expect(first).toMatchObject({ pairsConsidered: 0, judged: 1, rejudged: 1, byVerdict: { confirmed: 1 } });
+    expect(second).toMatchObject({ judged: 0, rejudged: 0 });
+    const rows = candidates().filter((row) => row.old_memory_id === 'lo');
+    expect(rows.map((row) => [row.verdict, row.prompt_version])).toEqual(
+      expect.arrayContaining([
+        ['pending', 'supersede-v2-x'],
+        ['confirmed', SUPERSEDE_PROMPT_VERSION],
+      ]),
+    );
+  });
+
+  it('재판정은 run 예산(maxPairs)을 넘지 않고, 본문이 바뀐 옛 판정은 건너뛴다 (#1943)', async () => {
+    for (const [i, changed] of [[1, false], [2, true], [3, false]] as const) {
+      insertSeedMemory(db, { id: `lo${i}`, content: `옛 ${i}`, createdAt: isoDaysAgo(40) });
+      insertSeedMemory(db, { id: `ln${i}`, content: `새 ${i}`, createdAt: isoDaysAgo(30) });
+      db.prepare(
+        `INSERT INTO memory_supersede_candidate (
+           id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+           evidence_quote, old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash,
+           llm_logical_request_id, created_at, rejudge_requested_at
+         ) VALUES (?, ?, ?, NULL, NULL, 'private', 'semantic', 'pending', 'r', NULL, ?, ?, 'gemini', 'm', 'v2', ?, NULL, ?, ?)`,
+      ).run(`legacy${i}`, `lo${i}`, `ln${i}`, sha256(changed ? '다른 본문' : `옛 ${i}`), sha256(`새 ${i}`), `h${i}`, isoDaysAgo(20 - i), isoDaysAgo(1));
+    }
+    const port = fakeChatPort(() => judgeReply('compatible'));
+
+    const summary = await service(port).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(summary).toMatchObject({ rejudged: 1, judged: 1 });
+    const again = await service(port).scan({ runId: 'run-2', maxPairs: 5 });
+    expect(again).toMatchObject({ rejudged: 1 });
+    expect(port.calls).toHaveLength(2);
+    expect(db.prepare("SELECT rejudge_requested_at FROM memory_supersede_candidate WHERE id = 'legacy2'").get()).toEqual({
+      rejudge_requested_at: null,
+    });
+  });
+
   it('같은 내용을 다시 scan 하면 judge 를 부르지 않고, 새 기억 본문이 바뀌면 다시 판정한다', async () => {
     seedPair();
     const port = fakeChatPort(() => judgeReply('pending'));

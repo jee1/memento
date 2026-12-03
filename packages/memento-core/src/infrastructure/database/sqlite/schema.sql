@@ -904,6 +904,7 @@ CREATE TABLE IF NOT EXISTS memory_supersede_candidate (
   rationale              TEXT NOT NULL,
   evidence_quote         TEXT,
   old_evidence_quote     TEXT,
+  rejudge_requested_at   TEXT,
   old_content_sha256     TEXT NOT NULL,
   new_content_sha256     TEXT NOT NULL,
   provider               TEXT NOT NULL,

@@ -32,8 +32,8 @@ describe('073-supersede-partial-verdict', () => {
     await migration.up(db);
     await migration.validateAfter(db);
 
-    expect(db.prepare('SELECT id, verdict, project_id, dismissed_at, old_evidence_quote FROM memory_supersede_candidate').all()).toEqual([
-      { id: 'c1', verdict: 'confirmed', project_id: 'p', dismissed_at: '2026-11-02T00:00:00.000Z', old_evidence_quote: null },
+    expect(db.prepare('SELECT id, verdict, project_id, dismissed_at, old_evidence_quote, rejudge_requested_at FROM memory_supersede_candidate').all()).toEqual([
+      { id: 'c1', verdict: 'confirmed', project_id: 'p', dismissed_at: '2026-11-02T00:00:00.000Z', old_evidence_quote: null, rejudge_requested_at: null },
     ]);
     db.prepare(INSERT).run('c2', 'partial', 'h2', null);
     expect(() => db.prepare(INSERT).run('c3', 'retire', 'h3', null)).toThrow(/CHECK/);
@@ -43,6 +43,24 @@ describe('073-supersede-partial-verdict', () => {
 
     db.prepare("DELETE FROM memory_item WHERE id = 'new'").run();
     expect(db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate').get()).toEqual({ n: 0 });
+  });
+
+  it('marks undismissed v2 confirmed rows for re-judging as pending and leaves the rest', async () => {
+    const db = await migratedTo065();
+    db.prepare(INSERT).run('open', 'confirmed', 'h1', null);
+    db.prepare(INSERT).run('gone', 'confirmed', 'h2', '2026-11-02T00:00:00.000Z');
+    db.prepare(INSERT).run('pend', 'pending', 'h3', null);
+
+    await new SupersedePartialVerdictMigration().up(db);
+
+    const rows = db
+      .prepare('SELECT id, verdict, rationale, rejudge_requested_at IS NOT NULL AS marked FROM memory_supersede_candidate ORDER BY id')
+      .all();
+    expect(rows).toEqual([
+      { id: 'gone', verdict: 'confirmed', rationale: 'r', marked: 0 },
+      { id: 'open', verdict: 'pending', rationale: '[v2 확정, #1943 재판정 대기] r', marked: 1 },
+      { id: 'pend', verdict: 'pending', rationale: 'r', marked: 0 },
+    ]);
   });
 
   it('is a no-op when run twice', async () => {

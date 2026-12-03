@@ -2,7 +2,8 @@
  * #1548: 옛 기억과 새 기억 한 쌍의 대체 관계를 LLM 으로 세 가지 업무 상태로 가른다.
  *
  * confirmed/partial/pending/compatible 은 사람이 검토할 후보의 분류일 뿐 안전 보장이 아니다.
- * confirmed 와 partial 은 옛 본문과 새 본문 양쪽에서 같은 대상을 가리키는 인용이 있어야 한다(#1943). 없으면 pending 으로 내린다.
+ * confirmed 는 옛 본문과 새 본문 양쪽에서 같은 대상을 가리키는 인용이 있어야 한다(#1943). 없으면 pending 으로 내린다.
+ * partial 은 옛 기억을 숨기지 않는 판정이라 인용이 없어도 partial 로 둔다(pending 으로 내리면 사람이 승인해 숨길 수 있다).
  * 이 모듈은 판정만 돌려주고 기억을 바꾸지 않는다. 예외를 던지지 않는다.
  */
 import { createHash } from 'node:crypto';
@@ -36,8 +37,7 @@ export type SupersedeJudgeOutcome =
   | { kind: 'failed'; reason: 'llm_failed' | 'parse_failed' };
 
 const VERDICTS: readonly SupersedeVerdict[] = ['confirmed', 'partial', 'pending', 'compatible'];
-/** 양쪽 인용이 있어야 하는 판정. */
-const QUOTED_VERDICTS: ReadonlySet<SupersedeVerdict> = new Set(['confirmed', 'partial']);
+
 /** 구조화 출력을 지원하는 어댑터(anthropic)만 쓴다. 파싱은 어느 제공자든 parseJudgment 가 한다. */
 const JUDGMENT_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -157,9 +157,9 @@ function parseJsonObject(content: string): Record<string, unknown> | null {
   }
 }
 
-/** 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. */
+/** 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다. */
 function quoteIn(quote: unknown, content: string): string | null {
-  const trimmed = typeof quote === 'string' ? quote.trim() : '';
+  const trimmed = typeof quote === 'string' ? quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>') : '';
   return trimmed !== '' && content.includes(trimmed) ? trimmed : null;
 }
 
@@ -177,7 +177,9 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
   }
   const evidenceQuote = quoteIn(parsed.new_quote, next.content);
   const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content);
-  const quoteMissing = QUOTED_VERDICTS.has(verdict as SupersedeVerdict) && (!evidenceQuote || !oldEvidenceQuote);
+  // 두 본문에 똑같이 있는 문장은 바뀐 값을 보여 주지 못한다.
+  const sameSentence = evidenceQuote !== null && evidenceQuote === oldEvidenceQuote;
+  const quoteMissing = verdict === 'confirmed' && (!evidenceQuote || !oldEvidenceQuote || sameSentence);
   return {
     // 양쪽 인용을 본문에서 찾지 못한 대체 판정은 같은 대상을 가리킨다고 볼 수 없어 사람 검토로 보낸다.
     verdict: quoteMissing ? 'pending' : (verdict as SupersedeVerdict),

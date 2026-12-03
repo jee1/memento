@@ -34,8 +34,15 @@ interface BuiltSupersedeListSql {
   filtersApplied: SupersedeCandidateFiltersApplied;
 }
 
+/** 같은 쌍을 다시 판정했으면(#1943) 최신 판정만 보인다. */
+const LATEST_JUDGMENT_FOR_PAIR = `NOT EXISTS (
+    SELECT 1 FROM memory_supersede_candidate later
+    WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+      AND later.created_at > c.created_at
+  )`;
+
 export function buildSupersedeCandidateListSql(input: QuerySupersedeCandidatesInput): BuiltSupersedeListSql {
-  const clauses: string[] = [];
+  const clauses: string[] = [LATEST_JUDGMENT_FOR_PAIR];
   const params: Record<string, unknown> = {};
   const filtersApplied: SupersedeCandidateFiltersApplied = {};
 

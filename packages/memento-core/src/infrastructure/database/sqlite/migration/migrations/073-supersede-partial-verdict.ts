@@ -4,7 +4,12 @@
  *
  * 대체 후보 판정에 partial(일부 값만 바뀜)을 더하고 옛 기억 본문 쪽 근거 인용 칸을 둔다.
  * verdict CHECK 를 바꾸려면 표를 다시 만들어야 해서 행을 그대로 옮긴다.
+ * 옛 판정기(v2)의 확정은 95건 중 2건만 맞았다(#1943 재측정). 미기각 확정을 pending 으로 내리고
+ * rejudge_requested_at 을 찍어 스캔이 고친 판정기로 다시 판정하게 한다. 원래 판정은 rationale 앞머리에 남긴다.
+ * 되돌리지 않는다: down 은 버전 행만 지운다(partial 행과 새 칸이 남아 옛 CHECK 로 되돌릴 수 없다).
  */
+
+export const LEGACY_REJUDGE_RATIONALE_PREFIX = '[v2 확정, #1943 재판정 대기] ';
 
 import type Database from 'better-sqlite3';
 import type { Migration } from '../types.js';
@@ -46,6 +51,7 @@ export class SupersedePartialVerdictMigration implements Migration {
           rationale              TEXT NOT NULL,
           evidence_quote         TEXT,
           old_evidence_quote     TEXT,
+          rejudge_requested_at   TEXT,
           old_content_sha256     TEXT NOT NULL,
           new_content_sha256     TEXT NOT NULL,
           provider               TEXT NOT NULL,
@@ -74,6 +80,11 @@ export class SupersedePartialVerdictMigration implements Migration {
         CREATE INDEX IF NOT EXISTS idx_memory_supersede_candidate_new
           ON memory_supersede_candidate(new_memory_id);
       `);
+      db.prepare(
+        `UPDATE memory_supersede_candidate
+         SET verdict = 'pending', rationale = @prefix || rationale, rejudge_requested_at = @now
+         WHERE verdict = 'confirmed' AND dismissed_at IS NULL AND old_evidence_quote IS NULL`,
+      ).run({ prefix: LEGACY_REJUDGE_RATIONALE_PREFIX, now: new Date().toISOString() });
     })();
   }
 
@@ -88,7 +99,7 @@ export class SupersedePartialVerdictMigration implements Migration {
 
   async validateAfter(db: Database.Database): Promise<void> {
     const sql = tableSql(db) ?? '';
-    if (!sql.includes("'partial'") || !sql.includes('old_evidence_quote')) {
+    if (!sql.includes("'partial'") || !sql.includes('old_evidence_quote') || !sql.includes('rejudge_requested_at')) {
       throw new Error('Migration 073 did not add partial verdict and old_evidence_quote');
     }
   }

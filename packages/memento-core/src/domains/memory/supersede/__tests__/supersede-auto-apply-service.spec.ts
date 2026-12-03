@@ -165,6 +165,29 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     expect([pointer('o1'), pointer('o2')]).toEqual([null, null]);
   });
 
+  it('옛 글에 인용 밖의 다른 사실이 새 글에 없으면 적용하지 않는다 (#1943)', () => {
+    memory('o1', 10, `${OLD_TEXT} 프로젝터는 2대이고 예약은 사내 메신저로 받는다.`);
+    memory('n1', 1, NEW_TEXT);
+    memory('o2', 10, `${OLD_TEXT} 예약은 사내 메신저로 받는다.`);
+    memory('n2', 1, `${NEW_TEXT} 예약은 사내 메신저로 받는다.`);
+    candidate('o1', 'n1');
+    candidate('o2', 'n2');
+
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 2, applied: 1, rejected: { old_facts_outside_quote: 1 } });
+    expect([pointer('o1'), pointer('o2')]).toEqual([null, 'n2']);
+  });
+
+  it('같은 쌍을 다시 판정했으면 최신 판정만 본다 (#1943)', () => {
+    memory('o1', 10, OLD_TEXT);
+    memory('n1', 1, NEW_TEXT);
+    candidate('o1', 'n1', { createdAt: '2026-12-01T00:00:00.000Z' });
+    candidate('o1', 'n1', { verdict: 'compatible', createdAt: '2026-12-02T00:00:00.000Z' });
+
+    expect(autoApplyConfirmedCandidates(db)).toMatchObject({ considered: 0, applied: 0 });
+    expect(querySupersedeCandidates(db, { verdict: 'confirmed' }).candidates).toEqual([]);
+    expect(querySupersedeCandidates(db, { verdict: 'compatible' }).candidates).toHaveLength(1);
+  });
+
   it('partial 판정은 자동 적용하지 않는다 (#1943)', () => {
     memory('o1', 10, OLD_TEXT);
     memory('n1', 1, NEW_TEXT);

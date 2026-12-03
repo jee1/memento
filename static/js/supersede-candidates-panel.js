@@ -36,7 +36,7 @@
       hint.textContent = S.applyDisabled;
       hint.classList.remove('hidden');
     } else if (!verdictOk) {
-      hint.textContent = S.verdictNotApplicable;
+      hint.textContent = row.verdict === 'partial' ? S.partialNotApplicable : S.verdictNotApplicable;
       hint.classList.remove('hidden');
     } else if (supersededElsewhere) {
       hint.textContent = S.alreadySupersededBlocked;

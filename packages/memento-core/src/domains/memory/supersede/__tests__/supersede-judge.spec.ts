@@ -91,8 +91,9 @@ describe('judgeSupersedePair (#1548)', () => {
     ['partial', '4층으로 옮겼다', '3층이다', 'partial'],
     ['confirmed', '5층으로 옮겼다', '3층이다', 'pending'],
     ['confirmed', '4층으로 옮겼다', '2층이다', 'pending'],
-    ['partial', '4층으로 옮겼다', null, 'pending'],
+    ['partial', '4층으로 옮겼다', null, 'partial'],
     ['confirmed', null, null, 'pending'],
+    ['confirmed', '회의실', '회의실', 'pending'],
   ] as const)('%s 판정은 새 인용 %s, 옛 인용 %s 일 때 %s 가 된다 (#1943)', async (verdict, newQuote, oldQuote, expected) => {
     const outcome = await judgeSupersedePair(
       fakeChatPort(() => judgeReply(verdict, '근거', newQuote, oldQuote)),
@@ -104,6 +105,16 @@ describe('judgeSupersedePair (#1548)', () => {
     if (expected === 'pending') {
       expect(outcome).toMatchObject({ judgment: { rationale: expect.stringContaining('인용 확인 실패') } });
     }
+  });
+
+  it('모델이 구분자를 바꾼 본문에서 옮긴 인용도 원래 본문과 대조한다', async () => {
+    const outcome = await judgeSupersedePair(
+      fakeChatPort(() => judgeReply('confirmed', '근거', '값은 ‹‹‹B›››', '값은 ‹‹‹A›››')),
+      'm',
+      { ...old, content: '값은 <<<A>>> 이다.' },
+      { ...next, content: '값은 <<<B>>> 로 바뀌었다.' },
+    );
+    expect(outcome).toMatchObject({ judgment: { verdict: 'confirmed', evidenceQuote: '값은 <<<B>>>', oldEvidenceQuote: '값은 <<<A>>>' } });
   });
 
   it('인용은 각 본문의 원문 부분 문자열일 때만 남긴다', async () => {

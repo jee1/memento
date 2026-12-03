@@ -9,6 +9,7 @@
     empty: '표시할 후보가 없습니다.',
     applyDisabled: '대체 승인이 꺼져 있어 승인할 수 없습니다. 설정 탭에서 켜세요.',
     verdictNotApplicable: '양립 판정 같은 비승인 판정(확정 대체와 확인 대기만 승인)은 서버에서 거절됩니다.',
+    partialNotApplicable: '부분 대체: 옛 기억에 아직 참인 다른 사실이 남아 있어 숨기지 않습니다. 바뀐 값만 옛 기억에서 고치거나 그대로 두세요.',
     alreadySupersededBlocked:
       '옛 기억이 이미 다른 대상으로 대체되었습니다. 추가 승인은 서버에서 거절됩니다. 필요하면 되돌린 뒤 거절하세요.',
     targetDeletedApplyHint:

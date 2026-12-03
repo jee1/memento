@@ -179,6 +179,7 @@ export interface SupersedeApplyMemoryRow {
   privacyScope: string;
   isDeleted: boolean;
   supersededBy: string | null;
+  createdAt: string;
 }
 
 export function findSupersedeApplyMemory(
@@ -189,7 +190,7 @@ export function findSupersedeApplyMemory(
     .prepare(
       `SELECT id, content, type, owner_id AS ownerId, project_id AS projectId,
               COALESCE(privacy_scope, 'private') AS privacyScope,
-              COALESCE(is_deleted, 0) AS isDeleted, superseded_by AS supersededBy
+              COALESCE(is_deleted, 0) AS isDeleted, superseded_by AS supersededBy, created_at AS createdAt
        FROM memory_item WHERE id = ?`,
     )
     .get(id) as (Omit<SupersedeApplyMemoryRow, 'isDeleted'> & { isDeleted: number }) | undefined;
@@ -216,6 +217,11 @@ export function listAutoApplySupersedeCandidateIds(
            AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
            AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
            AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
+           AND NOT EXISTS (
+             SELECT 1 FROM memory_supersede_candidate later
+             WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+               AND later.created_at > c.created_at
+           )
            AND NOT EXISTS (
              SELECT 1 FROM memory_supersede_event e
              WHERE e.action = 'applied' AND e.old_memory_id = c.old_memory_id AND e.new_memory_id = c.new_memory_id
