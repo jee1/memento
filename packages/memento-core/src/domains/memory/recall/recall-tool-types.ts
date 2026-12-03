@@ -8,6 +8,7 @@ import type { VersionFilterType } from '../../../shared/types/procedural-version
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import type { RelevanceGateOutcome } from '../../search/index.js';
 import type { ToolContext } from '../../../tools/types.js';
+import type { PartialSupersedeNote } from '../supersede/supersede-partial-notes.js';
 
 /**
  * 헬퍼가 실제로 쓰는 ToolContext 필드만 고른 타입. ToolContext 는 그대로 대입된다
@@ -54,8 +55,10 @@ export interface RecallResultItem {
   final_score: number;
   uri?: string;
   neighbors?: NeighborMemoryItem[]; // optional: neighbors_limit보다 많은 결과는 필드 없음
+  /** #1943: 이 기억의 일부 값을 바꾼 새 기억. 옛 기억에 아직 참인 사실이 남아 숨기지 않은 경우다. */
+  partially_superseded_by?: PartialSupersedeNote[];
   /** MCP 응답 확장 시 타입 안정성을 위해 unknown으로 제한 */
-  [key: string]: string | number | NeighborMemoryItem[] | undefined;
+  [key: string]: string | number | NeighborMemoryItem[] | PartialSupersedeNote[] | undefined;
 }
 
 /**

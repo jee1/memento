@@ -151,8 +151,14 @@ interface MemoryItem {
   score: number;                    // Search score
   recall_reason: string;            // Search reason
   tags?: string[];                  // Tags
+  partially_superseded_by?: {       // Newer memories that changed some values in this one (partial verdict, #1943). Absent when none
+    memory_id: string;              // New memory ID
+    note: string;                   // "일부 값이 <new memory id> 로 바뀜"
+  }[];
 }
 ```
+
+A partial supersede means only some values in an old memory that holds several facts have changed. The old memory still holds true facts, so it stays in search, and its item points at the new memory through `partially_superseded_by`. The source is the supersede candidate row (verdict `partial`, not dismissed, the latest judgment for the pair, both quotes still present in both bodies); no new relation type is created. Dismiss the candidate to remove the note.
 
 #### Usage Example
 

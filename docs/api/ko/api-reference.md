@@ -151,8 +151,14 @@ interface MemoryItem {
   score: number;                    // 검색 점수
   recall_reason: string;            // 검색 이유
   tags?: string[];                  // 태그
+  partially_superseded_by?: {       // 이 기억의 일부 값을 바꾼 새 기억(부분 대체 판정, #1943). 없으면 키도 없음
+    memory_id: string;              // 새 기억 ID
+    note: string;                   // 「일부 값이 <새 기억 id> 로 바뀜」
+  }[];
 }
 ```
+
+부분 대체는 여러 사실이 든 옛 기억에서 값 일부만 바뀐 판정이다. 옛 기억에 아직 참인 사실이 남아 검색에서 숨기지 않고, 옛 항목에 `partially_superseded_by` 로 새 기억을 가리킨다. 근원은 대체 후보 행(판정 `partial`, 미기각, 같은 쌍의 최신 판정, 두 인용이 지금 두 본문에 있음)이고 새 관계 종류를 만들지 않는다. 표시를 없애려면 그 후보를 기각한다.
 
 #### 사용 예시
 
