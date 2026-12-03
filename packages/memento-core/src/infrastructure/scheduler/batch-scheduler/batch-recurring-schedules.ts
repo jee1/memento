@@ -1,5 +1,6 @@
 import type { BatchJobConfig, BatchJobResult } from './batch-scheduler-types.js';
 import type { BatchJobExecutionCoordinator } from './batch-job-execution-coordinator.js';
+import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
 
 export interface BatchRecurringScheduleContext {
   readonly config: BatchJobConfig;
@@ -8,7 +9,9 @@ export interface BatchRecurringScheduleContext {
   readonly hasForgettingEventCleanup: boolean;
   readonly hasJobRunCleanup: boolean;
   readonly hasAnchorManager: boolean;
-  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number) => void;
+  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) => void;
+  /** job_run 의 마지막 성공 실행 시작 시각. DB 가 없거나 기록이 없으면 null (#1944). */
+  lastSuccessfulRunAt: (jobName: string) => Date | null;
   readonly lastExecution: Map<string, Date>;
   readonly intervals: Map<string, ReturnType<typeof setInterval>>;
   readonly jobExecutionCoordinator: BatchJobExecutionCoordinator;
@@ -194,12 +197,27 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
   );
 }
 
+/**
+ * 모델 판정을 부르는 잡은 재기동마다 바로 돌지 않는다. 마지막 성공 실행 뒤 간격이 안 지났으면
+ * 기동 때 건너뛰고 첫 실행을 interval 뒤로 미룬다 (#1944). 수동 실행은 이 경로를 타지 않는다.
+ */
+function runAtStartUnlessRecent(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): boolean {
+  const last = ctx.lastSuccessfulRunAt(jobName);
+  const recent = last !== null && Date.now() - last.getTime() < interval;
+  if (recent) {
+    ctx.log(`${jobName} startup run skipped: last success ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
+  }
+  return !recent;
+}
+
 export function scheduleSupersedeCandidateScan(ctx: BatchRecurringScheduleContext): void {
+  const interval = ctx.config.supersedeCandidateScanInterval;
   ctx.scheduleJob(
     'supersede_candidate_scan',
-    ctx.config.supersedeCandidateScanInterval,
+    interval,
     () => ctx.runSupersedeCandidateScan(),
-    8
+    8,
+    { runAtStart: runAtStartUnlessRecent(ctx, 'supersede_candidate_scan', interval) }
   );
 }
 

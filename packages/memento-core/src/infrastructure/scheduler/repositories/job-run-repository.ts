@@ -84,6 +84,16 @@ export class JobRunRepository {
     return row ?? null;
   }
 
+  /** Issue #1944: 가장 최근 성공 실행의 시작 시각. 기동 때 간격이 안 지난 유료 잡을 건너뛰는 데 쓴다. */
+  lastSuccessStartedAt(db: Database.Database, jobName: string): string | null {
+    const row = DatabaseUtils.get(
+      db,
+      `SELECT MAX(started_at) AS started_at FROM job_run WHERE job_name = ? AND success = 1`,
+      [jobName],
+    ) as { started_at: string | null } | undefined;
+    return row?.started_at ?? null;
+  }
+
   /** Newest-first; limit clamped to 1..100 (default 50). */
   list(db: Database.Database, options: ListJobRunsOptions = {}): JobRunRow[] {
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 100);

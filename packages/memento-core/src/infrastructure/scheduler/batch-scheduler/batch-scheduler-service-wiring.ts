@@ -7,6 +7,7 @@ import type { SleepConsolidationService } from '../../../domains/consolidation/s
 import type { TelemetryRepository } from '../../../domains/telemetry/repositories/telemetry-repository.js';
 import type { AnchorManager } from '../../../domains/anchor/services/anchor/anchor-manager.js';
 import type { BatchJobConfig, BatchJobResult } from './batch-scheduler-types.js';
+import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
 import { validateBatchJobConfig } from './batch-scheduler-validate-config.js';
 import { mergeBatchSchedulerJobConfig } from './batch-scheduler-default-config.js';
 import { BatchJobExecutionCoordinator } from './batch-job-execution-coordinator.js';
@@ -90,7 +91,7 @@ export interface BatchSchedulerRecurringState {
 }
 
 export interface BatchSchedulerRecurringCallbacks {
-  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number) => void;
+  scheduleJob: (name: string, interval: number, job: () => Promise<unknown>, priority: number, options?: ScheduleBatchJobOptions) => void;
   runMemoryCleanup: () => Promise<BatchJobResult>;
   runMemoryReviewCandidatesJob: () => Promise<BatchJobResult>;
   runMonitoring: () => Promise<BatchJobResult>;

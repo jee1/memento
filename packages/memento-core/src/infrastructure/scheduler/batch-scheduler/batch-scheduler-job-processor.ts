@@ -3,7 +3,8 @@ import type { JobQueue } from '../job-queue.js';
 import type { BatchSchedulerLogMethod } from '../handlers/batch-scheduler-run-context.js';
 import {
   scheduleBatchJob,
-  waitForRunningBatchJobs
+  waitForRunningBatchJobs,
+  type ScheduleBatchJobOptions
 } from './batch-scheduler-interval.js';
 import { createBatchSchedulerJobRunners } from './batch-scheduler-job-runners.js';
 import type { BatchSchedulerContextSource } from './batch-scheduler-context.js';
@@ -58,7 +59,8 @@ export function scheduleBatchSchedulerJob(
   name: string,
   interval: number,
   job: () => Promise<unknown>,
-  priority: number
+  priority: number,
+  options?: ScheduleBatchJobOptions
 ): void {
   scheduleBatchJob(
     {
@@ -70,7 +72,8 @@ export function scheduleBatchSchedulerJob(
     name,
     interval,
     job,
-    priority
+    priority,
+    options
   );
 }
 

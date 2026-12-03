@@ -6,6 +6,7 @@ import {
   scheduleCleanupJob,
   scheduleEmbeddingReconciliation,
   scheduleSleepConsolidation,
+  scheduleSupersedeCandidateScan,
 } from '../batch-scheduler/batch-recurring-schedules.js';
 
 function createFakeContext(
@@ -56,6 +57,7 @@ function createFakeContext(
         cleanupJob = job;
       }
     },
+    lastSuccessfulRunAt: () => null,
     lastExecution: new Map(),
     intervals: new Map(),
     jobExecutionCoordinator: {
@@ -152,12 +154,27 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
       'supersede_candidate_scan',
       ctx.config.supersedeCandidateScanInterval,
       expect.any(Function),
-      8
+      8,
+      { runAtStart: true }
     );
 
     const job = scheduleJob.mock.calls.find(call => call[0] === 'supersede_candidate_scan')?.[2] as () => Promise<unknown>;
     await job();
     expect(runSupersedeCandidateScan).toHaveBeenCalledOnce();
+  });
+
+  it('supersede 후보 scan 은 마지막 성공 뒤 간격이 안 지났으면 기동 때 건너뛰고, 지났거나 기록이 없으면 바로 돈다 (#1944)', () => {
+    const interval = 86_400_000;
+    const runAtStartFor = (lastSuccessAt: Date | null) => {
+      const scheduleJob = vi.fn();
+      const { ctx } = createFakeContext({ scheduleJob, lastSuccessfulRunAt: () => lastSuccessAt });
+      scheduleSupersedeCandidateScan({ ...ctx, config: { ...ctx.config, supersedeCandidateScanInterval: interval } });
+      return scheduleJob.mock.calls[0]![4] as { runAtStart: boolean };
+    };
+
+    expect(runAtStartFor(new Date(Date.now() - 2 * 3_600_000))).toEqual({ runAtStart: false });
+    expect(runAtStartFor(new Date(Date.now() - interval - 1000))).toEqual({ runAtStart: true });
+    expect(runAtStartFor(null)).toEqual({ runAtStart: true });
   });
 
   it('기각 게이트 드리프트 점검은 flag 없이 설정 주기로 항상 예약한다 (#1681)', async () => {

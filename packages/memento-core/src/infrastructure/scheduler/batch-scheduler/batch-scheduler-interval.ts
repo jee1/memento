@@ -13,18 +13,26 @@ interface BatchSchedulerIntervalDeps {
  * 작업 스케줄링
  * 시작 시 maxConcurrentJobs를 보장하기 위해 무조건 큐를 통해 실행
  */
+export interface ScheduleBatchJobOptions {
+  /** false 면 등록 직후 한 번 돌리지 않고 첫 실행을 interval 뒤로 미룬다 (#1944). */
+  runAtStart?: boolean;
+}
+
 export function scheduleBatchJob(
   deps: BatchSchedulerIntervalDeps,
   name: string,
   interval: number,
   job: () => Promise<unknown>,
-  priority: number
+  priority: number,
+  options: ScheduleBatchJobOptions = {}
 ): void {
   const wrappedJob = async () => {
     deps.jobExecutionCoordinator.addJobToQueue(name, job, priority, 0);
   };
 
-  deps.jobExecutionCoordinator.addJobToQueue(name, job, priority, 0);
+  if (options.runAtStart !== false) {
+    deps.jobExecutionCoordinator.addJobToQueue(name, job, priority, 0);
+  }
 
   const intervalId = setInterval(wrappedJob, interval);
   deps.intervals.set(name, intervalId);
