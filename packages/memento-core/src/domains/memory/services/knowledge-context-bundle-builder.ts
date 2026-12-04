@@ -43,6 +43,11 @@ export interface KnowledgeContextBundleParams {
    * 개인 지식 Agent 경로는 넘기지 않는다.
    */
   itemScoreMin?: number;
+  /**
+   * 본문 뒤에 붙일 절의 토큰(같은 4글자 1토큰 셈). 있으면 본문과 이 절을 합쳐 tokenBudget 을 넘지 않을 때까지
+   * 뒤 항목부터 뺀다. 절은 남은 항목 id 로 다시 센다 (#1943, memory_injection 의 부분 대체 표시).
+   */
+  appendixTokens?: (memoryIds: string[]) => number;
 }
 
 export interface KnowledgeContextBundle {
@@ -117,6 +122,8 @@ function summarizeMemoryContent(content: string, maxTokens: number): string {
   return summary + (summary.length < content.length ? '...' : '');
 }
 
+type MemorySummary = { id: string; content: string; type: string; importance: number; summary: string };
+
 function summarizeMemories(
   memories: HybridSearchResult[],
   tokenBudget: number,
@@ -148,6 +155,55 @@ function summarizeMemories(
   }
 
   return summaries;
+}
+
+/** appendixTokens 를 넘긴 호출에서 예산이 모자라 한 건도 싣지 못했을 때의 본문. 검색 결과가 없을 때와 가른다. */
+const BUDGET_TOO_SMALL_TEXT = '토큰 예산이 모자라 기억을 싣지 못했습니다.';
+
+/**
+ * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 한다 (#1943).
+ * 처음 요약에 실린 항목들 안에서만 고친다. 같은 항목들로 넘친 몫만큼 요약을 줄여 보고, 그래도 넘치면
+ * 뒤에서 한 건씩 빼며 다시 해 본다. 처음에 맞으면 그대로 돌려줘 예산 안의 응답은 글자 그대로 같다.
+ */
+function summarizeWithinBudget(
+  memories: HybridSearchResult[],
+  tokenBudget: number,
+  maxMemories: number,
+  appendixTokens: ((memoryIds: string[]) => number) | undefined,
+): MemorySummary[] {
+  const summary = summarizeMemories(memories, tokenBudget, maxMemories);
+  if (!appendixTokens) {
+    return summary;
+  }
+  const overBy = (rows: MemorySummary[]) =>
+    estimateTokens(formatMemoryPrompt(rows)) + appendixTokens(rows.map((row) => row.id)) - tokenBudget;
+  if (overBy(summary) <= 0) {
+    return summary;
+  }
+  const byId = new Map(memories.map((memory) => [memory.id, memory]));
+  const chosen = summary.flatMap((row) => byId.get(row.id) ?? []);
+  for (let count = chosen.length; count > 0; count -= 1) {
+    const items = chosen.slice(0, count);
+    let reserve = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const rows = summarizeMemories(items, Math.max(0, tokenBudget - reserve), maxMemories);
+      const over = overBy(rows);
+      if (over <= 0) {
+        return rows;
+      }
+      reserve += over;
+    }
+  }
+  return [];
+}
+
+/** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */
+function renderSummary(summary: MemorySummary[], budgetFitted: boolean): { formattedPrompt: string; tokenEstimate: number } {
+  if (summary.length === 0 && budgetFitted) {
+    return { formattedPrompt: BUDGET_TOO_SMALL_TEXT, tokenEstimate: 0 };
+  }
+  const formattedPrompt = formatMemoryPrompt(summary);
+  return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
 }
 
 function formatMemoryPrompt(
@@ -363,9 +419,13 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
-  const summary = summarizeMemories(overlayWorkRecordDisplay(deps.db, memories), tokenBudget, maxMemories);
-  const formattedPrompt = formatMemoryPrompt(summary);
-  const tokenEstimate = estimateTokens(formattedPrompt);
+  const summary = summarizeWithinBudget(
+    overlayWorkRecordDisplay(deps.db, memories),
+    tokenBudget,
+    maxMemories,
+    params.appendixTokens,
+  );
+  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.appendixTokens !== undefined);
 
   const typeCounts = summary.reduce<Record<string, number>>((acc, row) => {
     acc[row.type] = (acc[row.type] ?? 0) + 1;

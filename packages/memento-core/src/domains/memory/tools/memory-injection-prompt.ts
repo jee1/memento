@@ -23,7 +23,7 @@ import {
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
-import { findPartialSupersedeNotes, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
+import { createPartialNotesProvider, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -116,6 +116,11 @@ const MemoryInjectionSchema = z.object({
     .describe('소유자(owner) 범위로 결과를 제한합니다. 미지정 시 owner 필터를 적용하지 않습니다.'),
   include_project_brief: z.boolean().optional().describe(INCLUDE_PROJECT_BRIEF_DESCRIPTION)
 });
+
+/** 본문 뒤에 붙는 절의 토큰. 앞 절과 잇는 빈 줄(2글자)까지 번들과 같은 4글자 1토큰으로 센다. */
+function sectionTokens(text: string): number {
+  return text ? Math.ceil((text.length + 2) / 4) : 0;
+}
 
 export class MemoryInjectionPrompt extends BaseTool {
   constructor() {
@@ -216,6 +221,13 @@ export class MemoryInjectionPrompt extends BaseTool {
 
       const memoryTypesForBundle = normalizeMemoryTypesForHybridItemSearch(memory_types);
 
+      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. 표시 줄까지 token_budget 안에 넣도록
+      // 번들이 요약을 줄이거나 본문 항목을 빼며 맞춘다. 조회는 기억 id 별로 한 번씩만 한다.
+      const partialNotes = createPartialNotesProvider(context.db, (error) =>
+        this.logWarning('memory_injection_partial_supersede_failed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
       const bundle = await buildKnowledgeContextBundle(
         {
           db: context.db,
@@ -230,6 +242,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
+          appendixTokens: (ids) => sectionTokens(formatPartialSupersedeSection(ids, partialNotes(ids)).text),
         },
       );
 
@@ -270,7 +283,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         );
       }
 
-      // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다
+      // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다.
+      // 부분 대체 조회(한 번)는 예산 맞추기에 필요해 번들 안에서 돌아 이 시간에 들어간다.
       recordItemFilteredTelemetry({
         telemetryService: context.services.telemetryService,
         caller: context.caller,
@@ -279,8 +293,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         startedAt: injectionStartedAt,
       });
-      // #1943: 주입된 옛 값이 그대로 쓰이는 것이 가장 위험해 연관 기억보다 먼저 예산을 쓴다.
-      const partial = this.buildPartialSupersedeSection(context.db, bundle.memoryIds, token_budget - bundle.tokenEstimate);
+      // 번들이 이 절까지 합쳐 예산을 맞췄다. 연관 기억은 그 나머지만 쓴다.
+      const partial = formatPartialSupersedeSection(bundle.memoryIds, partialNotes(bundle.memoryIds));
       const related = fitRelatedToBudget(
         await buildResponseRelatedMemories(context, {
           resultIds: bundle.memoryIds,
@@ -288,7 +302,8 @@ export class MemoryInjectionPrompt extends BaseTool {
           ownerId: owner_id,
           projectId: project_id,
         }),
-        token_budget - bundle.tokenEstimate - Math.ceil(partial.text.length / 4),
+        // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
+        token_budget - bundle.tokenEstimate - sectionTokens(partial.text) - 1,
       );
       const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
 
@@ -313,8 +328,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         message,
         memories_used: bundle.itemCount,
         // 번들과 같은 셈(4글자 1토큰)으로 연관 기억 절까지 센다
-        token_estimate:
-          bundle.tokenEstimate + Math.ceil(partial.text.length / 4) + Math.ceil(relatedSection.length / 4),
+        token_estimate: bundle.tokenEstimate + sectionTokens(partial.text) + sectionTokens(relatedSection),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),
@@ -335,25 +349,6 @@ export class MemoryInjectionPrompt extends BaseTool {
         error: maskedError.message
       });
       throw error;
-    }
-  }
-
-  /** 부분 대체 표시는 덤이라 실패해도 주입을 막지 않는다. */
-  private buildPartialSupersedeSection(
-    db: Database.Database | null | undefined,
-    memoryIds: readonly string[],
-    tokensLeft: number,
-  ): { text: string; count: number } {
-    if (!db || memoryIds.length === 0) {
-      return { text: '', count: 0 };
-    }
-    try {
-      return formatPartialSupersedeSection(memoryIds, findPartialSupersedeNotes(db, memoryIds), tokensLeft);
-    } catch (error) {
-      this.logWarning('memory_injection_partial_supersede_failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return { text: '', count: 0 };
     }
   }
 }

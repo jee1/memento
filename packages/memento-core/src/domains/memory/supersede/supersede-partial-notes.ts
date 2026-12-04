@@ -35,20 +35,40 @@ export function findPartialSupersedeNotes(
 
 /**
  * memory_injection 끝에 붙일 절(#1943). 주입 본문은 기억을 번호로만 보여 주니 그 번호로 가리킨다.
- * 번들과 같은 셈(4글자 1토큰)으로 tokensLeft 안에 드는 줄만 싣는다. 단 첫 줄은 남은 몫이 없어도 넣는다.
- * 주입 본문이 예산을 다 쓴 때가 옛 값이 그대로 쓰이기 가장 쉬운 때라서다.
+ * 예산은 주입 번들이 이 절까지 합쳐 맞춘다(appendixTokens). 표시가 가리키는 항목이 빠지면 그 줄도 없다.
  */
 export function formatPartialSupersedeSection(
   memoryIds: readonly string[],
   notes: ReadonlyMap<string, PartialSupersedeNote[]>,
-  tokensLeft: number,
 ): { text: string; count: number } {
   const lines = memoryIds.flatMap((id, index) =>
     (notes.get(id) ?? []).map((note) => `- ${index + 1}번 기억은 일부 값이 바뀜: ${note.memory_id}`),
   );
-  const render = () => ['## 일부 값이 바뀐 기억', ...lines].join('\n');
-  while (lines.length > 1 && Math.ceil(render().length / 4) > tokensLeft) {
-    lines.pop();
-  }
-  return lines.length > 0 ? { text: render(), count: lines.length } : { text: '', count: 0 };
+  return lines.length > 0 ? { text: ['## 일부 값이 바뀐 기억', ...lines].join('\n'), count: lines.length } : { text: '', count: 0 };
+}
+
+/**
+ * 기억 id 별로 부분 대체 표시를 한 번씩만 읽어 두는 조회기(#1943). 아직 읽지 않은 id 만 더 읽는다.
+ * 표시는 덤이라 조회가 실패하면 onError 를 부르고 그 id 들은 표시 없이 간다.
+ */
+export function createPartialNotesProvider(
+  db: Database.Database | null | undefined,
+  onError: (error: unknown) => void,
+): (memoryIds: readonly string[]) => ReadonlyMap<string, PartialSupersedeNote[]> {
+  const cache = new Map<string, PartialSupersedeNote[]>();
+  const looked = new Set<string>();
+  return (memoryIds) => {
+    const missing = [...new Set(memoryIds)].filter((id) => !looked.has(id));
+    if (db && missing.length > 0) {
+      try {
+        for (const [id, notes] of findPartialSupersedeNotes(db, missing)) {
+          cache.set(id, notes);
+        }
+      } catch (error) {
+        onError(error);
+      }
+    }
+    missing.forEach((id) => looked.add(id));
+    return cache;
+  };
 }
