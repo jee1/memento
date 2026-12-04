@@ -43,7 +43,7 @@ function parseObject(value: unknown): Record<string, unknown> | null {
 }
 
 /** origin_source(JSON 문자열이나 파싱된 객체)에서 첨부 항목만 꺼낸다. 모양이 틀린 항목은 건너뛴다 */
-export function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
+function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
   const list = parseObject(originSource)?.attachments;
   if (!Array.isArray(list)) return [];
   return list.flatMap((entry): AttachmentRef[] => {
@@ -70,7 +70,7 @@ export function stripAttachmentPaths(originSource: unknown): unknown {
 }
 
 /** 제어 문자, 줄 구분 문자, 방향 제어 문자를 U+FFFD 로 바꾼다 (9.5) */
-export function sanitizeDisplayPath(text: string): string {
+function sanitizeDisplayPath(text: string): string {
   return text.replace(UNSAFE_PATH_CHARS_GLOBAL, '�');
 }
 
@@ -79,7 +79,7 @@ function hostPathOf(relPath: string): string {
   return path.join(base, ...relPath.split('/'));
 }
 
-export async function buildAttachmentViews(refs: readonly AttachmentRef[]): Promise<RecallAttachment[]> {
+async function buildAttachmentViews(refs: readonly AttachmentRef[]): Promise<RecallAttachment[]> {
   const probe = mementoConfig.attachmentsEnabled;
   return Promise.all(
     refs.map(async (ref, i): Promise<RecallAttachment> => ({
