@@ -54,6 +54,8 @@ export interface MemoryItemContext {
   startTime: number;
   project_id_param: string | undefined | null;
   last_mentioned_at_param: string | undefined | null;
+  /** 호출자가 importance 를 보냈는지. 스키마 기본값 0.5 와 구분한다. 없으면 보낸 것으로 본다 */
+  importanceGiven?: boolean;
 }
 
 async function assertMemoryVersionConflict(
@@ -327,7 +329,7 @@ function reconfirmIfSameContent(
     db,
     { type: ctx.type, ownerId: ctx.ownerId, projectId: draft.projectId, privacyScope: draft.params.privacy_scope },
     draft.params.content!,
-    { tags: draft.params.tags, numTimes: ctx.numTimes, importance: draft.params.importance ?? 0.5, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
+    { tags: draft.params.tags, numTimes: ctx.numTimes, importance: draft.importanceGiven ? draft.params.importance : undefined, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
   );
 }
 
@@ -363,6 +365,7 @@ interface WriteDraft {
   mergeHistory: MergeHistoryInput | null;
   nearDupPreviews: Map<string, string>;
   nearDupMerged: boolean;
+  importanceGiven: boolean;
 }
 
 /** memory_id 로 지정한 갱신 대상을 검증해 draft 에 싣는다 (#1000) */
@@ -431,6 +434,7 @@ async function resolveWriteTarget(
     mergeHistory: null,
     nearDupPreviews: new Map(),
     nearDupMerged: false,
+    importanceGiven: ctx.importanceGiven !== false,
   };
 
   if (params.memory_id) {
@@ -476,7 +480,7 @@ async function applyNearDupAutoMerge(
     draft.mergeTarget = null;
     return;
   }
-  const merged = applyNearDupMergeInputs(draft.params, draft.numTimes, loaded, type);
+  const merged = applyNearDupMergeInputs(draft.params, draft.numTimes, loaded, type, draft.importanceGiven);
   draft.params = { ...merged.params, update_mode: 'incremental' };
   draft.numTimes = merged.numTimes;
   draft.existingMemory = merged.existing;
@@ -526,7 +530,7 @@ async function resolveNearDuplicates(
   await applyNearDupAutoMerge(db, draft, type, host);
 
   if (draft.explicitTarget && draft.params.update_mode === 'incremental' && draft.existingMemory && isNearDupMergeType(type)) {
-    const merged = applyNearDupMergeInputs(draft.params, draft.numTimes, draft.existingMemory, type);
+    const merged = applyNearDupMergeInputs(draft.params, draft.numTimes, draft.existingMemory, type, draft.importanceGiven);
     draft.params = merged.params;
     draft.numTimes = merged.numTimes;
     draft.existingMemory = merged.existing;

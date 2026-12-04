@@ -270,7 +270,7 @@ export function reconfirmSameContentMemory(
   db: Database.Database,
   scope: MemoryReconfirmScope,
   content: string,
-  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string; importance: number },
+  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string; importance: number | undefined },
 ): MemoryReconfirmResult | null {
   const row = db
     .prepare(
@@ -294,7 +294,7 @@ export function reconfirmSameContentMemory(
     : JSON.stringify([...new Set([...existingTags, ...incoming.tags])]);
   const numTimes = (row.num_times ?? 1) + incoming.numTimes;
   const lastMentionedAt = laterIso(row.last_mentioned_at, incoming.mentionedAt);
-  const importance = Math.max(row.importance ?? 0, incoming.importance);
+  const importance = incoming.importance === undefined ? (row.importance ?? 0.5) : Math.max(row.importance ?? 0.5, incoming.importance);
   const changed = db
     .prepare(
       `UPDATE memory_item AS m

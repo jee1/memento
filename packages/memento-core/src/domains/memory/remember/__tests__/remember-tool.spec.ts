@@ -454,6 +454,15 @@ describe('RememberTool', () => {
       expect(row.privacy_scope).toBe('private');
     });
 
+    it('같은 글을 importance 없이 다시 저장하면 낮은 기존 값을 두고, 0.8 로 저장하면 올린다 (#1950 후속)', async () => {
+      const first = JSON.parse((await tool.handle({ type: 'semantic', content: 'importance omitted resave', importance: 0.3 }, context)).content[0].text);
+      await tool.handle({ type: 'semantic', content: 'importance omitted resave' }, context);
+      const imp = () => (DatabaseUtils.get(db, 'SELECT importance FROM memory_item WHERE id = ?', [first.memory_id]) as { importance: number }).importance;
+      expect(imp()).toBe(0.3);
+      await tool.handle({ type: 'semantic', content: 'importance omitted resave', importance: 0.8 }, context);
+      expect(imp()).toBe(0.8);
+    });
+
     it('Given: semantic remember에 Fact 메타 지정, When: remember 호출 시, Then: num_times·last_mentioned_at·source_session_id·confidence 저장됨 (Issue #88)', async () => {
       const params = {
         type: 'semantic',

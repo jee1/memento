@@ -337,8 +337,9 @@ export function applyNearDupMergeInputs(
   numTimes: number,
   existing: ProceduralMemoryItem,
   type: MemoryTypeRequest,
+  importanceGiven = true,
 ): { params: RememberParams; numTimes: number; existing: ProceduralMemoryItem } {
-  const requestImportance = params.importance ?? 0.5;
+  const requestImportance = importanceGiven ? (params.importance ?? 0.5) : existing.importance;
   const tagSet = new Set<string>([...(existing.tags ?? []), ...(params.tags ?? [])]);
   const mergedTags = tagSet.size > 0 ? [...tagSet] : undefined;
   const mergedNumTimes = type === 'semantic'
