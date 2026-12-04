@@ -90,7 +90,13 @@ describe('runSupersedeCandidateScan (#1548)', () => {
     expect(result.warnings).toEqual(['deferred']);
   });
 
-  describe('하루 비용 상한 (#1957)', () => {
+  describe('하루 비용 상한 SUPERSEDE_DAILY_BUDGET_USD (#1957)', () => {
+    const saved = process.env.SUPERSEDE_DAILY_BUDGET_USD;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.SUPERSEDE_DAILY_BUDGET_USD;
+      else process.env.SUPERSEDE_DAILY_BUDGET_USD = saved;
+    });
+
     const spend = (count: number) => {
       const at = new Date(Date.now() - 3_600_000).toISOString();
       const insert = db.prepare(
@@ -100,8 +106,42 @@ describe('runSupersedeCandidateScan (#1548)', () => {
       );
       for (let i = 0; i < count; i += 1) insert.run(randomUUID(), randomUUID(), at.slice(0, 10), at);
     };
+    /** 'old' 하나와 새 기억 n개가 짝이 되는 쌍 n개. */
+    const seedPairs = (n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        insertSeedMemory(db, { id: `extra${i}`, content: `회의실을 ${i + 5}층으로 옮겼다.`, createdAt: isoDaysAgo(0.5), vec: [0.9, 0.1, 0] });
+      }
+    };
+
+    it('설정하지 않으면 지난 24시간 지출이 얼마든 옛 동작 그대로 한 번에 20쌍을 판정하고 계획을 만들지 않는다', async () => {
+      delete process.env.SUPERSEDE_DAILY_BUDGET_USD;
+      spend(5000);
+      seedPairs(30);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
+
+      const result = await runSupersedeCandidateScan(context(db, true));
+
+      expect(port.calls).toHaveLength(20);
+      expect(result).toMatchObject({ success: true, processed: 20, details: { status: 'completed' } });
+      expect(result.details).not.toHaveProperty('budget');
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('모양이 틀린 값도 설정하지 않은 것과 같다', async () => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = '-1';
+      spend(5000);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
+
+      const result = await runSupersedeCandidateScan(context(db, true));
+
+      expect(port.calls).toHaveLength(1);
+      expect(result.details).not.toHaveProperty('budget');
+    });
 
     it('지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 skipped 로 끝난다', async () => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
       spend(650);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
@@ -118,23 +158,28 @@ describe('runSupersedeCandidateScan (#1548)', () => {
       expect(db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate').get()).toEqual({ n: 0 });
     });
 
-    it('상한 안이면 판정하고 계획을 job_run 요약에 남긴다', async () => {
+    it('상한 안이면 한 실행에 45쌍까지 판정하고 계획을 job_run 요약에 남긴다', async () => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
       spend(10);
+      seedPairs(60);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
 
       const result = await runSupersedeCandidateScan(context(db, true));
 
-      expect(port.calls).toHaveLength(1);
-      expect(result).toMatchObject({ processed: 1, details: { status: 'completed', budget: { mode: 'usd', maxPairs: 45 } } });
+      expect(port.calls).toHaveLength(45);
+      expect(result).toMatchObject({ processed: 45, details: { status: 'completed', budget: { mode: 'usd', maxPairs: 45 } } });
     });
 
-    it('단가를 모르는 모델은 24시간 20쌍 상한이 지금처럼 걸린다', async () => {
+    it('단가를 모르는 모델은 상한을 설정해도 24시간 20쌍이다', async () => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
+      seedPairs(30);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'test-model' });
 
       const result = await runSupersedeCandidateScan(context(db, true));
 
+      expect(port.calls).toHaveLength(20);
       expect(result.details).toMatchObject({ budget: { mode: 'pairs', maxPairs: 20 } });
     });
   });

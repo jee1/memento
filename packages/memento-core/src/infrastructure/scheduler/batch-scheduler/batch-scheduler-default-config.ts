@@ -1,7 +1,7 @@
 /* Merges BatchJobConfig defaults with env-backed resolve helpers. */
 
 import { resolveBoolean, resolveValidatedNumber } from '../../../shared/config/environment.js';
-import { mementoConfig } from '../../../shared/config/index.js';
+import { mementoConfig, resolveSupersedeDailyBudgetUsd } from '../../../shared/config/index.js';
 import { DAY_MS, HOUR_MS } from '../../../shared/utils/date.js';
 import type { BatchJobConfig } from './batch-scheduler-types.js';
 
@@ -76,7 +76,7 @@ export function mergeBatchSchedulerJobConfig(overrides?: Partial<BatchJobConfig>
     }),
     supersedeCandidateScanInterval: resolveValidatedNumber(
       'SUPERSEDE_CANDIDATE_SCAN_INTERVAL_MS',
-      HOUR_MS,
+      resolveSupersedeDailyBudgetUsd() === null ? DAY_MS : HOUR_MS,
       n => n >= 60_000,
       '최솟값 60000'
     ),

@@ -8,7 +8,6 @@ import type { MementoConfig } from '../../shared/types/memory.types.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
-  SUPERSEDE_DEFAULT_DAILY_BUDGET_USD,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from '../../shared/config/constants.js';
 import {
@@ -244,16 +243,16 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'SUPERSEDE_DAILY_BUDGET_USD',
-    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 닿으면 그 시간대의 스캔은 판정 없이 끝나고 남은 쌍은 창(7일)에서 밀려나기 전까지 다음 실행이 맡는다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 적용된다.',
+    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 비워 두면 지금처럼 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍만 판정한다. 값을 주면 스캔이 한 시간마다 돌고 실행당 45쌍, 24시간 지출이 이 값에 닿으면 판정 없이 끝난다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 달러로 센다. 스캔 주기는 다음 기동부터 바뀐다.',
     kind: 'number',
     pattern: SUPERSEDE_DAILY_BUDGET_PATTERN,
-    defaultValue: String(SUPERSEDE_DEFAULT_DAILY_BUDGET_USD),
-    defaultSource: 'shared/config/constants.ts SUPERSEDE_DEFAULT_DAILY_BUDGET_USD',
-    apply: 'immediate',
+    defaultValue: '',
+    defaultSource: '비어 있음(옛 동작)',
+    apply: 'restart',
     risk: 'low',
     refresh: readsEnvDirectly,
-    current: () => String(resolveSupersedeDailyBudgetUsd()),
-  },
+    current: () => String(resolveSupersedeDailyBudgetUsd() ?? ''),
+ },
   {
     key: 'SUPERSEDE_APPLY_ENABLED',
     description: '사람이 승인한 대체 후보를 실제 기억에 적용하는 API 를 연다. 꺼져 있으면 승인이 403 으로 거절된다.',

@@ -29,7 +29,6 @@ import { resolveApiTokens, resolveCredentialEnv } from './api-tokens.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
-  SUPERSEDE_DEFAULT_DAILY_BUDGET_USD,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from './constants.js';
 import {
@@ -150,12 +149,13 @@ export function resolveSupersedeMaxPairs(): number {
 /** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2') 기본값. */
 export const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}|100)(?:\.\d{1,4})?$/;
 
-/** 대시보드 설정이 process.env 를 바꾸므로 실행마다 부른다. */
-export function resolveSupersedeDailyBudgetUsd(): number {
+/**
+ * #1957: 하루 비용 상한. 설정하지 않았거나 모양이 틀리면 null 이고, 그때는 옛 동작(하루 한 번 스캔, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍)이다.
+ * 외부 설치의 API 비용을 우리가 올리지 않으려고 기본을 비워 둔다. 실행마다 부른다.
+ */
+export function resolveSupersedeDailyBudgetUsd(): number | null {
   const raw = getRawEnvValue('SUPERSEDE_DAILY_BUDGET_USD')?.trim();
-  return raw && SUPERSEDE_DAILY_BUDGET_PATTERN.test(raw) && Number(raw) <= 100
-    ? Number(raw)
-    : SUPERSEDE_DEFAULT_DAILY_BUDGET_USD;
+  return raw && SUPERSEDE_DAILY_BUDGET_PATTERN.test(raw) && Number(raw) <= 100 ? Number(raw) : null;
 }
 
 export function resolveProceduralExtractionStrategy(): MementoConfig['proceduralExtractionStrategy'] {

@@ -192,9 +192,7 @@ export const DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN = 0.5;
  */
 export const DEFAULT_GEMINI_LLM_MODEL = 'gemini-flash-latest';
 export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-haiku-5-5';
-/** #1840: 대체 후보 스캔의 판정 시도 수. 주인 결정으로 5 에서 20. #1957 부터는 단가를 모르는 모델의 24시간 상한이다. */
+/** #1840: 대체 후보 스캔 한 번의 판정 시도 수. 주인 결정으로 5 에서 20. 비용 상한(#1957)을 켜면 단가를 모르는 모델의 24시간 상한이 된다. */
 export const SUPERSEDE_DEFAULT_MAX_PAIRS = 20;
 /** #1957: 스캔 실행 하나의 쌍 수. 잡 제한 5분(`jobTimeout`) 안에 끝나게 쌍당 90번째 5.4초(#1840 측정)로 243초. */
 export const SUPERSEDE_PAIRS_PER_RUN = 45;
-/** #1957: 24시간 판정 비용 상한(USD). 하루 새 쌍 288~347쌍 x 쌍당 약 0.0005달러에 가장 많은 날(464쌍)이 들어간다. */
-export const SUPERSEDE_DEFAULT_DAILY_BUDGET_USD = 0.25;

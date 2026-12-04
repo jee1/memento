@@ -217,6 +217,18 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 | `MEMENTO_API_TOKENS` | programmatic HTTP 토큰 (#1241) |
 | `MEMENTO_HTTP_BIND_HOST` | HTTP 바인드 (기본 `127.0.0.1`) |
 
+### 대체 후보 판정 비용 상한 (#1957)
+
+대체 후보 스캔(`SUPERSEDE_CANDIDATE_SCAN_ENABLED`)은 기본으로 하루 한 번 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`(기본 20)쌍만 판정합니다. `SUPERSEDE_DAILY_BUDGET_USD` 를 설정하면(기본 비어 있음, 다음 기동부터) 스캔이 한 시간마다 돌고 한 번에 최대 45쌍을, 지난 24시간 지출이 상한에 닿을 때까지 판정합니다. `claude-haiku-5-5` 에만 달러로 세고 다른 모델은 24시간 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS` 쌍입니다. 운영 사본으로 재생해 보려면 `npx tsx scripts/replay-supersede-scan-budget.ts --db <복사한 DB> [--budget 0.25] [--forward]`(운영 DB 는 거부합니다).
+
+| 상한 | 하루 최대 판정 | 한 달 최대 비용 | 평소 한 달 비용 |
+|---|---|---|---|
+| 0.10달러 | 200쌍(새 쌍의 약 3분의 2) | 3.00달러 | 3.00달러(상한에 늘 닿음) |
+| 0.25달러 | 500쌍 | 7.50달러 | 약 4.5달러 |
+| 0.50달러 | 1,000쌍 | 15.00달러 | 약 4.5달러(상한이 평소 필요보다 커서 쌓인 것을 빨리 비울 때만 쓴다) |
+
+가정: 하루 새 쌍 약 300쌍(새 기억 하루 약 100건), 쌍당 약 0.0005달러(`claude-haiku-5-5`, 입력 100만 토큰 0.10달러, 출력 0.50달러, 쌍당 입력 약 2,700 출력 약 500 토큰), 한 달 30일. 새 기억이 하루 50건이면 쌍도 반으로 줄고 비용도 줄어든다.
+
 ### remember near-duplicate (#730)
 
 | 변수 | 기본값 | 설명 |

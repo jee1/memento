@@ -18,10 +18,12 @@ interface BudgetedScan {
 /** #1957: 지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 끝낸다(summary null). 남은 쌍은 다음 실행(한 시간 뒤)이 맡는다. */
 async function runBudgetedScan(db: Database.Database, runId: string): Promise<BudgetedScan> {
   const llm = await resolveSupersedeLlm();
-  const budget = llm
+  const budgetUsd = resolveSupersedeDailyBudgetUsd();
+  // 상한을 설정하지 않은 설치는 옛 동작 그대로다: 하루 한 번, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍.
+  const budget = llm && budgetUsd !== null
     ? planSupersedeScanBudget(db, {
         model: llm.model,
-        budgetUsd: resolveSupersedeDailyBudgetUsd(),
+        budgetUsd,
         dailyPairs: resolveSupersedeMaxPairs(),
         pairsPerRun: SUPERSEDE_PAIRS_PER_RUN,
       })
@@ -33,7 +35,7 @@ async function runBudgetedScan(db: Database.Database, runId: string): Promise<Bu
     db,
     port: llm?.port ?? null,
     model: llm?.model ?? null,
-  }).scan({ runId, maxPairs: budget?.maxPairs ?? SUPERSEDE_PAIRS_PER_RUN });
+  }).scan({ runId, maxPairs: budget?.maxPairs ?? resolveSupersedeMaxPairs() });
   return { summary, budget };
 }
 

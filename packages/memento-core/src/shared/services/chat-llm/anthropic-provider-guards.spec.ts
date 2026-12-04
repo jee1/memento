@@ -42,14 +42,14 @@ describe('anthropic 경계 (#1840)', () => {
     expect(normalizeSettingValue(definition, '20')).toEqual({ value: '20' });
   });
 
-  it('하루 비용 상한은 0~100 숫자 글자만 받고 아니면 0.25 (#1957)', () => {
+  it('하루 비용 상한은 0~100 숫자 글자만 받고 아니면 설정하지 않은 것(null)이다 (#1957)', () => {
     const saved = process.env.SUPERSEDE_DAILY_BUDGET_USD;
     const read = (value: string) => {
       process.env.SUPERSEDE_DAILY_BUDGET_USD = value;
       return resolveSupersedeDailyBudgetUsd();
     };
     try {
-      expect(['0', '0.5', ' 1.25 ', '100', '101', '-1', '1e2', 'abc', '0.12345', ''].map(read)).toEqual([0, 0.5, 1.25, 100, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]);
+      expect(['0', '0.5', ' 1.25 ', '100', '101', '-1', '1e2', 'abc', '0.12345', ''].map(read)).toEqual([0, 0.5, 1.25, 100, null, null, null, null, null, null]);
     } finally {
       if (saved === undefined) delete process.env.SUPERSEDE_DAILY_BUDGET_USD;
       else process.env.SUPERSEDE_DAILY_BUDGET_USD = saved;
