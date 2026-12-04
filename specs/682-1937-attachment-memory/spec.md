@@ -78,7 +78,7 @@ attachments?: Array<{
 - `url` 칸은 단계 6 에서 더한다.
 - `MEMENTO_ATTACHMENTS_ENABLED=false` 면 `attachments` 를 `remember` 가 광고하는 JSON 스키마(`remember-tool.ts` 의 정적 스키마)에 싣지 않는다. 꺼진 설치의 에이전트가 시도했다가 `attachments_disabled` 만 받는 일을 막고, 꺼진 설치의 도구 목록 크기도 그대로 둔다. 스키마는 기동 때 한 번 정한다.
 - 서버는 광고한 JSON 스키마로 인자를 따로 검증하지 않고 zod `RememberSchema`(`.strict()`)로만 검증한다. 그래서 zod 쪽에는 `attachments` 를 늘 둔다. 빼면 꺼진 설치에서 억지로 넣은 인자가 모양 오류로 거절되어 16절의 「억지로 넣으면 `attachments_disabled`」와 달라진다.
-- 도구 설명 문구(훅 없는 클라이언트는 이것만 본다)에 담을 다섯 가지: 첨부 받는 폴더 안 파일의 상대 경로이고 서버가 글자를 읽어 본문에 넣는다. 그림을 볼 수 있으면 `description` 에 무엇이 보이는지, 도표의 값과 축, 화면의 상태를 글로 적어 넣어라. 얼굴로 사람을 특정해 적지 말라. Memento 는 원본을 보관하지 않아 기억을 지워도 원본 파일은 받는 폴더에 남는다. 본문(변환 글과 설명)은 설정된 LLM 제공자로 가기도 한다. 정확한 문구는 구현 PR 이 크기에 맞춰 정하고 스냅숏으로 고정한다. `remember` 는 기본 노출 도구라 도구 목록 크기 상한(`toolset.spec.ts` 의 core 정의 합계 7,500자, `toolset-surface.spec.ts` 스냅숏)을 넘지 않게 단계 2 에서 맞춘다. 2026-12-04 main 에서 core 정의 합계는 7,409자라 여유가 91자뿐이다. 켠 설치에서도 7,500자 안에 들게 설명을 줄이거나 기존 설명을 다듬는다.
+- 도구 설명 문구(훅 없는 클라이언트는 이것만 본다)에 담을 다섯 가지: 첨부 받는 폴더 안 파일의 상대 경로이고 서버가 글자를 읽어 본문에 넣는다. 그림을 볼 수 있으면 `description` 에 무엇이 보이는지, 도표의 값과 축, 화면의 상태를 글로 적어 넣어라. 얼굴로 사람을 특정해 적지 말라. Memento 는 원본을 보관하지 않아 기억을 지워도 원본 파일은 받는 폴더에 남는다. 기억을 찾으면 그 파일 경로가 함께 나오지만, 받는 폴더에서 파일을 옮기거나 지우면 경로가 깨진다. 본문(변환 글과 설명)은 설정된 LLM 제공자로 가기도 한다. 정확한 문구는 구현 PR 이 크기에 맞춰 정하고 스냅숏으로 고정한다. `remember` 는 기본 노출 도구라 도구 목록 크기 상한(`toolset.spec.ts` 의 core 정의 합계 7,500자, `toolset-surface.spec.ts` 스냅숏)을 넘지 않게 단계 2 에서 맞춘다. 2026-12-04 main 에서 core 정의 합계는 7,409자라 여유가 91자뿐이다. 켠 설치에서도 7,500자 안에 들게 설명을 줄이거나 기존 설명을 다듬는다.
 
 ### 4.2 기존 `remember` 갈래와의 관계
 
@@ -101,7 +101,7 @@ attachments?: Array<{
 4. 매직 바이트로 종류를 판별한다.
 5. 서버 전용 임시 폴더(`<DB 폴더>/tmp/attachments/`) 아래에 그 변환 전용 무작위 이름 폴더(0700)를 만들고, 읽은 바이트를 그 안 파일로 써서 변환기 자식 프로세스에 그 경로를 넘긴다(6.3). 임시 폴더는 0700 으로 만들고, 이미 있으면 소유자가 서버 사용자이고 권한이 0700 인지 확인한다(아니면 `attachment_conversion_failed`). 파일은 `O_CREAT | O_EXCL | O_NOFOLLOW`, 0600 으로 연다. 변환이 끝나거나 실패하면 `finally` 에서 변환 전용 폴더째 지운다.
 6. 하나라도 실패하면 그 자리에서 멈추고 기억을 만들지 않는다(전부 아니면 없음). 첫 실패 하나만 돌려준다.
-7. 본문을 만들고, `origin_source` 에 `attachments: [{ kind, sha256, converter, caller_description }]` 를 더한 뒤(`converter` 는 서버 변환기 문자열, `caller_description` 은 호출자 설명이 있었는지. 두 변환 방법을 따로 남긴다) 지금의 `remember` 흐름을 탄다. 이 구조화된 칸이 4.5 의 자동 적용 제외와 단계 3 의 재연결 근거다. 본문의 sha256 줄은 사람이 읽는 표시다.
+7. 본문을 만들고, `origin_source` 에 `attachments: [{ kind, sha256, size_bytes, path, converter, caller_description }]` 를 더한 뒤(`converter` 는 서버 변환기 문자열, `caller_description` 은 호출자 설명이 있었는지로 두 변환 방법을 따로 남긴다. `path` 는 받는 폴더 기준 상대 경로, 9절) 지금의 `remember` 흐름을 탄다. 이 구조화된 칸이 4.5 의 자동 적용 제외와 단계 3 의 재연결 근거다. 본문의 sha256 줄은 사람이 읽는 표시다.
 
 임시 폴더의 1시간 지난 파일(서버가 도중에 죽어 남은 것)은 별도 잡 없이 기동 때와 첨부가 든 `remember` 마다 뮤텍스 안에서 지운다. 정리 시점은 이 둘뿐이고 7절도 같다.
 
@@ -110,7 +110,7 @@ attachments?: Array<{
 ```
 <호출자 content 또는 record 렌더링>
 
-[첨부 1: 그림]
+[첨부 1: 그림, 원본은 받는 폴더에]
 호출자 설명:
 <description, 있을 때만>
 글자 인식(ocr:tesseract.js-7.0.0/kor+eng):
@@ -118,7 +118,7 @@ attachments?: Array<{
 원본 sha256: <64자>
 ```
 
-- 덩어리 머리에는 순번과 종류만, 그 아래 두 칸의 머리에 누가 쓴 글인지(호출자 설명, 서버 변환기)를 적는다. 원래 파일 이름은 넣지 않는다(이름 속 개인정보).
+- 덩어리 머리에는 순번, 종류, 원본이 받는 폴더에 있다는 표시만, 그 아래 두 칸의 머리에 누가 쓴 글인지(호출자 설명, 서버 변환기)를 적는다. 원래 파일 이름과 경로는 넣지 않는다(이름 속 개인정보, 경로는 9절의 메타로).
 - 글자 예산은 기억 하나에 붙는 첨부 글 합계(기본 15,000자, 호출자 설명과 변환 글을 함께 센다)다. 호출자 설명은 하나에 2,000자까지라 다섯 개를 다 채워도 10,000자이고, 모양 검증에서 이미 길이를 막으므로 자르지 않는다. 변환 글은 남은 몫(15,000자에서 설명 글자 수를 뺀 것, 최소 5,000자)을 앞 첨부부터 쓰고, 넘치면 뒤 첨부부터 자르고 「(이하 생략)」을 붙인다. 호출자가 그림을 보고 쓴 설명이 OCR 보다 정확하기 때문에(1단계에서 그림 설명은 화면, 사진 정답 사실 1.000) 설명을 먼저 지킨다. 로컬 임베딩은 510토큰 창 16개, 한국어 약 17,000자까지만 벡터에 넣는다(`local-embedding-service.ts` 의 `MAX_WINDOWS`). 그 뒤는 FTS 로만 찾힌다.
 - 변환 글은 공백을 정리한다. 호출자 설명과 변환 글 안에서 「원본 sha256:」, 「[첨부 」, 「호출자 설명:」, 「글자 인식(」 으로 시작하는 줄은 앞에 「> 」 를 붙여 머리 줄과 구분한다. 머리 줄과 sha256 줄은 본문이라 FTS 와 임베딩에 들어간다(sha256 은 64자라 임베딩 창 하나의 작은 몫이다).
 - 글자를 하나도 뽑지 못하고 호출자 설명도 없는 첨부(글자 없는 사진, 도표, 글 층 없는 PDF)는 `attachment_conversion_empty` 로 거절하고, 그림을 볼 수 있으면 `description` 에 무엇이 보이는지 적어 다시 보내라고 안내한다. 호출의 `content` 나 `record` 가 있어도 거절한다. 그 첨부가 본문에 더하는 것이 sha256 줄뿐이라 쓸모가 없다(설계 리뷰 12번을 2026-12-04 주인 결정에 맞춰 정함). 첨부마다 판단한다.
@@ -279,9 +279,39 @@ Memento 는 단계 2 에서 원본을 보관하지 않는다. 지워지는 자�
 
 이 사실을 이 문서, 운영 문서, `MEMENTO_ATTACHMENTS_ENABLED` 설정 설명에 적는다. 첨부 기억을 이 경로에서 빼는 선택지는 단계 10 후보다. 바이트(원본 파일)는 단계 9 의 그림 설명을 켜기 전에는 이 기계 밖으로 나가지 않는다.
 
-## 9. 조회 (단계 2)
+## 9. 조회와 첨부 경로 (단계 2)
 
-단계 2 에는 첨부 표가 없어 `recall` 결과에 따로 붙는 메타가 없다. 변환 글과 sha256 줄은 본문의 일부라 지금 본문의 공개 규칙을 따른다. 묶인 토큰은 첨부를 만들 수 없으니 남의 첨부 기억이 묶인 토큰에게 생기지 않는다. 묶이지 않은 호출자는 운영자로 모든 본문을 본다(지금과 같음).
+주인 요구(2026-12-04): 「그림은 늘 기록할 내용과 함께 들어오니, 그 기억을 찾으면 그림이 따라 나오면 된다」. sha256 만 있으면 기억을 찾아도 어느 그림인지 열 수 없다. 그래서 첨부의 받는 폴더 기준 경로를 저장하고 조회 결과로 내보낸다.
+
+### 9.1 어디에 두나
+
+- 경로는 본문에 넣지 않는다. 본문에 넣으면 FTS 색인과 임베딩, 병합 판정과 대체 판정, 관계 추출과 요약에서 LLM 제공자로 가는 글에 경로가 섞인다. 파일 이름에는 개인정보가 들기도 해서 13절이 이미 원래 파일 이름을 본문에서 뺐다. 경로도 같은 까닭이다.
+- 저장: `origin_source.attachments[]` 에 `path`(받는 폴더 기준 상대 경로, `/` 구분, 가드가 정규화한 값)와 `size_bytes` 를 더한다. 절대 경로는 저장하지 않는다. 받는 폴더 설정이 바뀌어도 상대 경로는 그대로 쓰인다.
+- 본문에는 덩어리 머리에 「[첨부 1: 그림, 원본은 받는 폴더에]」 처럼 원본이 받는 폴더에 있다는 표시만 둔다. 경로 문자열은 없다.
+
+### 9.2 무엇을 내보내나
+
+`recall` 결과 항목에는 `attachments` 칸을 따로 싣는다. `memory_injection` 은 결과가 주입 글이라, 그 기억 아래에 첨부마다 「첨부 1: <host_path 없으면 path> (있음|없음|바뀜)」 한 줄을 넣는다. 이 줄은 호출자의 프롬프트로 들어가 그 클라이언트의 모델 제공자로 간다. 호출자 자신의 파일 위치라 그 목적대로다.
+
+```ts
+attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_path?: string;
+                     sha256: string; state: 'present' | 'missing' | 'changed' }>
+```
+
+- `path`: 받는 폴더 기준 상대 경로.
+- `host_path`: 호출자가 그 기계에서 여는 절대 경로. `MEMENTO_ATTACHMENT_INBOX_HOST_DIR`(호스트 쪽 받는 폴더 위치)가 있으면 그것에, 없으면 `MEMENTO_ATTACHMENT_INBOX_DIR` 에 상대 경로를 붙인다. stdio 와 같은 PC 서버는 설정이 없어도 맞다. docker 는 컨테이너 경로(`/app/inbox`)가 호출자에게 쓸모없으니 override 예시 블록에 이 키를 호스트 폴더로 함께 적는다. 원격 HTTP 서버는 운영자가 정한 값이고, 호출자가 그 파일을 어떻게 여는지는 동기화 방식에 달렸다.
+- `state`: 조회할 때마다 서버가 그 경로를 경로 가드(5.2)의 열기 전 검사까지만(받는 폴더 안, 일반 파일, 링크 아님) 거쳐 `lstat` 한다. 없으면 `missing`, 크기가 저장된 `size_bytes` 와 다르면 `changed`, 같으면 `present`. sha256 은 다시 계산하지 않는다. 파일을 끝까지 읽어야 해서 조회 한 번에 최대 10MB 파일을 결과 수만큼 읽게 되기 때문이다. `present` 는 「같은 파일」의 보증이 아니라 「같은 자리에 같은 크기의 파일이 있다」이고, 같은지는 sha256 으로 사람이 확인한다. 기능이 꺼진 설치에서는 `lstat` 을 하지 않고 `state` 를 빼고 내보낸다.
+- `recall` 결과의 `origin_source` 에서는 `attachments[].path` 와 `size_bytes` 를 지운다. 경로는 아래 권한 조건을 지난 `attachments` 칸으로만 나간다.
+
+### 9.3 누구에게 보이나
+
+- 싣는 조건: 호출자에게 본문 읽기 권한이 있고(`canReadMemories !== false`), 호출자가 그 기억의 소유자다(`filterCallerOwnedIds`, `tools/caller-scope.ts`). 묶이지 않은 호출자는 운영자로 모든 기억의 소유자다. 묶인 토큰은 단계 2 에서 첨부를 만들 수 없어 자기 첨부 기억이 없다.
+- `/api/v1/agent` 문맥 경로(남의 `team`, `public` 본문이 나가는 곳)와 연관 기억에는 싣지 않는다.
+- 읽기 권한이 없는 토큰은 `recall`, `memory_injection` 을 부르지 못하고, `remember` 응답(4.4)에도 경로를 싣지 않는다.
+
+### 9.4 깨지는 경우
+
+받는 폴더에서 파일을 옮기거나 지우거나 이름을 바꾸면 경로가 깨진다(`missing`). 같은 이름에 다른 파일을 넣으면 크기가 같을 때 `present` 로 보이기도 한다. 이 두 가지를 도구 설명(4.1)과 사용 문서에 적는다. 단계 3 의 원본 보관을 붙이면 Memento 가 가진 사본으로 이 깨짐을 메운다(10.5).
 
 ## 10. 원본 보관 (단계 3, 조건부)
 
@@ -336,9 +366,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 ### 10.5 조회 메타와 권한
 
-- `recall` 결과 항목에 `attachments` 메타(첨부 id, 종류, mime, sha256, 크기, 변환기, 잘림, 만든 때)를 싣는다. 원본 내용과 서버 절대 경로는 싣지 않는다. 보관 폴더 기준 상대 경로를 실을지는 아직 정하지 않았다(15절).
-- 싣는 조건: 호출자에게 본문 읽기 권한이 있고(`canReadMemories !== false`), 호출자가 소유자다. 소유 판정은 지금의 `filterCallerOwnedIds`(`tools/caller-scope.ts`)를 쓴다. 묶이지 않은 호출자는 모든 기억의 소유자(운영자), 묶인 호출자는 `owner_id` 가 자기 `boundAgentId` 인 기억.
-- `memory_injection` 과 연관 기억에는 싣지 않는다.
+- 단계 2 의 `attachments` 칸(9.2)에 보관 메타(첨부 id, mime, 변환기, 잘림, 만든 때)를 더한다. 원본 내용과 서버 절대 경로는 싣지 않는다. 보관 폴더 기준 상대 경로를 실을지는 아직 정하지 않았다(15절).
+- 싣는 조건은 9.3 과 같다. 묶인 호출자는 `owner_id` 가 자기 `boundAgentId` 인 기억(단계 7 이후).
 
 ### 10.6 삭제 보장 (단계 3)
 
@@ -456,6 +485,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 |---|---|---|---|
 | `MEMENTO_ATTACHMENTS_ENABLED` | `false` | 2 | 첨부 기능 전체. 설명에 「변환 글은 기억 본문이라 관계 추출, 대체 판정, 요약에 쓰는 LLM 제공자로 간다」 |
 | `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox`(docker 는 compose 가 `/app/inbox` 를 넣음) | 2 | 첨부 받는 폴더 |
+| `MEMENTO_ATTACHMENT_INBOX_HOST_DIR` | 없음(그러면 `MEMENTO_ATTACHMENT_INBOX_DIR`) | 2 | 조회 결과의 `host_path` 를 만들 호스트 쪽 받는 폴더 위치. docker 는 override 예시 블록에 호스트 폴더로 적는다(9.2) |
 | `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한 |
 | `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수 |
 | `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 첨부 글 합계(호출자 설명과 변환 글, 4.3) |
@@ -483,6 +513,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | 묶이지 않은 호출자와 묶인 토큰 | 결정: 묶이지 않은 호출자는 운영자, 묶인 토큰은 단계 7 전까지 고정 문구로 거절 |
 | 첨부 기억의 `privacy_scope` 강제 | 0단계 초안의 질문은 전제가 틀렸다(묶인 호출자는 owner 로 걸러져 `recall` 로 남의 본문을 못 본다). 남의 `team`, `public` 본문이 나가는 곳은 `/api/v1/agent` 문맥 경로다. 묶인 토큰이 첨부를 만들 수 없는 동안은 필요 없고, 단계 7 에서 이 경로 기준으로 다시 묻는다 |
 | 단계 3 메타에 보관 폴더 기준 상대 경로를 실을지 | 대기. 단계 3 을 붙일 때 정한다 |
+| 첨부 경로를 조회 결과로 | 결정(2026-12-04 주인 요구, 마름 추천 채택): 본문에는 「원본은 받는 폴더에」 표시만, 상대 경로는 `origin_source.attachments` 에 저장해 `recall` 의 `attachments` 칸과 `memory_injection` 주입 글 한 줄로 내보낸다. 있음, 없음, 크기 다름만 보고 sha256 은 다시 재지 않는다(9절) |
 
 ## 16. 끝 기준과 시험
 
@@ -509,6 +540,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - description: 2,000자 초과, 줄바꿈(\n)과 탭 밖의 제어 문자는 검증 오류. 본문에서 호출자 설명과 글자 인식이 다른 머리 줄 아래에 놓임, `origin_source.attachments[].caller_description` 기록, 설명이 15,000자 예산에서 먼저 지켜지고 변환 글이 뒤 첨부부터 잘림.
 - 대체 자동 적용: 한쪽이라도 첨부 기억인 후보는 자동 적용되지 않고 후보로 남음.
 - 갈래: core/vault 와 첨부, `memory_id` 와 첨부, `memory_id` 없이 `update_mode` 만 있는 호출과 첨부, `expected_version` 과 첨부는 검증 오류.
+- 첨부 경로(9절): 본문에 경로와 파일 이름이 없음, `origin_source.attachments[].path` 저장, `recall` 결과의 `attachments` 칸에 `path`, `host_path`(호스트 위치 설정이 있을 때와 없을 때), `state` 가 있음과 없음과 크기 다름에서 각각 `present`, `missing`, `changed`, `recall` 결과의 `origin_source` 에 경로 없음, 묶인 토큰과 `/api/v1/agent` 문맥 경로에는 `attachments` 칸 없음, `memory_injection` 주입 글의 첨부 줄, 받는 폴더 밖을 가리키게 바뀐 경로(링크로 바꿔치기)는 `missing` 이고 밖 파일을 `lstat` 하지 않음.
 - 응답과 로그: 응답이 4.4 모양(변환 글 없음), 도구 설명 문구 스냅숏(4.1), 오류 메시지에 서버 절대 경로 없음, `ZodError` 경로(4,097자 경로, NUL, 개수 초과, 긴 `description`, 배열이 아닌 `attachments`)와 실행 오류 경로 모두 실패 로그와 Reflexion 에 `path`, `description` 이 가려짐, 변환기 오류 문구가 고정 문자열.
 - 삭제 범위: 7절 시험.
 - 개인정보: 13절 시험.
