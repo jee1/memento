@@ -36,6 +36,8 @@ export interface BatchJobConfig {
   /** Issue #1548: supersede 후보 판정 배치. 기본 off — LLM 을 호출하므로 명시적으로 켠다. */
   supersedeCandidateScanEnabled: boolean;
   supersedeCandidateScanInterval: number;
+  /** #1957: 하루 비용 상한(USD). 스캔 주기와 같은 때(기동)에 한 번 읽는다. null 이면 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍(옛 동작). */
+  supersedeDailyBudgetUsd: number | null;
   /** Issue #1681: 기각 게이트 드리프트 점검 주기. LLM 호출이 없어 켜고 끄는 플래그가 없다. */
   rejectionGateDriftCheckInterval: number;
 

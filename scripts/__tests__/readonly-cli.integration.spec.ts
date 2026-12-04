@@ -199,6 +199,7 @@ const MAY_CHANGE_THE_DB = [
   'scripts/quality-benchmark-category-report.ts',
   'scripts/quality-benchmark-length-decay-sweep.ts',
   'scripts/ranking-preview.ts',
+  'scripts/replay-supersede-scan-budget.ts', // 사본 DB 에 가짜 판정을 쓴다. 운영 DB 는 입구에서 거부 (#1957)
   'scripts/verify-supersede-integration.ts',
   // 남은 조회 성격 명령. 검색이 DB 에 쓰는지 확인하지 않았다
   'scripts/generate-ground-truth.ts',

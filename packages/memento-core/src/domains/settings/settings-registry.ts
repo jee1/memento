@@ -17,7 +17,9 @@ import {
   resolveRejectionGateOnError,
   resolveRejectionGateProvider,
   resolveRejectionGateThreshold,
+  resolveSupersedeDailyBudgetUsd,
   resolveSupersedeMaxPairs,
+  SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN,
   SUPERSEDE_MAX_PAIRS_PATTERN,
 } from '../../shared/config/index.js';
 import { getRawEnvValue, resolveBoolean, resolveOptionalString } from '../../shared/config/environment.js';
@@ -228,7 +230,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS',
-    description: '대체 후보 스캔 한 번에 판정할 쌍의 최대 수. 429 를 받으면 그 전에 멈추고 남은 쌍은 다음 스캔이 맡는다.',
+    description: '스캔 한 번에 판정할 쌍의 최대 수(SUPERSEDE_DAILY_BUDGET_USD 를 비워 둔 기본 동작). 하루 비용 상한을 주었을 때는 단가를 모르는 모델(claude-haiku-5-5 가 아닌 모델)이 24시간에 판정할 쌍의 최대 수. 429 를 받으면 그 전에 멈추고 남은 쌍은 다음 스캔이 맡는다.',
     kind: 'number',
     // 정수만 받는다. range 검사는 소수를 통과시켜 저장값과 적용값이 달라진다.
     pattern: SUPERSEDE_MAX_PAIRS_PATTERN,
@@ -238,6 +240,19 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
     risk: 'low',
     refresh: readsEnvDirectly,
     current: () => String(resolveSupersedeMaxPairs()),
+  },
+  {
+    key: 'SUPERSEDE_DAILY_BUDGET_USD',
+    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 비워 두면 지금처럼 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍만 판정한다. 값을 주면 스캔이 한 시간마다 돌고 실행당 45쌍, 24시간 지출이 이 값에 닿으면 판정 없이 끝난다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 달러로 센다. 이 값은 스캔 주기와 같이 기동 때 한 번 읽는다. 설정 탭에서 바꾸거나 비우거나 새로 넣어도 다음 기동부터 적용되고, 그때까지는 기동 때의 값으로 돈다.',
+    kind: 'number',
+    // 빈 값은 상한을 끄는 값이라 저장할 수 있어야 한다. 대시보드에서 올린 상한을 다시 끄는 길이다.
+    pattern: SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN,
+    defaultValue: '',
+    defaultSource: '비어 있음(옛 동작)',
+    apply: 'restart',
+    risk: 'low',
+    refresh: readsEnvDirectly,
+    current: () => String(resolveSupersedeDailyBudgetUsd() ?? ''),
   },
   {
     key: 'SUPERSEDE_APPLY_ENABLED',
