@@ -46,3 +46,29 @@ export function formatPartialSupersedeSection(
   );
   return lines.length > 0 ? { text: ['## 일부 값이 바뀐 기억', ...lines].join('\n'), count: lines.length } : { text: '', count: 0 };
 }
+
+/**
+ * 기억 id 별로 부분 대체 표시를 한 번씩만 읽어 두는 조회기(#1943). 아직 읽지 않은 id 만 더 읽는다.
+ * 표시는 덤이라 조회가 실패하면 onError 를 부르고 그 id 들은 표시 없이 간다.
+ */
+export function createPartialNotesProvider(
+  db: Database.Database | null | undefined,
+  onError: (error: unknown) => void,
+): (memoryIds: readonly string[]) => ReadonlyMap<string, PartialSupersedeNote[]> {
+  const cache = new Map<string, PartialSupersedeNote[]>();
+  const looked = new Set<string>();
+  return (memoryIds) => {
+    const missing = [...new Set(memoryIds)].filter((id) => !looked.has(id));
+    if (db && missing.length > 0) {
+      try {
+        for (const [id, notes] of findPartialSupersedeNotes(db, missing)) {
+          cache.set(id, notes);
+        }
+      } catch (error) {
+        onError(error);
+      }
+    }
+    missing.forEach((id) => looked.add(id));
+    return cache;
+  };
+}

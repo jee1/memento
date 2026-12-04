@@ -162,7 +162,8 @@ const BUDGET_TOO_SMALL_TEXT = '토큰 예산이 모자라 기억을 싣지 못�
 
 /**
  * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 한다 (#1943).
- * 넘치는 몫만큼 요약 예산을 줄여 다시 요약하고(항목은 그대로, 요약이 조금 짧아진다), 그래도 넘치면 뒤 항목부터 뺀다.
+ * 처음 요약에 실린 항목들 안에서만 고친다. 같은 항목들로 넘친 몫만큼 요약을 줄여 보고, 그래도 넘치면
+ * 뒤에서 한 건씩 빼며 다시 해 본다. 처음에 맞으면 그대로 돌려줘 예산 안의 응답은 글자 그대로 같다.
  */
 function summarizeWithinBudget(
   memories: HybridSearchResult[],
@@ -170,21 +171,30 @@ function summarizeWithinBudget(
   maxMemories: number,
   appendixTokens: ((memoryIds: string[]) => number) | undefined,
 ): MemorySummary[] {
-  const overBy = (rows: MemorySummary[]) =>
-    estimateTokens(formatMemoryPrompt(rows)) + (appendixTokens?.(rows.map((row) => row.id)) ?? 0) - tokenBudget;
-  let summary = summarizeMemories(memories, tokenBudget, maxMemories);
+  const summary = summarizeMemories(memories, tokenBudget, maxMemories);
   if (!appendixTokens) {
     return summary;
   }
-  let reserve = 0;
-  for (let attempt = 0; attempt < 3 && summary.length > 0 && overBy(summary) > 0; attempt += 1) {
-    reserve += overBy(summary);
-    summary = summarizeMemories(memories, Math.max(0, tokenBudget - reserve), maxMemories);
+  const overBy = (rows: MemorySummary[]) =>
+    estimateTokens(formatMemoryPrompt(rows)) + appendixTokens(rows.map((row) => row.id)) - tokenBudget;
+  if (overBy(summary) <= 0) {
+    return summary;
   }
-  while (summary.length > 0 && overBy(summary) > 0) {
-    summary = summary.slice(0, -1);
+  const byId = new Map(memories.map((memory) => [memory.id, memory]));
+  const chosen = summary.flatMap((row) => byId.get(row.id) ?? []);
+  for (let count = chosen.length; count > 0; count -= 1) {
+    const items = chosen.slice(0, count);
+    let reserve = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const rows = summarizeMemories(items, Math.max(0, tokenBudget - reserve), maxMemories);
+      const over = overBy(rows);
+      if (over <= 0) {
+        return rows;
+      }
+      reserve += over;
+    }
   }
-  return summary;
+  return [];
 }
 
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */

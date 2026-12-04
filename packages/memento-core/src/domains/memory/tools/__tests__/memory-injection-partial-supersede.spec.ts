@@ -8,7 +8,7 @@ import { MemoryEmbeddingService } from '../../../embedding/services/memory-embed
 import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import type { ToolContext } from '../../../tools/types.js';
-import { formatPartialSupersedeSection } from '../../supersede/supersede-partial-notes.js';
+import { createPartialNotesProvider, formatPartialSupersedeSection } from '../../supersede/supersede-partial-notes.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const OLD_TEXT = '회의실은 3층에 있다. 프로젝터는 2대다.';
@@ -102,6 +102,39 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     expect(data.memories_used).toBe(0);
     expect(data.message).toContain('토큰 예산이 모자라 기억을 싣지 못했습니다.');
     expect(data.token_estimate).toBe(0);
+  });
+
+  it('조회기는 처음 받은 id 밖의 id 도 나중에 읽어 표시를 놓치지 않고, 같은 id 는 다시 읽지 않는다', () => {
+    const errors: unknown[] = [];
+    const provider = createPartialNotesProvider(db, (error) => errors.push(error));
+    const prepare = vi.spyOn(db, 'prepare');
+
+    expect(provider(['filler-x']).get('old')).toBeUndefined();
+    expect(provider(['filler-x', 'old']).get('old')).toEqual([{ memory_id: 'new', note: '일부 값이 new 로 바뀜' }]);
+    const reads = prepare.mock.calls.length;
+    provider(['old', 'filler-x']);
+    expect(prepare.mock.calls.length).toBe(reads);
+    expect(errors).toEqual([]);
+  });
+
+  it('작은 예산에서 같은 항목들로 요약을 줄여 맞추고 넘친 몫보다 많이 빼지 않는다', async () => {
+    db.prepare("UPDATE memory_supersede_candidate SET verdict = 'compatible'").run();
+    const long = (n: number) => `기록 ${n}. ` + '회의 내용과 결정 사항을 자세히 적은 기록이다. '.repeat(30);
+    const ids = ['p1', 'p2', 'p3'];
+    ids.forEach((id, i) =>
+      db.prepare("INSERT INTO memory_item (id, type, content, importance, created_at) VALUES (?, 'semantic', ?, 0.5, ?)")
+        .run(id, long(i + 1), '2026-11-05T00:00:00.000Z'),
+    );
+    vi.spyOn(context.services.hybridSearchEngine!, 'search').mockResolvedValue({
+      items: ids.map((id, i) => ({ id, content: long(i + 1), type: 'semantic', importance: 0.5, created_at: '2026-11-05T00:00:00.000Z', finalScore: 0.9 - i * 0.05 })),
+      total_count: 3,
+      query_time: 1,
+    } as never);
+
+    const data = await inject({ token_budget: 200, max_memories: 3 });
+
+    expect(data.memories_used).toBe(3);
+    expect(data.token_estimate).toBeLessThanOrEqual(200);
   });
 
   it('표시 줄을 늘 다 싣고, 가리키는 항목이 없으면 줄도 없다', () => {
