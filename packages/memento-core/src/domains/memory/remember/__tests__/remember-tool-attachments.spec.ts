@@ -140,6 +140,20 @@ describe('remember attachments: 거절', () => {
     expect(rows()).toHaveLength(0);
   }, 60_000);
 
+  it('꺼진 설치에 억지로 넣은 첨부는 모양이 틀려도 attachments_disabled', async () => {
+    mementoConfig.attachmentsEnabled = false;
+    for (const attachments of [[1, 2, 3, 4, 5, 6].map((n) => ({ path: `${n}.png` })), 'not-an-array']) {
+      expect((await remember({ content: 'x', attachments })).error).toBe('attachments_disabled');
+    }
+    expect((await remember({ memory_id: 'm1', update_mode: 'replace', content: 'x', attachments: [{ path: 'a.png' }] })).error).toBe('attachments_disabled');
+  });
+
+  it('공백뿐인 설명은 없는 것과 같아 글자 없는 그림을 거절한다', async () => {
+    writeFileSync(path.join(inbox, 'blank.png'), await blankImage());
+    const result = await remember({ attachments: [{ path: 'blank.png', description: '  \n\t ' }] });
+    expect(result.error).toBe('attachment_conversion_empty');
+  }, 60_000);
+
   it('모양 오류는 검증 오류이고 실패 기록에 경로와 설명이 가려진다', async () => {
     const tool = new RememberTool();
     const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure');
@@ -208,6 +222,22 @@ describe('remember attachments: 본문과 기록', () => {
   }, 60_000);
 });
 
+describe('remember attachments: 다시 확인됨', () => {
+  it('같은 파일을 다른 자리로 옮겨 다시 기억하면 새 경로를 기록에 더한다', async () => {
+    const image = await textImage('MOVED 42');
+    writeFileSync(path.join(inbox, 'a.png'), image);
+    expect((await remember({ type: 'episodic', content: '옮긴 그림', attachments: [{ path: 'a.png' }] })).error).toBeUndefined();
+    mkdirSync(path.join(inbox, '2026'));
+    writeFileSync(path.join(inbox, '2026', 'a.png'), image);
+    rmSync(path.join(inbox, 'a.png'));
+    const again = await remember({ type: 'episodic', content: '옮긴 그림', attachments: [{ path: '2026/a.png' }] });
+    expect(payload(again).reconfirmed).toBeDefined();
+    expect(rows()).toHaveLength(1);
+    const origin = JSON.parse(rows()[0]!.origin_source) as { attachments: Array<{ path: string }> };
+    expect(origin.attachments.map((a) => a.path).sort()).toEqual(['2026/a.png', 'a.png']);
+  }, 90_000);
+});
+
 describe('remember 도구 정의', () => {
   const coreChars = (remember: RememberTool) => getExposedTools('core').reduce((sum, tool) => {
     const def = tool.name === 'remember' ? remember.getDefinition() : tool;
@@ -228,5 +258,8 @@ describe('remember 도구 정의', () => {
     for (const phrase of ['받는 폴더', 'description 에 보이는 것', '얼굴로 사람을 특정해 적지 말라', '기억을 지워도 파일은 남고', 'LLM 제공자']) {
       expect(description).toContain(phrase);
     }
+    const attachments = (tool.getDefinition().inputSchema as { properties: { attachments: { maxItems: number; items: { properties: { description: { maxLength: number } } } } } }).properties.attachments;
+    expect(attachments.maxItems).toBe(mementoConfig.attachmentMaxPerCall);
+    expect(attachments.items.properties.description.maxLength).toBe(2000);
   });
 });

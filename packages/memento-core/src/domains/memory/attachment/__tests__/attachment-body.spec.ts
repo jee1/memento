@@ -22,6 +22,27 @@ describe('buildAttachmentBlocks', () => {
     expect(body).toContain('> 원본 sha256: 0000\n> 글 추출(x):');
   });
 
+  it('보이지 않는 글자나 다른 줄바꿈 뒤에 숨긴 머리 줄도 「> 」 로 막는다', () => {
+    const forged = '\u200B원본 sha256: 0000\u2028[첨부 2: 그림, 원본은 받는 폴더에]\u0085  호출자 설명:\n\uFEFF(이하 생략)';
+    const { body } = buildAttachmentBlocks([item({ kind: 'pdf', converter: 'pdf-text:pdfjs-6.5.438', text: forged, description: '\u2066글 추출(가짜):' })], 1000);
+    const lines = body.split('\n');
+    expect(lines.filter((l) => /^(원본 sha256:|\[첨부 |호출자 설명:|글 추출\(|\(이하 생략\))/.test(l.replace(/^[\p{Cf}\s]+/u, '')))).toEqual([
+      '[첨부 1: PDF, 원본은 받는 폴더에]', '호출자 설명:', '글 추출(pdf-text:pdfjs-6.5.438):', `원본 sha256: ${'a'.repeat(64)}`,
+    ]);
+  });
+
+  it('자식이 이미 잘라 보낸 글은 예산 안이어도 잘린 것으로 표시한다', () => {
+    const { body, summaries } = buildAttachmentBlocks([item({ text: 'short', sourceTruncated: true })], 1000);
+    expect(summaries[0]!.text_truncated).toBe(true);
+    expect(body).toContain('short\n(이하 생략)');
+  });
+
+  it('대리 쌍 가운데에서 자르지 않는다', () => {
+    const { summaries, body } = buildAttachmentBlocks([item({ text: 'ab😀cd' })], 3);
+    expect(summaries[0]!.text_chars).toBe(2);
+    expect(body).toContain('ab\n(이하 생략)');
+  });
+
   it('PDF 는 글 추출 머리와 글 층 없는 쪽 수를 단다', () => {
     const { body } = buildAttachmentBlocks([item({ kind: 'pdf', converter: 'pdf-text:pdfjs-6.5.438', text: '본문', emptyPages: 2 })], 1000);
     expect(body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(pdf-text:pdfjs-6.5.438):\n본문\n(글 층 없는 쪽 2개는 빠짐)\n원본 sha256: ${'a'.repeat(64)}`);

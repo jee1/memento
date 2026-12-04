@@ -25,6 +25,8 @@ export interface ConvertedAttachment {
   text: string;
   emptyPages?: number;
   description?: string;
+  /** 자식이 이미 잘라 보냈다(공백 정리 뒤 예산 안이어도 잘린 것으로 표시한다) */
+  sourceTruncated?: boolean;
 }
 
 export interface AttachmentSummary {
@@ -41,16 +43,28 @@ export interface AttachmentSummary {
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
 const TRUNCATED = '(이하 생략)';
 /** 이 머리로 시작하는 줄이 설명이나 변환 글 안에 있으면 앞에 「> 」 를 붙여 머리 줄과 구분한다 */
-const HEADER_PREFIXES = ['[첨부 ', '호출자 설명:', '글자 인식(', '글 추출(', '원본 sha256:'];
+const HEADER_PREFIXES = ['[첨부 ', '호출자 설명:', '글자 인식(', '글 추출(', '원본 sha256:', TRUNCATED, '(글 층 없는 쪽'];
+/** \n 처럼 줄을 바꾸는 다른 문자. 남겨 두면 머리 줄 모양이 줄 처음에 오지 않은 척 숨는다 */
+const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
 
 function quoteHeaderLines(text: string): string {
-  return text.split('\n').map((line) => (HEADER_PREFIXES.some((p) => line.startsWith(p)) ? `> ${line}` : line)).join('\n');
+  return text.replace(OTHER_LINE_BREAKS, '\n').split('\n').map((line) => {
+    // 앞 공백과 보이지 않는 서식 문자(제로폭 공백, BOM, 방향, 태그)를 건너뛰고 머리 줄 모양인지 본다
+    const visible = line.replace(/^[\p{Cf}\s]+/u, '');
+    return HEADER_PREFIXES.some((p) => visible.startsWith(p)) ? `> ${line}` : line;
+  }).join('\n');
+}
+
+/** UTF-16 대리 쌍 가운데에서 자르지 않는다 */
+function sliceWhole(text: string, end: number): string {
+  const code = text.charCodeAt(end - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? end - 1 : end);
 }
 
 /** 줄 안 공백을 하나로, 줄 끝 공백과 빈 줄 셋 이상을 줄인다 */
 export function tidyConvertedText(text: string): string {
   return text
-    .replace(/\r\n?/g, '\n')
+    .replace(OTHER_LINE_BREAKS, '\n')
     .split('\n')
     .map((line) => line.replace(/[ \t\f\v]+/g, ' ').trim())
     .join('\n')
@@ -77,8 +91,8 @@ export function buildAttachmentBlocks(
     const full = tidyConvertedText(item.text);
     const take = Math.max(0, Math.min(full.length, remaining));
     remaining -= take;
-    const truncated = take < full.length;
-    const text = full.slice(0, take);
+    const text = sliceWhole(full, take);
+    const truncated = text.length < full.length || !!item.sourceTruncated;
     const lines = [`[첨부 ${i + 1}: ${KIND_LABEL[item.kind]}, 원본은 받는 폴더에]`];
     if (item.description) lines.push('호출자 설명:', quoteHeaderLines(item.description));
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${TRUNCATED}` : ''));

@@ -13,6 +13,7 @@ import { openInboxAttachment, readAttachmentBytes } from '../attachment/attachme
 import { createJobDir, removeJobDir, sweepStaleTemp, writeJobFile } from '../attachment/attachment-temp.js';
 
 const CALL_DEADLINE_MS = 300_000;
+const childMaxChars = (): number => mementoConfig.attachmentTextMaxChars * 2;
 
 export interface AttachmentInput {
   path: string;
@@ -48,12 +49,14 @@ async function convertOne(input: AttachmentInput, index: number, signal: AbortSi
         kind,
         filePath,
         jobDir,
-        // 자식은 넉넉히 잘라 보내고, 예산에 맞춰 자르기와 (이하 생략) 표시는 본문을 만들 때 한다
-        maxChars: mementoConfig.attachmentTextMaxChars * 2,
+        // 자식은 넉넉히 잘라 보내고(한 자 더 보내면 잘린 것), 예산에 맞춰 자르기와 (이하 생략) 표시는 본문을 만들 때 한다
+        maxChars: childMaxChars(),
         modulesDir: mementoConfig.attachmentModulesDir,
         signal,
       });
-      if (!out.text.trim() && !input.description) throw new AttachmentError('attachment_conversion_empty');
+      // 공백뿐인 설명은 없는 것과 같다
+      const description = input.description?.trim() ? input.description : undefined;
+      if (!out.text.trim() && !description) throw new AttachmentError('attachment_conversion_empty');
       return {
         kind,
         sha256,
@@ -62,7 +65,8 @@ async function convertOne(input: AttachmentInput, index: number, signal: AbortSi
         converter: out.converter,
         text: out.text,
         emptyPages: out.emptyPages,
-        description: input.description,
+        description,
+        sourceTruncated: out.text.length > childMaxChars(),
       };
     } finally {
       await removeJobDir(jobDir).catch(() => undefined);

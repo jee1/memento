@@ -37,10 +37,11 @@ const ENABLED_SCHEMA_PATCH = {
   update_mode: '갱신 방식(replace, incremental, versioned). content 는 합치지 않는다',
   attachments: {
     type: 'array',
-    description: '첨부 받는 폴더 안 파일(그림, PDF). 서버가 글자를 읽어 본문에 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
+    description: '첨부 받는 폴더 안 파일(그림, PDF)의 상대 경로. 서버가 글자를 읽어 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
+    maxItems: 5,
     items: {
       type: 'object',
-      properties: { path: { type: 'string', description: '받는 폴더 기준 상대 경로' }, description: { type: 'string' } },
+      properties: { path: { type: 'string' }, description: { type: 'string', maxLength: 2000 } },
       required: ['path'],
     },
   },
@@ -166,10 +167,10 @@ export class RememberTool extends BaseTool {
       }
     );
     if (mementoConfig.attachmentsEnabled) {
-      const properties = (this.inputSchema as { properties: Record<string, { description?: string }> }).properties;
+      const properties = (this.inputSchema as { properties: Record<string, { description?: string; maxItems?: number }> }).properties;
       properties.type!.description = ENABLED_SCHEMA_PATCH.type;
       properties.update_mode!.description = ENABLED_SCHEMA_PATCH.update_mode;
-      properties.attachments = ENABLED_SCHEMA_PATCH.attachments;
+      properties.attachments = { ...ENABLED_SCHEMA_PATCH.attachments, maxItems: mementoConfig.attachmentMaxPerCall };
     }
   }
 
@@ -271,6 +272,10 @@ export class RememberTool extends BaseTool {
   async handle(params: RememberParams, context: ToolContext): Promise<ToolResult> {
     const startTime = Date.now();
     try {
+      // 꺼진 설치에 억지로 넣은 attachments 는 모양 검증보다 먼저 attachments_disabled 로 답한다 (spec 16)
+      if (!mementoConfig.attachmentsEnabled && (params as { attachments?: unknown }).attachments !== undefined) {
+        return this.host.createErrorResult('attachments_disabled', new AttachmentError('attachments_disabled').message);
+      }
       const parsedParams = RememberSchema.parse(params);
       const ownerId = resolveCallerAgentId(context, parsedParams.owner_id ?? undefined) ?? context.agentId ?? null;
       const type = this.validateInput(parsedParams);

@@ -672,6 +672,11 @@ export async function handleMemoryItem(
   const draft = await resolveWriteTarget(db, params, ctx, host);
 
   const reconfirmed = reconfirmIfSameContent(db, draft, ctx);
+  if (reconfirmed && ctx.attachmentSummaries) {
+    // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
+    const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(reconfirmed.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
+    db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(mergeOriginAttachments(ctx.origin_source, old ?? ctx.origin_source), reconfirmed.memoryId);
+  }
   if (reconfirmed) {
     recordWriteCompleted(context, ctx, reconfirmed.memoryId, contentHash, draft, true);
     return host.createSuccessResult({
