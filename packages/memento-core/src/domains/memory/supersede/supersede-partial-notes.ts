@@ -8,6 +8,7 @@
 import type Database from 'better-sqlite3';
 import { findPartialSupersedeRows } from '../repositories/memory-item-repository.js';
 import { quoteInContent } from './supersede-apply-service.js';
+import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
 export interface PartialSupersedeNote {
   memory_id: string;
@@ -42,9 +43,9 @@ export function formatPartialSupersedeSection(
   notes: ReadonlyMap<string, PartialSupersedeNote[]>,
 ): { text: string; count: number } {
   const lines = memoryIds.flatMap((id, index) =>
-    (notes.get(id) ?? []).map((note) => `- ${index + 1}번 기억은 일부 값이 바뀜: ${note.memory_id}`),
+    (notes.get(id) ?? []).map((note) => SERVER_LINE_HEADS.partialSupersedeItem.render(index + 1, note.memory_id)),
   );
-  return lines.length > 0 ? { text: ['## 일부 값이 바뀐 기억', ...lines].join('\n'), count: lines.length } : { text: '', count: 0 };
+  return lines.length > 0 ? { text: [SERVER_LINE_HEADS.partialSupersedeHeading.render(), ...lines].join('\n'), count: lines.length } : { text: '', count: 0 };
 }
 
 /**
