@@ -72,4 +72,28 @@ describe('resolveAttachmentConfig (#1937)', () => {
     expect(lines).toHaveLength(3);
     expect(lines.every((line) => line.startsWith('[CONFIG WARN] MEMENTO_ATTACHMENT_'))).toBe(true);
   });
+
+  it('한 호출 첨부 수는 1~5 로 자르고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_MAX_PER_CALL = '9';
+    expect(resolveAttachmentConfig().attachmentMaxPerCall).toBe(5);
+    expect(String(write.mock.calls[0][0])).toMatch(/^\[CONFIG WARN\] MEMENTO_ATTACHMENT_MAX_PER_CALL=9 /);
+  });
+
+  it('글 합계는 2,000 x 첨부 수 + 5,000 아래로 내려가지 않고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_MAX_PER_CALL = '2';
+    process.env.MEMENTO_ATTACHMENT_TEXT_MAX_CHARS = '8000';
+    expect(resolveAttachmentConfig().attachmentTextMaxChars).toBe(9000);
+    expect(write.mock.calls).toHaveLength(1);
+    process.env.MEMENTO_ATTACHMENT_TEXT_MAX_CHARS = '9000';
+    write.mockClear();
+    expect(resolveAttachmentConfig().attachmentTextMaxChars).toBe(9000);
+    expect(write.mock.calls).toHaveLength(0);
+    delete process.env.MEMENTO_ATTACHMENT_MAX_PER_CALL;
+    process.env.MEMENTO_ATTACHMENT_TEXT_MAX_CHARS = '1000';
+    expect(resolveAttachmentConfig().attachmentTextMaxChars).toBe(15000);
+  });
 });

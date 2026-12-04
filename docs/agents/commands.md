@@ -227,8 +227,8 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 | `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox` (docker 는 compose 가 `/app/inbox`) | 첨부 받는 폴더. 서버는 읽기만 한다. DB 파일, `DIAGNOSTICS_LOG_DIR`, `MEMENTO_STATIC_ROOT` 를 품거나 정적 경로 안에 두면 기동이 멈춘다. 없는 폴더는 기동 때 허용하고 첫 첨부 때 `attachment_inbox_missing` |
 | `MEMENTO_ATTACHMENT_INBOX_HOST_DIR` | 없음 | 조회 결과 `host_path` 를 만들 호스트 쪽 받는 폴더 |
 | `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 파일 하나의 크기 상한 |
-| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 한 호출의 첨부 수 |
-| `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 기억 하나에 붙는 첨부 글 합계 |
+| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 한 호출의 첨부 수. 1~5 로 자르고 밖이면 `[CONFIG WARN]` |
+| `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 기억 하나에 붙는 첨부 글 합계. 하한은 2000 x `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5000 이고 낮으면 `[CONFIG WARN]` 과 하한 |
 | `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules` | 변환 패키지를 따로 설치하는 폴더 |
 
 서버 임시 파일은 `<DB 폴더>/tmp/attachments/` 에 0700 으로 두고, 1시간 지난 것은 기동 때 지운다. docker 에서 받는 폴더를 켜는 법은 `docker-compose.override.example.yml` 의 주석 블록을 따른다. 받는 폴더 볼륨은 base compose 에 없다.
