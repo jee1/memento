@@ -25,6 +25,19 @@ export interface ClusterJudgeScore {
   cacheHit: boolean;
 }
 
+/**
+ * #1972: keeps judge scores across restarts. Every method may throw; the judge swallows it and judges again.
+ * The key is the judge's cache key; `scope` is its model and prompt version.
+ */
+export interface ClusterJudgeScoreStore {
+  /** Scores of this scope, least recently used first. Rows of other scopes and rows past `limit` are deleted. */
+  load(scope: string, limit: number): Array<[string, number]>;
+  save(scope: string, entries: Array<[string, number]>): void;
+  /** Marks keys as used. A row used within a day is not written again. */
+  touch(keys: string[]): void;
+  remove(keys: string[]): void;
+}
+
 export interface IClusterJudge {
   /** One P(same task or topic) per pair, in order. Never throws; NaN where no score was obtained. */
   scorePairs(pairs: ClusterJudgePair[]): Promise<ClusterJudgeScore[]>;
@@ -43,7 +56,7 @@ const TEXT_CHARS = 400;
 const PROMPT_VERSION = 1;
 /**
  * #1668: production saw 2,012 distinct pairs in 36h (~1,340/day). 10,000 covers about a week,
- * the time between deploys, in about 3 MB of heap.
+ * the time between deploys, in about 3 MB of heap and the same rows in cluster_judge_score (#1972).
  */
 const SCORE_CACHE_MAX_ENTRIES = 10_000;
 
@@ -54,6 +67,8 @@ interface JevClusterJudgeOptions {
   timeoutMs?: number;
   scoreCache?: Map<string, number>;
   scoreCacheMaxEntries?: number;
+  /** #1972: without it the cache lives in process memory and the first run after a restart judges every pair again. */
+  scoreStore?: ClusterJudgeScoreStore;
 }
 
 export class JevClusterJudge implements IClusterJudge {
@@ -61,10 +76,10 @@ export class JevClusterJudge implements IClusterJudge {
   private readonly model: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
-  // ponytail: process memory only, so the first run after a restart (weekly deploy) re-judges
-  // every pair once. Move it to a table with the same key if that run's cost starts to matter.
   private readonly scoreCache: Map<string, number>;
   private readonly scoreCacheMaxEntries: number;
+  private readonly scoreStore: ClusterJudgeScoreStore | null;
+  private storeLoaded = false;
 
   constructor(options: JevClusterJudgeOptions) {
     this.apiKey = options.apiKey;
@@ -73,6 +88,7 @@ export class JevClusterJudge implements IClusterJudge {
     this.timeoutMs = options.timeoutMs ?? 10000;
     this.scoreCache = options.scoreCache ?? new Map();
     this.scoreCacheMaxEntries = options.scoreCacheMaxEntries ?? SCORE_CACHE_MAX_ENTRIES;
+    this.scoreStore = options.scoreStore ?? null;
   }
 
   /**
@@ -81,21 +97,66 @@ export class JevClusterJudge implements IClusterJudge {
    * The threshold is applied by the caller, so changing it needs no invalidation.
    */
   async scorePairs(pairs: ClusterJudgePair[]): Promise<ClusterJudgeScore[]> {
+    this.loadStoredScores();
     const keys = pairs.map(pair => this.cacheKey(pair));
     const cached = keys.map(key => this.readCachedScore(key));
     const misses = pairs.filter((_, i) => cached[i] === undefined);
     const fresh = misses.length > 0 ? await this.judgePairs(misses) : [];
+    const written: Array<[string, number]> = [];
+    const evicted: string[] = [];
     let k = 0;
-    return cached.map((hit, i) => {
+    const scores = cached.map((hit, i) => {
       if (hit !== undefined) {
         return { score: hit, cacheHit: true };
       }
       const score = fresh[k++]!;
       if (Number.isFinite(score)) {
-        this.writeCachedScore(keys[i]!, score);
+        this.writeCachedScore(keys[i]!, score, evicted);
+        written.push([keys[i]!, score]);
       }
       return { score, cacheHit: false };
     });
+    this.persist(keys.filter((_, i) => cached[i] !== undefined), written, evicted);
+    return scores;
+  }
+
+  private get scope(): string {
+    return `${this.model}:${PROMPT_VERSION}`;
+  }
+
+  /** #1972: first call after a restart. Rows of another model or prompt version are dropped by the store. */
+  private loadStoredScores(): void {
+    if (this.storeLoaded || !this.scoreStore) {
+      return;
+    }
+    this.storeLoaded = true;
+    try {
+      for (const [key, score] of this.scoreStore.load(this.scope, this.scoreCacheMaxEntries)) {
+        this.writeCachedScore(key, score, []);
+      }
+    } catch (error) {
+      logger.warn(`Consolidation judge: score store not read (${errorMessage(error)}); judging pairs again`);
+    }
+  }
+
+  private persist(usedKeys: string[], written: Array<[string, number]>, evicted: string[]): void {
+    const store = this.scoreStore;
+    if (!store) {
+      return;
+    }
+    try {
+      if (written.length > 0) {
+        store.save(this.scope, written);
+      }
+      if (usedKeys.length > 0) {
+        store.touch(usedKeys);
+      }
+      if (evicted.length > 0) {
+        store.remove(evicted);
+      }
+    } catch (error) {
+      logger.warn(`Consolidation judge: score store not written (${errorMessage(error)})`);
+    }
   }
 
   private cacheKey(pair: ClusterJudgePair): string {
@@ -111,11 +172,12 @@ export class JevClusterJudge implements IClusterJudge {
     return score;
   }
 
-  private writeCachedScore(key: string, score: number): void {
+  private writeCachedScore(key: string, score: number, evicted: string[]): void {
     if (!this.scoreCache.has(key) && this.scoreCache.size >= this.scoreCacheMaxEntries) {
       const oldestKey = this.scoreCache.keys().next().value;
       if (oldestKey !== undefined) {
         this.scoreCache.delete(oldestKey);
+        evicted.push(oldestKey);
       }
     }
     this.scoreCache.set(key, score);
@@ -221,7 +283,15 @@ export class JevClusterJudge implements IClusterJudge {
   }
 }
 
-export function createClusterJudge(apiKey: string | undefined, model: string | undefined): IClusterJudge | null {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function createClusterJudge(
+  apiKey: string | undefined,
+  model: string | undefined,
+  scoreStore?: ClusterJudgeScoreStore
+): IClusterJudge | null {
   if (!isClusterJudgeEnabled()) {
     return null;
   }
@@ -229,5 +299,5 @@ export function createClusterJudge(apiKey: string | undefined, model: string | u
     logger.error('CONSOLIDATION_JUDGE=typesafe but TYPESAFE_API_KEY is empty; consolidation runs without the judge.');
     return null;
   }
-  return new JevClusterJudge({ apiKey, model: model || undefined });
+  return new JevClusterJudge({ apiKey, model: model || undefined, scoreStore });
 }

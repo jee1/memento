@@ -15,6 +15,7 @@ import { cosineSimilarity } from '../../../shared/utils/vector-math.js';
 import { mcpLogger } from '../../../shared/utils/mcp-logger.js';
 import { MemoryEmbeddingService } from '../../embedding/index.js';
 import { ConsolidationRepository, type EpisodicCandidateRow } from '../repositories/consolidation-repository.js';
+import { LabelFreeVectorRepository, type LabelFreeVectorRow } from '../repositories/consolidation-cache-repository.js';
 import { ClusteringService } from './clustering-service.js';
 import { SummarizationService } from './summarization-service.js';
 import { stripMemoryTemplateLabels } from '../../../shared/utils/template-label-normalizer.js';
@@ -38,6 +39,8 @@ export interface SleepConsolidationServiceDeps {
   /** remember/검색과 동일 인스턴스를 넘기면 쿼리·저장 임베딩 정책이 일치한다. 미지정 시 내부에서 새로 생성. */
   memoryEmbeddingService?: MemoryEmbeddingService;
   consolidationRepository?: ConsolidationRepository;
+  /** #1972: 라벨 뗀 벡터를 재기동 뒤에도 쓴다. 미지정 시 같은 DB 의 표를 쓴다. */
+  labelFreeVectorStore?: LabelFreeVectorRepository;
   clusteringService?: ClusteringService;
   summarizationService?: SummarizationService;
   /** 006: consolidation.performed 텔레메트리 */
@@ -104,12 +107,16 @@ export class SleepConsolidationService {
    * 임베딩했고, 로컬 임베딩 LRU(256)보다 후보가 많아 캐시가 한 건도 맞히지 못했다.
    */
   private readonly labelFreeVectors = new Map<string, { key: string; vector: number[] }>();
+  /** #1972: 재기동 뒤 첫 실행에서 한 번 DB 에서 읽어 위 Map 을 채운다. 실패하면 다시 임베딩한다. */
+  private labelFreeVectorsLoaded = false;
+  private readonly labelFreeStore: LabelFreeVectorRepository;
 
   constructor(
     private readonly db: Database.Database,
     deps: SleepConsolidationServiceDeps
   ) {
     this.repo = deps.consolidationRepository ?? new ConsolidationRepository(db);
+    this.labelFreeStore = deps.labelFreeVectorStore ?? new LabelFreeVectorRepository(db);
     this.clustering = deps.clusteringService ?? new ClusteringService();
     this.summarization = deps.summarizationService ?? new SummarizationService();
     this.relationGraph = deps.relationGraph;
@@ -525,19 +532,24 @@ export class SleepConsolidationService {
     if (!uni) {
       return;
     }
+    this.loadStoredLabelFreeVectors();
     // owner 나 룩백을 좁힌 실행(관리 화면)은 후보 일부만 보므로 다른 기억의 벡터를 지우지 않는다.
     if (fullCandidateSet) {
       const candidateIds = new Set(candidates.map(c => c.id));
+      const gone: string[] = [];
       for (const id of this.labelFreeVectors.keys()) {
         if (!candidateIds.has(id)) {
           this.labelFreeVectors.delete(id);
+          gone.push(id);
         }
       }
+      this.storeLabelFreeVectors(() => this.labelFreeStore.remove(gone), gone.length > 0);
     }
     // 재기동 직후에는 제공자 이름이 비어 있다. 첫 임베딩 결과가 알려 주는 제공자로 정하고 그 뒤 후보는 같은 제공자만 받는다 (#1795).
     let activeProvider = provider;
     let model = uni.getModelInfo?.().model ?? '';
     const keyOf = (hash: string) => `${activeProvider ?? ''}:${model}:${hash}`;
+    const embedded: LabelFreeVectorRow[] = [];
     for (const candidate of candidates) {
       const stored = embMap.get(candidate.id);
       if (!stored) {
@@ -571,11 +583,42 @@ export class SleepConsolidationService {
           // 제공자를 끝내 모르면 다른 공간의 벡터일 수 있다. 이번 실행에만 쓴다.
           if (activeProvider) {
             this.labelFreeVectors.set(candidate.id, { key: keyOf(hash), vector: vec as number[] });
+            embedded.push({ id: candidate.id, key: keyOf(hash), vector: vec as number[] });
           }
         }
       } catch {
         // keep the stored vector
       }
+    }
+    this.storeLabelFreeVectors(() => this.labelFreeStore.save(embedded), embedded.length > 0);
+  }
+
+  private loadStoredLabelFreeVectors(): void {
+    if (this.labelFreeVectorsLoaded) {
+      return;
+    }
+    this.labelFreeVectorsLoaded = true;
+    try {
+      for (const row of this.labelFreeStore.loadAll()) {
+        this.labelFreeVectors.set(row.id, { key: row.key, vector: row.vector });
+      }
+    } catch (error) {
+      mcpLogger.logServer('warn', 'Consolidation: label-free vectors not read, embedding again', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  private storeLabelFreeVectors(write: () => void, needed: boolean): void {
+    if (!needed) {
+      return;
+    }
+    try {
+      write();
+    } catch (error) {
+      mcpLogger.logServer('warn', 'Consolidation: label-free vectors not written', {
+        error: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 

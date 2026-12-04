@@ -39,7 +39,7 @@ _Avoid_: current procedure, latest(단독)
 _Avoid_: feedback, success signal
 
 **Sleep consolidation**:
-episodic 기억을 모아 semantic 기억으로 증류하는 주기 배치. v2.0.0에서 제거한 랭킹의 consolidation 블렌드([search-ranking.md](./docs/agents/search-ranking.md))와는 다른 개념이다.
+episodic 기억을 모아 semantic 기억으로 증류하는 주기 배치. v2.0.0에서 제거한 랭킹의 consolidation 블렌드([search-ranking.md](./docs/agents/search-ranking.md))와는 다른 개념이다. 군집 판정 점수(`cluster_judge_score`)와 라벨을 뗀 군집용 벡터(`consolidation_label_free_vector`)는 본문에서 다시 만들 수 있는 값이라 DB 에 남겨, 재기동 뒤 첫 실행도 후보를 처음부터 판정하거나 임베딩하지 않는다(#1972).
 _Avoid_: consolidation(단독), consolidation score
 
 **Triple**:

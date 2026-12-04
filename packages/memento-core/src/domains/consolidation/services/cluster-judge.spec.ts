@@ -1,6 +1,10 @@
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ClusterJudgeScoreRepository } from '../repositories/consolidation-cache-repository.js';
+import { applyConsolidationTestSchema } from '../__tests__/consolidation-test-schema.js';
 import {
   createClusterJudge,
+  type ClusterJudgeScoreStore,
   JevClusterJudge
 } from './cluster-judge.js';
 import { logger } from '../../../shared/utils/logger.js';
@@ -286,6 +290,121 @@ describe('#1668: JevClusterJudge score cache', () => {
 
     expect(result.map(s => s.cacheHit)).toEqual([true, false, true]);
     expect(sentStates(fetchMock, fetchMock.mock.calls.length - 1)).toEqual(['seed', 'y']);
+  });
+});
+
+describe('#1972: JevClusterJudge score store', () => {
+  const pairs = [
+    { a: 'seed', b: 'member one' },
+    { a: 'seed', b: 'member two' }
+  ];
+
+  function answeringFetch(score = 0.8) {
+    return vi.fn().mockImplementation(async () => jsonResponse(200, { answers: { q0: { noul: score } } }));
+  }
+
+  function setup() {
+    const db = new Database(':memory:');
+    applyConsolidationTestSchema(db);
+    return { db, store: new ClusterJudgeScoreRepository(db) };
+  }
+
+  it('a judge created after a restart reuses the stored scores without calling Jev', async () => {
+    const { db, store } = setup();
+    const fetchMock = answeringFetch(0.7);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new JevClusterJudge({ apiKey: 'key', scoreStore: store }).scorePairs(pairs);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const afterRestart = await new JevClusterJudge({ apiKey: 'key', scoreStore: store }).scorePairs(pairs);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(afterRestart).toEqual([
+      { score: 0.7, cacheHit: true },
+      { score: 0.7, cacheHit: true }
+    ]);
+    db.close();
+  });
+
+  it('judges again after the model changes and drops the old model rows', async () => {
+    const { db, store } = setup();
+    const fetchMock = answeringFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new JevClusterJudge({ apiKey: 'key', model: 'jev-a', scoreStore: store }).scorePairs(pairs);
+    const second = await new JevClusterJudge({ apiKey: 'key', model: 'jev-b', scoreStore: store }).scorePairs(pairs);
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(second.every(s => !s.cacheHit)).toBe(true);
+    expect(db.prepare('SELECT DISTINCT scope FROM cluster_judge_score').all()).toEqual([{ scope: 'jev-b:1' }]);
+    db.close();
+  });
+
+  it('does not store a failed score', async () => {
+    const { db, store } = setup();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(500, {})));
+
+    await new JevClusterJudge({ apiKey: 'key', scoreStore: store }).scorePairs(pairs);
+
+    expect(db.prepare('SELECT COUNT(*) AS n FROM cluster_judge_score').get()).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it('keeps the most recently used rows within the size limit across restarts', async () => {
+    const { db, store } = setup();
+    const fetchMock = answeringFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const p = (b: string) => ({ a: 'seed', b });
+
+    const first = new JevClusterJudge({ apiKey: 'key', scoreStore: store, scoreCacheMaxEntries: 2 });
+    await first.scorePairs([p('x'), p('y')]);
+    await first.scorePairs([p('z')]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM cluster_judge_score').get()).toEqual({ n: 2 });
+
+    const restarted = new JevClusterJudge({ apiKey: 'key', scoreStore: store, scoreCacheMaxEntries: 2 });
+    const result = await restarted.scorePairs([p('x'), p('y'), p('z')]);
+    expect(result.map(s => s.cacheHit)).toEqual([false, true, true]);
+    db.close();
+  });
+
+  it('a hit on a row used within a day does not write it again', async () => {
+    const { db, store } = setup();
+    vi.stubGlobal('fetch', answeringFetch());
+    const judge = new JevClusterJudge({ apiKey: 'key', scoreStore: store });
+    await judge.scorePairs(pairs);
+    const before = db.prepare('SELECT cache_key, last_used_at FROM cluster_judge_score ORDER BY cache_key').all();
+    db.prepare(`UPDATE cluster_judge_score SET last_used_at = '2020-01-01T00:00:00.000Z' WHERE cache_key = (SELECT MIN(cache_key) FROM cluster_judge_score)`).run();
+
+    await judge.scorePairs(pairs);
+
+    const after = db.prepare('SELECT cache_key, last_used_at FROM cluster_judge_score ORDER BY cache_key').all() as Array<{ last_used_at: string }>;
+    expect(after[0]!.last_used_at).not.toBe('2020-01-01T00:00:00.000Z');
+    expect(after[1]).toEqual(before[1]);
+    db.close();
+  });
+
+  it('still scores when the store cannot be read or written', async () => {
+    const broken: ClusterJudgeScoreStore = {
+      load: () => {
+        throw new Error('disk');
+      },
+      save: () => {
+        throw new Error('disk');
+      },
+      touch: () => {
+        throw new Error('disk');
+      },
+      remove: () => {
+        throw new Error('disk');
+      }
+    };
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', answeringFetch(0.9));
+    const judge = new JevClusterJudge({ apiKey: 'key', scoreStore: broken });
+
+    expect((await judge.scorePairs(pairs)).map(s => s.score)).toEqual([0.9, 0.9]);
+    expect((await judge.scorePairs(pairs)).every(s => s.cacheHit)).toBe(true);
+    expect(warn).toHaveBeenCalled();
   });
 });
 

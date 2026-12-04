@@ -42,6 +42,8 @@ export const MEMORY_JSONL_TABLE_CLASS = {
   process_attribute: 'excluded_user_data',
   memory_embedding: 'not_user_data',
   memory_supersede_judge_failure: 'not_user_data',
+  cluster_judge_score: 'not_user_data',
+  consolidation_label_free_vector: 'not_user_data',
   embedding_model_registry: 'not_user_data',
   meta_memory_stats: 'not_user_data',
   relation_type_registry: 'not_user_data',
