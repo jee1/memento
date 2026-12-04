@@ -75,3 +75,4 @@
 | 063 | remember source agent 식별자 허용 | shipped | [#696](https://github.com/jee1/memento/issues/696) |
 | 064 | Recall metadata wait removal & FTS·vector parallelism | shipped | [#735](https://github.com/jee1/memento/issues/735) |
 | 679 | MiniLM 한국어 품질 회귀 nightly 실행 | in-flight | [#928](https://github.com/jee1/memento/issues/928) |
+| 682 | [그림, 소리, 문서를 글로 바꿔 기억하고 원본은 파일로 잇는다](682-1937-attachment-memory/spec.md) | in-flight | [#1937](https://github.com/jee1/memento/issues/1937) |
