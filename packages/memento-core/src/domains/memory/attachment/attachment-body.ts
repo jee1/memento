@@ -44,7 +44,11 @@ export interface AttachmentSummary {
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
 const TRUNCATED = '(이하 생략)';
 /** 이 머리로 시작하는 줄이 설명이나 변환 글 안에 있으면 앞에 「> 」 를 붙여 머리 줄과 구분한다 */
-const HEADER_PREFIXES = ['[첨부 ', '호출자 설명:', '글자 인식(', '글 추출(', '원본 sha256:', TRUNCATED, '(글 층 없는 쪽'].map(visibleForm);
+/**
+ * 머리 줄 모양. 공백과 보이지 않는 글자를 지운 꼴(visibleForm)에 맞춘다. 「[첨부」 는 뒤에 숫자가 와야 해서
+ * 「[첨부파일] 계약서.pdf」 같은 보통 줄은 막지 않는다
+ */
+const HEADER_PATTERNS = [/^\[첨부\d/, /^호출자설명:/, /^글자인식\(/, /^글추출\(/, /^원본sha256:/, /^\(이하생략\)/, /^\(글층없는쪽/];
 /** \n 처럼 줄을 바꾸는 다른 문자. 남겨 두면 머리 줄 모양이 줄 처음에 오지 않은 척 숨는다 */
 const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
 
@@ -52,7 +56,7 @@ function quoteHeaderLines(text: string): string {
   return text.replace(OTHER_LINE_BREAKS, '\n').split('\n').map((line) => {
     // 눈으로 읽히는 꼴로 바꿔 비교한다. 보이지 않는 글자가 앞이나 사이에 끼어도, 전각 같은 닮은 글자여도 머리 줄로 본다
     const visible = visibleForm(line);
-    return HEADER_PREFIXES.some((p) => visible.startsWith(p)) ? `> ${line}` : line;
+    return HEADER_PATTERNS.some((pattern) => pattern.test(visible)) ? `> ${line}` : line;
   }).join('\n');
 }
 

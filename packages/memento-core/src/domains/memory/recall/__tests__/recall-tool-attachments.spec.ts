@@ -121,6 +121,12 @@ describeRecallTool('첨부 경로 (#1937 9절)', () => {
     expect((item.attachments as Array<{ path: string }>).map((a) => a.path)).toEqual(['back\\slash.png']);
   });
 
+  it('백슬래시로 쓴 .. 경로는 내보내지 않는다(백슬래시를 구분자로 읽는 호스트)', async () => {
+    seed('m1', origin({ path: 'x\\..\\..\\secret.png' }, { path: 'ok\\name.png' }));
+    const item = await recallOne('m1');
+    expect((item.attachments as Array<{ path: string }>).map((a) => a.path)).toEqual(['ok\\name.png']);
+  });
+
   it('프로젝트에만 묶인 토큰에게는 운영자 첨부 경로를 싣지 않는다', async () => {
     seed('m1', origin({ path: 'ok.png' }));
     const item = await recallOne('m1', { boundProjectId: 'proj-a' });

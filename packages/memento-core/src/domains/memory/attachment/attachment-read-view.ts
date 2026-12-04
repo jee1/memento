@@ -47,7 +47,8 @@ function parseObject(value: unknown): Record<string, unknown> | null {
 function isInboxRelative(relPath: string): boolean {
   // 백슬래시는 리눅스에서 평범한 글자라 받는 쪽(가드)처럼 받는다. 구분자는 / 뿐이다
   if (!relPath || relPath.startsWith('/')) return false;
-  return !relPath.split('/').some((part) => part === '..' || part === '');
+  // 백슬래시를 구분자로 읽는 기계(Windows 호스트)에서도 밖으로 나가지 않게 .. 는 두 구분자로 본다
+  return !relPath.split('/').some((part) => part === '') && !relPath.split(/[\\/]/).some((part) => part === '..');
 }
 
 function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {

@@ -4,30 +4,52 @@
  */
 
 /**
- * 보이지 않거나 폭이 없는 글자: 무시 가능(Default_Ignorable, 한글 채움 문자 포함), 서식(Cf, 방향 문자와 태그 문자 포함),
+ * 보이지 않거나 폭이 없는 글자: 무시 가능(Default_Ignorable, 한글 채움 문자와 변이 선택자 포함), 서식(Cf, 방향 문자와 태그 문자 포함),
  * 제어(Cc), 결합(Mn, Me), 공백과 줄 구분(Zs, Zl, Zp), 범주로는 보이는 기호지만 빈 글리프인 것(점자 빈칸 U+2800, 음표 머리 없음 U+1D159)
  */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Mn}\p{Me}\p{Zs}\p{Zl}\p{Zp}\u2800\u{1D159}]/u;
+const DEFAULT_IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+const SPACE = /\p{Zs}/u;
+const COMBINING = /[\p{Mn}\p{Me}]/u;
+/** 머리 줄 비교에서는 사용자 정의(Co)와 미지정(Cn) 글자도 빈 글리프로 보고 지운다(파일 이름 판정에는 쓰지 않는다) */
+const UNRENDERED = /[\p{Co}\p{Cn}]/u;
 
-/**
- * 파일 이름에는 남겨도 되는 보이지 않는 글자: 공백(Zs, macOS 화면 캡처 이름의 U+202F 포함), NFD 이름의 결합 문자(Mn, Me),
- * 이모지 이름의 ZWJ 와 변이 선택자. 파일 이름은 조회 줄에서 늘 「첨부 N: 」 뒤에 와서 머리 줄이 될 수 없다
- */
-const PATH_KEEP = /[\p{Zs}\p{Mn}\p{Me}]/u;
-const EMOJI_JOINERS = new Set(['\u200D', '\uFE0E', '\uFE0F']);
+/** 파일 이름에 남기는 서식 글자: 이모지의 ZWJ 와 변이 선택자 둘, 페르시아어와 인도계 문자의 ZWNJ */
+const NAME_JOINERS = new Set(['\u200C', '\u200D', '\uFE0E', '\uFE0F']);
+
+/** 머리 줄 글자(쌍점, 대괄호, 소괄호)와 닮았지만 NFKC 가 바꾸지 않는 글자 */
+const CONFUSABLES: Record<string, string> = {
+  '\u2236': ':', '\uA789': ':', '\u02D0': ':', '\u02F8': ':', '\u0589': ':', '\u05C3': ':', '\u0703': ':', '\u0704': ':',
+  '\u2045': '[', '\u3014': '[', '\u3018': '[', '\u301A': '[', '\u27E6': '[', '\u2772': '[', '\u298B': '[', '\u298D': '[', '\u298F': '[',
+  '\u2046': ']', '\u3015': ']', '\u3019': ']', '\u301B': ']', '\u27E7': ']', '\u2773': ']', '\u298C': ']', '\u298E': ']', '\u2990': ']',
+  '\u2768': '(', '\u276A': '(', '\u2985': '(', '\u2E28': '(', '\uFD3E': '(',
+  '\u2769': ')', '\u276B': ')', '\u2986': ')', '\u2E29': ')', '\uFD3F': ')',
+};
 
 export function isInvisibleChar(ch: string): boolean {
   return INVISIBLE.test(ch);
 }
 
-/** 눈으로 읽히는 꼴. NFKC(전각 괄호 같은 닮은 글자를 한 꼴로) 뒤 보이지 않는 글자를 모두 지운다. 머리 줄 비교에 쓴다 */
+/**
+ * 머리 줄 비교에 쓰는 눈으로 읽히는 꼴. NFKC 와 닮은 글자 바꾸기 뒤 보이지 않는 글자와 공백을 모두 지운다.
+ * 빈 글리프가 공백 자리에 와도(「호출자 설명:」 의 공백 대신 점자 빈칸) 같은 꼴이 된다. 거짓 양성은 머리 모양(본문 쪽)을 좁혀 막는다
+ */
 export function visibleForm(text: string): string {
-  return Array.from(text.normalize('NFKC')).filter((ch) => !INVISIBLE.test(ch)).join('');
+  let out = '';
+  for (const raw of text.normalize('NFKC')) {
+    const ch = CONFUSABLES[raw] ?? raw;
+    if (!INVISIBLE.test(ch) && !UNRENDERED.test(ch)) out += ch;
+  }
+  return out;
 }
 
-/** 파일 이름에 둘 수 없는 글자: 줄 구분, 제어, 방향, 태그, 제로폭, 한글 채움, 점자 빈칸 등 */
-export function isUnsafePathChar(ch: string): boolean {
-  return INVISIBLE.test(ch) && !PATH_KEEP.test(ch) && !EMOJI_JOINERS.has(ch);
+/**
+ * 파일 이름에 둘 수 없는 글자. 보이지 않는 글자 가운데 공백(Zs, macOS 화면 캡처 이름의 U+202F), NFD 이름의 결합 문자
+ * (무시 가능 글자는 빼서 변이 선택자 256개와 CGJ 로 숨긴 자료를 막는다), NAME_JOINERS 만 남긴다
+ */
+function isUnsafePathChar(ch: string): boolean {
+  if (!INVISIBLE.test(ch) || NAME_JOINERS.has(ch) || SPACE.test(ch)) return false;
+  return !(COMBINING.test(ch) && !DEFAULT_IGNORABLE.test(ch));
 }
 
 export function hasUnsafePathChar(text: string): boolean {
