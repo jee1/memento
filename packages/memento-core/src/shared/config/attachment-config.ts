@@ -26,7 +26,7 @@ const CONVERTED_TEXT_MIN_CHARS = 5_000;
 function resolvePositiveInt(key: string, fallback: number): number {
   const raw = getRawEnvValue(key)?.trim();
   if (!raw) return fallback;
-  if (/^[1-9]\d{0,15}$/.test(raw)) return Number(raw);
+  if (/^[1-9]\d{0,14}$/.test(raw)) return Number(raw);
   warn(key, `="${raw.slice(0, 32)}" 은 양의 정수가 아니어서 기본값 ${fallback} 을 씁니다.`);
   return fallback;
 }

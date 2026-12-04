@@ -129,7 +129,7 @@ describe('sweepStaleTemp', () => {
     expect(existsSync(path.join(tempRoot, 'loose.bin'))).toBe(false);
   });
 
-  it('기준 시간을 바꿀 수 있다', async () => {
+  it('기준 시간을 바꾸면 그 기준으로 지운다', async () => {
     const dir = await createJobDir({ tempRoot });
     age(dir, 5_000);
     expect(await sweepStaleTemp(10_000, { tempRoot })).toBe(0);

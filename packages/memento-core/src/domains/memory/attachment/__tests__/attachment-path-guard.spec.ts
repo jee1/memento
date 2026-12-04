@@ -186,7 +186,7 @@ describe('openInboxAttachment: 오류 구분', () => {
     await expectCode('file.txt/child.png', 'attachment_not_found');
   });
 
-  it('받는 폴더가 없거나 파일이면 inbox_missing 이고 나중에 만들면 쓸 수 있다', async () => {
+  it('받는 폴더가 없거나 파일이면 inbox_missing 이고 나중에 만들면 쓰인다', async () => {
     const root = path.join(sb.base, 'later');
     await expect(openInboxAttachment('a.txt', { root })).rejects.toMatchObject({ code: 'attachment_inbox_missing' });
     writeFileSync(path.join(sb.base, 'afile'), 'x');

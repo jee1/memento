@@ -32,8 +32,6 @@ export interface OpenedInboxAttachment {
 
 export type InboxFileState = 'present' | 'missing' | 'changed';
 
-const realRootCache = new Map<string, string>();
-
 function errnoCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
@@ -53,28 +51,11 @@ function mapFsError(error: unknown): AttachmentError {
       return new AttachmentError('attachment_unreadable');
     case 'ELOOP':
     case 'EMLINK':
+    case 'ENAMETOOLONG':
+    case 'EINVAL':
       return notAllowed();
     default:
       return new AttachmentError('attachment_conversion_failed');
-  }
-}
-
-function isMissingPathError(error: unknown): boolean {
-  const code = errnoCode(error);
-  return code === 'ENOENT' || code === 'ENOTDIR';
-}
-
-/** 경로의 realpath 가 되는 가장 깊은 실재 조상의 realpath. */
-async function nearestRealAncestor(target: string): Promise<string> {
-  let current = target;
-  for (;;) {
-    try {
-      return await realpath(current);
-    } catch (error) {
-      const parent = path.dirname(current);
-      if (!isMissingPathError(error) || parent === current) throw error;
-      current = parent;
-    }
   }
 }
 
@@ -83,10 +64,11 @@ function isInside(root: string, candidate: string): boolean {
   return candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 }
 
-/** 받는 폴더의 realpath 를 구한다. 운영자 설정이라 링크여도 믿는다. 성공한 값만 캐시해 폴더를 나중에 만들어도 된다. */
+/**
+ * 받는 폴더의 realpath 를 구한다. 운영자 설정이라 링크여도 믿는다. 기동 때 없던 폴더를 나중에 만들거나 바꿔도
+ * 기동 검사와 같은 검사를 거치도록 캐시하지 않고 부를 때마다 확인한다(realpath 와 stat 몇 번이라 싸다).
+ */
 async function resolveRealRoot(configuredRoot: string): Promise<string> {
-  const cached = realRootCache.get(configuredRoot);
-  if (cached) return cached;
   let real: string;
   try {
     real = await realpath(configuredRoot);
@@ -98,8 +80,39 @@ async function resolveRealRoot(configuredRoot: string): Promise<string> {
       ? new AttachmentError('attachment_unreadable')
       : new AttachmentError('attachment_inbox_missing');
   }
-  realRootCache.set(configuredRoot, real);
+  try {
+    await assertAttachmentInboxSafe({ enabled: true, inboxDir: real, staticRoot: bootStaticRoot });
+  } catch (error) {
+    if (!(error instanceof AttachmentInboxUnsafeError)) throw error;
+    process.stderr.write(`[CONFIG WARN] ${error.message}\n`);
+    throw new AttachmentError('attachment_inbox_missing');
+  }
   return real;
+}
+
+/**
+ * 받는 폴더에서 부모 폴더까지 한 칸씩 내려가며 realpath 를 구한다. 링크를 만나면 그 끝이 받는 폴더 안인지 보고,
+ * 밖이거나 풀리지 않으면(끊긴 링크, 권한 없음) 모두 attachment_path_not_allowed 다. 링크 너머 밖의 있고 없음이나
+ * 권한이 응답 코드로 드러나지 않게 하려는 것이다. 받는 폴더 안의 실제 폴더에서 난 ENOENT, EACCES 만 그대로 알린다.
+ */
+async function resolveParentInside(realRoot: string, relDir: string): Promise<string> {
+  let current = realRoot;
+  for (const part of relDir === '.' ? [] : relDir.split(path.sep)) {
+    const next = path.join(current, part);
+    const st = await lstat(next);
+    if (st.isSymbolicLink()) {
+      const target = await realpath(next).catch(() => {
+        throw notAllowed();
+      });
+      if (!isInside(realRoot, target) || !(await stat(target)).isDirectory()) throw notAllowed();
+      current = target;
+    } else if (st.isDirectory()) {
+      current = next;
+    } else {
+      throw new AttachmentError('attachment_not_found');
+    }
+  }
+  return current;
 }
 
 /** 파일 시스템을 건드리지 않고 받는 폴더 기준 상대 경로를 구한다. 설정 뿌리와 그 realpath 둘 다 접두로 받는다. */
@@ -132,13 +145,7 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   let parentReal: string;
   let filePath: string;
   try {
-    parentReal = await realpath(parent).catch(async (error: unknown) => {
-      // 부모가 없는 이유가 받는 폴더 밖 링크 너머일 수 있다. 밖의 있고 없음이 응답에 드러나지 않게 가장 가까운 실재 조상으로 가른다.
-      if (!isMissingPathError(error)) throw error;
-      if (!isInside(realRoot, await nearestRealAncestor(parent))) throw notAllowed();
-      throw error;
-    });
-    if (!isInside(realRoot, parentReal)) throw notAllowed();
+    parentReal = await resolveParentInside(realRoot, path.dirname(rel));
     filePath = path.join(parentReal, base);
     if (!(await lstat(filePath)).isFile()) throw notAllowed();
   } catch (error) {
@@ -209,8 +216,7 @@ export async function probeInboxFile(
     if (path.isAbsolute(relPath)) return 'missing';
     const realRoot = await resolveRealRoot(configuredRoot);
     const rel = relativeInsideRoot(relPath, realRoot, realRoot);
-    const parentReal = await realpath(path.dirname(path.join(realRoot, rel)));
-    if (!isInside(realRoot, parentReal)) return 'missing';
+    const parentReal = await resolveParentInside(realRoot, path.dirname(rel));
     const st = await lstat(path.join(parentReal, path.basename(rel)));
     if (!st.isFile() || st.nlink !== 1) return 'missing';
     return st.size === expectedSize ? 'present' : 'changed';
@@ -218,6 +224,12 @@ export async function probeInboxFile(
     return 'missing';
   }
 }
+
+/** 기동 검사가 받은 정적 경로. 첫 첨부 때 같은 검사를 다시 할 때 쓴다 */
+let bootStaticRoot: string | undefined;
+
+/** DB 폴더 옆에 서버가 쓰는 폴더. 받는 폴더가 이것을 품거나 이 안에 들면 백업 사본, 로그, 다른 변환의 임시 입력이 첨부로 읽힌다 */
+const DB_SIBLING_DIRS = ['backups', 'logs', 'quarantine', 'tmp'] as const;
 
 export interface InboxSafetyInput {
   enabled?: boolean;
@@ -253,6 +265,7 @@ async function canonicalize(target: string): Promise<string> {
  */
 export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): Promise<void> {
   if (!(input.enabled ?? mementoConfig.attachmentsEnabled)) return;
+  if (input.staticRoot !== undefined) bootStaticRoot = input.staticRoot;
   const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir);
   try {
     if (!(await stat(inbox)).isDirectory()) {
@@ -264,8 +277,9 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): P
       throw new AttachmentInboxUnsafeError(`MEMENTO_ATTACHMENT_INBOX_DIR 를 읽지 못했습니다: ${inbox}`);
     }
   }
+  const dbPath = input.dbPath ?? currentDbPath();
   const contained: Array<[label: string, value: string | undefined]> = [
-    ['DB 파일', input.dbPath ?? currentDbPath()],
+    ['DB 파일', dbPath],
     ['DIAGNOSTICS_LOG_DIR', input.diagnosticsLogDir ?? mementoConfig.diagnosticsLogDir],
     ['MEMENTO_STATIC_ROOT', input.staticRoot],
   ];
@@ -276,6 +290,16 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): P
       throw new AttachmentInboxUnsafeError(
         `첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 ${label}(${other})를 품고 있습니다. 받는 폴더를 다른 곳으로 옮기십시오.`,
       );
+    }
+  }
+  if (!isSpecialDbPath(dbPath)) {
+    for (const name of DB_SIBLING_DIRS) {
+      const sibling = await canonicalize(path.join(path.dirname(path.resolve(dbPath)), name));
+      if (isInside(inbox, sibling) || isInside(sibling, inbox)) {
+        throw new AttachmentInboxUnsafeError(
+          `첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 DB 폴더의 ${name} 폴더(${sibling})를 품거나 그 안에 있습니다. 받는 폴더를 다른 곳으로 옮기십시오.`,
+        );
+      }
     }
   }
   if (input.staticRoot && isInside(await canonicalize(input.staticRoot), inbox)) {
