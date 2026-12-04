@@ -143,12 +143,13 @@ const BINDING_WORD = /[\p{Script=Latin}\p{Script=Hangul}][\p{Script=Latin}\p{Scr
 function numberBindings(text: string): NumberBinding[] {
   const normalized = text.normalize('NFKC');
   const sino = sinoNumerals(normalized);
-  const inSino = (at: number) => sino.some((n) => at >= n.at && at < n.end);
+  // 수사는 앞이 한글이 아닐 때만 잡히므로 항상 낱말의 첫 글자에서 시작한다
+  const sinoStarts = new Set(sino.map((n) => n.at));
   const tokens = [
     ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, end: m.index + m[0].length, number: m[0].toLowerCase(), forms: [] as string[] })),
     ...sino.map((n) => ({ at: n.at, end: n.end, number: n.token, forms: [] as string[] })),
     ...[...normalized.matchAll(BINDING_WORD)]
-      .filter((m) => !inSino(m.index))
+      .filter((m) => !sinoStarts.has(m.index))
       .map((m) => {
         const word = trimEdge(m[0]).toLowerCase();
         return { at: m.index, end: m.index + m[0].length, number: '', forms: word.length > 2 && /^\p{Script=Hangul}+$/u.test(word) ? [word, word.slice(0, -1)] : [word] };
