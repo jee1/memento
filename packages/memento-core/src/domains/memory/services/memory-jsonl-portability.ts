@@ -41,6 +41,7 @@ export const MEMORY_JSONL_TABLE_CLASS = {
   agent_memory_promotion_candidate: 'excluded_user_data',
   process_attribute: 'excluded_user_data',
   memory_embedding: 'not_user_data',
+  memory_supersede_judge_failure: 'not_user_data',
   embedding_model_registry: 'not_user_data',
   meta_memory_stats: 'not_user_data',
   relation_type_registry: 'not_user_data',

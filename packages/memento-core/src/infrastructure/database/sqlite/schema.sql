@@ -938,6 +938,21 @@ CREATE TABLE IF NOT EXISTS memory_supersede_event (
 CREATE INDEX IF NOT EXISTS idx_memory_supersede_event_old
   ON memory_supersede_event(old_memory_id);
 
+-- Supersede judge parse failures (migration 075, Issue #1939): 같은 입력이 일정 횟수 실패하면 스캔이 건너뛴다
+CREATE TABLE IF NOT EXISTS memory_supersede_judge_failure (
+  old_memory_id  TEXT NOT NULL,
+  new_memory_id  TEXT NOT NULL,
+  input_hash     TEXT NOT NULL,
+  failure_count  INTEGER NOT NULL DEFAULT 1,
+  last_reason    TEXT NOT NULL,
+  last_failed_at TEXT NOT NULL,
+  PRIMARY KEY (old_memory_id, new_memory_id, input_hash),
+  FOREIGN KEY (old_memory_id) REFERENCES memory_item(id) ON DELETE CASCADE,
+  FOREIGN KEY (new_memory_id) REFERENCES memory_item(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_memory_supersede_judge_failure_new
+  ON memory_supersede_judge_failure(new_memory_id);
+
 -- Procedural execution evidence (migration 061, Issue #1550): 실행한 행이 지워져도 남도록 FK 를 걸지 않는다
 CREATE TABLE IF NOT EXISTS procedural_execution_evidence (
   id             TEXT PRIMARY KEY,

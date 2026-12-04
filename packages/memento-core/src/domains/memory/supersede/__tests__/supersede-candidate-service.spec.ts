@@ -506,7 +506,8 @@ describe('SupersedeCandidateService (#1548)', () => {
       const vec = i % 7 === 0 ? c : c.map((x) => x + (rand() - 0.5) * 0.4);
       insertSeedMemory(db, {
         id: `m${String(i).padStart(2, '0')}`,
-        content: `본문 ${i}`,
+        // 어휘가 겹치면 같은 대상 후보(#1939)로 앞서 판정되어 상위 3개 기준의 순서 대조가 깨진다
+        content: String.fromCharCode(...Array.from({ length: 6 }, (_, k) => 0xac00 + i * 7 + k)),
         createdAt: isoDaysAgo(i < 20 ? 0.5 + rand() * 5 : 8 + rand() * 40),
         type: i % 5 === 0 ? 'episodic' : 'semantic',
         ownerId: i % 4 === 0 ? 'owner-b' : 'owner-a',
@@ -525,6 +526,193 @@ describe('SupersedeCandidateService (#1548)', () => {
       .all() as Array<{ old_memory_id: string; new_memory_id: string }>;
     expect(judged.map((r) => [r.old_memory_id, r.new_memory_id])).toEqual(expected);
     expect(summary.skippedNoEmbedding).toBe(8);
+  });
+});
+
+describe('같은 대상 후보 우선 판정 (#1939)', () => {
+  let db: Database.Database;
+
+  beforeEach(async () => {
+    db = await createSupersedeTestDb();
+  });
+
+  afterEach(() => closeSupersedeTestDb(db));
+
+  const NEXT_TEXT = '배포 서버 주소는 10.0.0.5 이고 포트는 8080 이다. 접속 전에 방화벽을 확인한다.';
+  /** 숫자만 바뀐 같은 문장. 병합 판정이 거절하고 어휘 겹침이 하한을 넘는다. */
+  const SAME_TARGET_OLD = '배포 서버 주소는 10.0.0.4 이고 포트는 8080 이다. 접속 전에 방화벽을 확인한다.';
+  const unit = (cosine: number) => [cosine, Math.sqrt(1 - cosine * cosine), 0];
+  const service = (port: FakeChatPort) => new SupersedeCandidateService({ db, port, model: 'test-model' });
+  const judgedOldIds = () =>
+    (db.prepare('SELECT old_memory_id FROM memory_supersede_candidate ORDER BY rowid').all() as Array<{ old_memory_id: string }>).map(
+      (row) => row.old_memory_id,
+    );
+
+  /** 상위 3개(o1~o3, 어휘 겹침 없음) 뒤 4위에 target 을 둔다. */
+  function seed(target: { content: string; cosine: number }) {
+    insertSeedMemory(db, { id: 'next', content: NEXT_TEXT, createdAt: NEW_AT });
+    ['가나다라마바사', '아자차카타파하', '쌍기역니은디귿'].forEach((content, i) => {
+      insertSeedMemory(db, { id: `o${i + 1}`, content, createdAt: OLD_AT, vec: unit(0.99 - i * 0.01) });
+    });
+    insertSeedMemory(db, { id: 'target', content: target.content, createdAt: OLD_AT, vec: unit(target.cosine) });
+  }
+
+  it('상위 3개 밖의 같은 대상 후보도 우선 쌍으로 만들어 maxPairs 1 에서 먼저 판정한다', async () => {
+    seed({ content: SAME_TARGET_OLD, cosine: 0.95 });
+    const port = fakeChatPort(() => judgeReply('confirmed', '주소가 바뀌었다'));
+
+    const summary = await service(port).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(judgedOldIds()).toEqual(['target']);
+    expect(summary).toMatchObject({ pairsConsidered: 4, priorityPairs: 1, priorityJudged: 1, judged: 1 });
+  });
+
+  it('병합 판정이 받는 쌍(옛 글이 새 글에 다 들어 있음)은 우선 쌍이 아니다', async () => {
+    seed({ content: '배포 서버 주소는 10.0.0.5 이고 포트는 8080 이다.', cosine: 0.95 });
+    const port = fakeChatPort(() => judgeReply('compatible'));
+
+    const summary = await service(port).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(judgedOldIds()).toEqual(['o1']);
+    expect(summary).toMatchObject({ pairsConsidered: 3, priorityPairs: 0, priorityJudged: 0 });
+  });
+
+  it('어휘 겹침이 하한 아래면 우선 쌍이 아니다', async () => {
+    seed({ content: '서버 점검은 매주 화요일 밤에 한다고 공지했다', cosine: 0.95 });
+
+    const summary = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(summary).toMatchObject({ pairsConsidered: 3, priorityPairs: 0 });
+  });
+
+  it('cosine 이 rememberDedupThreshold 아래면 우선 쌍이 아니다', async () => {
+    seed({ content: SAME_TARGET_OLD, cosine: 0.75 });
+
+    const summary = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(summary).toMatchObject({ pairsConsidered: 3, priorityPairs: 0 });
+  });
+
+  it('이미 판정한 우선 쌍은 다시 판정하지 않고 다음 쌍으로 넘어간다', async () => {
+    seed({ content: SAME_TARGET_OLD, cosine: 0.95 });
+    const port = fakeChatPort(() => judgeReply('compatible'));
+
+    await service(port).scan({ runId: 'run-1', maxPairs: 1 });
+    const second = await service(port).scan({ runId: 'run-2', maxPairs: 1 });
+
+    expect(judgedOldIds()).toEqual(['target', 'o1']);
+    expect(second).toMatchObject({ judged: 1, skippedDuplicate: 1, priorityPairs: 1, priorityJudged: 0 });
+  });
+
+  /** 상위 3개(o1~o3) 뒤에 숫자만 바뀐 같은 대상 후보 p1~p3 를 둔다. */
+  function seedThreeSameTarget() {
+    seed({ content: '서버 점검은 매주 화요일 밤에 한다고 공지했다', cosine: 0.5 });
+    ['10.0.0.1', '10.0.0.2', '10.0.0.3'].forEach((ip, i) => {
+      insertSeedMemory(db, { id: `p${i + 1}`, content: SAME_TARGET_OLD.replace('10.0.0.4', ip), createdAt: OLD_AT, vec: unit(0.95 - i * 0.01) });
+    });
+  }
+  const failureRows = () => (db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_judge_failure').get() as { n: number }).n;
+  /** p1~p3(주소 10.0.0.1~3)와 짝지은 판정만 읽을 수 없는 응답을 받는다. */
+  const garbageForSameTarget = (request: unknown) =>
+    /10\.0\.0\.[123]\b/.test(JSON.stringify(request)) ? '읽을 수 없는 응답' : judgeReply('compatible');
+
+  it('처음 보는 쌍 셋이 연달아 응답을 못 읽으면 차단기가 멈춘다(형식이 깨진 응답만 오는 장애)', async () => {
+    seedThreeSameTarget();
+    const summary = await service(fakeChatPort((request) => garbageForSameTarget(request))).scan({ runId: 'run-1', maxPairs: 8 });
+
+    expect(summary).toMatchObject({ status: 'deferred', failed: 3, judged: 0 });
+    expect(failureRows()).toBe(3);
+  });
+
+  it('전에 못 읽힌 쌍이 또 못 읽히면 낱개 실패로 보고 뒤 쌍을 판정하며, 두 번 실패한 입력은 다음에 건너뛴다', async () => {
+    seedThreeSameTarget();
+    const port = fakeChatPort((request) => garbageForSameTarget(request));
+
+    await service(port).scan({ runId: 'run-1', maxPairs: 8 });
+    const second = await service(port).scan({ runId: 'run-2', maxPairs: 8 });
+    const third = await service(port).scan({ runId: 'run-3', maxPairs: 8 });
+
+    expect(second).toMatchObject({ status: 'completed', failed: 3, judged: 3 });
+    expect(third).toMatchObject({ status: 'completed', skippedFailed: 3, judged: 0 });
+  });
+
+  const failureCounts = () =>
+    db.prepare('SELECT old_memory_id AS id, failure_count AS n FROM memory_supersede_judge_failure ORDER BY old_memory_id').all();
+
+  it('차단기가 걸린 run 에서는 되풀이 실패 횟수를 올리지 않아, 장애 동안 실패한 쌍이 건너뛰기로 굳지 않는다', async () => {
+    seedThreeSameTarget();
+    await service(fakeChatPort((request) => garbageForSameTarget(request))).scan({ runId: 'run-1', maxPairs: 8 });
+
+    const outage = await service(fakeChatPort(() => '읽을 수 없는 응답')).scan({ runId: 'run-2', maxPairs: 8 });
+
+    expect(outage).toMatchObject({ status: 'deferred', failed: 6 });
+    expect(failureCounts()).toEqual([
+      { id: 'o1', n: 1 }, { id: 'o2', n: 1 }, { id: 'o3', n: 1 },
+      { id: 'p1', n: 1 }, { id: 'p2', n: 1 }, { id: 'p3', n: 1 },
+    ]);
+    const recovered = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-3', maxPairs: 8 });
+    expect(recovered).toMatchObject({ skippedFailed: 0, judged: 6 });
+  });
+
+  it('두 번 못 읽힌 입력도 모델을 바꾸면 다시 판정한다', async () => {
+    seedThreeSameTarget();
+    const garbage = fakeChatPort((request) => garbageForSameTarget(request));
+    await service(garbage).scan({ runId: 'run-1', maxPairs: 8 });
+    await service(garbage).scan({ runId: 'run-2', maxPairs: 8 });
+
+    const switched = await new SupersedeCandidateService({ db, port: fakeChatPort(() => judgeReply('compatible')), model: 'model-b' }).scan({
+      runId: 'run-3',
+      maxPairs: 8,
+    });
+
+    expect(switched).toMatchObject({ skippedFailed: 0, priorityJudged: 3 });
+  });
+
+  it('재판정 표시가 있는 쌍도 두 번 못 읽히면 건너뛴다', async () => {
+    insertSeedMemory(db, { id: 'lo', content: '회의실은 3층이다.', createdAt: isoDaysAgo(40) });
+    insertSeedMemory(db, { id: 'ln', content: '회의실을 4층으로 옮겼다.', createdAt: isoDaysAgo(30) });
+    db.prepare(
+      `INSERT INTO memory_supersede_candidate (
+         id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+         evidence_quote, old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash,
+         llm_logical_request_id, created_at, rejudge_requested_at
+       ) VALUES ('legacy', 'lo', 'ln', NULL, NULL, 'private', 'semantic', 'pending', 'r', NULL, ?, ?, 'gemini', 'm', 'v2', 'h', NULL, ?, ?)`,
+    ).run(sha256('회의실은 3층이다.'), sha256('회의실을 4층으로 옮겼다.'), isoDaysAgo(20), isoDaysAgo(1));
+    const port = fakeChatPort(() => '읽을 수 없는 응답');
+
+    await service(port).scan({ runId: 'run-1' });
+    await service(port).scan({ runId: 'run-2' });
+    const third = await service(port).scan({ runId: 'run-3' });
+
+    expect(port.calls).toHaveLength(2);
+    expect(third).toMatchObject({ skippedFailed: 1, rejudged: 0 });
+  });
+
+  it('제공자 실패(llm_failed)는 쌍 탓이 아니라 실패 기록에 남기지 않는다', async () => {
+    seedThreeSameTarget();
+    const summary = await service(fakeChatPort(() => new Error('upstream 500'))).scan({ runId: 'run-1', maxPairs: 8 });
+
+    expect(summary).toMatchObject({ status: 'deferred', failed: 3 });
+    expect(failureRows()).toBe(0);
+  });
+
+  it('우선 쌍은 한 번 실행 상한의 절반까지만 판정하고 나머지 몫을 일반 쌍에 남긴다', async () => {
+    seedThreeSameTarget();
+    const summary = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-1', maxPairs: 4 });
+
+    expect(summary).toMatchObject({ priorityPairs: 3, priorityJudged: 2, priorityCapped: 1, judged: 4 });
+    expect(judgedOldIds()).toEqual(['p1', 'p2', 'o1', 'o2']);
+  });
+
+  it('우선 쌍이 상위 3개 안에 있어도 앞선 쌍보다 먼저 판정한다', async () => {
+    seed({ content: SAME_TARGET_OLD, cosine: 0.95 });
+    db.prepare(`UPDATE memory_item SET content = ? WHERE id = 'o2'`).run(SAME_TARGET_OLD);
+    db.prepare(`UPDATE memory_item SET content = ? WHERE id = 'target'`).run('가나다라 완전히 다른 글');
+
+    const summary = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-1', maxPairs: 1 });
+
+    expect(judgedOldIds()).toEqual(['o2']);
+    expect(summary).toMatchObject({ pairsConsidered: 3, priorityPairs: 1, priorityJudged: 1 });
   });
 });
 

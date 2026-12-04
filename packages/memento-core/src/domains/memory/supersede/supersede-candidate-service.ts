@@ -16,7 +16,10 @@ import {
   getMemoryContentById,
   type SupersedeScopeMemoryRow,
 } from '../repositories/memory-item-repository.js';
-import { SupersedeCandidateRepository } from './supersede-candidate-repository.js';
+import { mementoConfig } from '../../../shared/config/index.js';
+import { createMergeJudge } from '../remember/remember-merge-judge.js';
+import { lexicalOverlap, NEAR_DUP_VECTOR_LIMIT } from '../remember/remember-tool-near-duplicate.js';
+import { SupersedeCandidateRepository, type JudgeFailureKey } from './supersede-candidate-repository.js';
 import {
   SUPERSEDE_PROMPT_VERSION,
   computeSupersedeInputHash,
@@ -53,15 +56,56 @@ export interface SupersedeScanSummary {
   failed: number;
   /** 옛 판정기 확정을 다시 판정하려고 부른 수 (#1943). judged 와 byVerdict 에도 들어간다. */
   rejudged: number;
+  /** #1939: 만든 우선 쌍(같은 대상 후보) 수. */
+  priorityPairs: number;
+  /** #1939: 이번 실행에서 판정한 우선 쌍 수. */
+  priorityJudged: number;
+  /** #1939: 우선 쌍 몫(한 번 실행 상한의 절반)이 차서 다음 실행으로 넘긴 우선 쌍 수. */
+  priorityCapped: number;
+  /** #1939: 같은 입력으로 응답을 JUDGE_FAILURE_SKIP_AFTER 번 못 읽어 건너뛴 쌍 수. */
+  skippedFailed: number;
   byVerdict: Record<SupersedeVerdict, number>;
 }
 
 /** 쌍을 짓고 나면 벡터는 쓰지 않으므로 쥐지 않는다. */
 type PairMemory = Omit<SupersedeScopeMemoryRow, 'embedding'>;
 
+/**
+ * pair_failed: 전에도 응답을 못 읽은 쌍이 또 못 읽힌 낱개 실패. 그 쌍 탓이라 제공자 장애 차단기에 세지 않는다.
+ * 처음 못 읽힌 쌍은 failed 로 세어, 형식이 깨진 응답만 오는 장애는 새 쌍들이 연달아 실패해 차단기가 잡는다.
+ * 차단기가 걸린 run 의 되풀이 실패는 장애 탓일 수 있어 횟수를 올리지 않는다 (#1939).
+ */
+type JudgeStep = 'judged' | 'rate_limited' | 'failed' | 'pair_failed';
+/** 같은 입력으로 응답을 이 횟수만큼 못 읽으면 그 쌍은 건너뛴다(본문이나 프롬프트 판이 바뀌면 다시 판정) (#1939). */
+const JUDGE_FAILURE_SKIP_AFTER = 2;
+
 interface CandidatePair {
   old: PairMemory;
   next: PairMemory;
+  /** 저장 때 근접 중복 경고에 걸렸고 병합 판정이 거절한 쌍. 먼저 판정한다 (#1939). */
+  priority: boolean;
+}
+
+export interface SameTargetThresholds {
+  dedupThreshold: number;
+  lexicalFloor: number;
+  mergeFactFloor: number;
+  mergeWordFloor: number;
+}
+
+/**
+ * #1939: 저장 때 근접 중복 경고에 걸렸지만 병합 판정이 덮어쓰기를 거절한 쌍인가.
+ * 받는 쌍은 같음이나 덧붙임이라 대체 판정 대상이 아니다. 거절한 쌍은 같은 대상의 값이 바뀐 후보다.
+ */
+function sameTargetCandidateJudge(
+  nextText: string,
+  thresholds: SameTargetThresholds,
+): (oldText: string, similarity: number) => boolean {
+  const mergeJudge = createMergeJudge(nextText, { factFloor: thresholds.mergeFactFloor, wordFloor: thresholds.mergeWordFloor });
+  return (oldText, similarity) =>
+    similarity >= thresholds.dedupThreshold &&
+    lexicalOverlap(nextText, oldText) >= thresholds.lexicalFloor &&
+    !mergeJudge(oldText).accept;
 }
 
 function toScoped(row: PairMemory, content: string): ScopedMemory {
@@ -93,9 +137,19 @@ function canSupersede(old: PairMemory, next: PairMemory): boolean {
 /**
  * 최근 기억마다 같은 범위의 더 오래된 기억 중 유사도 상위 TOP_OLD_PER_NEW 개와 짝을 짓는다.
  * 옛 기억은 한 행씩 훑으며 최근 기억별 상위 목록만 갱신해, 전체를 메모리에 올리지 않는다 (#1789).
- * 같은 유사도는 훑은 순서가 앞선 쪽이 먼저다.
+ * 같은 유사도는 훑은 순서가 앞선 쌍이 먼저다.
+ *
+ * #1939: 상위 NEAR_DUP_VECTOR_LIMIT 개까지 쥐고, 같은 대상 후보(sameTargetCandidateJudge)는 상위 3개 밖이어도 쌍으로 더한다.
+ * 본문은 이 조건을 볼 때만 읽는다. 우선 쌍이 앞서고, 각 묶음 안의 순서는 새 기억 최신순, 유사도 높은 순이다.
  */
 function buildPairs(db: Database.Database, lookbackDays: number): { pairs: CandidatePair[]; withoutEmbedding: number } {
+  const thresholds: SameTargetThresholds = {
+    dedupThreshold: mementoConfig.rememberDedupThreshold,
+    lexicalFloor: mementoConfig.rememberDedupLexicalFloor,
+    mergeFactFloor: mementoConfig.rememberMergeFactFloor,
+    mergeWordFloor: mementoConfig.rememberMergeWordFloor,
+  };
+  const minSimilarity = Math.min(MIN_COSINE, thresholds.dedupThreshold);
   const recent = findRecentSupersedeScopeMemories(db, lookbackDays).sort((a, b) => b.createdJd - a.createdJd);
   const tops = recent.map(() => [] as Array<{ old: PairMemory; similarity: number }>);
   const recentByGroup = new Map<string, number[]>();
@@ -117,7 +171,7 @@ function buildPairs(db: Database.Database, lookbackDays: number): { pairs: Candi
       }
       const similarity = cosineSimilarity(next.embedding, embedding);
       const top = tops[index]!;
-      if (!(similarity >= MIN_COSINE) || (top.length === TOP_OLD_PER_NEW && similarity <= top[top.length - 1]!.similarity)) {
+      if (!(similarity >= minSimilarity) || (top.length === NEAR_DUP_VECTOR_LIMIT && similarity <= top[top.length - 1]!.similarity)) {
         continue;
       }
       let at = top.length;
@@ -125,17 +179,27 @@ function buildPairs(db: Database.Database, lookbackDays: number): { pairs: Candi
         at -= 1;
       }
       top.splice(at, 0, { old, similarity });
-      top.length = Math.min(top.length, TOP_OLD_PER_NEW);
+      top.length = Math.min(top.length, NEAR_DUP_VECTOR_LIMIT);
     }
   });
 
-  const pairs: CandidatePair[] = [];
+  const priority: CandidatePair[] = [];
+  const rest: CandidatePair[] = [];
   recent.forEach(({ embedding: _embedding, ...next }, index) => {
-    for (const { old } of tops[index]!) {
-      pairs.push({ old, next });
-    }
+    const top = tops[index]!;
+    const nextText = top.some(({ similarity }) => similarity >= thresholds.dedupThreshold) ? getMemoryContentById(db, next.id) : undefined;
+    const isSameTarget = nextText === undefined ? null : sameTargetCandidateJudge(nextText, thresholds);
+    top.forEach(({ old, similarity }, rank) => {
+      const oldText = isSameTarget && similarity >= thresholds.dedupThreshold ? getMemoryContentById(db, old.id) : undefined;
+      const isPriority = oldText !== undefined && isSameTarget!(oldText, similarity);
+      if (isPriority) {
+        priority.push({ old, next, priority: true });
+      } else if (rank < TOP_OLD_PER_NEW && similarity >= MIN_COSINE) {
+        rest.push({ old, next, priority: false });
+      }
+    });
   });
-  return { pairs, withoutEmbedding };
+  return { pairs: [...priority, ...rest], withoutEmbedding };
 }
 
 export class SupersedeCandidateService {
@@ -162,6 +226,10 @@ export class SupersedeCandidateService {
       skippedNoEmbedding: 0,
       failed: 0,
       rejudged: 0,
+      priorityPairs: 0,
+      priorityJudged: 0,
+      priorityCapped: 0,
+      skippedFailed: 0,
       byVerdict: { confirmed: 0, partial: 0, pending: 0, compatible: 0 },
     };
 
@@ -179,11 +247,25 @@ export class SupersedeCandidateService {
     const { pairs, withoutEmbedding } = buildPairs(this.deps.db, lookbackDays);
     summary.skippedNoEmbedding = withoutEmbedding;
     summary.pairsConsidered = pairs.length;
+    summary.priorityPairs = pairs.filter((pair) => pair.priority).length;
 
     let attempts = 0;
+    let priorityAttempts = 0;
+    // 상한이 홀수면 올림(상한 1이면 같은 대상 후보가 1). 같은 대상 후보는 한 번 판정하면 이력으로 빠져 계속 몫을 쥐지 않는다.
+    const priorityBudget = Math.ceil(maxPairs / 2);
     let consecutiveFailures = 0;
+    let breakerTripped = false;
+    /** 되풀이 실패는 run 끝에 센다. 차단기가 걸리면 버린다. */
+    const repeatFailures: JudgeFailureKey[] = [];
+    const failureKey = (oldScoped: ScopedMemory, nextScoped: ScopedMemory): JudgeFailureKey => ({
+      oldMemoryId: oldScoped.id,
+      newMemoryId: nextScoped.id,
+      inputHash: computeSupersedeInputHash({ promptVersion: SUPERSEDE_PROMPT_VERSION, provider: port.provider, model, old: oldScoped, next: nextScoped }),
+    });
+    const failedTooOften = (oldScoped: ScopedMemory, nextScoped: ScopedMemory): boolean =>
+      this.repository.judgeFailureCount(failureKey(oldScoped, nextScoped)) >= JUDGE_FAILURE_SKIP_AFTER;
     const judgeOne = (oldScoped: ScopedMemory, nextScoped: ScopedMemory, oldContentSha256: string, newContentSha256: string) =>
-      runWithLlmUsageLogicalContext('supersede_judge', options.runId, async (): Promise<'judged' | 'rate_limited' | 'failed'> => {
+      runWithLlmUsageLogicalContext('supersede_judge', options.runId, async (): Promise<JudgeStep> => {
         const outcome = await judgeSupersedePair(port, model, oldScoped, nextScoped);
         const usage = { provider: port.provider, model };
         if (outcome.kind === 'judged') {
@@ -224,12 +306,56 @@ export class SupersedeCandidateService {
         }
         recordLlmUsageLogicalFinal({ finalPath: 'failed', finalReason: outcome.reason, ...usage });
         summary.failed += 1;
-        return 'failed';
+        if (outcome.reason !== 'parse_failed') {
+          return 'failed';
+        }
+        // 응답을 못 읽은 쌍은 남겨 두고, 같은 입력이 다시 못 읽히면 낱개 실패로 본다. 제공자 실패(llm_failed)는 장애일 수 있어 남기지 않는다 (#1939)
+        const key = failureKey(oldScoped, nextScoped);
+        if (this.repository.judgeFailureCount(key) === 0) {
+          this.repository.recordJudgeFailure(key, outcome.reason);
+          return 'failed';
+        }
+        repeatFailures.push(key);
+        return 'pair_failed';
       });
+    /** 이력 때문에 판정하지 않는 쌍이면 요약 칸 이름. */
+    const historySkip = (
+      oldScoped: ScopedMemory,
+      nextScoped: ScopedMemory,
+      oldContentSha256: string,
+      newContentSha256: string,
+    ): 'skippedDismissed' | 'skippedDuplicate' | 'skippedFailed' | null => {
+      if (this.repository.hasDismissedPair(oldScoped.id, nextScoped.id, oldContentSha256, newContentSha256)) {
+        return 'skippedDismissed';
+      }
+      // #1840: 본문이 같은 쌍은 제공자나 프롬프트가 바뀌어도 다시 판정하지 않는다. 검토 목록이 쌍을 묶지 않는다.
+      if (
+        this.repository.hasJudgedPair({
+          oldMemoryId: oldScoped.id,
+          newMemoryId: nextScoped.id,
+          oldContentSha256,
+          newContentSha256,
+          ownerId: nextScoped.ownerId,
+          projectId: nextScoped.projectId,
+          privacyScope: nextScoped.privacyScope,
+          memoryType: nextScoped.type,
+        })
+      ) {
+        return 'skippedDuplicate';
+      }
+      return failedTooOften(oldScoped, nextScoped) ? 'skippedFailed' : null;
+    };
     /** false 면 이 run 을 멈춘다. */
-    const record = (step: 'judged' | 'rate_limited' | 'failed'): boolean => {
-      consecutiveFailures = step === 'failed' ? consecutiveFailures + 1 : 0;
-      if (step === 'rate_limited' || consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+    const record = (step: JudgeStep): boolean => {
+      if (step === 'failed') {
+        consecutiveFailures += 1;
+      } else if (step !== 'pair_failed') {
+        consecutiveFailures = 0;
+      }
+      if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+        breakerTripped = true;
+      }
+      if (step === 'rate_limited' || breakerTripped) {
         summary.status = 'deferred';
         return false;
       }
@@ -238,7 +364,7 @@ export class SupersedeCandidateService {
 
     let nextId: string | null = null;
     let nextText: string | undefined;
-    for (const { old, next } of pairs) {
+    for (const { old, next, priority } of pairs) {
       if (nextId !== next.id) {
         nextId = next.id;
         nextText = getMemoryContentById(this.deps.db, next.id);
@@ -249,31 +375,28 @@ export class SupersedeCandidateService {
       }
       const oldContentSha256 = sha256Hex(oldText);
       const newContentSha256 = sha256Hex(nextText);
-      if (this.repository.hasDismissedPair(old.id, next.id, oldContentSha256, newContentSha256)) {
-        summary.skippedDismissed += 1;
+      const skip = historySkip(toScoped(old, oldText), toScoped(next, nextText), oldContentSha256, newContentSha256);
+      if (skip) {
+        summary[skip] += 1;
         continue;
       }
-      // #1840: 본문이 같은 쌍은 제공자나 프롬프트가 바뀌어도 다시 판정하지 않는다. 검토 목록이 쌍을 묶지 않는다.
-      if (
-        this.repository.hasJudgedPair({
-          oldMemoryId: old.id,
-          newMemoryId: next.id,
-          oldContentSha256,
-          newContentSha256,
-          ownerId: next.ownerId,
-          projectId: next.projectId,
-          privacyScope: next.privacyScope,
-          memoryType: next.type,
-        })
-      ) {
-        summary.skippedDuplicate += 1;
+      // 우선 쌍은 한 번 실행 상한의 절반까지만. 옛 판정 기록에서 우선 쌍의 확정 비율(3/27)이 나머지(92/895)와 비슷해 나머지 몫을 남긴다 (#1939)
+      if (priority && priorityAttempts >= priorityBudget) {
+        summary.priorityCapped += 1;
         continue;
       }
       if (attempts >= maxPairs) {
         break;
       }
       attempts += 1;
-      if (!record(await judgeOne(toScoped(old, oldText), toScoped(next, nextText), oldContentSha256, newContentSha256))) {
+      if (priority) {
+        priorityAttempts += 1;
+      }
+      const step = await judgeOne(toScoped(old, oldText), toScoped(next, nextText), oldContentSha256, newContentSha256);
+      if (priority && step === 'judged') {
+        summary.priorityJudged += 1;
+      }
+      if (!record(step)) {
         break;
       }
     }
@@ -290,11 +413,20 @@ export class SupersedeCandidateService {
           this.repository.clearRejudgeRequest(row.id);
           continue;
         }
+        if (failedTooOften(old, next)) {
+          summary.skippedFailed += 1;
+          continue;
+        }
         attempts += 1;
         summary.rejudged += 1;
         if (!record(await judgeOne(old, next, row.oldContentSha256, row.newContentSha256))) {
           break;
         }
+      }
+    }
+    if (!breakerTripped) {
+      for (const key of repeatFailures) {
+        this.repository.recordJudgeFailure(key, 'parse_failed');
       }
     }
     return summary;
