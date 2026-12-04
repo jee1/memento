@@ -44,9 +44,22 @@ function findFsUsage(source: string, fileName = 'probe.ts'): string[] {
   return found;
 }
 
+/** 하위 폴더까지 훑는다. 시험 폴더(__tests__)와 spec 은 뺀다. */
+async function listProductionFiles(dir: string, prefix = ''): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name !== '__tests__') files.push(...(await listProductionFiles(path.join(dir, entry.name), `${prefix}${entry.name}/`)));
+    } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts')) {
+      files.push(`${prefix}${entry.name}`);
+    }
+  }
+  return files;
+}
+
 describe('attachment fs boundary (#1937)', () => {
   it('fs 를 쓰는 파일은 허용 목록뿐이다', async () => {
-    const files = (await readdir(attachmentDir)).filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts'));
+    const files = await listProductionFiles(attachmentDir);
     expect(files).toContain('attachment-path-guard.ts');
     const offenders = [];
     for (const file of files) {
