@@ -223,6 +223,10 @@ export class WalCheckpointScheduler {
     
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
+        if (db.open === false) {
+          // 정지 중 전용 연결이 닫혔다(#1941). 닫힌 연결로 재시도해 실패 기록을 남기지 않는다.
+          return { mode, success: false, log: 0, checkpointed: 0, busy: 0, error: new Error('체크포인트 연결이 닫혔습니다') };
+        }
         const result = this.executeCheckpoint(db, mode);
         
         // busy=1이면 실패로 간주하고 재시도

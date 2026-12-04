@@ -315,6 +315,20 @@ describe('WalCheckpointScheduler class', () => {
       await scheduler.stop();
     });
 
+    it('재시도 대기 중 전용 연결이 닫히면 닫힌 연결로 다시 시도하지 않고 실패 기록도 남기지 않는다 (#1941)', async () => {
+      const writeEvent = vi.fn().mockResolvedValue(undefined);
+      const scheduler = new WalCheckpointScheduler(db, { ...config, useDedicatedConnection: true }, mockLogger, undefined, { writeEvent } as any);
+      scheduler.start();
+      const access = scheduler as unknown as WalCheckpointSchedulerTestAccess;
+      access.dedicatedConnection!.close();
+
+      const result = await access.checkpoint(CheckpointMode.PASSIVE);
+
+      expect(result).toMatchObject({ success: false });
+      expect(writeEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'wal_checkpoint_failure' }));
+      expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
     it('전용 연결이 남아 있으면 메인 연결을 닫아도 WAL 파일이 남고, 먼저 닫으면 메인 close 가 WAL 을 정리한다 (#1941)', async () => {
       const open = (path: string) => {
         const main = new Database(path);

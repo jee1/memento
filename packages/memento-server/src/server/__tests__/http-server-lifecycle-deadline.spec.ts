@@ -54,6 +54,7 @@ describe('performCleanup 서비스 정지 상한 (#1941)', () => {
     });
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
+
   it('상한에 걸려도 DB 를 닫기 전에 체크포인트 스케줄러의 전용 연결을 닫는다', async () => {
     shutdownImpl = () => new Promise<void>(() => {});
     const { performCleanup, SERVICES_SHUTDOWN_DEADLINE_MS } = await import('../http-server-lifecycle.js');
