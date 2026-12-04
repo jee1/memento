@@ -109,6 +109,21 @@ describe('DB 폴더 옆 폴더', () => {
     expect(write.mock.calls.filter(([line]) => String(line).includes('[CONFIG WARN]'))).toHaveLength(1);
   });
 
+  it('받는 폴더 판정은 5초 동안 같은 값을 쓰고 그 뒤 다시 본다', async () => {
+    put(path.join(sb.base, 'data', 'memory.db'));
+    const inbox = path.join(sb.base, 'cache-inbox');
+    symlinkSync(path.join(sb.base, 'data'), inbox);
+    put(path.join(sb.base, 'data', 'f.txt'));
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    expect(await codeOf('f.txt', inbox)).toBe('attachment_inbox_missing');
+    process.env.DB_PATH = path.join(sb.base, 'elsewhere', 'memory.db');
+    now.mockReturnValue(start + 4000);
+    expect(await codeOf('f.txt', inbox)).toBe('attachment_inbox_missing');
+    now.mockReturnValue(start + 6000);
+    expect(await codeOf('f.txt', inbox)).toBe('opened');
+  });
+
   it('기동 뒤 DB 폴더를 가리키게 만든 받는 폴더는 첫 첨부 때 막는다', async () => {
     put(path.join(sb.base, 'data', 'memory.db'));
     const inbox = path.join(sb.base, 'late-inbox');

@@ -91,8 +91,8 @@ describe('개인정보 기본값 (spec 6.4, 13)', () => {
       ...readdirSync(path.join(repoRoot, 'packages')).map((name) => `packages/${name}/package.json`),
     ];
     // 낱말 경계로 본다(@huggingface 는 얼굴 모델이 아니다). face-api.js, @vladmandic/face-api, @tensorflow-models/face-detection 등
-    const forbidden = /(^|[/@_-])face([-_.]|api|$)|insightface|mediapipe|speaker|diariz|pyannote|opencv/i;
-    expect(['face-api.js', '@vladmandic/face-api', '@tensorflow-models/face-detection', 'pyannote-audio'].every((n) => forbidden.test(n))).toBe(true);
+    const forbidden = /(^|[/@_-])face([-_.]|api|$)|insightface|blazeface|facenet|vladmandic\/human|mediapipe|speaker|diariz|pyannote|opencv/i;
+    expect(['face-api.js', '@vladmandic/face-api', '@vladmandic/human', '@tensorflow-models/face-detection', '@tensorflow-models/blazeface', 'facenet-pytorch', 'pyannote-audio'].every((n) => forbidden.test(n))).toBe(true);
     expect(forbidden.test('@huggingface/transformers')).toBe(false);
     const offenders: string[] = [];
     for (const manifest of manifests) {
