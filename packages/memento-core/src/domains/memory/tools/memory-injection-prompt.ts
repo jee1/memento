@@ -23,6 +23,7 @@ import {
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
+import { findPartialSupersedeNotes, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -278,6 +279,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         startedAt: injectionStartedAt,
       });
+      // #1943: 주입된 옛 값이 그대로 쓰이는 것이 가장 위험해 연관 기억보다 먼저 예산을 쓴다.
+      const partial = this.buildPartialSupersedeSection(context.db, bundle.memoryIds, token_budget - bundle.tokenEstimate);
       const related = fitRelatedToBudget(
         await buildResponseRelatedMemories(context, {
           resultIds: bundle.memoryIds,
@@ -285,7 +288,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           ownerId: owner_id,
           projectId: project_id,
         }),
-        token_budget - bundle.tokenEstimate,
+        token_budget - bundle.tokenEstimate - Math.ceil(partial.text.length / 4),
       );
       const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
 
@@ -295,7 +298,7 @@ export class MemoryInjectionPrompt extends BaseTool {
       const label = brief ? `project-brief v${brief.version ?? 1} (${briefProjectId}, memory_id ${brief.id})` : '';
       const material = [
         brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
-        bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
+        bundle.itemCount > 0 ? [bundle.promptText, partial.text, relatedSection].filter(Boolean).join('\n\n') : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
@@ -310,10 +313,12 @@ export class MemoryInjectionPrompt extends BaseTool {
         message,
         memories_used: bundle.itemCount,
         // 번들과 같은 셈(4글자 1토큰)으로 연관 기억 절까지 센다
-        token_estimate: bundle.tokenEstimate + Math.ceil(relatedSection.length / 4),
+        token_estimate:
+          bundle.tokenEstimate + Math.ceil(partial.text.length / 4) + Math.ceil(relatedSection.length / 4),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),
+        ...(partial.count > 0 ? { partially_superseded_count: partial.count } : {}),
         ...(brief ? {
           project_brief: {
             memory_id: brief.id,
@@ -330,6 +335,25 @@ export class MemoryInjectionPrompt extends BaseTool {
         error: maskedError.message
       });
       throw error;
+    }
+  }
+
+  /** 부분 대체 표시는 덤이라 실패해도 주입을 막지 않는다. */
+  private buildPartialSupersedeSection(
+    db: Database.Database | null | undefined,
+    memoryIds: readonly string[],
+    tokensLeft: number,
+  ): { text: string; count: number } {
+    if (!db || memoryIds.length === 0) {
+      return { text: '', count: 0 };
+    }
+    try {
+      return formatPartialSupersedeSection(memoryIds, findPartialSupersedeNotes(db, memoryIds), tokensLeft);
+    } catch (error) {
+      this.logWarning('memory_injection_partial_supersede_failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { text: '', count: 0 };
     }
   }
 }

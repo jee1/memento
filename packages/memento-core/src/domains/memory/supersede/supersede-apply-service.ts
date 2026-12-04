@@ -227,8 +227,8 @@ export type SupersedeKeepOutcome =
 
 /**
  * #1943: 복원 검토(포인터가 이 쌍에 살아 있는데 판정이 compatible 이나 partial)를 사람이 보고
- * 숨김을 유지하기로 한 것을 사유와 함께 남긴다. 기억과 포인터는 바꾸지 않는다. 결정은 쌍에 묶여
- * 다시 판정해 새 후보 행이 생겨도 그 쌍은 더 복원 검토로 뜨지 않는다.
+ * 숨김을 유지하기로 한 것을 사유와 함께 남긴다. 기억과 포인터는 바꾸지 않는다. 결정은 쌍과 그때의 두 본문 해시에
+ * 묶인다. 다시 판정해 새 후보 행이 생겨도 본문이 같으면 복원 검토로 뜨지 않고, 한 본문이라도 바뀌면 효력을 잃는다.
  */
 export function keepSupersededMemory(
   db: Database.Database,
@@ -253,7 +253,7 @@ export function keepSupersededMemory(
       ) {
         return { kind: 'rejected', reason: 'not_restore_review' };
       }
-      if (repository.hasKeptEvent(candidate.oldMemoryId, candidate.newMemoryId)) {
+      if (repository.hasKeptEvent(candidate.oldMemoryId, candidate.newMemoryId, sha256Hex(old.content), sha256Hex(next.content))) {
         return { kind: 'rejected', reason: 'already_kept' };
       }
       const eventId = repository.insertEvent({
