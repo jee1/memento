@@ -7,7 +7,7 @@ import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors.js';
-import { UNSAFE_PATH_CHARS } from './attachment-path-chars.js';
+import { hasUnsafePathChar } from './attachment-path-chars.js';
 
 const MAX_PATH_CHARS = 4096;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -136,7 +136,7 @@ async function resolveParentInside(realRoot: string, relDir: string): Promise<st
 
 /** 파일 시스템을 건드리지 않고 받는 폴더 기준 상대 경로를 구한다. 설정 뿌리와 그 realpath 둘 다 접두로 받는다. */
 function relativeInsideRoot(rawPath: string, configuredRoot: string, realRoot: string): string {
-  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.length > MAX_PATH_CHARS || UNSAFE_PATH_CHARS.test(rawPath)) {
+  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.length > MAX_PATH_CHARS || hasUnsafePathChar(rawPath)) {
     throw notAllowed();
   }
   const candidate = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(configuredRoot, rawPath);

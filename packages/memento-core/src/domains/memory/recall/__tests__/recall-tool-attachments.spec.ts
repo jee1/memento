@@ -115,6 +115,12 @@ describeRecallTool('첨부 경로 (#1937 9절)', () => {
     expect(JSON.stringify(noRead)).not.toContain('secret-name');
   });
 
+  it('백슬래시가 든 파일 이름은 받는 쪽과 같이 내보낸다(조용히 빠지지 않는다)', async () => {
+    seed('m1', origin({ path: 'back\\slash.png' }));
+    const item = await recallOne('m1');
+    expect((item.attachments as Array<{ path: string }>).map((a) => a.path)).toEqual(['back\\slash.png']);
+  });
+
   it('프로젝트에만 묶인 토큰에게는 운영자 첨부 경로를 싣지 않는다', async () => {
     seed('m1', origin({ path: 'ok.png' }));
     const item = await recallOne('m1', { boundProjectId: 'proj-a' });
@@ -149,14 +155,14 @@ describeRecallTool('첨부 경로 (#1937 9절)', () => {
   });
 
   it('줄바꿈, 제어 문자, U+2028, 방향 제어 문자가 든 이름은 U+FFFD 로 바꿔 내보낸다', async () => {
-    const dirty = 'a\nb c‮d⁦e\u0007.png';
+    const dirty = 'a\nb\u2028c\u202Ed\u2066e\u0007.png';
     seed('m1', origin({ path: dirty }));
 
     const item = await recallOne('m1');
 
     const [view] = item.attachments as Array<{ path: string; host_path: string }>;
-    expect(view?.path).toBe('a�b�c�d�e�.png');
-    expect(view?.host_path.endsWith('a�b�c�d�e�.png')).toBe(true);
+    expect(view?.path).toBe('a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFD.png');
+    expect(view?.host_path.endsWith('a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFD.png')).toBe(true);
     expect(JSON.stringify(item.attachments)).not.toMatch(/\\n|\\u2028|\\u202e/i);
   });
 

@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
-import { UNSAFE_PATH_CHARS } from './attachment-path-chars.js';
+import { replaceUnsafePathChars } from './attachment-path-chars.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf';
@@ -45,7 +45,8 @@ function parseObject(value: unknown): Record<string, unknown> | null {
 
 /** origin_source(JSON 문자열이나 파싱된 객체)에서 첨부 항목만 꺼낸다. 모양이 틀린 항목은 건너뛴다 */
 function isInboxRelative(relPath: string): boolean {
-  if (!relPath || relPath.startsWith('/') || relPath.includes('\\')) return false;
+  // 백슬래시는 리눅스에서 평범한 글자라 받는 쪽(가드)처럼 받는다. 구분자는 / 뿐이다
+  if (!relPath || relPath.startsWith('/')) return false;
   return !relPath.split('/').some((part) => part === '..' || part === '');
 }
 
@@ -65,7 +66,7 @@ function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
 /** 제어 문자, 줄 구분 문자, 방향 문자, 보이지 않는 글자를 U+FFFD 로 바꾼다 (9.5) */
 function sanitizeDisplayPath(text: string): string {
   // 받을 때 거절하는 집합(가드)과 같은 정규식을 글자마다 쓴다. 하나만 고치면 둘이 어긋나지 않게
-  return Array.from(text, (ch) => (UNSAFE_PATH_CHARS.test(ch) ? '\uFFFD' : ch)).join('');
+  return replaceUnsafePathChars(text);
 }
 
 function hostPathOf(relPath: string): string {

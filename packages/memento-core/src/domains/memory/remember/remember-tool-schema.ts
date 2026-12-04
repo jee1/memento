@@ -6,14 +6,14 @@ import { z } from 'zod';
 import { CommonSchemas } from '../../../tools/types.js';
 import { WorkRecordSchema } from './work-record.js';
 import { mementoConfig } from '../../../shared/config/index.js';
-import { UNSAFE_PATH_CHARS } from '../attachment/attachment-path-chars.js';
+import { hasUnsafePathChar } from '../attachment/attachment-path-chars.js';
 
 /** 호출자 설명에서 받는 제어 문자는 줄바꿈과 탭뿐이다. \r\n 은 먼저 \n 으로 바꾼다 (spec 4.1) */
 const DESCRIPTION_CONTROL = /[^\P{Cc}\n\t]/u;
 
 const AttachmentInputSchema = z.object({
   path: z.string().min(1).max(4096)
-    .refine((value) => !UNSAFE_PATH_CHARS.test(value), { message: '첨부 경로에 제어 문자나 보이지 않는 글자가 있습니다. 파일 이름을 바꿔 다시 넣으십시오' }),
+    .refine((value) => !hasUnsafePathChar(value), { message: '첨부 경로에 제어 문자나 보이지 않는 글자가 있습니다. 파일 이름을 바꿔 다시 넣으십시오' }),
   description: z.string()
     .transform((value) => value.replace(/\r\n/g, '\n'))
     .pipe(z.string().max(2000).refine((value) => !DESCRIPTION_CONTROL.test(value), { message: 'description 에 줄바꿈과 탭 밖의 제어 문자가 있습니다' }))
