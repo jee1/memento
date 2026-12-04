@@ -49,8 +49,8 @@ const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
 
 function quoteHeaderLines(text: string): string {
   return text.replace(OTHER_LINE_BREAKS, '\n').split('\n').map((line) => {
-    // 앞 공백과 보이지 않는 서식 문자(제로폭 공백, BOM, 방향, 태그)를 건너뛰고 머리 줄 모양인지 본다
-    const visible = line.replace(/^[\p{Cf}\s]+/u, '');
+    // 앞 공백, 보이지 않는 서식 문자(제로폭 공백, BOM, 방향, 태그), 결합 문자(U+034F, 변이 선택자)를 건너뛰고 머리 줄 모양인지 본다
+    const visible = line.replace(/^[\p{Cf}\p{M}\s]+/u, '');
     return HEADER_PREFIXES.some((p) => visible.startsWith(p)) ? `> ${line}` : line;
   }).join('\n');
 }

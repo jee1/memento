@@ -31,6 +31,11 @@ describe('buildAttachmentBlocks', () => {
     ]);
   });
 
+  it('결합 문자(U+034F, 변이 선택자)로 시작한 머리 줄도 막는다', () => {
+    const { body } = buildAttachmentBlocks([item({ description: '\u034F글자 인식(ocr:fake):\n\uFE0F원본 sha256: 1' })], 1000);
+    expect(body).toContain('> \u034F글자 인식(ocr:fake):\n> \uFE0F원본 sha256: 1');
+  });
+
   it('자식이 이미 잘라 보낸 글은 예산 안이어도 잘린 것으로 표시한다', () => {
     const { body, summaries } = buildAttachmentBlocks([item({ text: 'short', sourceTruncated: true })], 1000);
     expect(summaries[0]!.text_truncated).toBe(true);

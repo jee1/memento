@@ -144,6 +144,12 @@ describeRecallTool('첨부 경로 (#1937 9절)', () => {
     expect(JSON.stringify(item.attachments)).not.toMatch(/\\n|\\u2028|\\u202e/i);
   });
 
+  it('보이지 않는 글자(태그 문자, LRM, 제로폭 공백, BOM)도 U+FFFD 로 바꾼다', async () => {
+    seed('m1', origin({ path: 'x\u{E0041}y\u200Ez\u200Bw\uFEFF.png' }));
+    const item = await recallOne('m1');
+    expect((item.attachments as Array<{ path: string }>)[0]?.path).toBe('x\uFFFDy\uFFFDz\uFFFDw\uFFFD.png');
+  });
+
   it('받는 폴더 밖을 가리키는 링크로 바뀐 경로는 missing 이다', async () => {
     const outside = path.join(tmp, 'outside');
     mkdirSync(outside);

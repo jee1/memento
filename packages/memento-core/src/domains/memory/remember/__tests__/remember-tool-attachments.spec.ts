@@ -138,6 +138,7 @@ describe('remember attachments: 거절', () => {
     expect(result.error).toBe('attachment_conversion_empty');
     expect(result.message).toContain('description');
     expect(rows()).toHaveLength(0);
+    expect(tempLeft()).toEqual([]);
   }, 60_000);
 
   it('꺼진 설치에 억지로 넣은 첨부는 모양이 틀려도 attachments_disabled', async () => {
@@ -168,6 +169,8 @@ describe('remember attachments: 거절', () => {
     for (const call of failure.mock.calls) expect((call[1] as { attachments: unknown }).attachments).toBe('[redacted]');
     await expect(tool.handle({ type: 'semantic', memory_id: 'm1', update_mode: 'replace', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'core', key: 'k', value: 'v', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
+    await expect(tool.handle({ type: 'semantic', update_mode: 'incremental', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
+    await expect(tool.handle({ type: 'semantic', expected_version: 1, content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
   });
 });
 
@@ -222,6 +225,19 @@ describe('remember attachments: 본문과 기록', () => {
   }, 60_000);
 });
 
+describe('remember attachments: 제자리 갱신', () => {
+  it('첨부 기억을 첨부 없이 replace 로 덮어도 첨부 기록이 남는다(대체 자동 적용 제외가 풀리지 않는다)', async () => {
+    writeFileSync(path.join(inbox, 'keep.png'), await textImage('KEEP 5'));
+    const first = await remember({ content: '처음', attachments: [{ path: 'keep.png' }] });
+    const id = payload(first).memory_id as string;
+    const replaced = await remember({ memory_id: id, update_mode: 'replace', content: '덮어쓴 본문' });
+    expect(replaced.error).toBeUndefined();
+    const row = db.prepare('SELECT content, origin_source FROM memory_item WHERE id = ?').get(id) as { content: string; origin_source: string };
+    expect(row.content).toBe('덮어쓴 본문');
+    expect((JSON.parse(row.origin_source) as { attachments: Array<{ path: string }> }).attachments.map((a) => a.path)).toEqual(['keep.png']);
+  }, 60_000);
+});
+
 describe('remember attachments: 다시 확인됨', () => {
   it('같은 파일을 다른 자리로 옮겨 다시 기억하면 새 경로를 기록에 더한다', async () => {
     const image = await textImage('MOVED 42');
@@ -255,9 +271,8 @@ describe('remember 도구 정의', () => {
     const tool = new RememberTool();
     expect(coreChars(tool)).toBeLessThanOrEqual(7500);
     const description = (tool.getDefinition().inputSchema as { properties: { attachments: { description: string } } }).properties.attachments.description;
-    for (const phrase of ['받는 폴더', 'description 에 보이는 것', '얼굴로 사람을 특정해 적지 말라', '기억을 지워도 파일은 남고', 'LLM 제공자']) {
-      expect(description).toContain(phrase);
-    }
+    // spec 4.1: 켠 설치의 문구는 고정한다(훅 없는 클라이언트는 이것만 본다)
+    expect(description).toBe('첨부 받는 폴더 안 파일(그림, PDF)의 상대 경로. 서버가 글자를 읽어 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다');
     const attachments = (tool.getDefinition().inputSchema as { properties: { attachments: { maxItems: number; items: { properties: { description: { maxLength: number } } } } } }).properties.attachments;
     expect(attachments.maxItems).toBe(mementoConfig.attachmentMaxPerCall);
     expect(attachments.items.properties.description.maxLength).toBe(2000);

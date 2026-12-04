@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
-import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
+import { probeInboxFile, UNSAFE_PATH_CHARS, type InboxFileState } from './attachment-path-guard.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf';
@@ -26,8 +26,6 @@ export interface RecallAttachment {
   state?: InboxFileState;
 }
 
-/** attachment-path-guard.ts 의 UNSAFE_PATH_CHARS 와 같은 집합. 거는 쪽이 global 이라 따로 둔다 */
-const UNSAFE_PATH_CHARS_GLOBAL = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu;
 const STATE_WORD: Record<InboxFileState, string> = { present: '있음', missing: '없음', changed: '바뀜' };
 
 function parseObject(value: unknown): Record<string, unknown> | null {
@@ -69,9 +67,10 @@ export function stripAttachmentPaths(originSource: unknown): unknown {
   };
 }
 
-/** 제어 문자, 줄 구분 문자, 방향 제어 문자를 U+FFFD 로 바꾼다 (9.5) */
+/** 제어 문자, 줄 구분 문자, 방향 문자, 보이지 않는 글자를 U+FFFD 로 바꾼다 (9.5) */
 function sanitizeDisplayPath(text: string): string {
-  return text.replace(UNSAFE_PATH_CHARS_GLOBAL, '�');
+  // 받을 때 거절하는 집합(가드)과 같은 정규식을 글자마다 쓴다. 하나만 고치면 둘이 어긋나지 않게
+  return Array.from(text, (ch) => (UNSAFE_PATH_CHARS.test(ch) ? '\uFFFD' : ch)).join('');
 }
 
 function hostPathOf(relPath: string): string {
