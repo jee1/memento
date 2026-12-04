@@ -63,19 +63,19 @@ _Avoid_: sanitizer, 프롬프트 방어
 _Avoid_: cleanup, audit
 
 **Attachment (첨부)**:
-기억 하나에 연결된 원본 파일 하나(그림, 소리, PDF). `memory_attachment` 행 하나가 첨부 하나다. 원본은 DB 밖 원본 보관 폴더에 두고, 글로 바꾼 결과가 기억 본문에 들어간다. 원본과 첨부 메타는 기억 소유자만 본다(#1937, 설계 단계).
+`remember` 에 함께 넘긴 파일 하나(그림, PDF, 뒤 단계에서 소리). 글로 바꾼 결과와 원본 sha256 한 줄이 기억 본문에 들어간다. 원본 보관(`memory_attachment` 행과 원본 보관 폴더)은 측정 기준을 넘을 때만 붙는 뒤 단계다(#1937, 설계 단계).
 _Avoid_: blob, binary memory, 파일 기억
 
 **Attachment converter (변환기)**:
-첨부를 글로 바꾸는 부품. 글자 인식(OCR), PDF 글 추출, 받아쓰기(STT), 그림 설명(vision, 외부 API 라 기본 꺼짐)이 있다.
+첨부를 글로 바꾸는 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 받아쓰기(STT)와 그림 설명(vision, 외부 API 라 기본 꺼짐)은 뒤 단계다.
 _Avoid_: parser, extractor(단독)
 
 **Attachment store (원본 보관 폴더)**:
-서버가 첨부 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. 기억이 지워지면 정리 작업이 원본을 지운다.
+원본 보관 단계에서 서버가 첨부 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. 살아 있는 기억이 가리키지 않는 원본은 정리 작업이 지운다.
 _Avoid_: upload dir
 
 **Attachment inbox (첨부 받는 폴더)**:
-호출자가 첨부할 파일을 넣어 두는 폴더. `remember` 의 첨부 경로는 이 폴더 안만 가리킬 수 있다. 서버는 여기서 복사만 하고 지우지 않는다.
+호출자가 첨부할 파일을 넣어 두는 폴더 하나. `remember` 의 첨부 경로는 이 폴더 안만 가리킨다. 서버는 읽기만 하고 지우지 않아, 기억을 지워도 원본 파일은 여기 남는다.
 _Avoid_: upload dir, drop folder
 
 **Supersede candidate**:
