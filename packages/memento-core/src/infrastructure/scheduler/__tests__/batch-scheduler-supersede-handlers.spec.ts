@@ -27,7 +27,7 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
   const run = () =>
     runSupersedeCandidateScan({
       db,
-      config: { supersedeCandidateScanEnabled: true },
+      config: { supersedeCandidateScanEnabled: true, supersedeDailyBudgetUsd: null },
       log: () => undefined,
     } as unknown as BatchSchedulerRunContext);
   const pointer = () =>

@@ -1,11 +1,12 @@
 /* Merges BatchJobConfig defaults with env-backed resolve helpers. */
 
 import { resolveBoolean, resolveValidatedNumber } from '../../../shared/config/environment.js';
-import { mementoConfig, resolveSupersedeDailyBudgetUsd } from '../../../shared/config/index.js';
+import { mementoConfig, readSupersedeDailyBudgetAtBoot } from '../../../shared/config/index.js';
 import { DAY_MS, HOUR_MS } from '../../../shared/utils/date.js';
 import type { BatchJobConfig } from './batch-scheduler-types.js';
 
 export function mergeBatchSchedulerJobConfig(overrides?: Partial<BatchJobConfig>): BatchJobConfig {
+  const supersedeDailyBudgetUsd = readSupersedeDailyBudgetAtBoot();
   return {
     cleanupInterval: resolveValidatedNumber(
       'FORGETTING_CLEANUP_INTERVAL_MS',
@@ -76,10 +77,11 @@ export function mergeBatchSchedulerJobConfig(overrides?: Partial<BatchJobConfig>
     }),
     supersedeCandidateScanInterval: resolveValidatedNumber(
       'SUPERSEDE_CANDIDATE_SCAN_INTERVAL_MS',
-      resolveSupersedeDailyBudgetUsd() === null ? DAY_MS : HOUR_MS,
+      supersedeDailyBudgetUsd === null ? DAY_MS : HOUR_MS,
       n => n >= 60_000,
       '최솟값 60000'
     ),
+    supersedeDailyBudgetUsd,
     rejectionGateDriftCheckInterval: DAY_MS,
     maxBatchSize: 1000,
     enableLogging: true,

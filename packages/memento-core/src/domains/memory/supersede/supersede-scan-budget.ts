@@ -58,6 +58,10 @@ function attemptCostUsd(row: AttemptRow): number | null {
 export function planSupersedeScanBudget(db: Database.Database, input: SupersedeScanBudgetInput): SupersedeScanBudgetPlan {
   const since = new Date((input.now ?? new Date()).getTime() - DAY_MS).toISOString();
   const priced = priceOf(input.model) !== undefined;
+  if (input.budgetUsd <= 0) {
+    // 0 은 모델과 상관없이 판정하지 않는다. 기록을 읽지 않고 끝낸다.
+    return { mode: priced ? 'usd' : 'pairs', maxPairs: 0, spentUsd: 0, attemptsLast24h: 0 };
+  }
   const attempts = db
     .prepare(
       `SELECT model, input_tokens, output_tokens, usage_unknown FROM llm_usage_attempt

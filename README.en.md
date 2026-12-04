@@ -154,7 +154,7 @@ The **HTTP server splits browser-session and header-based trust**. `/auth/sessio
 
 ## Optional: judge replaced values more often
 
-By default only 20 pairs are judged once a day (almost no cost). With about 120 new memories a day there are about 350 new pairs; to judge more, set `SUPERSEDE_DAILY_BUDGET_USD` (a daily cost limit in dollars) and the scan runs every hour up to that limit. The calls go through your own Anthropic account (`LLM_PROVIDER=anthropic`, `claude-haiku-5-5`), so turning it on is your choice.
+By default only 20 pairs are judged once a day (almost no cost). With about 120 new memories a day there are about 350 new pairs; to judge more, set `SUPERSEDE_DAILY_BUDGET_USD` (a daily cost limit in dollars) and the scan runs every hour up to that limit. A changed value is read once at start together with the scan interval and applies from the next start. The calls go through your own Anthropic account (`LLM_PROVIDER=anthropic`, `claude-haiku-5-5`), so turning it on is your choice.
 
 | Limit | Max judged per day | Max cost per month | Typical cost per month |
 |---|---|---|---|

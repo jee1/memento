@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { mementoConfig, resolveSupersedeDailyBudgetUsd, resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
+import { mementoConfig, resolveSupersedeMaxPairs } from '../../../shared/config/index.js';
 import { SUPERSEDE_PAIRS_PER_RUN } from '../../../shared/config/constants.js';
 import { autoApplyConfirmedCandidates, type SupersedeAutoApplySummary } from '../../../domains/memory/supersede/supersede-auto-apply-service.js';
 import { resolveSupersedeLlm } from '../../../domains/memory/supersede/supersede-llm-resolver.js';
@@ -16,10 +16,10 @@ interface BudgetedScan {
 }
 
 /** #1957: 지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 끝낸다(summary null). 남은 쌍은 다음 실행(한 시간 뒤)이 맡는다. */
-async function runBudgetedScan(db: Database.Database, runId: string): Promise<BudgetedScan> {
+async function runBudgetedScan(db: Database.Database, runId: string, budgetUsd: number | null): Promise<BudgetedScan> {
   const llm = await resolveSupersedeLlm();
-  const budgetUsd = resolveSupersedeDailyBudgetUsd();
   // 상한을 설정하지 않은 설치는 옛 동작 그대로다: 하루 한 번, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍.
+  // 상한은 스캔 주기와 같은 때(기동)에 한 번 읽은 값이라 설정 탭에서 바꿔도 다음 기동까지 주기와 어긋나지 않는다.
   const budget = llm && budgetUsd !== null
     ? planSupersedeScanBudget(db, {
         model: llm.model,
@@ -60,7 +60,7 @@ export async function runSupersedeCandidateScan(ctx: BatchSchedulerRunContext): 
     const runId = randomUUID();
     let scan: BudgetedScan = { summary: null, budget: null };
     try {
-      scan = await runBudgetedScan(ctx.db, runId);
+      scan = await runBudgetedScan(ctx.db, runId, ctx.config.supersedeDailyBudgetUsd);
     } catch (error) {
       result.errors.push(error instanceof Error ? error.message : String(error));
     }

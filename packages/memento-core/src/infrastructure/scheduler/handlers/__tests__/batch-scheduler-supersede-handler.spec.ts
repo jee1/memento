@@ -16,10 +16,11 @@ import { runSupersedeCandidateScan } from '../batch-scheduler-supersede-handlers
 const { resolveSupersedeLlm } = vi.hoisted(() => ({ resolveSupersedeLlm: vi.fn() }));
 vi.mock('../../../../domains/memory/supersede/supersede-llm-resolver.js', () => ({ resolveSupersedeLlm }));
 
-function context(db: Database.Database, enabled: boolean): BatchSchedulerRunContext {
+/** budget 은 기동 때 읽은 하루 비용 상한이다. 시험이 process.env 를 바꿔도 스케줄러는 이 값만 쓴다. */
+function context(db: Database.Database, enabled: boolean, budget: number | null = null): BatchSchedulerRunContext {
   return {
     db,
-    config: { supersedeCandidateScanEnabled: enabled },
+    config: { supersedeCandidateScanEnabled: enabled, supersedeDailyBudgetUsd: budget },
     log: vi.fn(),
   } as unknown as BatchSchedulerRunContext;
 }
@@ -133,25 +134,48 @@ describe('runSupersedeCandidateScan (#1548)', () => {
       expect(result.warnings).toEqual([]);
     });
 
-    it('모양이 틀린 값도 설정하지 않은 것과 같다', async () => {
-      process.env.SUPERSEDE_DAILY_BUDGET_USD = '-1';
+    it('설정 탭이 실행 사이에 상한을 새로 넣어도 기동 때 비어 있었으면 옛 동작 그대로다', async () => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
       spend(5000);
+      seedPairs(30);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
 
-      const result = await runSupersedeCandidateScan(context(db, true));
+      const result = await runSupersedeCandidateScan(context(db, true, null));
 
-      expect(port.calls).toHaveLength(1);
+      expect(port.calls).toHaveLength(20);
       expect(result.details).not.toHaveProperty('budget');
     });
 
-    it('지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 skipped 로 끝난다', async () => {
-      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
+    it('설정 탭이 실행 사이에 상한을 비워도 기동 때 읽은 값을 따라 주기와 어긋나지 않는다', async () => {
+      delete process.env.SUPERSEDE_DAILY_BUDGET_USD;
       spend(650);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
 
-      const result = await runSupersedeCandidateScan(context(db, true));
+      const result = await runSupersedeCandidateScan(context(db, true, 0.25));
+
+      expect(port.calls).toHaveLength(0);
+      expect(result).toMatchObject({ details: { reason: 'budget_exhausted', budget: { mode: 'usd', maxPairs: 0 } } });
+    });
+
+    it('상한 0 은 단가를 모르는 모델도 판정하지 않는다', async () => {
+      seedPairs(5);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'test-model' });
+
+      const result = await runSupersedeCandidateScan(context(db, true, 0));
+
+      expect(port.calls).toHaveLength(0);
+      expect(result.details).toMatchObject({ reason: 'budget_exhausted', budget: { mode: 'pairs', maxPairs: 0 } });
+    });
+
+    it('지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 skipped 로 끝난다', async () => {
+      spend(650);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
+
+      const result = await runSupersedeCandidateScan(context(db, true, 0.25));
 
       expect(port.calls).toHaveLength(0);
       expect(result).toMatchObject({
@@ -164,25 +188,23 @@ describe('runSupersedeCandidateScan (#1548)', () => {
     });
 
     it('상한 안이면 한 실행에 45쌍까지 판정하고 계획을 job_run 요약에 남긴다', async () => {
-      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
       spend(10);
       seedPairs(60);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
 
-      const result = await runSupersedeCandidateScan(context(db, true));
+      const result = await runSupersedeCandidateScan(context(db, true, 0.25));
 
       expect(port.calls).toHaveLength(45);
       expect(result).toMatchObject({ processed: 45, details: { status: 'completed', budget: { mode: 'usd', maxPairs: 45 } } });
     });
 
     it('단가를 모르는 모델은 상한을 설정해도 24시간 20쌍이다', async () => {
-      process.env.SUPERSEDE_DAILY_BUDGET_USD = '0.25';
       seedPairs(30);
       const port = fakeChatPort(() => judgeReply('compatible'));
       resolveSupersedeLlm.mockResolvedValue({ port, model: 'test-model' });
 
-      const result = await runSupersedeCandidateScan(context(db, true));
+      const result = await runSupersedeCandidateScan(context(db, true, 0.25));
 
       expect(port.calls).toHaveLength(20);
       expect(result.details).toMatchObject({ budget: { mode: 'pairs', maxPairs: 20 } });

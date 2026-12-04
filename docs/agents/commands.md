@@ -219,7 +219,7 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 
 ### 대체 후보 판정 비용 상한 (#1957)
 
-대체 후보 스캔(`SUPERSEDE_CANDIDATE_SCAN_ENABLED`)은 기본으로 하루 한 번 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`(기본 20)쌍만 판정합니다. `SUPERSEDE_DAILY_BUDGET_USD` 를 설정하면(기본 비어 있음, 다음 기동부터) 스캔이 한 시간마다 돌고 한 번에 최대 45쌍을, 지난 24시간 지출이 상한에 닿을 때까지 판정합니다. `claude-haiku-5-5` 에만 달러로 세고 다른 모델은 24시간 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS` 쌍입니다. 운영 사본으로 재생해 보려면 `npx tsx scripts/replay-supersede-scan-budget.ts --db <복사한 DB> [--budget 0.25] [--forward]`(운영 DB 는 거부합니다).
+대체 후보 스캔(`SUPERSEDE_CANDIDATE_SCAN_ENABLED`)은 기본으로 하루 한 번 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`(기본 20)쌍만 판정합니다. `SUPERSEDE_DAILY_BUDGET_USD` 를 설정하면(기본 비어 있음. 바꾼 값은 스캔 주기와 같이 기동 때 한 번 읽어 다음 기동부터 적용되고, 설정 탭에서 바꾸거나 비워도 같다) 스캔이 한 시간마다 돌고 한 번에 최대 45쌍을, 지난 24시간 지출이 상한에 닿을 때까지 판정합니다. `claude-haiku-5-5` 에만 달러로 세고 다른 모델은 24시간 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS` 쌍입니다. 운영 사본으로 재생해 보려면 `npx tsx scripts/replay-supersede-scan-budget.ts --db <복사한 DB> [--budget 0.25] [--forward]`(운영 DB 는 거부합니다).
 
 | 상한 | 하루 최대 판정 | 한 달 최대 비용 | 평소 한 달 비용 |
 |---|---|---|---|

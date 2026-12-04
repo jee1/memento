@@ -146,18 +146,31 @@ export function resolveSupersedeMaxPairs(): number {
   return raw && SUPERSEDE_MAX_PAIRS_PATTERN.test(raw) ? Number(raw) : SUPERSEDE_DEFAULT_MAX_PAIRS;
 }
 
-/** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2') 기본값. */
-const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}|100)(?:\.\d{1,4})?$/;
-/** 설정 탭이 받는 모양. 빈 값은 상한을 끄는 값이다. */
-export const SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN = /^(?:(?:\d{1,2}|100)(?:\.\d{1,4})?)?$/;
+/** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2', '100.5') 기본값. */
+const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}(?:\.\d{1,4})?|100(?:\.0{1,4})?)$/;
+/** 설정 탭이 받는 모양. 빈 값은 상한을 끄는 값이다. 해석 함수와 같은 범위여야 저장한 값이 조용히 꺼짐으로 바뀌지 않는다. */
+export const SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN = /^(?:\d{1,2}(?:\.\d{1,4})?|100(?:\.0{1,4})?)?$/;
 
 /**
  * #1957: 하루 비용 상한. 설정하지 않았거나 모양이 틀리면 null 이고, 그때는 옛 동작(하루 한 번 스캔, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍)이다.
- * 외부 설치의 API 비용을 우리가 올리지 않으려고 기본을 비워 둔다. 실행마다 부른다.
+ * 외부 설치의 API 비용을 우리가 올리지 않으려고 기본을 비워 둔다. 설정 탭이 process.env 를 바로 바꾸므로, 스캔 주기와 어긋나지 않게
+ * 배치 스케줄러는 기동 때 readSupersedeDailyBudgetAtBoot 로 한 번만 읽는다.
  */
 export function resolveSupersedeDailyBudgetUsd(): number | null {
   const raw = getRawEnvValue('SUPERSEDE_DAILY_BUDGET_USD')?.trim();
-  return raw && SUPERSEDE_DAILY_BUDGET_PATTERN.test(raw) && Number(raw) <= 100 ? Number(raw) : null;
+  return raw && SUPERSEDE_DAILY_BUDGET_PATTERN.test(raw) ? Number(raw) : null;
+}
+
+/** 기동 때 한 번 읽는다. 값이 있는데 모양이 틀려(범위 밖 포함) 옛 동작으로 돌아가면 경고 한 줄을 남긴다. */
+export function readSupersedeDailyBudgetAtBoot(): number | null {
+  const budget = resolveSupersedeDailyBudgetUsd();
+  const raw = getRawEnvValue('SUPERSEDE_DAILY_BUDGET_USD')?.trim();
+  if (raw && budget === null) {
+    console.warn(
+      `[memento] 환경 변수 SUPERSEDE_DAILY_BUDGET_USD="${raw.slice(0, 32)}" 유효하지 않음 (0~100 사이 숫자, 소수 넷째 자리까지). 설정하지 않은 것으로 보고 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍만 판정합니다.`,
+    );
+  }
+  return budget;
 }
 
 export function resolveProceduralExtractionStrategy(): MementoConfig['proceduralExtractionStrategy'] {

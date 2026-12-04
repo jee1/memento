@@ -243,7 +243,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'SUPERSEDE_DAILY_BUDGET_USD',
-    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 비워 두면 지금처럼 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍만 판정한다. 값을 주면 스캔이 한 시간마다 돌고 실행당 45쌍, 24시간 지출이 이 값에 닿으면 판정 없이 끝난다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 달러로 센다. 스캔 주기는 다음 기동부터 바뀐다.',
+    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 비워 두면 지금처럼 하루 한 번 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍만 판정한다. 값을 주면 스캔이 한 시간마다 돌고 실행당 45쌍, 24시간 지출이 이 값에 닿으면 판정 없이 끝난다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 달러로 센다. 이 값은 스캔 주기와 같이 기동 때 한 번 읽는다. 설정 탭에서 바꾸거나 비우거나 새로 넣어도 다음 기동부터 적용되고, 그때까지는 기동 때의 값으로 돈다.',
     kind: 'number',
     // 빈 값은 상한을 끄는 값이라 저장할 수 있어야 한다. 대시보드에서 올린 상한을 다시 끄는 길이다.
     pattern: SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN,
