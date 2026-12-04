@@ -92,11 +92,3 @@ export async function ingestAttachments(inputs: AttachmentInput[], context: Tool
     clearTimeout(timer);
   }
 }
-
-/** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
-export function redactAttachments<T>(params: T): T {
-  if (params && typeof params === 'object' && 'attachments' in (params as object)) {
-    return { ...(params as object), attachments: '[redacted]' } as T;
-  }
-  return params;
-}

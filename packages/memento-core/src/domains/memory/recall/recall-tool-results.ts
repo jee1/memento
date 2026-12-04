@@ -5,6 +5,21 @@
 import { formatMementoResourceUri, memoryItemResourceKind } from '../../../shared/utils/memento-resource-uri.js';
 import type { RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
+/** recall 이 내보내는(파싱된) origin_source 에서 attachments[].path 와 size_bytes 를 지운다 (#1937 9.2) */
+function stripAttachmentPaths(originSource: unknown): unknown {
+  if (originSource === null || typeof originSource !== 'object' || Array.isArray(originSource)) return originSource;
+  const obj = originSource as Record<string, unknown>;
+  if (!Array.isArray(obj.attachments)) return originSource;
+  return {
+    ...obj,
+    attachments: obj.attachments.map((entry) => {
+      if (entry === null || typeof entry !== 'object') return null;
+      const { path: _path, size_bytes: _size, ...rest } = entry as Record<string, unknown>;
+      return rest;
+    }),
+  };
+}
+
 type ProcessedItem = Record<string, unknown>;
 
 /** JSON 문자열이면 파싱하고, 파싱 실패 시 원본을 돌려준다. */
@@ -76,7 +91,8 @@ function applyMetadataFields(processed: ProcessedItem, item: RecallSearchItem): 
   copyDefined(processed, item, SCOPE_FIELDS);
 
   if (item.origin_source) {
-    processed.origin_source = parseJsonOrRaw(item.origin_source);
+    // #1937: 첨부 경로는 권한 조건을 지난 `attachments` 칸으로만 나간다
+    processed.origin_source = stripAttachmentPaths(parseJsonOrRaw(item.origin_source));
   }
 }
 

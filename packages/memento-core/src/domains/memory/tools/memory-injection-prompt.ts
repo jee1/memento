@@ -22,6 +22,7 @@ import {
   fitRelatedToBudget,
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
+import { attachmentLinesForMemoryIds } from './memory-injection-attachments.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import { createPartialNotesProvider, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
@@ -243,6 +244,8 @@ export class MemoryInjectionPrompt extends BaseTool {
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
           appendixTokens: (ids) => sectionTokens(formatPartialSupersedeSection(ids, partialNotes(ids)).text),
+          // #1937: 첨부 경로 줄은 그 기억 본문과 함께 경계 안에 들고 token_budget 에 센다
+          loadMemoryNotes: (ids) => attachmentLinesForMemoryIds(context, ids),
         },
       );
 

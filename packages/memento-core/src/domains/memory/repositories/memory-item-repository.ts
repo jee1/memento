@@ -200,6 +200,8 @@ export function findSupersedeApplyMemory(
 /**
  * 자동 적용 후보 id (#1940). episodic 은 같은 일의 다음 단계가 다른 사실이라 includeEpisodic 일 때만 넣는다.
  * 새 기억이 최근인 쌍부터 돌려, 같은 옛 기억에 확정이 여럿이면 가장 최근 값이 포인터를 가진다.
+ * 첨부 기억(origin_source.attachments)은 변환 글이 남이 쓴 글이라 어느 쪽이든 뺀다(#1937 4.5). 후보는 그대로 남는다.
+ * origin_source 는 옛 행에서 JSON 이 아닐 수 있어 json_valid 로 먼저 거른다.
  * 나머지 조건(범위, 본문 해시, 인용, 순환)은 적용 트랜잭션이 다시 본다.
  */
 export function listAutoApplySupersedeCandidateIds(
@@ -217,6 +219,8 @@ export function listAutoApplySupersedeCandidateIds(
            AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
            AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
            AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
+           AND CASE WHEN json_valid(o.origin_source) THEN json_type(o.origin_source, '$.attachments') END IS NULL
+           AND CASE WHEN json_valid(n.origin_source) THEN json_type(n.origin_source, '$.attachments') END IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM memory_supersede_candidate later
              WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
@@ -230,6 +234,20 @@ export function listAutoApplySupersedeCandidateIds(
       )
       .all({ includeEpisodic: options.includeEpisodic ? 1 : 0, minQuoteChars: options.minQuoteChars }) as Array<{ id: string }>
   ).map((row) => row.id);
+}
+
+/** 첨부 기억의 origin_source. memory_injection 이 첨부 줄을 만들 때 쓴다(#1937). attachments 가 든 행만 미리 거른다 */
+export function selectAttachmentOriginSources(
+  db: Database.Database,
+  ids: readonly string[],
+): Array<{ id: string; originSource: string }> {
+  if (ids.length === 0) return [];
+  return db
+    .prepare(
+      `SELECT id, origin_source AS originSource FROM memory_item
+       WHERE id IN (${ids.map(() => '?').join(',')}) AND origin_source LIKE '%"attachments"%'`,
+    )
+    .all(...ids) as Array<{ id: string; originSource: string }>;
 }
 
 export interface MemoryReconfirmScope {

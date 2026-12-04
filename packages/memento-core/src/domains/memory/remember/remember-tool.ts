@@ -24,7 +24,7 @@ import { handleMemoryItem, type MemoryItemContext } from './remember-tool-memory
 import { validateReflectionNotesJson } from './remember-tool-reflection.js';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { AttachmentError } from '../attachment/attachment-errors.js';
-import { ingestAttachments, redactAttachments, type IngestedAttachments } from './remember-tool-attachments.js';
+import type { IngestedAttachments } from './remember-tool-attachments.js';
 
 export type { RememberParams } from './remember-tool-schema.js';
 
@@ -46,6 +46,14 @@ const ENABLED_SCHEMA_PATCH = {
     },
   },
 } as const;
+
+/** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
+function redactAttachments<T>(params: T): T {
+  if (params && typeof params === 'object' && 'attachments' in (params as object)) {
+    return { ...(params as object), attachments: '[redacted]' } as T;
+  }
+  return params;
+}
 
 function clampToNow(iso: string | undefined): string | undefined {
   return iso !== undefined && new Date(iso).getTime() > Date.now() ? new Date().toISOString() : iso;
@@ -285,6 +293,8 @@ export class RememberTool extends BaseTool {
       let attachments: IngestedAttachments | null = null;
       if (parsedParams.attachments) {
         try {
+          // 변환 모듈(자식 프로세스, 모듈 찾기)은 첨부가 든 호출에서만 불러온다. 꺼진 설치는 불러오지 않는다
+          const { ingestAttachments } = await import('./remember-tool-attachments.js');
           attachments = await ingestAttachments(parsedParams.attachments, context);
         } catch (error) {
           if (!(error instanceof AttachmentError)) throw error;

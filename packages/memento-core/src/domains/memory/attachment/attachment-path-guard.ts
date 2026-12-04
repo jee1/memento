@@ -7,14 +7,10 @@ import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors.js';
+import { UNSAFE_PATH_CHARS } from './attachment-path-chars.js';
 
 const MAX_PATH_CHARS = 4096;
 const READ_CHUNK_BYTES = 64 * 1024;
-/**
- * 제어 문자, 줄 구분 문자, 방향 제어 문자, 방향 표시(LRM, RLM, ALM), 제로폭 공백, BOM, 태그 문자(spec 9.5).
- * 이런 이름은 주입 통로가 된다. 태그 문자는 보이지 않는 ASCII 를 심는다. 이모지 이름에 쓰는 ZWJ(U+200D)는 받는다.
- */
-export const UNSAFE_PATH_CHARS = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\u200B\uFEFF\u{E0000}-\u{E007F}]/u;
 
 export interface InboxOptions {
   /** 받는 폴더. 기본은 설정 MEMENTO_ATTACHMENT_INBOX_DIR. */

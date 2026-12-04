@@ -280,4 +280,50 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     expect(querySupersedeAutoApplied(db, { to: future }).total_count).toBe(2);
     expect(querySupersedeAutoApplied(db, { limit: 1 }).items).toHaveLength(1);
   });
+
+  describe('첨부 기억 제외 (#1937 4.5)', () => {
+    const ATTACHMENTS = JSON.stringify({
+      attachments: [{ kind: 'image', sha256: 'a'.repeat(64), size_bytes: 10, path: 'a.png', converter: 'ocr', caller_description: false }],
+    });
+    const setOrigin = (id: string, value: string | null) =>
+      db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(value, id);
+    const candidateCount = (oldId: string) =>
+      (db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate WHERE old_memory_id = ? AND dismissed_at IS NULL').get(oldId) as { n: number }).n;
+
+    it.each([
+      ['옛 기억', 'old'],
+      ['새 기억', 'new'],
+    ])('%s 이 첨부 기억이면 자동 적용하지 않고 후보로 남긴다', (_label, side) => {
+      seedPair();
+      setOrigin(side, ATTACHMENTS);
+
+      expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 0, applied: 0, rejected: {} });
+
+      expect(pointer('old')).toBeNull();
+      expect(candidateCount('old')).toBe(1);
+      expect(events()).toEqual([]);
+    });
+
+    it('origin_source 가 JSON 이 아닌 행이 있어도 다른 후보의 자동 적용은 계속된다', () => {
+      seedPair();
+      memory('o2', 10, OLD_TEXT);
+      memory('n2', 1, NEW_TEXT);
+      candidate('o2', 'n2');
+      setOrigin('old', '그냥 글자 {not json');
+      setOrigin('n2', null);
+      setOrigin('o2', ATTACHMENTS);
+
+      expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 1, applied: 1, rejected: {} });
+
+      expect(pointer('old')).toBe('new');
+      expect(pointer('o2')).toBeNull();
+    });
+
+    it('attachments 칸이 없는 JSON origin_source 는 자동 적용한다', () => {
+      seedPair();
+      setOrigin('old', JSON.stringify({ reflexion: { state: 'x' } }));
+
+      expect(autoApplyConfirmedCandidates(db).applied).toBe(1);
+    });
+  });
 });

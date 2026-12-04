@@ -12,11 +12,12 @@ import { filterRecallItemsByTags, filterRecallItemsByTriggerConditions } from '.
 import { enrichRecallItemsWithMemoryMetadata } from './recall-tool-metadata-enrich.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
 import type { RecallToolHost } from './recall-tool-host.js';
+import { addRecallAttachments } from './recall-tool-attachments.js';
 import { mapRecallSearchItemsToResultItems } from './recall-tool-results.js';
 import type { RecallHybridOrTextSearchResult, RecallParams } from './recall-tool-schema.js';
 import type { RecallContext, RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
-type RecallPostSearchContext = RecallContext<'metaMemoryService'> & Pick<ToolContext, 'boundAgentId'>;
+type RecallPostSearchContext = RecallContext<'metaMemoryService'> & Pick<ToolContext, 'boundAgentId' | 'canReadMemories'>;
 
 function filterLatestOnly(procedural: RecallSearchItem[]): RecallSearchItem[] {
   const bySeries = new Map<string, RecallSearchItem>();
@@ -231,6 +232,10 @@ export async function runMemoryItemPostSearchPipeline(
     searchItems = overlayWorkRecordDisplay(context.db, searchItems);
   }
 
-  const processedResults = mapRecallSearchItemsToResultItems(searchItems, input.includeMetadata, input.return_format);
+  const processedResults = await addRecallAttachments(
+    context,
+    searchItems,
+    mapRecallSearchItemsToResultItems(searchItems, input.includeMetadata, input.return_format),
+  );
   return { searchItems, processedResults };
 }

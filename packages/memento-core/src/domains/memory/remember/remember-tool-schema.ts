@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { CommonSchemas } from '../../../tools/types.js';
 import { WorkRecordSchema } from './work-record.js';
 import { mementoConfig } from '../../../shared/config/index.js';
-import { UNSAFE_PATH_CHARS } from '../attachment/attachment-path-guard.js';
+import { UNSAFE_PATH_CHARS } from '../attachment/attachment-path-chars.js';
 
 /** 호출자 설명에서 받는 제어 문자는 줄바꿈과 탭뿐이다. \r\n 은 먼저 \n 으로 바꾼다 (spec 4.1) */
 const DESCRIPTION_CONTROL = /[^\P{Cc}\n\t]/u;

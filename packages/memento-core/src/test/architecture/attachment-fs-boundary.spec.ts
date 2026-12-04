@@ -107,4 +107,38 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findWatchedUsage("import fse from 'fs-extra';")[0]?.module).toBe('fs-extra');
     expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
+
+  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 넷(오류 문구, 금지 글자, 기동 진입, 본문)뿐이다(나머지는 지연 불러오기)', async () => {
+    const srcRoot = path.resolve(attachmentDir, '..', '..', '..');
+    // 정적으로 불러도 되는 것은 fs 와 자식 프로세스를 쓰지 않는 순수 모듈뿐이다(쓰기 트랜잭션 안의 합치기가 이벤트 루프를 넘기지 않게 본문 모듈도 여기)
+    const STATIC_OK = new Set(['attachment-errors.js', 'attachment-path-chars.js', 'attachment-boot.js', 'attachment-body.js']);
+    // 첨부가 든 호출에서만 동적으로 불러오는 진입. 이 파일 안의 정적 import 는 괜찮고, 이 파일을 정적으로 부르면 안 된다
+    const LAZY_ENTRY = 'domains/memory/remember/remember-tool-attachments.ts';
+    const offenders: string[] = [];
+    const walk = async (dir: string): Promise<void> => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__' && full !== attachmentDir) await walk(full);
+          continue;
+        }
+        if (!entry.name.endsWith('.ts') || entry.name.endsWith('.spec.ts') || path.relative(srcRoot, full) === LAZY_ENTRY) continue;
+        const sf = ts.createSourceFile(entry.name, await readFile(full, 'utf8'), ts.ScriptTarget.Latest, true);
+        for (const stmt of sf.statements) {
+          if (!ts.isImportDeclaration(stmt) && !ts.isExportDeclaration(stmt)) continue;
+          const spec = stmt.moduleSpecifier;
+          if (!spec || !ts.isStringLiteral(spec) || !/(attachment\/attachment-[a-z-]+|remember-tool-attachments)\.js$/.test(spec.text)) continue;
+          const typeOnly = ts.isImportDeclaration(stmt) ? !!stmt.importClause?.isTypeOnly : stmt.isTypeOnly;
+          if (!typeOnly && !STATIC_OK.has(path.basename(spec.text))) offenders.push(`${path.relative(srcRoot, full)}: ${spec.text}`);
+        }
+      }
+    };
+    await walk(srcRoot);
+    expect(offenders).toEqual([]);
+    const boot = await readFile(path.join(attachmentDir, 'attachment-boot.ts'), 'utf8');
+    expect(boot).not.toMatch(/^import .*attachment-(path-guard|temp)\.js/m);
+    for (const file of ['attachment-errors.ts', 'attachment-path-chars.ts', 'attachment-body.ts']) {
+      expect(findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file), file).toEqual([]);
+    }
+  });
 });

@@ -223,7 +223,7 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 
 켜는 순서:
 
-1. 변환 패키지를 따로 설치한다(Memento 와 함께 설치되지 않는다, 약 164MB): `npm install --prefix ~/.memento/attachment-modules tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. `MEMENTO_ATTACHMENT_MODULES_DIR` 를 바꿨으면 `--prefix` 를 그 폴더로. docker 는 `--build-arg MEMENTO_ATTACHMENT_MODULES=1` 로 이미지를 다시 빌드한다(디스크 약 109MB, 압축 약 48MB).
+1. 변환 패키지를 따로 설치한다(Memento 와 함께 설치되지 않는다, 약 164MB): `npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. `MEMENTO_ATTACHMENT_MODULES_DIR` 를 바꿨으면 `--prefix` 를 그 폴더로. docker 는 `--build-arg MEMENTO_ATTACHMENT_MODULES=1` 로 이미지를 다시 빌드한다(디스크 약 109MB, 압축 약 48MB).
 2. 받는 폴더를 만들고 `MEMENTO_ATTACHMENTS_ENABLED=true`. docker 는 `docker-compose.override.example.yml` 주석 블록(`:ro` bind, `group_add`, `MEMENTO_ATTACHMENT_INBOX_HOST_DIR`).
 3. docker 는 `mem_limit` 을 1.5g 이상으로 올린다. 변환 자식이 최대 약 474MB 를 써서 서버(평소 620~820MiB)와 합치면 1g 를 넘는다. 넘으면 커널이 자식만 죽이고(`oom_score_adj` 1000) 호출자는 메모리 부족 오류를 받는다. `memory.oom.group=1` 인 실행 환경(systemd `OOMPolicy=stop`, cgroup v2 의 Kubernetes 1.28 이상)에서는 cgroup 전체가 죽어 서버도 함께 죽는다.
 
