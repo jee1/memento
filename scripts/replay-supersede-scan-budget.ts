@@ -125,11 +125,11 @@ interface DayRow {
 function simulate(policy: 'budget' | 'old'): DayRow[] {
   const sim = new Database(':memory:');
   sim.exec(`
-    CREATE TABLE llm_usage_attempt (feature TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, usage_unknown INTEGER, created_at TEXT);
-    CREATE TABLE memory_supersede_candidate (created_at TEXT);
+    CREATE TABLE llm_usage_attempt (feature TEXT, model TEXT, outcome TEXT, input_tokens INTEGER, output_tokens INTEGER, usage_unknown INTEGER, created_at TEXT);
+    CREATE TABLE memory_supersede_candidate (model TEXT, created_at TEXT);
   `);
-  const addAttempt = sim.prepare(`INSERT INTO llm_usage_attempt VALUES ('supersede_judge', ?, ?, ?, 0, ?)`);
-  const addCandidate = sim.prepare('INSERT INTO memory_supersede_candidate VALUES (?)');
+  const addAttempt = sim.prepare(`INSERT INTO llm_usage_attempt VALUES ('supersede_judge', ?, 'success', ?, ?, 0, ?)`);
+  const addCandidate = sim.prepare('INSERT INTO memory_supersede_candidate VALUES (?, ?)');
   const rows = new Map<string, DayRow>();
   const queue: number[] = [];
   let next = 0;
@@ -160,7 +160,7 @@ function simulate(policy: 'budget' | 'old'): DayRow[] {
     for (let i = 0; i < maxPairs && queue.length > 0; i += 1) {
       queue.pop();
       addAttempt.run(MODEL, tokens.input, tokens.output, now.toISOString());
-      addCandidate.run(now.toISOString());
+      addCandidate.run(MODEL, now.toISOString());
       row.judged += 1;
       row.usd += (tokens.input * 0.1 + tokens.output * 0.5) / 1_000_000;
     }

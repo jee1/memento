@@ -6,6 +6,11 @@ const MODEL_PRICES_USD_PER_MTOK: Readonly<Record<string, { input: number; output
   'claude-haiku-5-5': { input: 0.1, output: 0.5 },
 };
 
+/** 날짜 붙은 모델 id(claude-haiku-5-5-20261001)도 같은 단가로 본다. */
+function priceOf(model: string): { input: number; output: number } | undefined {
+  return MODEL_PRICES_USD_PER_MTOK[model.replace(/-\d{8}$/, '')];
+}
+
 /** 토큰을 모르는 시도와 측정 기록이 없는 첫날의 쌍당 비용. 2026-11-27~12-03 운영 772건 합계 0.40달러에서 올림. */
 const FALLBACK_PAIR_COST_USD = 0.0005;
 /** 이 수 미만의 표본으로는 쌍당 평균을 믿지 않는다. */
@@ -37,7 +42,7 @@ interface AttemptRow {
 }
 
 function attemptCostUsd(row: AttemptRow): number | null {
-  const price = MODEL_PRICES_USD_PER_MTOK[row.model];
+  const price = priceOf(row.model);
   if (!price || row.usage_unknown === 1 || row.input_tokens === null || row.output_tokens === null) {
     return null;
   }
@@ -48,19 +53,23 @@ function attemptCostUsd(row: AttemptRow): number | null {
  * #1957: 지난 24시간의 판정 기록으로 이번 실행의 쌍 수를 정한다. 날짜 경계 없이 슬라이딩이고, 기록이 DB 에 있어 재기동에 초기화되지 않는다.
  * 비용을 못 재는 시도는 0달러가 아니라 쌍당 평균(없으면 FALLBACK_PAIR_COST_USD)으로 센다.
  * 판정 기록(memory_supersede_candidate)이 사용량 기록보다 많으면 그쪽을 따른다. 사용량 기록이 빠져도 상한이 뚫리지 않는다.
+ * 지금 쓰는 모델의 기록만 센다(제공자를 바꾼 날 옛 모델의 쌍이 새 모델의 상한을 먹지 않는다). 달러로 셀 때 429 는 과금되지 않아 뺀다.
  */
 export function planSupersedeScanBudget(db: Database.Database, input: SupersedeScanBudgetInput): SupersedeScanBudgetPlan {
   const since = new Date((input.now ?? new Date()).getTime() - DAY_MS).toISOString();
+  const priced = priceOf(input.model) !== undefined;
   const attempts = db
     .prepare(
       `SELECT model, input_tokens, output_tokens, usage_unknown FROM llm_usage_attempt
-       WHERE feature = 'supersede_judge' AND created_at >= ?`,
+       WHERE feature = 'supersede_judge' AND model = ? AND created_at >= ?${priced ? " AND outcome != 'rate_limited'" : ''}`,
     )
-    .all(since) as AttemptRow[];
-  const judged = (db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate WHERE created_at >= ?').get(since) as { n: number }).n;
+    .all(input.model, since) as AttemptRow[];
+  const judged = (
+    db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate WHERE model = ? AND created_at >= ?').get(input.model, since) as { n: number }
+  ).n;
   const attemptsLast24h = Math.max(attempts.length, judged);
 
-  if (!MODEL_PRICES_USD_PER_MTOK[input.model]) {
+  if (!priced) {
     return {
       mode: 'pairs',
       maxPairs: Math.max(0, Math.min(input.pairsPerRun, input.dailyPairs - attemptsLast24h)),

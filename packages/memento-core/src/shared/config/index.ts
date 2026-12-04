@@ -148,6 +148,8 @@ export function resolveSupersedeMaxPairs(): number {
 
 /** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2') 기본값. */
 export const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}|100)(?:\.\d{1,4})?$/;
+/** 설정 탭이 받는 모양. 빈 값은 상한을 끄는 값이다. */
+export const SUPERSEDE_DAILY_BUDGET_SETTING_PATTERN = /^(?:(?:\d{1,2}|100)(?:\.\d{1,4})?)?$/;
 
 /**
  * #1957: 하루 비용 상한. 설정하지 않았거나 모양이 틀리면 null 이고, 그때는 옛 동작(하루 한 번 스캔, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍)이다.

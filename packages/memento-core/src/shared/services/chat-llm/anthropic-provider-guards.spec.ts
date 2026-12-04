@@ -57,5 +57,6 @@ describe('anthropic 경계 (#1840)', () => {
     const definition = SETTING_REGISTRY.get('SUPERSEDE_DAILY_BUDGET_USD')!;
     expect(normalizeSettingValue(definition, '-1')).toHaveProperty('message');
     expect(normalizeSettingValue(definition, '0.25')).toEqual({ value: '0.25' });
+    expect(normalizeSettingValue(definition, '')).toEqual({ value: '' });
   });
 });
