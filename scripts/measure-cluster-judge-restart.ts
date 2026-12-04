@@ -8,10 +8,12 @@
  */
 
 import { createHash } from 'node:crypto';
+import { resolve, sep } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import Database from 'better-sqlite3';
+import { UnifiedEmbeddingService } from '../packages/memento-core/src/domains/embedding/services/unified-embedding-service.js';
 import { ClusteringService } from '../packages/memento-core/src/domains/consolidation/services/clustering-service.js';
 import { ClusterJudgeScoreRepository } from '../packages/memento-core/src/domains/consolidation/repositories/consolidation-cache-repository.js';
 import { ConsolidationRestartCacheMigration } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/076-consolidation-restart-cache.js';
@@ -30,13 +32,19 @@ if (!dbPath) {
   process.stderr.write('사용: measure-cluster-judge-restart.ts --db <사본.db> [--runs 2]\n');
   process.exit(64);
 }
+if (resolve(dbPath).includes(`${sep}.memento${sep}`)) {
+  process.stderr.write('운영 DB 경로는 받지 않는다. 읽기 전용 사본을 만들어 그 경로를 준다.\n');
+  process.exit(64);
+}
 const runs = Number(argValue('--runs') ?? '2');
 
 const phaseMs = new Map<string, number>();
+const callCount = new Map<string, number>();
 function timed<T extends object>(proto: T, method: string, label: string): void {
   const original = (proto as Record<string, unknown>)[method] as (...args: unknown[]) => unknown;
   (proto as Record<string, unknown>)[method] = function (this: unknown, ...args: unknown[]) {
     const started = performance.now();
+    callCount.set(label, (callCount.get(label) ?? 0) + 1);
     const finish = (): void => {
       phaseMs.set(label, (phaseMs.get(label) ?? 0) + performance.now() - started);
     };
@@ -52,6 +60,7 @@ timed(ConsolidationRepository.prototype, 'findEpisodicCandidates', 'findEpisodic
 timed(ConsolidationRepository.prototype, 'loadEmbeddingsMap', 'loadEmbeddingsMap');
 timed(ClusteringService.prototype, 'buildClusters', 'buildClusters');
 const servicePrototype = SleepConsolidationService.prototype as unknown as object;
+timed(UnifiedEmbeddingService.prototype, 'generateEmbedding', 'generateEmbedding');
 timed(servicePrototype, 'useLabelFreeEmbeddings', 'useLabelFreeEmbeddings');
 timed(servicePrototype, 'verifyClustersWithJudge', 'verifyClustersWithJudge');
 
@@ -116,6 +125,7 @@ const service = new SleepConsolidationService(db, {
 const report: Array<Record<string, unknown>> = [];
 for (let i = 0; i < runs; i++) {
   phaseMs.clear();
+  callCount.clear();
   requests = 0;
   cacheHits = 0;
   judgedPairs = 0;
@@ -141,7 +151,8 @@ for (let i = 0; i < runs; i++) {
     passedPairs: passedKeys.length,
     passedFingerprint: createHash('sha256').update([...passedKeys].sort().join('\n')).digest('hex').slice(0, 16),
     eventLoopDelayMs: { p99: Math.round(delay.percentile(99) / 1e6), max: Math.round(delay.max / 1e6) },
-    phaseMs: Object.fromEntries([...phaseMs].map(([k, v]) => [k, Math.round(v)]))
+    phaseMs: Object.fromEntries([...phaseMs].map(([k, v]) => [k, Math.round(v)])),
+    embeddingCalls: callCount.get('generateEmbedding') ?? 0
   });
 }
 

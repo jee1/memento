@@ -548,6 +548,42 @@ describe('SleepConsolidationService', () => {
       expect(db.prepare('SELECT memory_id FROM consolidation_label_free_vector').all()).toEqual([{ memory_id: 'e1' }]);
     });
 
+    it('#1972: a candidate whose body is no longer a template loses its stored vector', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEmbedding(db, 'e1', emb, provider);
+      const before = setupService();
+      vi.spyOn(before.uni, 'generateEmbedding').mockImplementation(async () => ({ embedding: [1, 0, 0, 0], provider }));
+      await before.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 1 });
+
+      db.prepare('UPDATE memory_item SET content = ? WHERE id = ?').run('plain text without labels', 'e1');
+      const after = setupService();
+      vi.spyOn(after.uni, 'generateEmbedding').mockImplementation(async () => ({ embedding: [1, 0, 0, 0], provider }));
+      await after.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 0 });
+    });
+
+    it('#1972: vectors are saved while a long first run is still embedding', async () => {
+      for (let i = 0; i < 205; i++) {
+        insertEpisodic(db, `e${i}`, { owner: 'agent-x', content: templateContent(`topic ${i}`) });
+        insertEmbedding(db, `e${i}`, emb, provider);
+      }
+      const { uni, svc } = setupService();
+      let savedMidRun = -1;
+      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => {
+        if (text.includes('topic 204')) {
+          savedMidRun = (db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get() as { n: number }).n;
+        }
+        return { embedding: [1, 0, 0, 0], provider };
+      });
+
+      await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      expect(savedMidRun).toBe(200);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 205 });
+    });
+
     it('#1972: when the vector table is unreadable the run still embeds and clusters', async () => {
       insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
       insertEpisodic(db, 'e2', { owner: 'agent-x', content: templateContent('beta') });

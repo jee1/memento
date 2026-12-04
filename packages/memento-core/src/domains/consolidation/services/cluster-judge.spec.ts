@@ -383,9 +383,59 @@ describe('#1972: JevClusterJudge score store', () => {
     db.close();
   });
 
+  it('saves scores while a long run is still judging, so a restart in the middle keeps them', async () => {
+    const saves: number[] = [];
+    const store: ClusterJudgeScoreStore = {
+      load: () => [],
+      prune: () => undefined,
+      save: (_scope, entries) => {
+        saves.push(entries.length);
+      },
+      touch: () => undefined,
+      remove: () => undefined
+    };
+    vi.stubGlobal('fetch', answeringFetch());
+    const many = Array.from({ length: 250 }, (_, i) => ({ a: 'seed', b: `member ${i}` }));
+
+    await new JevClusterJudge({ apiKey: 'key', scoreStore: store }).scorePairs(many);
+
+    expect(saves).toEqual([100, 100, 50]);
+  });
+
+  it('a failing save does not skip touching used rows or removing evicted ones', async () => {
+    const calls: string[] = [];
+    const store: ClusterJudgeScoreStore = {
+      load: () => [],
+      prune: () => undefined,
+      save: () => {
+        calls.push('save');
+        throw new Error('busy');
+      },
+      touch: () => {
+        calls.push('touch');
+      },
+      remove: () => {
+        calls.push('remove');
+      }
+    };
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', answeringFetch());
+    const judge = new JevClusterJudge({ apiKey: 'key', scoreStore: store, scoreCacheMaxEntries: 2 });
+    const p = (b: string) => ({ a: 'seed', b });
+
+    await judge.scorePairs([p('x'), p('y')]);
+    calls.length = 0;
+    await judge.scorePairs([p('x'), p('z')]);
+
+    expect(calls).toEqual(['save', 'touch', 'remove']);
+  });
+
   it('still scores when the store cannot be read or written', async () => {
     const broken: ClusterJudgeScoreStore = {
       load: () => {
+        throw new Error('disk');
+      },
+      prune: () => {
         throw new Error('disk');
       },
       save: () => {

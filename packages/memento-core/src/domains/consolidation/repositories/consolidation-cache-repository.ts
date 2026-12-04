@@ -22,21 +22,25 @@ function chunks<T>(items: T[]): T[][] {
 export class ClusterJudgeScoreRepository {
   constructor(private readonly db: Database.Database) {}
 
-  /**
-   * 이 scope(모델과 질문 판)의 점수를 오래 안 쓴 것부터 돌려준다. 다른 scope 의 행과 limit 밖의 오래된 행은 지운다.
-   */
+  /** 이 scope(모델과 질문 판)의 점수를 오래 안 쓴 것부터 돌려준다. 읽기만 한다(읽기 전용 연결에서도 돈다). */
   load(scope: string, limit: number): Array<[string, number]> {
-    this.db.prepare('DELETE FROM cluster_judge_score WHERE scope != ?').run(scope);
-    this.db
-      .prepare(
-        `DELETE FROM cluster_judge_score WHERE scope = ? AND cache_key NOT IN (
-           SELECT cache_key FROM cluster_judge_score WHERE scope = ? ORDER BY last_used_at DESC LIMIT ?)`
-      )
-      .run(scope, scope, limit);
     const rows = this.db
-      .prepare('SELECT cache_key, score FROM cluster_judge_score WHERE scope = ? ORDER BY last_used_at ASC')
-      .all(scope) as Array<{ cache_key: string; score: number }>;
-    return rows.map(row => [row.cache_key, row.score]);
+      .prepare('SELECT cache_key, score FROM cluster_judge_score WHERE scope = ? ORDER BY last_used_at DESC LIMIT ?')
+      .all(scope, limit) as Array<{ cache_key: string; score: number }>;
+    return rows.reverse().map(row => [row.cache_key, row.score]);
+  }
+
+  /** 다른 scope 의 행과 limit 밖의 오래된 행을 지운다 */
+  prune(scope: string, limit: number): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM cluster_judge_score WHERE scope != ?').run(scope);
+      this.db
+        .prepare(
+          `DELETE FROM cluster_judge_score WHERE scope = ? AND cache_key NOT IN (
+             SELECT cache_key FROM cluster_judge_score WHERE scope = ? ORDER BY last_used_at DESC LIMIT ?)`
+        )
+        .run(scope, scope, limit);
+    })();
   }
 
   save(scope: string, entries: Array<[string, number]>): void {
@@ -99,14 +103,16 @@ export class LabelFreeVectorRepository {
 
   save(rows: LabelFreeVectorRow[]): void {
     const now = new Date().toISOString();
+    // 실행 중에 지워진 기억의 행만 빠지고 나머지는 남는다(FK 위반으로 전체가 되돌아가지 않게)
     const upsert = this.db.prepare(
-      `INSERT INTO consolidation_label_free_vector (memory_id, content_key, embedding, updated_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO consolidation_label_free_vector (memory_id, content_key, embedding, updated_at)
+       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM memory_item WHERE id = ?)
        ON CONFLICT(memory_id) DO UPDATE SET content_key = excluded.content_key,
          embedding = excluded.embedding, updated_at = excluded.updated_at`
     );
     this.db.transaction(() => {
       for (const row of rows) {
-        upsert.run(row.id, row.key, encodeFloat32Embedding(row.vector), now);
+        upsert.run(row.id, row.key, encodeFloat32Embedding(row.vector), now, row.id);
       }
     })();
   }

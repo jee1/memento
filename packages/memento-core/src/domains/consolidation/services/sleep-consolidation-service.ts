@@ -53,6 +53,9 @@ function newSemanticId(): string {
   return `mem_${crypto.randomUUID().replace(/-/g, '')}`;
 }
 
+/** #1972: 라벨 뗀 벡터를 DB 에 이 건수마다 쓴다 */
+const LABEL_FREE_FLUSH_EVERY = 200;
+
 const REL_EXTRACTED_FROM: RelationType = 'extracted_from';
 const REL_SUPPORTED_BY: RelationType = 'supported_by';
 const REL_REFERENCES: RelationType = 'REFERENCES';
@@ -550,6 +553,9 @@ export class SleepConsolidationService {
     let model = uni.getModelInfo?.().model ?? '';
     const keyOf = (hash: string) => `${activeProvider ?? ''}:${model}:${hash}`;
     const embedded: LabelFreeVectorRow[] = [];
+    const noLongerNeeded: string[] = [];
+    // 첫 실행이 1~2분 걸려 도중에 재기동해도 만든 벡터가 남게 일정 건수마다 쓴다
+    const flush = (): void => this.storeLabelFreeVectors(() => this.labelFreeStore.save(embedded.splice(0)), embedded.length > 0);
     for (const candidate of candidates) {
       const stored = embMap.get(candidate.id);
       if (!stored) {
@@ -557,7 +563,9 @@ export class SleepConsolidationService {
       }
       const stripped = stripMemoryTemplateLabels(candidate.content);
       if (stripped === candidate.content || stripped.trim() === '') {
-        this.labelFreeVectors.delete(candidate.id);
+        if (this.labelFreeVectors.delete(candidate.id)) {
+          noLongerNeeded.push(candidate.id);
+        }
         continue;
       }
       const hash = hashMemoryContent(stripped);
@@ -584,13 +592,17 @@ export class SleepConsolidationService {
           if (activeProvider) {
             this.labelFreeVectors.set(candidate.id, { key: keyOf(hash), vector: vec as number[] });
             embedded.push({ id: candidate.id, key: keyOf(hash), vector: vec as number[] });
+            if (embedded.length >= LABEL_FREE_FLUSH_EVERY) {
+              flush();
+            }
           }
         }
       } catch {
         // keep the stored vector
       }
     }
-    this.storeLabelFreeVectors(() => this.labelFreeStore.save(embedded), embedded.length > 0);
+    flush();
+    this.storeLabelFreeVectors(() => this.labelFreeStore.remove(noLongerNeeded), noLongerNeeded.length > 0);
   }
 
   private loadStoredLabelFreeVectors(): void {

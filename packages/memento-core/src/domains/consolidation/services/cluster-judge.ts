@@ -30,13 +30,18 @@ export interface ClusterJudgeScore {
  * The key is the judge's cache key; `scope` is its model and prompt version.
  */
 export interface ClusterJudgeScoreStore {
-  /** Scores of this scope, least recently used first. Rows of other scopes and rows past `limit` are deleted. */
+  /** Scores of this scope, least recently used first, at most `limit`. Reads only. */
   load(scope: string, limit: number): Array<[string, number]>;
+  /** Deletes rows of other scopes and rows past `limit` (least recently used first). */
+  prune(scope: string, limit: number): void;
   save(scope: string, entries: Array<[string, number]>): void;
   /** Marks keys as used. A row used within a day is not written again. */
   touch(keys: string[]): void;
   remove(keys: string[]): void;
 }
+
+/** Called with each finite score as its request returns, with the pair's index in the judged list. */
+type ScoreSink = (pairIndex: number, score: number) => void;
 
 export interface IClusterJudge {
   /** One P(same task or topic) per pair, in order. Never throws; NaN where no score was obtained. */
@@ -59,6 +64,8 @@ const PROMPT_VERSION = 1;
  * the time between deploys, in about 3 MB of heap and the same rows in cluster_judge_score (#1972).
  */
 const SCORE_CACHE_MAX_ENTRIES = 10_000;
+/** #1972: scores are saved this many at a time while a long run is still judging. */
+const STORE_FLUSH_EVERY = 100;
 
 interface JevClusterJudgeOptions {
   apiKey: string;
@@ -100,9 +107,25 @@ export class JevClusterJudge implements IClusterJudge {
     this.loadStoredScores();
     const keys = pairs.map(pair => this.cacheKey(pair));
     const cached = keys.map(key => this.readCachedScore(key));
+    const missKeys = keys.filter((_, i) => cached[i] === undefined);
     const misses = pairs.filter((_, i) => cached[i] === undefined);
-    const fresh = misses.length > 0 ? await this.judgePairs(misses) : [];
-    const written: Array<[string, number]> = [];
+    // A restart in the middle of a long run must not lose what was judged, so scores are saved as they arrive.
+    const unsaved: Array<[string, number]> = [];
+    const saveUnsaved = (): void => {
+      if (unsaved.length > 0) {
+        this.guardStore('save', store => store.save(this.scope, unsaved.splice(0)));
+      }
+    };
+    const fresh =
+      misses.length > 0
+        ? await this.judgePairs(misses, (missIndex, score) => {
+            unsaved.push([missKeys[missIndex]!, score]);
+            if (unsaved.length >= STORE_FLUSH_EVERY) {
+              saveUnsaved();
+            }
+          })
+        : [];
+    saveUnsaved();
     const evicted: string[] = [];
     let k = 0;
     const scores = cached.map((hit, i) => {
@@ -112,11 +135,16 @@ export class JevClusterJudge implements IClusterJudge {
       const score = fresh[k++]!;
       if (Number.isFinite(score)) {
         this.writeCachedScore(keys[i]!, score, evicted);
-        written.push([keys[i]!, score]);
       }
       return { score, cacheHit: false };
     });
-    this.persist(keys.filter((_, i) => cached[i] !== undefined), written, evicted);
+    const usedKeys = keys.filter((_, i) => cached[i] !== undefined);
+    if (usedKeys.length > 0) {
+      this.guardStore('touch', store => store.touch(usedKeys));
+    }
+    if (evicted.length > 0) {
+      this.guardStore('remove', store => store.remove(evicted));
+    }
     return scores;
   }
 
@@ -130,32 +158,23 @@ export class JevClusterJudge implements IClusterJudge {
       return;
     }
     this.storeLoaded = true;
-    try {
-      for (const [key, score] of this.scoreStore.load(this.scope, this.scoreCacheMaxEntries)) {
+    this.guardStore('load', store => {
+      for (const [key, score] of store.load(this.scope, this.scoreCacheMaxEntries)) {
         this.writeCachedScore(key, score, []);
       }
-    } catch (error) {
-      logger.warn(`Consolidation judge: score store not read (${errorMessage(error)}); judging pairs again`);
-    }
+    });
+    this.guardStore('prune', store => store.prune(this.scope, this.scoreCacheMaxEntries));
   }
 
-  private persist(usedKeys: string[], written: Array<[string, number]>, evicted: string[]): void {
-    const store = this.scoreStore;
-    if (!store) {
+  /** Every store call is best effort: a failure is logged and the judge keeps working from memory. */
+  private guardStore(action: string, call: (store: ClusterJudgeScoreStore) => void): void {
+    if (!this.scoreStore) {
       return;
     }
     try {
-      if (written.length > 0) {
-        store.save(this.scope, written);
-      }
-      if (usedKeys.length > 0) {
-        store.touch(usedKeys);
-      }
-      if (evicted.length > 0) {
-        store.remove(evicted);
-      }
+      call(this.scoreStore);
     } catch (error) {
-      logger.warn(`Consolidation judge: score store not written (${errorMessage(error)})`);
+      logger.warn(`Consolidation judge: score store ${action} failed (${errorMessage(error)})`);
     }
   }
 
@@ -183,7 +202,7 @@ export class JevClusterJudge implements IClusterJudge {
     this.scoreCache.set(key, score);
   }
 
-  private async judgePairs(pairs: ClusterJudgePair[]): Promise<number[]> {
+  private async judgePairs(pairs: ClusterJudgePair[], onScore: ScoreSink): Promise<number[]> {
     return runWithLlmUsageLogicalContext('cluster_judge', null, async () => {
       const batches: ClusterJudgePair[][] = [];
       for (let i = 0; i < pairs.length; i += BATCH_SIZE) {
@@ -197,6 +216,11 @@ export class JevClusterJudge implements IClusterJudge {
         while (next < batches.length && !run.rateLimited) {
           const i = next++;
           scores[i] = await this.scoreBatch(batches[i]!, run);
+          scores[i]!.forEach((score, k) => {
+            if (Number.isFinite(score)) {
+              onScore(i * BATCH_SIZE + k, score);
+            }
+          });
         }
       };
       await Promise.all(Array.from({ length: MAX_CONCURRENT_REQUESTS }, () => worker()));
