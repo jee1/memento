@@ -96,6 +96,14 @@ export function filterCallerOwnedIds(
   return selectIdsOwnedBy(context.db, context.boundAgentId, ids);
 }
 
+/** The subset of `ids` the caller owns and may read bodies of (`canReadMemories !== false`). */
+export function filterCallerReadableOwnedIds(
+  context: Pick<ToolContext, 'boundAgentId' | 'db' | 'canReadMemories'>,
+  ids: readonly string[],
+): Set<string> {
+  return context.canReadMemories === false ? new Set() : filterCallerOwnedIds(context, ids);
+}
+
 /**
  * Agent slot (anchors, attribution) the caller may act as. Bound callers are
  * pinned to their own agent; `'default'` is the schemas' fallback value and

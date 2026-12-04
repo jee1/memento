@@ -48,6 +48,11 @@ export interface KnowledgeContextBundleParams {
    * 뒤 항목부터 뺀다. 절은 남은 항목 id 로 다시 센다 (#1943, memory_injection 의 부분 대체 표시).
    */
   appendixTokens?: (memoryIds: string[]) => number;
+  /**
+   * 기억 id 별로 본문 아래에 붙일 줄(#1937 첨부 경로). 검색 뒤 후보 id 로 한 번 부른다.
+   * 줄은 그 기억 본문과 같이 요약 예산에 세므로 appendixTokens 와 함께 넘긴다.
+   */
+  loadMemoryNotes?: (memoryIds: string[]) => Promise<Map<string, string>>;
 }
 
 export interface KnowledgeContextBundle {
@@ -170,13 +175,14 @@ function summarizeWithinBudget(
   tokenBudget: number,
   maxMemories: number,
   appendixTokens: ((memoryIds: string[]) => number) | undefined,
+  notes?: ReadonlyMap<string, string>,
 ): MemorySummary[] {
   const summary = summarizeMemories(memories, tokenBudget, maxMemories);
   if (!appendixTokens) {
     return summary;
   }
   const overBy = (rows: MemorySummary[]) =>
-    estimateTokens(formatMemoryPrompt(rows)) + appendixTokens(rows.map((row) => row.id)) - tokenBudget;
+    estimateTokens(formatMemoryPrompt(rows, notes)) + appendixTokens(rows.map((row) => row.id)) - tokenBudget;
   if (overBy(summary) <= 0) {
     return summary;
   }
@@ -198,16 +204,21 @@ function summarizeWithinBudget(
 }
 
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */
-function renderSummary(summary: MemorySummary[], budgetFitted: boolean): { formattedPrompt: string; tokenEstimate: number } {
+function renderSummary(
+  summary: MemorySummary[],
+  budgetFitted: boolean,
+  notes?: ReadonlyMap<string, string>,
+): { formattedPrompt: string; tokenEstimate: number } {
   if (summary.length === 0 && budgetFitted) {
     return { formattedPrompt: BUDGET_TOO_SMALL_TEXT, tokenEstimate: 0 };
   }
-  const formattedPrompt = formatMemoryPrompt(summary);
+  const formattedPrompt = formatMemoryPrompt(summary, notes);
   return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
 }
 
 function formatMemoryPrompt(
   summaries: Array<{ id: string; content: string; type: string; importance: number; summary: string }>,
+  notes?: ReadonlyMap<string, string>,
 ): string {
   if (summaries.length === 0) {
     return '관련 기억을 찾을 수 없습니다.';
@@ -221,7 +232,8 @@ function formatMemoryPrompt(
 
     prompt += `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억\n`;
     prompt += `**중요도**: ${importanceStars} (${memory.importance.toFixed(2)})\n`;
-    prompt += `**내용**: ${memory.summary}\n\n`;
+    const note = notes?.get(memory.id);
+    prompt += `**내용**: ${memory.summary}\n${note ? `${note}\n` : ''}\n`;
   });
 
   return prompt.trimEnd();
@@ -419,13 +431,15 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
+  const notes = await params.loadMemoryNotes?.(memories.slice(0, maxMemories).map((memory) => memory.id));
   const summary = summarizeWithinBudget(
     overlayWorkRecordDisplay(deps.db, memories),
     tokenBudget,
     maxMemories,
     params.appendixTokens,
+    notes,
   );
-  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.appendixTokens !== undefined);
+  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.appendixTokens !== undefined, notes);
 
   const typeCounts = summary.reduce<Record<string, number>>((acc, row) => {
     acc[row.type] = (acc[row.type] ?? 0) + 1;

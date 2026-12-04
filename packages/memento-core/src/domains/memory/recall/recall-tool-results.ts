@@ -2,6 +2,7 @@
  * Recall 검색 결과 → 응답 항목 매핑 (recall-tool.ts에서 분리, #350).
  */
 
+import { stripAttachmentPaths } from '../attachment/attachment-read-view.js';
 import { formatMementoResourceUri, memoryItemResourceKind } from '../../../shared/utils/memento-resource-uri.js';
 import type { RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
@@ -76,7 +77,8 @@ function applyMetadataFields(processed: ProcessedItem, item: RecallSearchItem): 
   copyDefined(processed, item, SCOPE_FIELDS);
 
   if (item.origin_source) {
-    processed.origin_source = parseJsonOrRaw(item.origin_source);
+    // #1937: 첨부 경로는 권한 조건을 지난 `attachments` 칸으로만 나간다
+    processed.origin_source = stripAttachmentPaths(parseJsonOrRaw(item.origin_source));
   }
 }
 

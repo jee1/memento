@@ -236,6 +236,20 @@ export function listAutoApplySupersedeCandidateIds(
   ).map((row) => row.id);
 }
 
+/** 첨부 기억의 origin_source. memory_injection 이 첨부 줄을 만들 때 쓴다(#1937). attachments 가 든 행만 미리 거른다 */
+export function selectAttachmentOriginSources(
+  db: Database.Database,
+  ids: readonly string[],
+): Array<{ id: string; originSource: string }> {
+  if (ids.length === 0) return [];
+  return db
+    .prepare(
+      `SELECT id, origin_source AS originSource FROM memory_item
+       WHERE id IN (${ids.map(() => '?').join(',')}) AND origin_source LIKE '%"attachments"%'`,
+    )
+    .all(...ids) as Array<{ id: string; originSource: string }>;
+}
+
 export interface MemoryReconfirmScope {
   type: string;
   ownerId: string | null;
