@@ -344,7 +344,7 @@ export class MemoryInjectionPrompt extends BaseTool {
     memoryIds: readonly string[],
     tokensLeft: number,
   ): { text: string; count: number } {
-    if (!db || memoryIds.length === 0 || tokensLeft <= 0) {
+    if (!db || memoryIds.length === 0) {
       return { text: '', count: 0 };
     }
     try {

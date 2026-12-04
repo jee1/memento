@@ -36,9 +36,8 @@ function queryRestoreReview(
   pageSize: 25 | 50,
   applyEnabled: boolean,
 ): SupersedeCandidatesQueryResult {
-  const countRow = db.prepare(buildSupersedeCandidateCountSql(built).sql).get(built.params) as { count?: number };
-  const all = Math.max(1, Number(countRow?.count ?? 0));
-  const select = buildSupersedeCandidateSelectSql(built, { page: 1, page_size: all });
+  // LIMIT -1 은 SQLite 에서 제한 없음이다. COUNT 와 따로 읽으면 그 사이에 들어온 행 때문에 한 건이 잘린다.
+  const select = buildSupersedeCandidateSelectSql(built, { page: 1, page_size: -1 });
   const matched = (db.prepare(select.sql).all(select.params) as Record<string, unknown>[])
     .map((row) => mapSupersedeCandidateListRow(row, applyEnabled))
     .filter((row) => row.restore_review);

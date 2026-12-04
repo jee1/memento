@@ -76,7 +76,7 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     expect(data).not.toHaveProperty('partially_superseded_count');
   });
 
-  it('남은 예산에 맞춰 줄을 줄이고, 한 줄도 못 들어가면 절을 뺀다', () => {
+  it('남은 예산에 맞춰 뒤 줄부터 빼되 첫 줄은 남은 몫이 없어도 넣는다', () => {
     const notes = new Map([
       ['a', [{ memory_id: 'n1', note: '' }]],
       ['b', [{ memory_id: 'n2', note: '' }]],
@@ -84,6 +84,7 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     expect(formatPartialSupersedeSection(['a', 'b'], notes, 1000)).toMatchObject({ count: 2 });
     const one = formatPartialSupersedeSection(['a', 'b'], notes, 12);
     expect(one).toEqual({ text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n1', count: 1 });
-    expect(formatPartialSupersedeSection(['a', 'b'], notes, 3)).toEqual({ text: '', count: 0 });
+    expect(formatPartialSupersedeSection(['a', 'b'], notes, -5)).toEqual(one);
+    expect(formatPartialSupersedeSection(['a', 'b'], new Map(), 100)).toEqual({ text: '', count: 0 });
   });
 });

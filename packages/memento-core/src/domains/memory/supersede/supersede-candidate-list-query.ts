@@ -26,7 +26,7 @@ END`;
 /**
  * 포인터가 이 쌍에 살아 있는데 최신 판정이 숨기면 안 된다고 본 쌍(#1943). 사람이 되돌릴지 본다.
  * 「숨김 유지」 결정은 그때의 두 본문 해시에 묶여 있어 본문이 바뀌면 다시 뜬다. SQLite 에 sha256 이 없어
- * 그 비교는 JS 가 한다(applyKeptDecisions). 여기서는 결정을 뺀 기본 조건과 결정 해시들만 고른다.
+ * 그 비교는 JS 가 한다(keptForCurrentContent, 목록 서비스의 queryRestoreReview). 여기서는 결정을 뺀 기본 조건과 결정 해시들만 고른다.
  */
 const RESTORE_REVIEW_BASE_EXPR = `(${supersedeByActiveTargetSql('m_old')} AND m_old.superseded_by = c.new_memory_id
   AND COALESCE(m_old.is_deleted, 0) = 0 AND c.verdict IN ('compatible', 'partial') AND c.dismissed_at IS NULL)`;
