@@ -65,4 +65,50 @@ describe('BatchScheduler infrastructure maintenance', () => {
     await scheduler.stop();
     db.close();
   });
+
+  function createStaleStatsDb(): Database.Database {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE item (project_id TEXT, type TEXT)');
+    db.exec('CREATE INDEX idx_item_project_type ON item(project_id, type) WHERE project_id IS NOT NULL');
+    const insert = db.prepare('INSERT INTO item VALUES (?, ?)');
+    for (let i = 0; i < 40; i++) insert.run(i % 2 === 0 ? 'memento' : null, 'episodic');
+    db.exec('ANALYZE');
+    db.prepare("UPDATE sqlite_stat1 SET stat = '8 2 2' WHERE idx = 'idx_item_project_type'").run();
+    db.exec('ANALYZE sqlite_schema');
+    return db;
+  }
+
+  const projectIndexStat = (db: Database.Database) =>
+    (db.prepare("SELECT stat FROM sqlite_stat1 WHERE idx = 'idx_item_project_type'").get() as { stat: string }).stat;
+
+  it('query_planner_stats 는 기동 10분 뒤 이 연결에서 낡은 계획기 통계를 다시 잰다 (#1971)', async () => {
+    vi.useFakeTimers();
+    const db = createStaleStatsDb();
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+
+    await scheduler.start(db);
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(projectIndexStat(db)).toBe('8 2 2');
+
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(projectIndexStat(db)).toBe('20 20 20');
+    await scheduler.stop();
+    db.close();
+  });
+
+  it('배치 작업을 끈 프로세스는 query_planner_stats 를 올리지 않는다', async () => {
+    vi.useFakeTimers();
+    const db = createStaleStatsDb();
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+
+    await scheduler.start(db, undefined, false);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 4_100);
+
+    expect(scheduler.getStatus().activeJobs).not.toContain('query_planner_stats');
+    expect(projectIndexStat(db)).toBe('8 2 2');
+    await scheduler.stop();
+    db.close();
+  });
 });

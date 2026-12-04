@@ -584,7 +584,7 @@ export function findCurrentRowsMentioningIssue(
   return db
     .prepare(
       `SELECT mi.id, mi.type, mi.content, mi.created_at FROM memory_item_fts f
-       JOIN memory_item mi ON mi.rowid = f.rowid
+       CROSS JOIN memory_item mi ON mi.rowid = f.rowid
        WHERE memory_item_fts MATCH ?
          AND COALESCE(mi.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('mi')}${sql}

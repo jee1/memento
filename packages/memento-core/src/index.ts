@@ -191,6 +191,7 @@ export { BatchJobAlreadyRunningError } from './infrastructure/scheduler/batch-sc
 // --- 도메인·인프라 re-export (서버 thin화용) ---
 export { getVectorSearchEngine } from './domains/search/algorithms/vector-search-engine.js';
 export { HybridSearchEngine } from './domains/search/algorithms/hybrid-search-engine.js';
+export { getSlowSearchStats } from './domains/search/algorithms/search-engine/slow-search-monitor.js';
 export { MemoryEmbeddingService } from './domains/embedding/services/memory-embedding-service.js';
 export { MemoryNeighborService, MemoryNotFoundError } from './domains/memory/services/memory-neighbor-service.js';
 export { callerMemoryScope } from './tools/caller-scope.js';

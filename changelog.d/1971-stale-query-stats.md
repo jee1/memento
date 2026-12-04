@@ -1,0 +1,2 @@
+Fixed
+- 검색: 실행 계획 통계(`sqlite_stat1`)가 낡아도 텍스트 검색이 수 초씩 걸리지 않는다. FTS 를 읽는 검색 SQL 네 곳이 `CROSS JOIN` 으로 FTS 를 먼저 읽고 rowid 로 기억 표에 붙는다. 운영 DB 사본에서 project_id 필터 검색이 중앙값 660~1,890ms 에서 2.8~6.3ms 로 줄었고, 통계가 바른 DB 에서는 전과 같다. 배치 작업 `query_planner_stats` 가 기동 10분 뒤 한 번, 그 뒤 하루마다 검색 연결에서 `ANALYZE` 를 돈다(운영 DB 0.4초, `BATCH_SCHEDULER_ENABLED=false` 면 돌지 않는다). recall 텍스트 레인의 검색 SQL 한 번이 1초를 넘으면 경고 로그를 남기고 `/health` 의 `slow_search` 에 건수와 마지막 소요를 낸다 (#1971)

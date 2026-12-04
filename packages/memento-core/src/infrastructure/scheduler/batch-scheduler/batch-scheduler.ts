@@ -61,6 +61,11 @@ import {
   type BatchSchedulerStatusState
 } from './batch-scheduler-status.js';
 
+/** 운영 DB(약 300MB)에서 전체 ANALYZE 는 0.4초다. 기동 10분 뒤 한 번, 그 뒤 하루마다 (#1971). */
+const QUERY_PLANNER_STATS_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** 기동 직후 부하 구간과 잠깐 떴다 지는 stdio 프로세스에서는 돌지 않게 미룬다. */
+const QUERY_PLANNER_STATS_FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
+
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
 export class BatchScheduler implements IBatchScheduler {
   private static readonly MODEL_MIGRATION_RETRY_MS = 5_000;
@@ -231,20 +236,21 @@ export class BatchScheduler implements IBatchScheduler {
       }
     }, db, reflexionWorker, registerBatchJobs);
 
-    this.scheduleInfrastructureMaintenanceJobs();
+    this.scheduleInfrastructureMaintenanceJobs(registerBatchJobs);
   }
 
   private scheduleInfrastructureJob(
     name: string,
     interval: number,
     job: () => Promise<unknown>,
-    priority: number
+    priority: number,
+    options?: ScheduleBatchJobOptions
   ): void {
     this.infrastructureJobs.set(name, { interval, job, priority });
-    this.scheduleJob(name, interval, job, priority);
+    this.scheduleJob(name, interval, job, priority, options);
   }
 
-  private scheduleInfrastructureMaintenanceJobs(): void {
+  private scheduleInfrastructureMaintenanceJobs(registerBatchJobs: boolean): void {
     this.infrastructureJobs.clear();
 
     const walCheckpointScheduler = this.walCheckpointScheduler;
@@ -272,6 +278,15 @@ export class BatchScheduler implements IBatchScheduler {
       this.scheduleInfrastructureJob('reflexion_healthcheck', this.config.reflexionHealthCheckInterval, async () => {
         reflexionWorker.performHealthCheck();
       }, 3);
+    }
+
+    const db = this.db;
+    if (db && registerBatchJobs) {
+      // 계획기 통계는 검색이 쓰는 이 연결에서 모은다. 다른 연결의 ANALYZE 는 이 연결이 다시 열릴 때까지 안 보인다.
+      // PRAGMA optimize 는 운영 사본에서 부분 색인 통계 하나만 틀어진 경우를 고치지 못했다 (#1971).
+      this.scheduleInfrastructureJob('query_planner_stats', QUERY_PLANNER_STATS_INTERVAL_MS, async () => {
+        db.exec('ANALYZE');
+      }, 3, { firstRunDelayMs: QUERY_PLANNER_STATS_FIRST_RUN_DELAY_MS });
     }
   }
 

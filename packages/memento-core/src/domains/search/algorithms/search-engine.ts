@@ -12,6 +12,7 @@ import { SearchEngineFtsAvailability } from './search-engine/search-engine-fts-a
 import { buildFTSQuery as buildFTSQueryImpl } from './search-engine/search-engine-fts-query.js';
 import { applyRanking as applyRankingImpl } from './search-engine/search-engine-ranking.js';
 import { buildSearchStatement } from './search-engine/search-engine-sql-builder.js';
+import { recordSearchSqlDuration } from './search-engine/slow-search-monitor.js';
 import type { SearchEngineRow, SearchQuery } from './search-engine/search-engine.types.js';
 
 export type { SearchQuery } from './search-engine/search-engine.types.js';
@@ -73,7 +74,7 @@ export class SearchEngine {
 
     let results: SearchEngineRow[];
     try {
-      results = await this.executeQuery(db, sql, params);
+      results = await this.executeQuery(db, sql, params, usedFtsQuery);
     } catch (error) {
       if (!usedFtsQuery) {
         throw error;
@@ -87,7 +88,7 @@ export class SearchEngine {
       const fallbackStatement = await statementBuilder(false);
       ({ sql, params } = fallbackStatement);
       usedFtsQuery = fallbackStatement.usedFtsQuery;
-      results = await this.executeQuery(db, sql, params);
+      results = await this.executeQuery(db, sql, params, usedFtsQuery);
     }
 
     mcpLogger.logServer('debug', '검색 결과', {
@@ -113,7 +114,18 @@ export class SearchEngine {
     };
   }
 
-  private async executeQuery(db: Database.Database, sql: string, params: unknown[]): Promise<SearchEngineRow[]> {
-    return db.prepare(sql).all(...params) as SearchEngineRow[];
+  private async executeQuery(
+    db: Database.Database,
+    sql: string,
+    params: unknown[],
+    usedFtsQuery: boolean
+  ): Promise<SearchEngineRow[]> {
+    const startedAt = process.hrtime.bigint();
+    const rows = db.prepare(sql).all(...params) as SearchEngineRow[];
+    recordSearchSqlDuration(Number(process.hrtime.bigint() - startedAt) / 1_000_000, {
+      usedFtsQuery,
+      resultCount: rows.length,
+    });
+    return rows;
   }
 }
