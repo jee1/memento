@@ -323,8 +323,10 @@ describe('granular-tool-scopes HTTP integration', () => {
       scope: { owner_id: 'hook-owner', project_id: 'hook-project' },
     };
 
+    // 고정 날짜는 하루가 지나면 끝난 세션으로 보여 STOP 이 409 가 된다. 지금 기준으로 찍는다
+    const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
     const start = await request(port, '/api/v1/agent/sessions', 'POST', auth, {
-      ...base, event_id: 'e1', event_type: 'SESSION_START', occurred_at: '2026-12-03T00:00:00.000Z', sequence_no: 0,
+      ...base, event_id: 'e1', event_type: 'SESSION_START', occurred_at: at(0), sequence_no: 0,
       payload: { client_version: '1.0.0', initial_context: 'continue the work' },
     });
     expect(start.statusCode, start.body).toBe(201);
@@ -332,12 +334,12 @@ describe('granular-tool-scopes HTTP integration', () => {
     expect(Object.keys(JSON.parse(start.body).session).sort()).toEqual(['id', 'status']);
 
     const ingest = await request(port, '/api/v1/agent/observations:ingest', 'POST', auth, {
-      events: [{ ...base, event_id: 'e2', event_type: 'USER_PROMPT', occurred_at: '2026-12-03T00:00:01.000Z', sequence_no: 1, payload: { content: 'hello', content_format: 'text' } }],
+      events: [{ ...base, event_id: 'e2', event_type: 'USER_PROMPT', occurred_at: at(1_000), sequence_no: 1, payload: { content: 'hello', content_format: 'text' } }],
     });
     expect(ingest.statusCode, ingest.body).toBeLessThan(300);
 
     const stop = await request(port, '/api/v1/agent/sessions/hook-session:stop', 'POST', auth, {
-      ...base, event_id: 'e3', event_type: 'STOP', occurred_at: '2026-12-03T00:00:02.000Z', sequence_no: 2, payload: { outcome: 'completed' },
+      ...base, event_id: 'e3', event_type: 'STOP', occurred_at: at(2_000), sequence_no: 2, payload: { outcome: 'completed' },
     });
     expect(stop.statusCode, stop.body).toBeLessThan(300);
 
