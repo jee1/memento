@@ -3,18 +3,18 @@ import { mcpLogger } from '../../../../shared/utils/mcp-logger.js';
 /** 텍스트 검색 SQL 한 번이 이 시간을 넘으면 느린 검색으로 센다 (#1971). 평소는 수 ms 다. */
 export const SLOW_SEARCH_SQL_MS = 1000;
 
+/** 인증 없는 `/health` 로 나간다. 검색 시각은 넣지 않는다(시각은 경고 로그에 남는다). */
 export interface SlowSearchStats {
   count: number;
   last_ms: number | null;
-  last_at: string | null;
 }
 
-let stats: SlowSearchStats = { count: 0, last_ms: null, last_at: null };
+let stats: SlowSearchStats = { count: 0, last_ms: null };
 
 /** 질의 글은 남기지 않는다. 기억 내용이 로그로 새지 않게 쓰임새와 건수만 적는다. */
 export function recordSearchSqlDuration(ms: number, context: { usedFtsQuery: boolean; resultCount: number }): void {
   if (ms < SLOW_SEARCH_SQL_MS) return;
-  stats = { count: stats.count + 1, last_ms: Math.round(ms), last_at: new Date().toISOString() };
+  stats = { count: stats.count + 1, last_ms: Math.round(ms) };
   mcpLogger.logServer('warn', '느린 텍스트 검색 SQL', {
     duration_ms: Math.round(ms),
     threshold_ms: SLOW_SEARCH_SQL_MS,
