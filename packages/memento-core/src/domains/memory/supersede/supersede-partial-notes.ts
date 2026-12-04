@@ -32,3 +32,22 @@ export function findPartialSupersedeNotes(
   }
   return notes;
 }
+
+/**
+ * memory_injection 끝에 붙일 절(#1943). 주입 본문은 기억을 번호로만 보여 주니 그 번호로 가리킨다.
+ * 번들과 같은 셈(4글자 1토큰)으로 tokensLeft 안에 드는 줄만 싣고, 한 줄도 못 들어가면 빈 절이다.
+ */
+export function formatPartialSupersedeSection(
+  memoryIds: readonly string[],
+  notes: ReadonlyMap<string, PartialSupersedeNote[]>,
+  tokensLeft: number,
+): { text: string; count: number } {
+  const lines = memoryIds.flatMap((id, index) =>
+    (notes.get(id) ?? []).map((note) => `- ${index + 1}번 기억은 일부 값이 바뀜: ${note.memory_id}`),
+  );
+  const render = () => ['## 일부 값이 바뀐 기억', ...lines].join('\n');
+  while (lines.length > 0 && Math.ceil(render().length / 4) > tokensLeft) {
+    lines.pop();
+  }
+  return lines.length > 0 ? { text: render(), count: lines.length } : { text: '', count: 0 };
+}

@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import { MemoryInjectionPrompt } from '../memory-injection-prompt.js';
+import { setupTestDatabase, cleanupTestDatabase } from '../../../../test/helpers/test-database.js';
+import { createHybridSearchEngine } from '../../../search/algorithms/hybrid-search-engine.js';
+import { MemoryEmbeddingService } from '../../../embedding/services/memory-embedding-service.js';
+import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
+import { mementoConfig } from '../../../../shared/config/index.js';
+import type { ToolContext } from '../../../tools/types.js';
+import { formatPartialSupersedeSection } from '../../supersede/supersede-partial-notes.js';
+
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const OLD_TEXT = '회의실은 3층에 있다. 프로젝터는 2대다.';
+const NEW_TEXT = '회의실을 4층으로 옮겼다.';
+
+describe('memory_injection 부분 대체 표시 (#1943)', () => {
+  let db: Database.Database;
+  let context: ToolContext;
+  const tool = new MemoryInjectionPrompt();
+  let savedMax: number;
+
+  beforeEach(async () => {
+    savedMax = mementoConfig.relatedMemoriesMax;
+    mementoConfig.relatedMemoriesMax = 0;
+    db = await setupTestDatabase();
+    const embeddingService = new MemoryEmbeddingService();
+    const hybridSearchEngine = createHybridSearchEngine(sqliteRepositoryProvider, undefined, embeddingService);
+    context = { db, services: { repositories: sqliteRepositoryProvider, hybridSearchEngine, embeddingService } };
+    const insert = db.prepare("INSERT INTO memory_item (id, type, content, importance, created_at) VALUES (?, 'semantic', ?, 0.5, ?)");
+    insert.run('old', OLD_TEXT, '2026-11-01T00:00:00.000Z');
+    insert.run('new', NEW_TEXT, '2026-11-02T00:00:00.000Z');
+    db.prepare(
+      `INSERT INTO memory_supersede_candidate (
+         id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+         evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256, provider, model, prompt_version,
+         input_hash, llm_logical_request_id, created_at
+       ) VALUES ('c1', 'old', 'new', NULL, NULL, 'private', 'semantic', 'partial', '층만 바뀜',
+                 '회의실을 4층으로 옮겼다', '회의실은 3층에 있다', ?, ?, 'anthropic', 'm', 'v3', 'h1', NULL, ?)`,
+    ).run(sha256(OLD_TEXT), sha256(NEW_TEXT), new Date().toISOString());
+    vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
+      items: [{ id: 'old', content: OLD_TEXT, type: 'semantic', importance: 0.5, created_at: '2026-11-01T00:00:00.000Z', finalScore: 0.9 }],
+      total_count: 1,
+      query_time: 1,
+    } as never);
+  });
+
+  afterEach(async () => {
+    mementoConfig.relatedMemoriesMax = savedMax;
+    vi.restoreAllMocks();
+    await cleanupTestDatabase(db);
+  });
+
+  async function inject(params: Record<string, unknown> = {}) {
+    const result = await tool.handle({ query: '회의실', ...params }, context);
+    return JSON.parse(result.content?.[0]?.text ?? '{}');
+  }
+
+  it('주입된 옛 기억의 번호로 「일부 값이 바뀜: 새 기억 id」 한 줄을 펜스 안에 붙이고 토큰 추정에 넣는다', async () => {
+    const data = await inject();
+
+    const body: string = data.message;
+    const line = '- 1번 기억은 일부 값이 바뀜: new';
+    expect(body).toContain(`## 일부 값이 바뀐 기억\n${line}`);
+    expect(body.indexOf(line)).toBeLessThan(body.search(/<\/memento-material-/));
+    expect(data.partially_superseded_count).toBe(1);
+    expect(data.token_estimate).toBeGreaterThanOrEqual(Math.ceil(`## 일부 값이 바뀐 기억\n${line}`.length / 4));
+  });
+
+  it('표시할 판정이 없으면 절도 칸도 없다', async () => {
+    db.prepare("UPDATE memory_supersede_candidate SET verdict = 'compatible'").run();
+
+    const data = await inject();
+
+    expect(data.message).not.toContain('일부 값이 바뀐 기억');
+    expect(data).not.toHaveProperty('partially_superseded_count');
+  });
+
+  it('남은 예산에 맞춰 줄을 줄이고, 한 줄도 못 들어가면 절을 뺀다', () => {
+    const notes = new Map([
+      ['a', [{ memory_id: 'n1', note: '' }]],
+      ['b', [{ memory_id: 'n2', note: '' }]],
+    ]);
+    expect(formatPartialSupersedeSection(['a', 'b'], notes, 1000)).toMatchObject({ count: 2 });
+    const one = formatPartialSupersedeSection(['a', 'b'], notes, 12);
+    expect(one).toEqual({ text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n1', count: 1 });
+    expect(formatPartialSupersedeSection(['a', 'b'], notes, 3)).toEqual({ text: '', count: 0 });
+  });
+});

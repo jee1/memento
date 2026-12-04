@@ -253,7 +253,7 @@ export function keepSupersededMemory(
       ) {
         return { kind: 'rejected', reason: 'not_restore_review' };
       }
-      if (repository.hasKeptEvent(candidate.oldMemoryId, candidate.newMemoryId)) {
+      if (repository.hasKeptEvent(candidate.oldMemoryId, candidate.newMemoryId, sha256Hex(old.content), sha256Hex(next.content))) {
         return { kind: 'rejected', reason: 'already_kept' };
       }
       const eventId = repository.insertEvent({

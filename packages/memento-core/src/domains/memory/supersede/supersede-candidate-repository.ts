@@ -179,12 +179,19 @@ export class SupersedeCandidateRepository {
     this.db.prepare('UPDATE memory_supersede_candidate SET rejudge_requested_at = NULL WHERE id = ?').run(candidateId);
   }
 
-  /** 사람이 이 쌍을 「숨김 유지」로 처리한 적이 있으면 true (#1943). 후보 id 가 아니라 쌍에 묶는다. */
-  hasKeptEvent(oldMemoryId: string, newMemoryId: string): boolean {
+  /**
+   * 사람이 이 쌍을 지금 두 본문 그대로 「숨김 유지」로 처리한 적이 있으면 true (#1943).
+   * 후보 id 가 아니라 쌍과 두 본문 해시에 묶는다. 본문이 바뀌면 그 결정은 효력을 잃는다.
+   */
+  hasKeptEvent(oldMemoryId: string, newMemoryId: string, oldContentSha256: string, newContentSha256: string): boolean {
     return (
       this.db
-        .prepare(`SELECT 1 FROM memory_supersede_event WHERE action = 'kept' AND old_memory_id = ? AND new_memory_id = ?`)
-        .get(oldMemoryId, newMemoryId) !== undefined
+        .prepare(
+          `SELECT 1 FROM memory_supersede_event
+           WHERE action = 'kept' AND old_memory_id = ? AND new_memory_id = ?
+             AND old_content_sha256 = ? AND new_content_sha256 = ?`,
+        )
+        .get(oldMemoryId, newMemoryId, oldContentSha256, newContentSha256) !== undefined
     );
   }
 

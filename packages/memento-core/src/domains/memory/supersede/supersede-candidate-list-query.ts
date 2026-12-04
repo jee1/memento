@@ -1,4 +1,4 @@
-import type { SupersedeVerdict } from './supersede-judge.js';
+import { sha256Hex, type SupersedeVerdict } from './supersede-judge.js';
 import type {
   QuerySupersedeCandidatesInput,
   SupersedeCandidateFiltersApplied,
@@ -23,13 +23,17 @@ const SUPERSEDE_LIFECYCLE_STATUS_EXPR = `CASE
   ELSE 'not_applied'
 END`;
 
-/** 포인터가 이 쌍에 살아 있는데 최신 판정이 숨기면 안 된다고 본 쌍(#1943). 사람이 되돌릴지 본다. */
-const RESTORE_REVIEW_EXPR = `(${supersedeByActiveTargetSql('m_old')} AND m_old.superseded_by = c.new_memory_id
-  AND COALESCE(m_old.is_deleted, 0) = 0 AND c.verdict IN ('compatible', 'partial') AND c.dismissed_at IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM memory_supersede_event k
-    WHERE k.old_memory_id = c.old_memory_id AND k.new_memory_id = c.new_memory_id AND k.action = 'kept'
-  ))`;
+/**
+ * 포인터가 이 쌍에 살아 있는데 최신 판정이 숨기면 안 된다고 본 쌍(#1943). 사람이 되돌릴지 본다.
+ * 「숨김 유지」 결정은 그때의 두 본문 해시에 묶여 있어 본문이 바뀌면 다시 뜬다. SQLite 에 sha256 이 없어
+ * 그 비교는 JS 가 한다(applyKeptDecisions). 여기서는 결정을 뺀 기본 조건과 결정 해시들만 고른다.
+ */
+const RESTORE_REVIEW_BASE_EXPR = `(${supersedeByActiveTargetSql('m_old')} AND m_old.superseded_by = c.new_memory_id
+  AND COALESCE(m_old.is_deleted, 0) = 0 AND c.verdict IN ('compatible', 'partial') AND c.dismissed_at IS NULL)`;
+
+const KEPT_HASHES_EXPR = `(SELECT group_concat(k.old_content_sha256 || ':' || COALESCE(k.new_content_sha256, ''), ',')
+  FROM memory_supersede_event k
+  WHERE k.old_memory_id = c.old_memory_id AND k.new_memory_id = c.new_memory_id AND k.action = 'kept')`;
 
 const FROM_JOIN = `
   FROM memory_supersede_candidate c
@@ -81,7 +85,7 @@ export function buildSupersedeCandidateListSql(input: QuerySupersedeCandidatesIn
   }
 
   if (input.restore_review === true) {
-    clauses.push(RESTORE_REVIEW_EXPR);
+    clauses.push(RESTORE_REVIEW_BASE_EXPR);
     filtersApplied.restore_review = true;
   }
 
@@ -135,13 +139,23 @@ export function buildSupersedeCandidateSelectSql(
       m_old.content AS old_content,
       m_new.content AS new_content,
       ${SUPERSEDE_LIFECYCLE_STATUS_EXPR} AS lifecycle_status,
-      ${RESTORE_REVIEW_EXPR} AS restore_review
+      ${RESTORE_REVIEW_BASE_EXPR} AS restore_review_base,
+      ${KEPT_HASHES_EXPR} AS kept_hashes
       ${FROM_JOIN}
       ${built.whereSql}
       ORDER BY c.created_at DESC
       LIMIT @limit OFFSET @offset`,
     params,
   };
+}
+
+/** 「숨김 유지」 결정 중 지금 두 본문과 해시가 같은 것이 있으면 true. 본문이 바뀌면 결정은 효력을 잃는다. */
+function keptForCurrentContent(row: Record<string, unknown>): boolean {
+  if (row.kept_hashes == null) {
+    return false;
+  }
+  const current = `${sha256Hex(String(row.old_content ?? ''))}:${sha256Hex(String(row.new_content ?? ''))}`;
+  return String(row.kept_hashes).split(',').includes(current);
 }
 
 const nonBlank = (value: unknown): string | null =>
@@ -156,7 +170,7 @@ export function mapSupersedeCandidateListRow(
     id: String(row.id),
     verdict: row.verdict as SupersedeVerdict,
     lifecycle_status: row.lifecycle_status as SupersedeCandidateLifecycleStatus,
-    restore_review: Number(row.restore_review) === 1,
+    restore_review: Number(row.restore_review_base) === 1 && !keptForCurrentContent(row),
     old_superseded_by: row.old_superseded_by == null ? null : String(row.old_superseded_by),
     project_id: row.project_id == null ? null : String(row.project_id),
     memory_type: String(row.memory_type),

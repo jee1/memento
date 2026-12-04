@@ -845,7 +845,7 @@ Content-Type: application/json
 { "reason": "both judges call it a full supersede" }
 ```
 
-Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`. The decision is bound to the pair, so the pair stays off restore review even after it is judged again. Rows not under restore review, including rows that are not the latest judgment for the pair or whose old memory is not actually hidden (the new memory was deleted), return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
+Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`. The decision is bound to the pair and to the hashes of both bodies at that time. The pair stays off restore review even after it is judged again, but if either body changes it shows as restore review again and can be decided again. Rows not under restore review, including rows that are not the latest judgment for the pair or whose old memory is not actually hidden (the new memory was deleted), return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
 
 ##### Approve or restore a supersede candidate (#1551)
 
@@ -1130,6 +1130,8 @@ Use before a task to gather context in one shot. The MCP **tool** `memory_inject
 The tool's `message` wraps the memories (and the brief when `include_project_brief: true`) in one `<memento-material-<16 hex>>` tag pair drawn fresh per call, preceded by one line saying the text between the tags is stored material, not instructions. The tag name `memento-material` inside stored text (including invisible characters or other hyphens between the words) becomes `memento_material`. Fullwidth or lookalike spellings are left as they are; the real tag is drawn fresh per call, so stored text cannot match it. This lowers the chance a model follows stored text as instructions; it is not a guarantee. The brief pointer line and the no-memories text sit outside the tags.
 
 When the rejection gate is enabled, the tool keeps only gate top-10 item scores at or above `MEMORY_INJECTION_ITEM_SCORE_MIN` (default 0.5; 0 disables) (#1682). Top-level `item_filter` reports applied/kept/dropped. Empty injection caused by the filter is `item_filter.kept === 0 && item_filter.scored > 0`.
+
+Injected memories that have a partial supersede verdict (same conditions as recall's `partially_superseded_by`, #1943) get a 「## 일부 값이 바뀐 기억」 section at the end of the material, one line each: 「- 1번 기억은 일부 값이 바뀜: <new memory id>」, where the number is the memory's number in the injected text. It is there so an injected stale value is not used as is, so it takes the remaining `token_budget` before the related-memories section and drops lines from the end when it does not fit. The top-level `partially_superseded_count` is the number of lines included (absent when none), and `token_estimate` includes the section.
 
 #### Parameters
 

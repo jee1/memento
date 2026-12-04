@@ -122,6 +122,29 @@ describe('querySupersedeCandidates (#1618)', () => {
     });
   });
 
+  it.each([
+    ['옛 기억', 'mem_A'],
+    ['새 기억', 'mem_B'],
+  ])('#1943: 숨김 유지 뒤 %s 본문이 바뀌면 다시 복원 검토로 뜨고 다시 처리할 수 있다', (_name, changed) => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    applySupersedeCandidate(db, { candidateId: insertCandidate('mem_A', 'mem_B'), actor: 'session:abc' });
+    const review = insertCandidate('mem_A', 'mem_B', { verdict: 'partial', createdAt: '2026-12-05T00:00:00.000Z' });
+    keepSupersededMemory(db, { candidateId: review, actor: 'session:abc', reason: '유지' });
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+
+    db.prepare('UPDATE memory_item SET content = ? WHERE id = ?').run(`${changed} 고쳐 씀`, changed);
+
+    const listed = querySupersedeCandidates(db, { restore_review: true });
+    expect(listed.candidates.map((row) => row.id)).toEqual([review]);
+    expect(listed.pagination).toMatchObject({ total_count: 1, total_pages: 1 });
+    expect(querySupersedeCandidates(db, {}).candidates.map((row) => row.restore_review)).toEqual([true]);
+    expect(keepSupersededMemory(db, { candidateId: review, actor: 'session:abc', reason: '고친 뒤에도 유지' })).toMatchObject({
+      kind: 'kept',
+    });
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+  });
+
   it('#1943: 최신 판정이 아니거나 새 기억이 지워져 옛 기억이 이미 보이면 숨김 유지를 받지 않는다', () => {
     insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
     insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
