@@ -24,3 +24,21 @@ services:
       # BATCH_SCHEDULER_ENABLED: "false"
       # WAL_CHECKPOINT_ENABLED: "false"
       # DB_LOCK_MONITOR_ENABLED: "false"
+
+      # 첨부 받는 폴더 켜기 (#1937). 아래 블록을 풀기 전에 호스트 폴더를 먼저 만든다(mkdir -p ~/.memento/inbox).
+      # 짧은 bind 문법은 호스트에 폴더가 없으면 root 소유로 만들어 sudo 없이는 쓸 수 없다. 아래 긴 문법은 폴더가 없으면 기동이 실패한다.
+      # 서버는 읽기 전용(:ro)으로 읽기만 한다. 컨테이너 사용자는 uid 1001, 호스트 사용자는 보통 1000 이다.
+      # 권장은 그룹 읽기: 호스트 폴더 0750, 파일 0640, group_add 에 그 폴더의 호스트 그룹 id(stat -c %g ~/.memento/inbox).
+      # 다른 계정에도 보이는 0755 폴더와 0644 파일은 대안이다. 폴더에 실행 권한(x)이 없으면 파일 권한과 상관없이 읽지 못한다.
+      # 받는 폴더가 DB 파일을 품으면 기동이 멈춘다(받는 폴더가 DB 폴더 안에 드는 것은 괜찮다). 백업 폴더 위나 안에도 두지 않는다.
+      # MEMENTO_ATTACHMENTS_ENABLED: "true"
+      # MEMENTO_ATTACHMENT_INBOX_HOST_DIR: /home/<user>/.memento/inbox   # 조회 결과 host_path 용, 아래 source 와 같은 값
+    # group_add:
+    #   - "<호스트 그룹 id>"
+    # volumes:
+    #   - type: bind
+    #     source: /home/<user>/.memento/inbox
+    #     target: /app/inbox
+    #     read_only: true
+    #     bind:
+    #       create_host_path: false

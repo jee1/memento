@@ -61,6 +61,7 @@ export type {
 
 // --- shared (설정·유틸·타입) re-export (서버 thin화용) ---
 export { mementoConfig, validateConfig, expandHomeDirPath } from './shared/config/index.js';
+export { initAttachmentsAtBoot } from './domains/memory/attachment/attachment-boot.js';
 export {
   isLegacyMcpServiceEnabled,
   isModernMcpServiceEnabled,

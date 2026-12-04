@@ -26,6 +26,7 @@ import {
   warnInvalidRelationExtractionOverride,
 } from './relation-extraction-seat.js';
 import { resolveApiTokens, resolveCredentialEnv } from './api-tokens.js';
+import { resolveAttachmentConfig } from './attachment-config.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
@@ -313,6 +314,9 @@ export const mementoConfig: MementoConfig = {
   projectScopeEnabled: resolveBoolean('MEMENTO_PROJECT_SCOPE_ENABLED', { defaultValue: true }),
   granularToolScopesEnabled: resolveBoolean('MEMENTO_GRANULAR_TOOL_SCOPES_ENABLED', { defaultValue: true }),
   wipeMemoryEnabled: resolveBoolean('MEMENTO_WIPE_MEMORY_ENABLED', { defaultValue: true }),
+
+  // #1937 첨부 (기본 꺼짐)
+  ...resolveAttachmentConfig(),
 };
 
 // 유효성 검사

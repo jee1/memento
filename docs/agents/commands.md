@@ -217,6 +217,22 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 | `MEMENTO_API_TOKENS` | programmatic HTTP 토큰 (#1241) |
 | `MEMENTO_HTTP_BIND_HOST` | HTTP 바인드 (기본 `127.0.0.1`) |
 
+### 첨부 설정 (#1937 단계 2)
+
+기본은 꺼져 있고, 꺼진 설치는 기동과 디스크가 그대로다. `remember` 에 연결하는 변환 코드는 뒤 PR 에서 들어오며, 지금은 설정과 받는 폴더 경로 가드, 임시 폴더만 있다.
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `MEMENTO_ATTACHMENTS_ENABLED` | `false` | 첨부 기능 전체. 켜면 기동 때 받는 폴더 검사와 임시 폴더 정리를 한다 |
+| `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox` (docker 는 compose 가 `/app/inbox`) | 첨부 받는 폴더. 서버는 읽기만 한다. DB 파일, `DIAGNOSTICS_LOG_DIR`, `MEMENTO_STATIC_ROOT` 를 품거나 정적 경로 안에 두면 기동이 멈춘다. 없는 폴더는 기동 때 허용하고 첫 첨부 때 `attachment_inbox_missing` |
+| `MEMENTO_ATTACHMENT_INBOX_HOST_DIR` | 없음 | 조회 결과 `host_path` 를 만들 호스트 쪽 받는 폴더 |
+| `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 파일 하나의 크기 상한 |
+| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 한 호출의 첨부 수. 1~5 로 자르고 밖이면 `[CONFIG WARN]` |
+| `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 기억 하나에 붙는 첨부 글 합계. 하한은 2000 x `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5000 이고 낮으면 `[CONFIG WARN]` 과 하한 |
+| `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules` | 변환 패키지를 따로 설치하는 폴더 |
+
+서버 임시 파일은 `<DB 폴더>/tmp/attachments/` 에 0700 으로 두고, 1시간 지난 것은 기동 때 지운다. docker 에서 받는 폴더를 켜는 법은 `docker-compose.override.example.yml` 의 주석 블록을 따른다. 받는 폴더 볼륨은 base compose 에 없다.
+
 ### 대체 후보 판정 비용 상한 (#1957)
 
 대체 후보 스캔(`SUPERSEDE_CANDIDATE_SCAN_ENABLED`)은 기본으로 하루 한 번 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`(기본 20)쌍만 판정합니다. `SUPERSEDE_DAILY_BUDGET_USD` 를 설정하면(기본 비어 있음. 바꾼 값은 스캔 주기와 같이 기동 때 한 번 읽어 다음 기동부터 적용되고, 설정 탭에서 바꾸거나 비워도 같다) 스캔이 한 시간마다 돌고 한 번에 최대 45쌍을, 지난 24시간 지출이 상한에 닿을 때까지 판정합니다. `claude-haiku-5-5` 에만 달러로 세고 다른 모델은 24시간 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS` 쌍입니다. 운영 사본으로 재생해 보려면 `npx tsx scripts/replay-supersede-scan-budget.ts --db <복사한 DB> [--budget 0.25] [--forward]`(운영 DB 는 거부합니다).

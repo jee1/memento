@@ -1,0 +1,157 @@
+import { chmodSync, existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mementoConfig } from '../../../../shared/config/index.js';
+import { initAttachmentsAtBoot } from '../attachment-boot.js';
+import { AttachmentInboxUnsafeError } from '../attachment-errors.js';
+import { assertAttachmentInboxSafe } from '../attachment-path-guard.js';
+import { createJobDir, resolveAttachmentTempRoot } from '../attachment-temp.js';
+import { createSandbox, type Sandbox } from './test-attachment-fs.js';
+
+let sb: Sandbox;
+beforeEach(() => {
+  sb = createSandbox();
+});
+afterEach(() => sb.cleanup());
+
+const diag = () => path.join(sb.base, 'logs', 'diagnostics');
+
+function check(overrides: Parameters<typeof assertAttachmentInboxSafe>[0] = {}) {
+  return assertAttachmentInboxSafe({
+    enabled: true,
+    inboxDir: sb.inbox,
+    dbPath: path.join(sb.base, 'data', 'memory.db'),
+    diagnosticsLogDir: diag(),
+    staticRoot: path.join(sb.base, 'static'),
+    ...overrides,
+  });
+}
+
+describe('assertAttachmentInboxSafe (spec 5.1)', () => {
+  it('서로 떨어진 기본 모양은 통과한다', async () => {
+    await expect(check()).resolves.toBeUndefined();
+  });
+
+  it('기본 설정값과 같은 모양(받는 폴더 <홈>/.memento/inbox, DB <홈>/.memento/memory.db)으로 켜도 기동한다', async () => {
+    const dotMemento = path.join(sb.base, '.memento');
+    await expect(
+      assertAttachmentInboxSafe({
+        enabled: true,
+        inboxDir: path.join(dotMemento, 'inbox'),
+        dbPath: path.join(dotMemento, 'memory.db'),
+        diagnosticsLogDir: '/app/logs/diagnostics',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('받는 폴더가 DB 파일을 품으면 실패한다(DB 가 아직 없어도)', async () => {
+    await expect(check({ dbPath: path.join(sb.inbox, 'memory.db') })).rejects.toBeInstanceOf(AttachmentInboxUnsafeError);
+    await expect(check({ dbPath: path.join(sb.inbox, 'deep', 'er', 'memory.db') })).rejects.toThrow(/DB 파일/);
+  });
+
+  it('받는 폴더가 DB 폴더 안에 드는 것은 괜찮다', async () => {
+    const data = path.join(sb.base, 'data');
+    mkdirSync(path.join(data, 'inbox'), { recursive: true });
+    await expect(check({ inboxDir: path.join(data, 'inbox'), dbPath: path.join(data, 'memory.db') })).resolves.toBeUndefined();
+  });
+
+  it('받는 폴더가 진단 로그 폴더, 정적 경로를 품으면 실패한다', async () => {
+    await expect(check({ diagnosticsLogDir: path.join(sb.inbox, 'diag') })).rejects.toThrow(/DIAGNOSTICS_LOG_DIR/);
+    await expect(check({ staticRoot: path.join(sb.inbox, 'static') })).rejects.toThrow(/MEMENTO_STATIC_ROOT/);
+    await expect(check({ staticRoot: sb.inbox })).rejects.toBeInstanceOf(AttachmentInboxUnsafeError);
+  });
+
+  it('받는 폴더가 정적 경로 안에 있으면 실패한다', async () => {
+    const staticRoot = path.join(sb.base, 'static');
+    mkdirSync(path.join(staticRoot, 'inbox'), { recursive: true });
+    await expect(check({ inboxDir: path.join(staticRoot, 'inbox'), staticRoot })).rejects.toThrow(/정적 경로/);
+  });
+
+  it('링크로 우회한 포함도 realpath 로 잡는다', async () => {
+    const elsewhere = path.join(sb.base, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(sb.inbox, path.join(elsewhere, 'link'));
+    await expect(check({ dbPath: path.join(elsewhere, 'link', 'memory.db') })).rejects.toBeInstanceOf(AttachmentInboxUnsafeError);
+  });
+
+  it('꺼져 있으면 어긋나도 검사하지 않는다', async () => {
+    await expect(check({ enabled: false, dbPath: path.join(sb.inbox, 'memory.db') })).resolves.toBeUndefined();
+  });
+
+  it('기동 때 없는 받는 폴더는 허용하고, 폴더가 아니면 실패한다', async () => {
+    await expect(check({ inboxDir: path.join(sb.base, 'later', 'inbox') })).resolves.toBeUndefined();
+    writeFileSync(path.join(sb.base, 'afile'), 'x');
+    await expect(check({ inboxDir: path.join(sb.base, 'afile') })).rejects.toThrow(/폴더가 아닙니다/);
+  });
+
+  it(':memory: 와 file: DB 는 건너뛴다', async () => {
+    await expect(check({ dbPath: ':memory:' })).resolves.toBeUndefined();
+    await expect(check({ dbPath: 'file:test?mode=memory' })).resolves.toBeUndefined();
+  });
+});
+
+describe('initAttachmentsAtBoot', () => {
+  const saved = {
+    enabled: mementoConfig.attachmentsEnabled,
+    inbox: mementoConfig.attachmentInboxDir,
+    db: process.env.DB_PATH,
+  };
+  afterEach(() => {
+    mementoConfig.attachmentsEnabled = saved.enabled;
+    mementoConfig.attachmentInboxDir = saved.inbox;
+    if (saved.db === undefined) delete process.env.DB_PATH;
+    else process.env.DB_PATH = saved.db;
+  });
+
+  function arm(dbPath: string) {
+    mementoConfig.attachmentInboxDir = sb.inbox;
+    process.env.DB_PATH = dbPath;
+  }
+
+  it('꺼져 있으면 검사도 임시 폴더 생성도 하지 않는다', async () => {
+    arm(path.join(sb.inbox, 'memory.db'));
+    mementoConfig.attachmentsEnabled = false;
+    await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
+    expect(existsSync(path.join(sb.inbox, 'tmp'))).toBe(false);
+  });
+
+  it('켜면 받는 폴더를 검사하고 어긋나면 던진다', async () => {
+    arm(path.join(sb.inbox, 'memory.db'));
+    mementoConfig.attachmentsEnabled = true;
+    await expect(initAttachmentsAtBoot()).rejects.toBeInstanceOf(AttachmentInboxUnsafeError);
+  });
+
+  it('켜도 임시 폴더를 새로 만들지 않는다', async () => {
+    const data = path.join(sb.base, 'data');
+    arm(path.join(data, 'memory.db'));
+    mementoConfig.attachmentsEnabled = true;
+    await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
+    expect(existsSync(path.join(data, 'tmp'))).toBe(false);
+  });
+
+  it('켜면 1시간 지난 임시 항목을 지운다', async () => {
+    arm(path.join(sb.base, 'data', 'memory.db'));
+    mementoConfig.attachmentsEnabled = true;
+    const stale = await createJobDir();
+    const fresh = await createJobDir();
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    utimesSync(stale, old, old);
+    await initAttachmentsAtBoot();
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+  });
+
+  it('임시 뿌리 권한이 넓으면 경고만 남기고 기동은 막지 않는다', async () => {
+    arm(path.join(sb.base, 'data', 'memory.db'));
+    mementoConfig.attachmentsEnabled = true;
+    const tempRoot = resolveAttachmentTempRoot();
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o755);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
+    const lines = write.mock.calls.map(([line]) => String(line));
+    write.mockRestore();
+    expect(lines.some((line) => line.startsWith('[CONFIG WARN]'))).toBe(true);
+    expect(lines.join('')).not.toContain(sb.base);
+  });
+});
