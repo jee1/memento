@@ -4,6 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -297,6 +298,46 @@ describe('WalCheckpointScheduler class', () => {
 
       // Then: 에러가 발생하지 않아야 함
       expect(mockLogger.info).toHaveBeenCalledTimes(2); // 시작 1회, 중지 1회
+    });
+
+    it('closeDedicatedConnection 은 stop 없이도 전용 연결을 동기로 닫고 여러 번 불러도 안전하다 (#1941)', async () => {
+      const scheduler = new WalCheckpointScheduler(db, { ...config, useDedicatedConnection: true }, mockLogger);
+      scheduler.start();
+      const access = scheduler as unknown as WalCheckpointSchedulerTestAccess;
+      const connection = access.dedicatedConnection!;
+      expect(connection.open).toBe(true);
+
+      scheduler.closeDedicatedConnection();
+      scheduler.closeDedicatedConnection();
+
+      expect(connection.open).toBe(false);
+      expect(access.dedicatedConnection).toBeNull();
+      await scheduler.stop();
+    });
+
+    it('전용 연결이 남아 있으면 메인 연결을 닫아도 WAL 파일이 남고, 먼저 닫으면 메인 close 가 WAL 을 정리한다 (#1941)', async () => {
+      const open = (path: string) => {
+        const main = new Database(path);
+        main.pragma('journal_mode = WAL');
+        main.exec('CREATE TABLE t (v TEXT); INSERT INTO t VALUES (\'x\')');
+        return main;
+      };
+      const pathLeft = uniqueWalTestDbPath();
+      const mainLeft = open(pathLeft);
+      const left = new WalCheckpointScheduler(mainLeft, { ...config, useDedicatedConnection: true }, mockLogger);
+      left.start();
+      mainLeft.close();
+      expect(existsSync(`${pathLeft}-wal`)).toBe(true);
+      left.closeDedicatedConnection();
+
+      const pathClean = uniqueWalTestDbPath();
+      const mainClean = open(pathClean);
+      const clean = new WalCheckpointScheduler(mainClean, { ...config, useDedicatedConnection: true }, mockLogger);
+      clean.start();
+      clean.closeDedicatedConnection();
+      mainClean.close();
+      expect(existsSync(`${pathClean}-wal`)).toBe(false);
+      for (const path of [pathLeft, pathClean]) rmSync(path, { force: true });
     });
 
     it('stop 시 diagnostics 이벤트를 기록해야 함', async () => {

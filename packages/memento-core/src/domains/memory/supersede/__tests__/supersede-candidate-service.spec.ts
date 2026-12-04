@@ -696,6 +696,21 @@ describe('같은 대상 후보 우선 판정 (#1939)', () => {
     expect(failureRows()).toBe(0);
   });
 
+  it('정지로 모델 호출이 끊겨 결과가 버려진 쌍은 후보도 실패 기록도 남기지 않고 다음 scan 이 다시 판정한다 (#1941)', async () => {
+    seedThreeSameTarget();
+    const aborted = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    const cut = await service(fakeChatPort(() => aborted)).scan({ runId: 'run-1', maxPairs: 8 });
+
+    expect(cut).toMatchObject({ status: 'deferred', judged: 0, failed: 3 });
+    expect(judgedOldIds()).toEqual([]);
+    expect(failureRows()).toBe(0);
+
+    const next = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-2', maxPairs: 8 });
+
+    expect(next).toMatchObject({ pairsConsidered: 6, judged: 6, skippedDuplicate: 0, skippedFailed: 0 });
+    expect(judgedOldIds()).toHaveLength(6);
+  });
+
   it('우선 쌍은 한 번 실행 상한의 절반까지만 판정하고 나머지 몫을 일반 쌍에 남긴다', async () => {
     seedThreeSameTarget();
     const summary = await service(fakeChatPort(() => judgeReply('compatible'))).scan({ runId: 'run-1', maxPairs: 4 });

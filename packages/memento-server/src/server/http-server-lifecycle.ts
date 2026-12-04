@@ -71,6 +71,12 @@ export async function performCleanup(refs: CleanupRefs): Promise<void> {
     await refs.writeDiagnostics('server_cleanup_start');
 
     await withDeadline(shutdownServices(refs.getServerServices()), SERVICES_SHUTDOWN_DEADLINE_MS, '서비스 정지');
+    // 상한에 걸려 체크포인트 스케줄러 중지에 닿지 못했어도 전용 연결을 닫아, 아래 db.close 가 마지막 연결이 되게 한다 (#1941)
+    try {
+      refs.getServerServices()?.walCheckpointScheduler?.closeDedicatedConnection();
+    } catch (error) {
+      logger.warn('WAL 체크포인트 전용 연결 닫기 실패', { error });
+    }
 
     const db = refs.getDb();
     if (db) {
