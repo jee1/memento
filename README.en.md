@@ -154,15 +154,15 @@ The **HTTP server splits browser-session and header-based trust**. `/auth/sessio
 
 ## Optional: judge replaced values more often
 
-By default only 20 pairs are judged once a day (almost no cost). With about 100 new memories a day there are about 300 new pairs; to judge more, set `SUPERSEDE_DAILY_BUDGET_USD` (a daily cost limit in dollars) and the scan runs every hour up to that limit. The calls go through your own Anthropic account (`LLM_PROVIDER=anthropic`, `claude-haiku-5-5`), so turning it on is your choice.
+By default only 20 pairs are judged once a day (almost no cost). With about 120 new memories a day there are about 350 new pairs; to judge more, set `SUPERSEDE_DAILY_BUDGET_USD` (a daily cost limit in dollars) and the scan runs every hour up to that limit. The calls go through your own Anthropic account (`LLM_PROVIDER=anthropic`, `claude-haiku-5-5`), so turning it on is your choice.
 
 | Limit | Max judged per day | Max cost per month | Typical cost per month |
 |---|---|---|---|
-| 0.10 USD | 200 pairs | 3.00 USD | 3.00 USD |
-| 0.25 USD | 500 pairs | 7.50 USD | about 4.5 USD |
-| 0.50 USD | 1,000 pairs | 15.00 USD | about 4.5 USD |
+| 0.10 USD | about 190 pairs | 3.00 USD | 3.00 USD |
+| 0.25 USD | about 480 pairs | 7.50 USD | about 5.5 USD |
+| 0.50 USD | about 960 pairs | 15.00 USD | about 5.5 USD |
 
-Assumptions: about 300 new pairs a day, about 0.0005 USD per pair, 30 days a month. See [LLM provider configuration](docs/guides/en/llm-provider-configuration.md) for details.
+Assumptions: about 350 new pairs a day, about 0.0005 USD per pair, 30 days a month. See [LLM provider configuration](docs/guides/en/llm-provider-configuration.md) for details.
 
 ## Docs
 

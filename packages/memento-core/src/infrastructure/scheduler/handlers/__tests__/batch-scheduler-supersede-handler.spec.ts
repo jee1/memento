@@ -106,10 +106,15 @@ describe('runSupersedeCandidateScan (#1548)', () => {
       );
       for (let i = 0; i < count; i += 1) insert.run(randomUUID(), randomUUID(), at.slice(0, 10), at);
     };
-    /** 'old' 하나와 새 기억 n개가 짝이 되는 쌍 n개. */
+    /**
+     * 새 기억 n개가 'old', 'new' 와 각각 짝이 되어 쌍 2n개를 만든다. 생성 시각을 하나로 고정해 서로는 짝이 되지 않고(시계에 따라 쌍 수가 달라지지 않는다),
+     * 글을 서로 다르게 써서 같은 대상 후보(우선 쌍, 실행 상한의 절반만 쓴다)로 분류되지 않는다.
+     */
     const seedPairs = (n: number) => {
+      const createdAt = isoDaysAgo(0.5);
       for (let i = 0; i < n; i += 1) {
-        insertSeedMemory(db, { id: `extra${i}`, content: `회의실을 ${i + 5}층으로 옮겼다.`, createdAt: isoDaysAgo(0.5), vec: [0.9, 0.1, 0] });
+        const topic = String.fromCharCode(0xac00 + i * 7) + String.fromCharCode(0xac00 + i * 13 + 100);
+        insertSeedMemory(db, { id: `extra${i}`, content: `${topic} 같은 전혀 다른 이야기를 적은 글 ${i * 977}`, createdAt, vec: [0.9, 0.1, 0] });
       }
     };
 

@@ -459,7 +459,7 @@ export function findRecentSupersedeScopeMemories(
   return rows.flatMap((row) => toSupersedeScopeRow(row) ?? []);
 }
 
-/** #1957: 한 번에 읽는 행 수. 7일 창 2,367쌍에서 묶음 하나가 최대 17ms 이고 그 사이 이벤트 루프를 내준다. */
+/** #1957: 한 번에 읽는 행 수. 7일 창 2,391쌍에서 한 번에 막히는 시간이 최대 36ms 가 되도록 묶음 사이에 이벤트 루프를 내준다. */
 const SUPERSEDE_SCOPE_CHUNK = 100;
 
 /**
