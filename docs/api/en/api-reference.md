@@ -845,7 +845,7 @@ Content-Type: application/json
 { "reason": "both judges call it a full supersede" }
 ```
 
-Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`, and the row no longer shows as restore review. Rows not under restore review return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
+Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`. The decision is bound to the pair, so the pair stays off restore review even after it is judged again. Rows not under restore review, including rows that are not the latest judgment for the pair or whose old memory is not actually hidden (the new memory was deleted), return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
 
 ##### Approve or restore a supersede candidate (#1551)
 

@@ -962,7 +962,7 @@ Content-Type: application/json
 { "reason": "판정자 둘이 통째 대체로 봄" }
 ```
 
-`restore_review` 가 `true` 인 행(포인터가 살아 있는데 판정이 `compatible` 이나 `partial`)을 사람이 보고 숨김을 그대로 두기로 할 때 씁니다. 사유가 필요하고 `memory_supersede_event` 에 `kept` 사건으로 남습니다(마이그레이션 074). 기억과 포인터는 바꾸지 않아 `SUPERSEDE_APPLY_ENABLED` 와 무관하며, 그 행은 더 복원 검토로 표시되지 않습니다. 복원 검토가 아닌 행은 `409` `not_restore_review`, 이미 처리한 행은 `409` `already_kept`. 대시보드 상세의 「숨김 유지」 단추가 같은 일을 합니다.
+`restore_review` 가 `true` 인 행(포인터가 살아 있는데 판정이 `compatible` 이나 `partial`)을 사람이 보고 숨김을 그대로 두기로 할 때 씁니다. 사유가 필요하고 `memory_supersede_event` 에 `kept` 사건으로 남습니다(마이그레이션 074). 기억과 포인터는 바꾸지 않아 `SUPERSEDE_APPLY_ENABLED` 와 무관합니다. 결정은 쌍에 묶여 그 쌍을 다시 판정해도 더 복원 검토로 표시되지 않습니다. 같은 쌍의 최신 판정이 아니거나 옛 기억이 실제로 숨어 있지 않은(새 기억이 지워진) 행을 포함해 복원 검토가 아닌 행은 `409` `not_restore_review`, 이미 처리한 행은 `409` `already_kept`. 대시보드 상세의 「숨김 유지」 단추가 같은 일을 합니다.
 
 ##### 대체 후보 승인과 복원 (#1551)
 

@@ -107,6 +107,40 @@ describe('querySupersedeCandidates (#1618)', () => {
     ).toEqual([{ action: 'kept', candidate_id: rejudged, actor: 'session:abc', reason: '판정자 둘이 통째 대체로 봄' }]);
   });
 
+  it('#1943: 숨김 유지는 쌍에 묶여 다시 판정해도 복원 검토로 돌아오지 않는다', () => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    applySupersedeCandidate(db, { candidateId: insertCandidate('mem_A', 'mem_B'), actor: 'session:abc' });
+    const first = insertCandidate('mem_A', 'mem_B', { verdict: 'partial', createdAt: '2026-12-05T00:00:00.000Z' });
+    keepSupersededMemory(db, { candidateId: first, actor: 'session:abc', reason: '유지' });
+    const second = insertCandidate('mem_A', 'mem_B', { verdict: 'compatible', createdAt: '2026-12-06T00:00:00.000Z' });
+
+    expect(querySupersedeCandidates(db, {}).candidates.map((row) => [row.id, row.restore_review])).toEqual([[second, false]]);
+    expect(keepSupersededMemory(db, { candidateId: second, actor: 'session:abc', reason: '또' })).toEqual({
+      kind: 'rejected',
+      reason: 'already_kept',
+    });
+  });
+
+  it('#1943: 최신 판정이 아니거나 새 기억이 지워져 옛 기억이 이미 보이면 숨김 유지를 받지 않는다', () => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    applySupersedeCandidate(db, { candidateId: insertCandidate('mem_A', 'mem_B'), actor: 'session:abc' });
+    const older = insertCandidate('mem_A', 'mem_B', { verdict: 'compatible', createdAt: '2026-12-05T00:00:00.000Z' });
+    const latest = insertCandidate('mem_A', 'mem_B', { verdict: 'partial', createdAt: '2026-12-06T00:00:00.000Z' });
+
+    expect(keepSupersededMemory(db, { candidateId: older, actor: 'session:abc', reason: 'x' })).toEqual({
+      kind: 'rejected',
+      reason: 'not_restore_review',
+    });
+    db.prepare("UPDATE memory_item SET is_deleted = 1 WHERE id = 'mem_B'").run();
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+    expect(keepSupersededMemory(db, { candidateId: latest, actor: 'session:abc', reason: 'x' })).toEqual({
+      kind: 'rejected',
+      reason: 'not_restore_review',
+    });
+  });
+
   it('#1943: 같은 시각의 두 판정은 id 가 큰 쪽만 최신으로 본다', () => {
     insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
     insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });

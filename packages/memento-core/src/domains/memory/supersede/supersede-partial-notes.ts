@@ -7,7 +7,7 @@
  */
 import type Database from 'better-sqlite3';
 import { findPartialSupersedeRows } from '../repositories/memory-item-repository.js';
-import { AUTO_APPLY_MIN_QUOTE_CHARS } from './supersede-apply-service.js';
+import { quoteInContent } from './supersede-apply-service.js';
 
 export interface PartialSupersedeNote {
   memory_id: string;
@@ -20,8 +20,8 @@ export function findPartialSupersedeNotes(
   oldMemoryIds: readonly string[],
 ): Map<string, PartialSupersedeNote[]> {
   const notes = new Map<string, PartialSupersedeNote[]>();
-  for (const row of findPartialSupersedeRows(db, [...new Set(oldMemoryIds)], AUTO_APPLY_MIN_QUOTE_CHARS)) {
-    if (!row.oldContent.includes(row.oldEvidenceQuote) || !row.newContent.includes(row.evidenceQuote)) {
+  for (const row of findPartialSupersedeRows(db, [...new Set(oldMemoryIds)])) {
+    if (!quoteInContent(row.oldEvidenceQuote, row.oldContent) || !quoteInContent(row.evidenceQuote, row.newContent)) {
       continue;
     }
     const list = notes.get(row.oldMemoryId) ?? [];

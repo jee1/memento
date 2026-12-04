@@ -34,6 +34,12 @@ export const AUTO_APPLY_MIN_QUOTE_CHARS = 8;
  */
 const AUTO_APPLY_MIN_OUTSIDE_WORD_COVERAGE = 0.5;
 
+/** 인용이 앞뒤 공백을 뺀 뒤 8자 이상이고 본문에 그대로 있으면 true. 자동 적용과 부분 대체 표시가 같이 쓴다. */
+export function quoteInContent(quote: string | null, content: string): boolean {
+  const trimmed = quote?.trim() ?? '';
+  return trimmed.length >= AUTO_APPLY_MIN_QUOTE_CHARS && content.includes(trimmed);
+}
+
 /** 옛 글에서 인용을 뺀 나머지 낱말 중 새 글에 있는 비율. 나머지에 낱말이 없으면 1. */
 function outsideQuoteWordCoverage(oldContent: string, oldQuote: string, newContent: string): number {
   const outside = extractWords(oldContent.replace(oldQuote, ' '));
@@ -138,11 +144,7 @@ function applyInTransaction(
   }
   if (auto) {
     // 인용은 판정 때 한 번 걸렀지만 적용 시점의 두 본문으로 다시 본다. 옛 쪽 인용이 없는 판정(#1943 전)은 적용하지 않는다.
-    const quoted = (quote: string | null, content: string) => {
-      const trimmed = quote?.trim() ?? '';
-      return trimmed.length >= AUTO_APPLY_MIN_QUOTE_CHARS && content.includes(trimmed);
-    };
-    if (!quoted(candidate.evidenceQuote, next.content) || !quoted(candidate.oldEvidenceQuote, old.content)) {
+    if (!quoteInContent(candidate.evidenceQuote, next.content) || !quoteInContent(candidate.oldEvidenceQuote, old.content)) {
       return reject('evidence_missing');
     }
     // 판정기가 확정이라 해도 옛 글의 나머지가 새 글에 없으면 숨길 때 아직 참인 사실을 잃는다.
@@ -225,7 +227,8 @@ export type SupersedeKeepOutcome =
 
 /**
  * #1943: 복원 검토(포인터가 이 쌍에 살아 있는데 판정이 compatible 이나 partial)를 사람이 보고
- * 숨김을 유지하기로 한 것을 사유와 함께 남긴다. 기억과 포인터는 바꾸지 않는다. 이 후보는 더 복원 검토로 뜨지 않는다.
+ * 숨김을 유지하기로 한 것을 사유와 함께 남긴다. 기억과 포인터는 바꾸지 않는다. 결정은 쌍에 묶여
+ * 다시 판정해 새 후보 행이 생겨도 그 쌍은 더 복원 검토로 뜨지 않는다.
  */
 export function keepSupersededMemory(
   db: Database.Database,
@@ -239,17 +242,20 @@ export function keepSupersededMemory(
         return { kind: 'rejected', reason: 'candidate_not_found' };
       }
       const old = findSupersedeApplyMemory(db, candidate.oldMemoryId);
+      const next = findSupersedeApplyMemory(db, candidate.newMemoryId);
+      // 목록의 복원 검토와 같은 조건: 같은 쌍의 최신 판정이고, 옛 기억이 살아 있는 새 기억에 실제로 숨어 있다.
       if (
         candidate.dismissedAt ||
         (candidate.verdict !== 'compatible' && candidate.verdict !== 'partial') ||
-        old?.supersededBy !== candidate.newMemoryId
+        !old || old.isDeleted || old.supersededBy !== candidate.newMemoryId ||
+        !next || next.isDeleted ||
+        repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId)
       ) {
         return { kind: 'rejected', reason: 'not_restore_review' };
       }
-      if (repository.hasKeptEvent(candidate.id)) {
+      if (repository.hasKeptEvent(candidate.oldMemoryId, candidate.newMemoryId)) {
         return { kind: 'rejected', reason: 'already_kept' };
       }
-      const next = findSupersedeApplyMemory(db, candidate.newMemoryId);
       const eventId = repository.insertEvent({
         action: 'kept',
         oldMemoryId: candidate.oldMemoryId,
@@ -258,7 +264,7 @@ export function keepSupersededMemory(
         actor: input.actor,
         reason: input.reason,
         oldContentSha256: sha256Hex(old.content),
-        newContentSha256: next ? sha256Hex(next.content) : null,
+        newContentSha256: sha256Hex(next.content),
       });
       return { kind: 'kept', eventId };
     })

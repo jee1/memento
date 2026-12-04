@@ -179,11 +179,25 @@ export class SupersedeCandidateRepository {
     this.db.prepare('UPDATE memory_supersede_candidate SET rejudge_requested_at = NULL WHERE id = ?').run(candidateId);
   }
 
-  hasKeptEvent(candidateId: string): boolean {
+  /** 사람이 이 쌍을 「숨김 유지」로 처리한 적이 있으면 true (#1943). 후보 id 가 아니라 쌍에 묶는다. */
+  hasKeptEvent(oldMemoryId: string, newMemoryId: string): boolean {
     return (
       this.db
-        .prepare(`SELECT 1 FROM memory_supersede_event WHERE action = 'kept' AND candidate_id = ?`)
-        .get(candidateId) !== undefined
+        .prepare(`SELECT 1 FROM memory_supersede_event WHERE action = 'kept' AND old_memory_id = ? AND new_memory_id = ?`)
+        .get(oldMemoryId, newMemoryId) !== undefined
+    );
+  }
+
+  /** 같은 쌍에 이 행보다 나중 판정이 있으면 true. 목록의 최신 판정 규칙과 같다(같은 시각이면 id 로 가림). */
+  hasLaterJudgment(candidateId: string, oldMemoryId: string, newMemoryId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM memory_supersede_candidate later, memory_supersede_candidate c
+           WHERE c.id = @candidateId AND later.old_memory_id = @oldMemoryId AND later.new_memory_id = @newMemoryId
+             AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))`,
+        )
+        .get({ candidateId, oldMemoryId, newMemoryId }) !== undefined
     );
   }
 

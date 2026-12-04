@@ -321,25 +321,23 @@ export interface PartialSupersedeRow {
 export function findPartialSupersedeRows(
   db: Database.Database,
   oldMemoryIds: readonly string[],
-  minQuoteChars: number,
 ): PartialSupersedeRow[] {
   if (oldMemoryIds.length === 0) {
     return [];
   }
   return db
     .prepare(
-      `SELECT c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId, o.content AS oldContent, n.content AS newContent,
-              TRIM(c.evidence_quote) AS evidenceQuote, TRIM(c.old_evidence_quote) AS oldEvidenceQuote
+      `SELECT c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId, o.content AS oldContent, m.content AS newContent,
+              c.evidence_quote AS evidenceQuote, c.old_evidence_quote AS oldEvidenceQuote
        FROM memory_supersede_candidate c
        JOIN memory_item o ON o.id = c.old_memory_id
-       JOIN memory_item n ON n.id = c.new_memory_id
+       JOIN memory_item m ON m.id = c.new_memory_id
        WHERE c.old_memory_id IN (SELECT value FROM json_each(@ids))
          AND c.verdict = 'partial' AND c.dismissed_at IS NULL
-         AND LENGTH(TRIM(COALESCE(c.evidence_quote, ''))) >= @minQuoteChars
-         AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
-         AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0 AND n.superseded_by IS NULL
-         AND o.owner_id IS n.owner_id AND o.project_id IS n.project_id AND o.type = n.type
-         AND COALESCE(o.privacy_scope, 'private') = COALESCE(n.privacy_scope, 'private')
+         AND c.evidence_quote IS NOT NULL AND c.old_evidence_quote IS NOT NULL
+         AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}
+         AND o.owner_id IS m.owner_id AND o.project_id IS m.project_id AND o.type = m.type
+         AND COALESCE(o.privacy_scope, 'private') = COALESCE(m.privacy_scope, 'private')
          AND NOT EXISTS (
            SELECT 1 FROM memory_supersede_candidate later
            WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
@@ -347,7 +345,7 @@ export function findPartialSupersedeRows(
          )
        ORDER BY c.created_at DESC, c.id DESC`,
     )
-    .all({ ids: JSON.stringify(oldMemoryIds), minQuoteChars }) as PartialSupersedeRow[];
+    .all({ ids: JSON.stringify(oldMemoryIds) }) as PartialSupersedeRow[];
 }
 
 /** CAS: 포인터가 비었고 삭제되지 않은 행만 바꾼다. */

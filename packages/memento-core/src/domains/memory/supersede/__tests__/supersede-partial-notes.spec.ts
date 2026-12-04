@@ -86,6 +86,19 @@ describe('부분 대체 표시 (#1943)', () => {
     expect(findPartialSupersedeNotes(db, ['old']).size).toBe(partialIsLatest ? 1 : 0);
   });
 
+  it('인용 끝의 줄바꿈은 자동 적용과 같이 떼고 본다', () => {
+    candidate({ oldQuote: '회의실은 3층에 있다\n', newQuote: '\t회의실을 4층으로 옮겼다 ' });
+    expect(findPartialSupersedeNotes(db, ['old']).get('old')).toEqual([{ memory_id: 'new', note: '일부 값이 new 로 바뀜' }]);
+  });
+
+  it('새 기억을 숨긴 포인터의 대상이 지워졌으면 새 기억이 다시 보이니 표시한다', () => {
+    candidate();
+    insertSeedMemory(db, { id: 'newer', content: '회의실을 5층으로 옮겼다.', createdAt: isoDaysAgo(0) });
+    db.prepare("UPDATE memory_item SET superseded_by = 'newer' WHERE id = 'new'").run();
+    db.prepare("UPDATE memory_item SET is_deleted = 1 WHERE id = 'newer'").run();
+    expect(findPartialSupersedeNotes(db, ['old']).size).toBe(1);
+  });
+
   it('새 기억이 지워졌으면 표시하지 않는다', () => {
     candidate();
     db.prepare("UPDATE memory_item SET is_deleted = 1 WHERE id = 'new'").run();
