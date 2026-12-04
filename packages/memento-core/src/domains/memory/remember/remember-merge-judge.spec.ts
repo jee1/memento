@@ -118,6 +118,64 @@ describe('judgeMerge: 단위가 붙은 수는 단위까지 한 사실이다', ()
   });
 });
 
+describe('judgeMerge: 한글 수사와 수-항목 짝 (#1928)', () => {
+  it('한글로 쓴 수가 바뀌면 낱말 문턱을 넘어도 덮지 않는다', () => {
+    const old = '정기 점검은 삼일 뒤 다시 한다, 담당은 운영 팀';
+    const next = '정기 점검은 사일 뒤 다시 한다, 담당은 운영 팀';
+    expect(judgeMerge(old, next, T).wordContainment).toBeGreaterThanOrEqual(T.wordFloor);
+    expect(accepts(old, next)).toBe(false);
+  });
+
+  it('수사는 숫자 꼴로 뽑고 일반 낱말은 뽑지 않는다', () => {
+    expect([...extractFactTokens('삼일 뒤, 이십오일에, 육개월간, 삼십분')]).toEqual(['3일', '25일', '6개', '30분']);
+    for (const text of ['사일 뒤', '구분한다', '천장 수리', '삼백명석 씨', '이번 건', '일일 입수', '십십일', '백천명']) {
+      expect(extractFactTokens(text).size, text).toBe(0);
+    }
+  });
+
+  it('단위 없는 수가 항목 사이에서 자리를 바꾸면 덮지 않는다', () => {
+    expect(accepts('파티션 12 동시 40 으로 설정했다', '파티션 40 동시 12 으로 설정했다')).toBe(false);
+  });
+
+  it('단위가 같아도 항목이 바뀐 자리 바꿈은 덮지 않는다', () => {
+    expect(accepts('읽기 12건 쓰기 40건 처리했다', '읽기 40건 쓰기 12건 처리했다')).toBe(false);
+  });
+
+  it('옛 값을 새 값으로 바꾸고 옛 값을 다른 말에 붙여 남긴 글도 덮지 않는다', () => {
+    expect(accepts('파티션 12 로 설정했다', '파티션 40 으로 설정했다, 예전 12 는 느렸다')).toBe(false);
+  });
+
+  it('조사가 붙은 수사도 뽑는다', () => {
+    expect([...extractFactTokens('삼일에서, 삼십분마다, 삼일쯤, 삼일간의')]).toEqual(['3일', '30분']);
+  });
+
+  it('한글 수사의 자리 바꿈과 숫자와 섞인 자리 바꿈도 덮지 않는다', () => {
+    expect(accepts('읽기 삼십건 쓰기 사십건 처리했다', '읽기 사십건 쓰기 삼십건 처리했다')).toBe(false);
+    expect(accepts('읽기 30건 쓰기 40건 처리했다', '읽기 사십건 쓰기 30건 처리했다')).toBe(false);
+  });
+
+  it('짧은 항목 이름의 자리 바꿈도 덮지 않는다', () => {
+    expect(accepts('PR 12 와 PR 40 을 머지했다, A안 12 B안 40', 'PR 12 와 PR 40 을 머지했다, A안 40 B안 12')).toBe(false);
+  });
+
+  it('자리 바꿈으로 거절하면 판정 결과에 남는다', () => {
+    expect(judgeMerge('파티션 12 동시 40 으로 설정했다', '파티션 40 동시 12 으로 설정했다', T)).toMatchObject({
+      accept: false,
+      factContainment: 1,
+      wordContainment: 1,
+      swappedBinding: true,
+    });
+  });
+
+  it('한계: 같은 항목 이름에 새 수를 붙이고 옛 수를 다른 말 뒤로 옮긴 덧붙임도 거절한다(새 행으로 저장)', () => {
+    expect(accepts('이슈 1928 을 고쳤다', '이슈 1939 를 열고, 앞서 1928 을 고쳤다')).toBe(false);
+  });
+
+  it('수와 항목 짝이 그대로이고 내용이 더해진 글은 받는다', () => {
+    expect(accepts('파티션 12 동시 40 으로 설정했다', '파티션 12 동시 40 으로 설정했다, 재시도 3 회를 더했다')).toBe(true);
+  });
+});
+
 describe('judgeMerge: 대소문자와 조사 차이로 거절하지 않는다', () => {
   it('옛 글의 대문자 영문 낱말이 새 글에 소문자로 있어도 사실이 남은 것으로 본다', () => {
     const old = 'Redis timeout fixed in v2';

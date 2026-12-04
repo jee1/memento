@@ -71,7 +71,7 @@ _Avoid_: retirement
 _Avoid_: validity model, version chain
 
 **Fact-based merge judge (사실 단위 병합 판정)**:
-`remember` 의 자동 병합이 옛 글을 새 글로 덮어도 되는지 정하는 규칙. 옛 글의 사실 토큰(단위와 부호가 붙은 수, 날짜, 번호, 해시, 영문 식별자)이 새 글에 모두 있고 옛 글의 낱말이 새 글에 하한 비율 이상 있을 때만 통과한다. 벡터 유사도와 글자 조각 겹침은 병합을 정하지 않는다. 덮어쓴 옛 본문은 `memory_content_history` 에 남는다.
+`remember` 의 자동 병합이 옛 글을 새 글로 덮어도 되는지 정하는 규칙. 옛 글의 사실 토큰(단위와 부호가 붙은 수, 한자어 수사, 날짜, 번호, 해시, 영문 식별자)이 새 글에 모두 있고 옛 글의 낱말이 새 글에 하한 비율 이상 있을 때만 통과한다. 옛 글의 수와 그 앞 항목 이름이 새 글에서 서로 다른 짝에 붙으면(자리 바꿈) 통과하지 않는다(#1928). 벡터 유사도와 글자 조각 겹침은 병합을 정하지 않는다. 덮어쓴 옛 본문은 `memory_content_history` 에 남는다.
 _Avoid_: dedup threshold, similarity merge
 
 **Reconfirmation (다시 확인됨, `reconfirmed`)**:
