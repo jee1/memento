@@ -121,6 +121,11 @@ const MemoryInjectionSchema = z.object({
   include_project_brief: z.boolean().optional().describe(INCLUDE_PROJECT_BRIEF_DESCRIPTION)
 });
 
+/** 본문 뒤에 붙는 절의 토큰. 앞 절과 잇는 빈 줄(2글자)까지 번들과 같은 4글자 1토큰으로 센다. */
+function sectionTokens(text: string): number {
+  return text ? Math.ceil((text.length + 2) / 4) : 0;
+}
+
 export class MemoryInjectionPrompt extends BaseTool {
   constructor() {
     super(
@@ -237,7 +242,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
-          appendixTokens: (ids) => Math.ceil(formatPartialSupersedeSection(ids, partialNotes(ids)).text.length / 4),
+          appendixTokens: (ids) => sectionTokens(formatPartialSupersedeSection(ids, partialNotes(ids)).text),
         },
       );
 
@@ -278,7 +283,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         );
       }
 
-      // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다
+      // 검색 지연 telemetry 에 연관 기억 조회 시간이 섞이지 않게 먼저 남긴다.
+      // 부분 대체 조회(한 번)는 예산 맞추기에 필요해 번들 안에서 돌아 이 시간에 들어간다.
       recordItemFilteredTelemetry({
         telemetryService: context.services.telemetryService,
         caller: context.caller,
@@ -296,7 +302,8 @@ export class MemoryInjectionPrompt extends BaseTool {
           ownerId: owner_id,
           projectId: project_id,
         }),
-        token_budget - bundle.tokenEstimate - Math.ceil(partial.text.length / 4),
+        // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
+        token_budget - bundle.tokenEstimate - sectionTokens(partial.text) - 1,
       );
       const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
 
@@ -321,8 +328,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         message,
         memories_used: bundle.itemCount,
         // 번들과 같은 셈(4글자 1토큰)으로 연관 기억 절까지 센다
-        token_estimate:
-          bundle.tokenEstimate + Math.ceil(partial.text.length / 4) + Math.ceil(relatedSection.length / 4),
+        token_estimate: bundle.tokenEstimate + sectionTokens(partial.text) + sectionTokens(relatedSection),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),

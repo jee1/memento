@@ -76,6 +76,34 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     expect(data).not.toHaveProperty('partially_superseded_count');
   });
 
+  it('표시가 없으면 항목 머리 몫은 요약을 줄여 맞추고 항목을 빼지 않는다', async () => {
+    db.prepare("UPDATE memory_supersede_candidate SET verdict = 'compatible'").run();
+    const long = (n: number) => `긴 기억 ${n}. ` + '회의 내용과 결정 사항을 자세히 적은 기록이다. '.repeat(40);
+    const ids = [1, 2, 3, 4, 5].map((n) => `m${n}`);
+    ids.forEach((id, i) =>
+      db.prepare("INSERT INTO memory_item (id, type, content, importance, created_at) VALUES (?, 'semantic', ?, 0.5, ?)")
+        .run(id, long(i + 1), '2026-11-05T00:00:00.000Z'),
+    );
+    vi.spyOn(context.services.hybridSearchEngine!, 'search').mockResolvedValue({
+      items: ids.map((id, i) => ({ id, content: long(i + 1), type: 'semantic', importance: 0.5, created_at: '2026-11-05T00:00:00.000Z', finalScore: 0.9 - i * 0.05 })),
+      total_count: 5,
+      query_time: 1,
+    } as never);
+
+    const data = await inject({ token_budget: 1000, max_memories: 5 });
+
+    expect(data.memories_used).toBe(5);
+    expect(data.token_estimate).toBeLessThanOrEqual(1000);
+  });
+
+  it('예산이 너무 작아 한 건도 못 실으면 검색 결과 없음과 다른 문구로 알리고 토큰 추정은 0 이다', async () => {
+    const data = await inject({ token_budget: 3, max_memories: 2 });
+
+    expect(data.memories_used).toBe(0);
+    expect(data.message).toContain('토큰 예산이 모자라 기억을 싣지 못했습니다.');
+    expect(data.token_estimate).toBe(0);
+  });
+
   it('표시 줄을 늘 다 싣고, 가리키는 항목이 없으면 줄도 없다', () => {
     const notes = new Map([
       ['a', [{ memory_id: 'n1', note: '' }]],
@@ -93,7 +121,7 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     ['옛 기억이 1위', ['old', 'filler']],
     ['옛 기억이 2위', ['filler', 'old']],
   ])('예산이 빠듯하면 본문 항목을 빼서 token_estimate 가 token_budget 이하이고 표시 번호가 옛 기억을 가리킨다 (%s)', async (_name, order) => {
-    const FILLER = '프로젝트 회의 기록. '.repeat(30);
+    const FILLER = 'F 프로젝트 회의 기록. '.repeat(30);
     db.prepare("INSERT INTO memory_item (id, type, content, importance, created_at) VALUES ('filler', 'semantic', ?, 0.5, ?)")
       .run(FILLER, '2026-11-03T00:00:00.000Z');
     const contents: Record<string, string> = { old: OLD_TEXT, filler: FILLER };
@@ -112,7 +140,8 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
       expect(data.token_estimate, `budget ${budget}`).toBeLessThanOrEqual(budget);
       const body: string = data.message;
       const items = body.split(/\n(?=## \d+\. )/).filter((part) => /^## \d+\. /.test(part));
-      const oldIndex = items.findIndex((part) => part.includes('회의실은 3층'));
+      // 요약이 줄어도 첫머리는 남는다. 옛 기억은 「회의실」, 채움 기억은 「F」로 시작한다.
+      const oldIndex = items.findIndex((part) => part.includes('**내용**: 회의'));
       const marks = [...body.matchAll(/- (\d+)번 기억은 일부 값이 바뀜: new/g)].map((m) => Number(m[1]));
       if (oldIndex < 0) {
         expect(marks, `budget ${budget}`).toEqual([]);

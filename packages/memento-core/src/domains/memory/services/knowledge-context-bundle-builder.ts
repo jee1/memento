@@ -122,6 +122,8 @@ function summarizeMemoryContent(content: string, maxTokens: number): string {
   return summary + (summary.length < content.length ? '...' : '');
 }
 
+type MemorySummary = { id: string; content: string; type: string; importance: number; summary: string };
+
 function summarizeMemories(
   memories: HybridSearchResult[],
   tokenBudget: number,
@@ -155,22 +157,43 @@ function summarizeMemories(
   return summaries;
 }
 
-type MemorySummary = { id: string; content: string; type: string; importance: number; summary: string };
+/** appendixTokens 를 넘긴 호출에서 예산이 모자라 한 건도 싣지 못했을 때의 본문. 검색 결과가 없을 때와 가른다. */
+const BUDGET_TOO_SMALL_TEXT = '토큰 예산이 모자라 기억을 싣지 못했습니다.';
 
-/** 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 뒤 항목부터 뺀다 (#1943). */
-function fitWithAppendix(
-  summary: MemorySummary[],
+/**
+ * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 한다 (#1943).
+ * 넘치는 몫만큼 요약 예산을 줄여 다시 요약하고(항목은 그대로, 요약이 조금 짧아진다), 그래도 넘치면 뒤 항목부터 뺀다.
+ */
+function summarizeWithinBudget(
+  memories: HybridSearchResult[],
   tokenBudget: number,
+  maxMemories: number,
   appendixTokens: ((memoryIds: string[]) => number) | undefined,
 ): MemorySummary[] {
+  const overBy = (rows: MemorySummary[]) =>
+    estimateTokens(formatMemoryPrompt(rows)) + (appendixTokens?.(rows.map((row) => row.id)) ?? 0) - tokenBudget;
+  let summary = summarizeMemories(memories, tokenBudget, maxMemories);
   if (!appendixTokens) {
     return summary;
   }
-  let kept = summary;
-  while (kept.length > 0 && estimateTokens(formatMemoryPrompt(kept)) + appendixTokens(kept.map((row) => row.id)) > tokenBudget) {
-    kept = kept.slice(0, -1);
+  let reserve = 0;
+  for (let attempt = 0; attempt < 3 && summary.length > 0 && overBy(summary) > 0; attempt += 1) {
+    reserve += overBy(summary);
+    summary = summarizeMemories(memories, Math.max(0, tokenBudget - reserve), maxMemories);
   }
-  return kept;
+  while (summary.length > 0 && overBy(summary) > 0) {
+    summary = summary.slice(0, -1);
+  }
+  return summary;
+}
+
+/** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */
+function renderSummary(summary: MemorySummary[], budgetFitted: boolean): { formattedPrompt: string; tokenEstimate: number } {
+  if (summary.length === 0 && budgetFitted) {
+    return { formattedPrompt: BUDGET_TOO_SMALL_TEXT, tokenEstimate: 0 };
+  }
+  const formattedPrompt = formatMemoryPrompt(summary);
+  return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
 }
 
 function formatMemoryPrompt(
@@ -386,13 +409,13 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
-  const summary = fitWithAppendix(
-    summarizeMemories(overlayWorkRecordDisplay(deps.db, memories), tokenBudget, maxMemories),
+  const summary = summarizeWithinBudget(
+    overlayWorkRecordDisplay(deps.db, memories),
     tokenBudget,
+    maxMemories,
     params.appendixTokens,
   );
-  const formattedPrompt = formatMemoryPrompt(summary);
-  const tokenEstimate = estimateTokens(formattedPrompt);
+  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.appendixTokens !== undefined);
 
   const typeCounts = summary.reduce<Record<string, number>>((acc, row) => {
     acc[row.type] = (acc[row.type] ?? 0) + 1;
