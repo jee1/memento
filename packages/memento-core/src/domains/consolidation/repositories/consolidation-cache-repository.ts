@@ -103,16 +103,20 @@ export class LabelFreeVectorRepository {
 
   save(rows: LabelFreeVectorRow[]): void {
     const now = new Date().toISOString();
-    // 실행 중에 지워진 기억의 행만 빠지고 나머지는 남는다(FK 위반으로 전체가 되돌아가지 않게)
+    // 실행 중에 지워진 기억의 행만 외래키 위반으로 건너뛰고 나머지는 남는다(한 행 때문에 전체가 되돌아가지 않게).
+    // memory_item 을 여기서 읽지 않는다: 그 표의 SQL 은 기억 저장소에만 둔다(tests/memory-item-sql-freeze.spec.ts)
     const upsert = this.db.prepare(
-      `INSERT INTO consolidation_label_free_vector (memory_id, content_key, embedding, updated_at)
-       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM memory_item WHERE id = ?)
+      `INSERT INTO consolidation_label_free_vector (memory_id, content_key, embedding, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(memory_id) DO UPDATE SET content_key = excluded.content_key,
          embedding = excluded.embedding, updated_at = excluded.updated_at`
     );
     this.db.transaction(() => {
       for (const row of rows) {
-        upsert.run(row.id, row.key, encodeFloat32Embedding(row.vector), now, row.id);
+        try {
+          upsert.run(row.id, row.key, encodeFloat32Embedding(row.vector), now);
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'SQLITE_CONSTRAINT_FOREIGNKEY') throw error;
+        }
       }
     })();
   }
