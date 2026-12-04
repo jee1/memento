@@ -163,6 +163,15 @@ export class WalCheckpointScheduler {
   }
 
   /**
+   * 전용 커넥션만 동기로 닫는다(idempotent). 서비스 정지가 상한에 걸려 stop() 에 닿지 못해도
+   * 호출부가 db.close 전에 불러, 메인 연결이 마지막 연결로 닫히며 WAL 이 정리되게 한다 (#1941).
+   */
+  closeDedicatedConnection(): void {
+    this.dedicatedConnection?.close();
+    this.dedicatedConnection = null;
+  }
+
+  /**
    * 스케줄러 중지 (idempotent, 비동기)
    */
   async stop(): Promise<void> {
@@ -170,11 +179,7 @@ export class WalCheckpointScheduler {
       return;
     }
 
-    // 전용 커넥션 종료
-    if (this.dedicatedConnection) {
-      this.dedicatedConnection.close();
-      this.dedicatedConnection = null;
-    }
+    this.closeDedicatedConnection();
 
     this.isRunning = false;
     this.logger?.info('WAL 체크포인트 스케줄러 중지됨');
@@ -218,6 +223,10 @@ export class WalCheckpointScheduler {
     
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
+        if (db.open === false) {
+          // 정지 중 전용 연결이 닫혔다(#1941). 닫힌 연결로 재시도해 실패 기록을 남기지 않는다.
+          return { mode, success: false, log: 0, checkpointed: 0, busy: 0, error: new Error('체크포인트 연결이 닫혔습니다') };
+        }
         const result = this.executeCheckpoint(db, mode);
         
         // busy=1이면 실패로 간주하고 재시도

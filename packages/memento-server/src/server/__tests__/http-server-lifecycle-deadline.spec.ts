@@ -54,4 +54,35 @@ describe('performCleanup 서비스 정지 상한 (#1941)', () => {
     });
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
+
+  it('상한에 걸려도 DB 를 닫기 전에 체크포인트 스케줄러의 전용 연결을 닫는다', async () => {
+    shutdownImpl = () => new Promise<void>(() => {});
+    const { performCleanup, SERVICES_SHUTDOWN_DEADLINE_MS } = await import('../http-server-lifecycle.js');
+    const closeDedicatedConnection = vi.fn();
+    const cleanup = performCleanup({
+      getDb: () => ({}) as never,
+      setDb: vi.fn(),
+      getServerServices: () => ({ walCheckpointScheduler: { closeDedicatedConnection } }) as never,
+      setServerServices: vi.fn(),
+      writeDiagnostics: async () => {},
+    });
+    await vi.advanceTimersByTimeAsync(SERVICES_SHUTDOWN_DEADLINE_MS + 1);
+    await cleanup;
+    expect(closeDedicatedConnection).toHaveBeenCalledTimes(1);
+    expect(closeDedicatedConnection.mock.invocationCallOrder[0]).toBeLessThan(closeDatabase.mock.invocationCallOrder[0]!);
+  });
+
+  it('전용 연결 닫기가 던져도 DB 는 닫는다', async () => {
+    shutdownImpl = async () => {};
+    const { performCleanup } = await import('../http-server-lifecycle.js');
+    await performCleanup({
+      getDb: () => ({}) as never,
+      setDb: vi.fn(),
+      getServerServices: () =>
+        ({ walCheckpointScheduler: { closeDedicatedConnection: () => { throw new Error('boom'); } } }) as never,
+      setServerServices: vi.fn(),
+      writeDiagnostics: async () => {},
+    });
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
+  });
 });
