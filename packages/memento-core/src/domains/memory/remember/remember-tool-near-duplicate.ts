@@ -19,7 +19,8 @@ import {
   type RelatedMemory,
 } from '../related/related-memories.js';
 
-const NEAR_DUP_VECTOR_LIMIT = 8;
+/** 저장 때 근접 중복 검색이 보는 벡터 후보 수. 대체 후보 스캔의 같은 대상 후보도 이 범위에서 찾는다 (#1939) */
+export const NEAR_DUP_VECTOR_LIMIT = 8;
 
 export interface NearDuplicateCandidate {
   id: string;

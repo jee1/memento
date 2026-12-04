@@ -49,7 +49,14 @@ export interface SupersedeEventInsert {
   newContentSha256: string | null;
 }
 
-/** memory_supersede_candidate 와 memory_supersede_event 만 다룬다. memory_item 질의는 memory-item-repository 에 둔다. */
+/** 판정 실패를 세는 단위. input_hash 는 판정 이력과 같은 값(프롬프트 판, 제공자, 모델, 두 기억 본문) (#1939). */
+export interface JudgeFailureKey {
+  oldMemoryId: string;
+  newMemoryId: string;
+  inputHash: string;
+}
+
+/** memory_supersede_candidate, memory_supersede_event, memory_supersede_judge_failure 를 다룬다. memory_item 질의는 memory-item-repository 에 둔다. */
 export class SupersedeCandidateRepository {
   constructor(private readonly db: Database.Database) {}
 
@@ -97,6 +104,33 @@ export class SupersedeCandidateRepository {
         )
         .get(oldMemoryId, newMemoryId, oldContentSha256, newContentSha256) !== undefined
     );
+  }
+
+  /** #1939: 같은 입력으로 응답을 못 읽은 횟수. */
+  judgeFailureCount(key: JudgeFailureKey): number {
+    const row = this.db
+      .prepare(
+        `SELECT failure_count AS n FROM memory_supersede_judge_failure
+         WHERE old_memory_id = ? AND new_memory_id = ? AND input_hash = ?`,
+      )
+      .get(key.oldMemoryId, key.newMemoryId, key.inputHash) as { n: number } | undefined;
+    return row?.n ?? 0;
+  }
+
+  /**
+   * #1939: 응답을 못 읽은 실패를 한 번 더 센다.
+   * ponytail: 본문이나 모델이 바뀐 옛 입력의 행은 기억이 지워질 때(CASCADE)까지 남는다. 하루 판정 상한(기본 20)만큼만 생겨 작다. 커지면 last_failed_at 으로 정리한다.
+   */
+  recordJudgeFailure(key: JudgeFailureKey, reason: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO memory_supersede_judge_failure (
+           old_memory_id, new_memory_id, input_hash, failure_count, last_reason, last_failed_at
+         ) VALUES (?, ?, ?, 1, ?, ?)
+         ON CONFLICT (old_memory_id, new_memory_id, input_hash)
+         DO UPDATE SET failure_count = failure_count + 1, last_reason = excluded.last_reason, last_failed_at = excluded.last_failed_at`,
+      )
+      .run(key.oldMemoryId, key.newMemoryId, key.inputHash, reason, new Date().toISOString());
   }
 
   /** 같은 input_hash 가 이미 있으면 아무것도 쓰지 않는다. */
