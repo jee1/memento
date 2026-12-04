@@ -178,10 +178,12 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   }
   const childPath = input.childPath ?? DEFAULT_CHILD_PATH;
   const result = await runChild(childArgs(entry, input, childPath, modules.readRoots), prepared.job, input, entry.timeoutMs);
-  if (result.ok) return { text: result.text, converter: prepared.converter, emptyPages: result.emptyPages };
-  if (result.code === 'too_large') throw new AttachmentError('attachment_too_large', { limit: result.limit });
-  logger.debug('첨부 변환 실패', { code: result.code, detail: scrubStderr(result.detail) });
-  if (result.code === 'unsupported') {
+  if (result.ok === true) return { text: result.text, converter: prepared.converter, emptyPages: result.emptyPages };
+  // server 패키지의 tsconfig(strict 아님)에서도 좁혀지도록 실패 모양을 직접 적는다
+  const failure = result as Extract<ChildResult, { ok: false }>;
+  if (failure.code === 'too_large') throw new AttachmentError('attachment_too_large', { limit: failure.limit });
+  logger.debug('첨부 변환 실패', { code: failure.code, detail: scrubStderr(failure.detail) });
+  if (failure.code === 'unsupported') {
     throw new AttachmentError('attachment_type_unsupported', { detail: `언어 자료가 없거나 판이 다릅니다. ${INSTALL_HINT}` });
   }
   throw new AttachmentError('attachment_conversion_failed');

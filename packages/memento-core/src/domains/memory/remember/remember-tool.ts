@@ -23,8 +23,29 @@ import { handleVaultMemory } from './remember-tool-vault.js';
 import { handleMemoryItem, type MemoryItemContext } from './remember-tool-memory-item.js';
 import { validateReflectionNotesJson } from './remember-tool-reflection.js';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
+import { AttachmentError } from '../attachment/attachment-errors.js';
+import { ingestAttachments, redactAttachments, type IngestedAttachments } from './remember-tool-attachments.js';
 
 export type { RememberParams } from './remember-tool-schema.js';
+
+/**
+ * 켠 설치에만 광고하는 attachments 와, 그 자리를 만들려고 줄인 type, update_mode 설명 (spec 4.1).
+ * 꺼진 설치의 remember 정의는 이것을 쓰지 않아 지금과 글자 그대로 같다. core 정의 합계 7,500자 안이어야 한다(toolset.spec.ts).
+ */
+const ENABLED_SCHEMA_PATCH = {
+  type: '기억 타입. core, vault 는 key-value. 보존 기간은 문서',
+  update_mode: '갱신 방식(replace, incremental, versioned). content 는 합치지 않는다',
+  attachments: {
+    type: 'array',
+    description: '첨부 받는 폴더 안 파일(그림, PDF)의 상대 경로. 서버가 글자를 읽어 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
+    maxItems: 5,
+    items: {
+      type: 'object',
+      properties: { path: { type: 'string' }, description: { type: 'string', maxLength: 2000 } },
+      required: ['path'],
+    },
+  },
+} as const;
 
 function clampToNow(iso: string | undefined): string | undefined {
   return iso !== undefined && new Date(iso).getTime() > Date.now() ? new Date().toISOString() : iso;
@@ -145,6 +166,12 @@ export class RememberTool extends BaseTool {
         additionalProperties: false,
       }
     );
+    if (mementoConfig.attachmentsEnabled) {
+      const properties = (this.inputSchema as { properties: Record<string, { description?: string; maxItems?: number }> }).properties;
+      properties.type!.description = ENABLED_SCHEMA_PATCH.type;
+      properties.update_mode!.description = ENABLED_SCHEMA_PATCH.update_mode;
+      properties.attachments = { ...ENABLED_SCHEMA_PATCH.attachments, maxItems: mementoConfig.attachmentMaxPerCall };
+    }
   }
 
   // protected 메서드를 RememberToolHost 인터페이스로 노출하는 위임 객체
@@ -245,12 +272,29 @@ export class RememberTool extends BaseTool {
   async handle(params: RememberParams, context: ToolContext): Promise<ToolResult> {
     const startTime = Date.now();
     try {
+      // 꺼진 설치에 억지로 넣은 attachments 는 모양 검증보다 먼저 attachments_disabled 로 답한다 (spec 16)
+      if (!mementoConfig.attachmentsEnabled && (params as { attachments?: unknown }).attachments !== undefined) {
+        return this.host.createErrorResult('attachments_disabled', new AttachmentError('attachments_disabled').message);
+      }
       const parsedParams = RememberSchema.parse(params);
       const ownerId = resolveCallerAgentId(context, parsedParams.owner_id ?? undefined) ?? context.agentId ?? null;
       const type = this.validateInput(parsedParams);
       this.validateDatabase(context);
 
       const { key, value, always_load, immutable } = parsedParams;
+      let attachments: IngestedAttachments | null = null;
+      if (parsedParams.attachments) {
+        try {
+          attachments = await ingestAttachments(parsedParams.attachments, context);
+        } catch (error) {
+          if (!(error instanceof AttachmentError)) throw error;
+          this.logWarning('remember 첨부 실패', { code: error.code, attachment_index: error.attachmentIndex ?? null });
+          return this.host.createErrorResult(error.code, error.message, {
+            ...(error.attachmentIndex !== undefined ? { attachment_index: error.attachmentIndex } : {}),
+            ...(error.limit ? { limit: error.limit } : {}),
+          });
+        }
+      }
       const origin_source = JSON.stringify({
         tool: 'remember',
         caller: 'user',
@@ -260,7 +304,8 @@ export class RememberTool extends BaseTool {
           has_content: !!parsedParams.content,
           has_key: !!key,
           has_value: !!value
-        }
+        },
+        ...(attachments ? { attachments: attachments.origin } : {}),
       });
 
       if (type === 'core' || type === 'vault') {
@@ -273,14 +318,17 @@ export class RememberTool extends BaseTool {
       return await handleMemoryItem(
         parsedParams,
         context,
-        this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime, params.importance != null),
+        {
+          ...this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime, params.importance != null),
+          ...(attachments ? { attachmentBody: attachments.body, attachmentSummaries: attachments.summaries } : {}),
+        },
         this.host
       );
     } catch (error) {
       const executionTime = Date.now() - startTime;
       await this.handleFailure(
         error instanceof Error ? error : new Error(String(error)),
-        params,
+        redactAttachments(params),
         context,
         executionTime
       );

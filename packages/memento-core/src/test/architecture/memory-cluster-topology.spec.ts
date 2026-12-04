@@ -37,7 +37,7 @@ describe('memory domain cluster topology', () => {
 
     expect(counts).toEqual({
       recall: 15,
-      remember: 14,
+      remember: 15,
       review: 9,
       procedural: 13,
       introspection: 6,
