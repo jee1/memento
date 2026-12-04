@@ -1,0 +1,119 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- 서버 전용 임시 폴더만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
+import { constants as fsConstants } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { expandHomeDirPath, mementoConfig } from '../../../shared/config/index.js';
+import { AttachmentError } from './attachment-errors.js';
+
+const TEMP_ROOT_MODE = 0o700;
+const TEMP_FILE_MODE = 0o600;
+const STALE_TEMP_MS = 60 * 60 * 1000;
+
+export interface AttachmentTempOptions {
+  /** 임시 뿌리. 기본은 `<DB 폴더>/tmp/attachments`. */
+  tempRoot?: string;
+}
+
+export function resolveAttachmentTempRoot(dbPath: string = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath)): string {
+  return path.join(path.dirname(path.resolve(dbPath)), 'tmp', 'attachments');
+}
+
+function conversionFailed(): AttachmentError {
+  return new AttachmentError('attachment_conversion_failed');
+}
+
+function isOwnedPrivateDir(st: { isDirectory(): boolean; uid: number; mode: number }): boolean {
+  const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
+  return st.isDirectory() && uidOk && (st.mode & 0o777) === TEMP_ROOT_MODE;
+}
+
+/** 뿌리가 있으면 소유자가 서버 사용자이고 0700 인 폴더인지 확인하고, 없으면 만든다(umask 와 상관없이 0700). */
+async function ensureTempRoot(tempRoot: string): Promise<void> {
+  try {
+    await mkdir(path.dirname(tempRoot), { recursive: true, mode: TEMP_ROOT_MODE });
+    await mkdir(tempRoot, { mode: TEMP_ROOT_MODE });
+    await chmod(tempRoot, TEMP_ROOT_MODE);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw conversionFailed();
+  }
+  try {
+    if (!isOwnedPrivateDir(await lstat(tempRoot))) throw conversionFailed();
+  } catch {
+    throw conversionFailed();
+  }
+}
+
+/** 변환 전용 무작위 이름 폴더(0700)를 만든다. 임시 뿌리가 없으면 만든다. */
+export async function createJobDir(opts: AttachmentTempOptions = {}): Promise<string> {
+  const tempRoot = opts.tempRoot ?? resolveAttachmentTempRoot();
+  await ensureTempRoot(tempRoot);
+  try {
+    return await mkdtemp(path.join(tempRoot, 'job-'));
+  } catch {
+    throw conversionFailed();
+  }
+}
+
+/** 변환 폴더 안에 파일 하나를 O_EXCL, O_NOFOLLOW, 0600 으로 쓰고 경로를 돌려준다. name 은 폴더 구분자가 없는 이름이다. */
+export async function writeJobFile(dir: string, bytes: Uint8Array, name = 'input.bin'): Promise<string> {
+  if (name === '' || name !== path.basename(name) || name === '.' || name === '..') throw conversionFailed();
+  const filePath = path.join(dir, name);
+  try {
+    const handle = await open(
+      filePath,
+      fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW,
+      TEMP_FILE_MODE,
+    );
+    try {
+      await handle.chmod(TEMP_FILE_MODE);
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    throw conversionFailed();
+  }
+  return filePath;
+}
+
+/** 변환 폴더째 지운다. 임시 뿌리 바로 아래 폴더만 지우고, 그 밖은 건드리지 않는다. */
+export async function removeJobDir(dir: string, opts: AttachmentTempOptions = {}): Promise<void> {
+  const tempRoot = path.resolve(opts.tempRoot ?? resolveAttachmentTempRoot());
+  const target = path.resolve(dir);
+  if (path.dirname(target) !== tempRoot) throw conversionFailed();
+  await rm(target, { recursive: true, force: true });
+}
+
+/**
+ * 기동 때와 첨부가 든 remember 마다 부른다. 뿌리 바로 아래에서 olderThanMs 보다 오래 안 바뀐 항목을 지우고 지운 수를 돌려준다.
+ * 뿌리가 없으면 만들지 않고 0. 뿌리가 넓은 권한이거나 남의 것이면 건드리지 않고 attachment_conversion_failed.
+ */
+export async function sweepStaleTemp(
+  olderThanMs: number = STALE_TEMP_MS,
+  opts: AttachmentTempOptions & { now?: number } = {},
+): Promise<number> {
+  const tempRoot = opts.tempRoot ?? resolveAttachmentTempRoot();
+  let names: string[];
+  try {
+    if (!isOwnedPrivateDir(await lstat(tempRoot))) throw conversionFailed();
+    names = await readdir(tempRoot);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    throw conversionFailed();
+  }
+  const cutoff = (opts.now ?? Date.now()) - olderThanMs;
+  let removed = 0;
+  for (const name of names) {
+    const entry = path.join(tempRoot, name);
+    try {
+      if ((await lstat(entry)).mtimeMs < cutoff) {
+        await rm(entry, { recursive: true, force: true });
+        removed += 1;
+      }
+    } catch {
+      // 다른 정리와 겹쳐 이미 사라진 항목은 건너뛴다.
+    }
+  }
+  return removed;
+}
