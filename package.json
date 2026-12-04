@@ -143,6 +143,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.61.1",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -156,6 +158,8 @@
     "eslint-plugin-security": "^4.2.0",
     "eventsource": "^4.0.0",
     "globals": "^17.13.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"

@@ -234,7 +234,7 @@ interface AttachmentConverter {
 
 - 확정(1단계, 2026-12-04): OCR 은 tesseract.js 7.0.0(WASM), PDF 는 pdfjs-dist 6.5.438. 시스템 tesseract 명령과 apt 패키지는 쓰지 않는다. 근거는 12.5.
 - 변환에 쓰는 npm 패키지(`tesseract.js@7.0.0`, `pdfjs-dist@6.5.438`, 언어 자료 `@tesseract.js-data/kor@1.0.0`, `@tesseract.js-data/eng@1.0.0`, 그림 해석 `sharp`)는 Memento 의 `dependencies` 에도 `optionalDependencies` 에도 넣지 않는다(2026-12-04 마름 결정, 이슈 #1957 에서 주인이 정한 「외부 사용자가 고르고, 우리가 그들의 비용을 올리지 않는다」와 같은 원칙). `optionalDependencies` 는 npm 이 기본으로 설치해 기능을 쓰지 않는 모든 설치에 약 143MB 를 얹기 때문이다(17절).
-- 기능을 켜려는 사용자가 첨부 모듈 폴더(`MEMENTO_ATTACHMENT_MODULES_DIR`, 기본 `~/.memento/attachment-modules`)에 한 줄로 따로 설치한다: `npm install --prefix ~/.memento/attachment-modules tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. 서버는 이 폴더를 기준으로 동적 `import` 한다. npx, 전역 설치, 저장소 클론, docker 어느 설치 방식이든 같은 폴더를 보므로 Memento 의 설치 위치와 상관없다. 이 폴더에 없으면 서버 자신의 모듈 경로에서 한 번 더 찾는다(저장소 개발과 시험은 `devDependencies` 로 둔 같은 판을 쓴다). 둘 다 없으면 `available()` 이 이유를 돌려주고 그 종류는 `attachment_type_unsupported` 와 「첨부 기능에 필요한 패키지가 없습니다. 이 명령으로 설치하십시오: <위 명령>」으로 거절한다. 설치된 판을 각 패키지의 `package.json` 으로 확인해, `tesseract.js` 가 7.x 가 아니거나 `pdfjs-dist` 가 6.x 의 6.5.438 이상이 아니면 같은 코드로 거절한다. 1단계가 잰 판의 주 판으로 묶는다. 다른 주 판은 측정 뒤에 받는다.
+- 기능을 켜려는 사용자가 첨부 모듈 폴더(`MEMENTO_ATTACHMENT_MODULES_DIR`, 기본 `~/.memento/attachment-modules`)에 한 줄로 따로 설치한다: `npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. 서버는 이 폴더를 기준으로 동적 `import` 한다. npx, 전역 설치, 저장소 클론, docker 어느 설치 방식이든 같은 폴더를 보므로 Memento 의 설치 위치와 상관없다. 이 폴더에 없으면 서버 자신의 모듈 경로에서 한 번 더 찾는다(저장소 개발과 시험은 `devDependencies` 로 둔 같은 판을 쓴다). 둘 다 없으면 `available()` 이 이유를 돌려주고 그 종류는 `attachment_type_unsupported` 와 「첨부 기능에 필요한 패키지가 없습니다. 이 명령으로 설치하십시오: <위 명령>」으로 거절한다. 설치 명령은 `--ignore-scripts` 로 설치 스크립트를 돌리지 않는다(쓰는 패키지 중 설치 스크립트가 있는 것은 tesseract.js 의 후원 안내뿐이다). docker 빌드 인자는 `docker/attachment-modules` 의 잠금 파일로 `npm ci` 해 전이 의존까지 판을 고정한다. 설치된 판을 각 패키지의 `package.json` 으로 확인해, `tesseract.js` 가 7.x 가 아니거나 `pdfjs-dist` 가 6.x 의 6.5.438 이상이 아니거나 `sharp` 가 0.35.x 가 아니면 같은 코드로 거절한다. `sharp` 는 첨부 모듈 폴더에 없으면 서버 자신의 모듈 경로(`@huggingface/transformers` 가 설치한 것, docker 이미지 포함)에서 찾는데 그 판에도 같은 규칙을 건다. 1단계가 잰 판의 주 판으로 묶는다. 다른 주 판은 측정 뒤에 받는다.
 - 기능이 꺼져 있으면(기본) 서버는 이 패키지들과 변환기 모듈을 불러오지 않는다. 그래서 꺼진 설치는 디스크와 기동 시간이 그대로다. 구현 PR 이 `package.json` 의 `dependencies`, `optionalDependencies` 에 이 패키지가 없음을 시험하고, 기동 시간을 바뀌기 전과 견주어 PR 에 적는다.
 - 언어 자료: tesseract.js 는 `langPath` 를 주지 않으면 첫 워커를 만들 때 jsdelivr 에서 언어 자료를 받는다(1단계에서 확인). 그래서 `@tesseract.js-data/kor@1.0.0`, `@tesseract.js-data/eng@1.0.0` 의 `4.0.0_best_int` 판(gz 4.5MB, 풀면 7.4MB)을 쓰고, 자식이 두 gz 파일의 sha256 을 고정 값(구현 PR 이 코드에 박는다. kor `78c21276…`, eng `45b4cb34…`)과 대조한 뒤 자기 임시 폴더에 모아 로컬 `langPath` 로 넘긴다. `cacheMethod: 'none'` 으로 캐시를 읽거나 쓰지 않는다(쓰면 자식 cwd 인 임시 폴더에 `<언어>.traineddata` 가 남는다). 언어 자료가 없거나 해시가 다르면 네트워크로 가지 않고 `attachment_type_unsupported` 다. 변환 중 네트워크 요청이 없음을 시험한다(언어 자료가 없는 경우 포함).
 - 그림 전처리(1단계에서 잰 그대로, 그림 해석은 `sharp`):
@@ -242,7 +242,7 @@ interface AttachmentConverter {
   2. 크기: 원래 폭이 2,000px 미만이면 조각마다 lanczos3 로 2배 키운다. 키운 화소가 6.1 의 상한을 넘으면 키우지 않는다.
   3. 조각은 왼쪽부터 따로 읽어 줄바꿈으로 잇는다.
 - 인식(두 번 읽어 합치기): psm 6(줄 단위)으로 kor+eng 와 eng 를 각각 읽는다. kor+eng 낱말 중 한글이 없고 영문이나 숫자가 있는 낱말만, 그 상자(여백 max(2px, 글자 높이의 0.15)) 안에 중심이 들고 가로 범위도 드는 eng 낱말들로 바꾼다. 바꾼 글에 영문자가 있고 영숫자 수가 원래보다 둘 이상 줄지 않을 때만 받는다. 줄 안 빈칸은 낱말 상자 사이 간격이 글자 높이의 0.25 를 넘을 때 넣는다. 한국어 모델이 한국어 줄 안의 단위 영문과 대문자를 숫자로 읽는 오류(B→8, G→6)를 줄이려는 규칙이다.
-- pdfjs 는 `isEvalSupported: false` 로 부르고, 6.x 의 6.5.438 이상만 받는다(글꼴 처리 취약점 CVE-2024-4367 은 4.2.67 에서 고쳐졌고 그보다 새 판이다). 글 층만 읽고 쪽마다 글이 비었는지 센다.
+- pdfjs 는 `isEvalSupported: false` 로 부르고, 한국어 CID 글꼴(Adobe-Korea1)이 글을 내도록 패키지의 `cmaps/` 와 `standard_fonts/` 를 넘긴다(Node 에서는 기본값이 없어 글꼴을 넣지 않은 한국어 PDF 의 글이 빈다). 6.x 의 6.5.438 이상만 받는다(글꼴 처리 취약점 CVE-2024-4367 은 4.2.67 에서 고쳐졌고 그보다 새 판이다). 글 층만 읽고 쪽마다 글이 비었는지 센다.
 - 변환기 `converter` 문자열은 `<id>:<엔진>-<판>/<언어>` 다(`ocr:tesseract.js-7.0.0/kor+eng`, `pdf-text:pdfjs-6.5.438`). 변환기를 바꿨을 때 어느 기억을 다시 뽑을지 고르는 기준이다. 전처리나 합치기 규칙을 바꾸면 판 뒤에 규칙 판을 붙여 구분한다.
 
 ### 6.3 격리
@@ -255,10 +255,10 @@ interface AttachmentConverter {
 - 시간 상한: 그림 60초, PDF 120초. 넘으면 자식을 죽이고 `attachment_conversion_timeout`. 0단계의 그림 30초는 글이 꽉 찬 4K(1단계 27초, 추가 측정 30.1초)와 줄여 읽은 큰 그림(39.5초)이 넘어 올렸다. 표본 화면은 평균 1.08초라 보통 그림에는 닿지 않는다. 느린 기계는 꽉 찬 큰 그림에서 넘기도 하며, 설정으로 두지 않고 상수로 둔다(넘으면 호출 전체 300초 안에서 그 첨부만 실패한다). 자식 하나는 첨부 하나를 맡는다(메모리가 쌓이지 않게. 한 프로세스에서 60장을 잇달아 읽으면 1GB 까지 올랐다).
 - 메모리 상한은 걸지 않는다. 1단계 뒤 확인(2026-12-04, Node 24.22.1): `prlimit --as` 는 1G, 2G, 4G, 16G 에서 tesseract.js 워커가 뜨지 못하고(WASM 이 큰 가상 주소를 미리 잡는다) 64G 에서야 돈다. 64G 는 상한 구실을 못 한다. `--max-old-space-size` 는 WASM 과 네이티브 메모리를 못 막는다. 그래서 아래 동시성 1, `oom_score_adj`, 시간 상한으로만 막는다. macOS 도 같다.
 - 동시에 도는 변환은 하나(뮤텍스 하나, 대기 4개, 4.3). 그림 자식은 두 번 읽기를 워커 하나씩 차례로 돌린다(둘을 함께 띄우면 그만큼 더 든다). 그림은 방향 정보로 줄일 크기를 먼저 정해 한 번의 파이프라인에서 풀면서 줄인다(원래 크기 화소를 한꺼번에 들지 않는다).
-- 자식 메모리(단계 2 구현의 자식, 2026-12-04, Node 24.22.1, 최대 RSS): 표본 화면 202MB, 글이 꽉 찬 4K 391MB, 1,200만 화소에서 줄인 꽉 찬 화면 439~474MB. 앞서 적은 값과의 관계: 1단계의 467MB 는 두 워커를 함께 띄운 인식 프로세스만 잰 값(전처리는 바깥 파이썬)이고, 6.1 의 543MB, 552MB 는 두 워커를 함께 띄우고 sharp 도 같은 프로세스에서 돈 시제품 값이다. 같은 그림을 두 워커 동시로 돌리면 266MB, 515MB, 607MB 였다. 이 절의 값이 기준이다.
+- 자식 메모리(단계 2 구현의 자식, 2026-12-04, Node 24.22.1, 최대 RSS): 표본 화면 202MB, 글이 꽉 찬 4K 391MB, 1,200만 화소에서 줄인 꽉 찬 화면 439~474MB. 앞서 적은 값과의 관계: 1단계의 467MB 는 두 워커를 함께 띄운 인식 프로세스만 잰 값(전처리는 바깥 파이썬)이고, 6.1 의 543MB, 552MB 는 두 워커를 함께 띄우고 sharp 도 같은 프로세스에서 돈 시제품 값이다. 같은 그림을 두 워커 동시로 돌리면 266MB, 515MB, 607MB 였다. 이 절의 값이 기준이다. 해석 상한 근처도 쟀다: 글이 꽉 찬 화면을 키운 48MP JPEG(8064×6048) 427MB, 5,000만 화소 PNG(7071×7071) 411MB 로 위 최대 안이다(1분 부하 약 6 에서 43~49초).
 - 읽기 상한을 절반(4,147,200 화소)으로 낮추는 방법도 쟀다. 자식 최대는 474→398MB, 392→375MB 로 20~75MB 만 줄었고(바닥은 tesseract 워커와 WASM 약 350MB), 품질은 같았다(키운 화면 30장 사실 90개 중 상한 830만 74개, 415만 78개, 원래 크기 78개). 메모리를 줄이는 수단이 못 되어 설정으로 두지 않는다.
-- 서버와 합치면: 운영 서버는 평소 620~820MiB 라 자식 최대 약 450MiB 를 더하면 1.06~1.27GiB 로 `mem_limit` 1g 를 넘는다. 그래서 docker 에서 기능을 켜는 전제를 둔다: `mem_limit` 을 1.5g 이상으로 올린다(820MiB + 450MiB = 1.27GiB 에 여유 약 230MiB). 1g 그대로 켜면 보통 화면(자식 약 200MB)은 대개 들어가지만, 글이 꽉 찬 큰 그림과 폰 사진은 자식이 OOM 으로 죽는 일이 흔하다. 주인 운영의 `mem_limit` 을 올릴지는 기능을 켤 때 마름이 이 숫자와 함께 주인에게 묻는다.
-- 자식이 OOM 으로 죽으면: 부모가 띄운 직후 자식이 자기 `/proc/self/oom_score_adj` 를 1000 으로 써서, 컨테이너 cgroup 이 메모리를 넘으면 커널이 서버 대신 자식을 고른다(같은 사용자가 올리는 것은 권한이 필요 없다. `/proc` 가 없는 macOS 는 건너뛴다). 부모가 죽이지 않았는데 자식이 SIGKILL 로 끝나면 `attachment_conversion_failed` 와 「변환 프로세스가 메모리가 모자라 끝났습니다. 그림을 줄여 다시 보내거나 운영자가 메모리 한도를 올려야 합니다.」를 돌려준다. 기억은 만들지 않는다(전부 아니면 없음, 4.3).
+- 서버와 합치면: 운영 서버는 평소 620~820MiB 라 자식 최대 약 450MiB 를 더하면 1.06~1.24GiB 로 `mem_limit` 1g 를 넘는다. 그래서 docker 에서 기능을 켜는 전제를 둔다: `mem_limit` 을 1.5g 이상으로 올린다(820MiB + 450MiB = 1,270MiB, 약 1.24GiB 에 여유 약 266MiB). 1g 그대로 켜면 보통 화면(자식 약 200MB)은 대개 들어가지만, 글이 꽉 찬 큰 그림과 폰 사진은 자식이 OOM 으로 죽는 일이 흔하다. 주인 운영의 `mem_limit` 을 올릴지는 기능을 켤 때 마름이 이 숫자와 함께 주인에게 묻는다.
+- 자식이 OOM 으로 죽으면: 자식이 무거운 모듈을 불러오기 전 맨 처음에 자기 `/proc/self/oom_score_adj` 를 1000 으로 써서(권한 모델에서 그 파일 하나만 `--allow-fs-read`, `--allow-fs-write` 로 따로 허용한다. 부모가 띄운 뒤 `/proc/<pid>/` 에 쓰면 그 사이에 자식이 메모리를 잡는 틈이 생겨 자식이 쓴다), 컨테이너 cgroup 이 메모리를 넘으면 커널이 서버 대신 자식을 고른다(같은 사용자가 올리는 것은 권한이 필요 없다. `/proc` 가 없는 macOS 는 건너뛴다). 부모가 죽이지 않았는데 자식이 SIGKILL 로 끝나면 `attachment_conversion_failed` 와 「변환 프로세스가 메모리가 모자라 끝났습니다. 그림을 줄여 다시 보내거나 운영자가 메모리 한도를 올려야 합니다.」를 돌려준다. 기억은 만들지 않는다(전부 아니면 없음, 4.3).
 - 확인(2026-12-04): systemd 사용자 scope 에 `MemoryMax=1G`, 스왑 0 을 걸고(docker `mem_limit` 과 같은 cgroup v2 기제), 750MB 를 잡은 부모가 1,200만 화소 꽉 찬 그림을 변환하게 했다. `memory.oom.group=0`(docker 기본)에서는 자식만 죽고 부모는 살아 위 오류를 냈다. 600MB 부모와 보통 화면은 그대로 변환했다. `memory.oom.group=1` 인 실행 환경(systemd 의 `OOMPolicy=stop` 기본, cgroup v2 의 Kubernetes 1.28 이상)에서는 cgroup 전체가 죽어 서버도 함께 죽었다. 이 환경에서는 메모리 여유를 꼭 주라고 운영 문서에 적는다.
 - Node 권한 모델: 자식을 `--permission` 으로 띄워 읽기는 입력 파일, 변환 패키지가 있는 모듈 폴더(첨부 모듈 폴더나 서버 모듈 경로), 그 변환 전용 폴더로, 쓰기는 그 변환 전용 폴더로 좁힌다. 1단계 뒤 확인으로 tesseract.js 자식이 권한 모델 아래에서 같은 글을 낸다. 다만 그림 자식은 `--allow-worker`(tesseract.js 가 worker_threads 를 쓴다)와 `--allow-addons`(sharp 가 네이티브 모듈이다)가 있어야 돌고, Node 는 이 둘이 권한 모델을 무력화하기도 한다고 경고한다. PDF 자식은 둘 다 없이 돈다. 권한 모델은 네트워크를 막지 않는다.
 - 남는 위험: 자식은 서버와 같은 사용자다. 권한 모델이 막는 것은 자바스크립트 수준의 파일 접근이라, 해석기(특히 네이티브 모듈 sharp 나 WASM) 취약점으로 뚫리면 DB 파일과 부모의 `/proc/<pid>/environ`(API 키 포함)을 읽고 네트워크를 쓰기도 한다. 문서에는 「충돌과 멈춤 격리」로만 적는다.
@@ -328,7 +328,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_pa
 
 리눅스 파일 이름은 줄바꿈과 제어 문자를 품을 수 있다. 받는 폴더에 웹에서 내려받은 파일이 들면 이름이 곧 주입 통로가 된다.
 
-- 받을 때: `path` 에 제어 문자(U+0000~U+001F, U+007F, U+0080~U+009F), 줄 구분 문자(U+2028, U+2029), 방향 제어 문자(U+202A~U+202E, U+2066~U+2069)가 있으면 모양 오류로 거절한다. 방향 제어 문자는 보이는 글자 순서를 뒤집어 사람이 읽는 경로를 속인다. 그런 이름의 파일은 호출자가 이름을 바꿔 넣는다.
+- 받을 때: `path` 에 제어 문자(U+0000~U+001F, U+007F, U+0080~U+009F), 줄 구분 문자(U+2028, U+2029), 방향 제어 문자(U+202A~U+202E, U+2066~U+2069), 방향 표시(LRM U+200E, RLM U+200F, ALM U+061C), 제로폭 공백(U+200B), BOM(U+FEFF), 태그 문자(U+E0000~U+E007F)가 있으면 모양 오류로 거절한다. 방향 제어 문자는 보이는 글자 순서를 뒤집어 사람이 읽는 경로를 속이고, 태그 문자는 보이지 않는 ASCII 를 심는 프롬프트 주입 수법이다. 이모지 이름에 쓰는 ZWJ(U+200D)는 받는다. 그런 이름의 파일은 호출자가 이름을 바꿔 넣는다.
 - 내보낼 때: `recall` 의 `attachments` 칸과 `memory_injection` 의 첨부 줄은 `path`, `host_path` 의 같은 문자를 U+FFFD 로 바꿔 내보낸다. 받을 때 이미 막지만, 호스트 폴더 설정이나 이 규칙 전에 저장된 값에도 같은 보장을 준다.
 - 길이: `path` 는 4,096자까지(4.4). `host_path` 는 설정 값에 그 경로를 붙인 것이다.
 
@@ -505,8 +505,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | `MEMENTO_ATTACHMENTS_ENABLED` | `false` | 2 | 첨부 기능 전체. 설명에 「변환 글은 기억 본문이라 관계 추출, 대체 판정, 요약에 쓰는 LLM 제공자로 간다」 |
 | `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox`(docker 는 compose 가 `/app/inbox` 를 넣음) | 2 | 첨부 받는 폴더 |
 | `MEMENTO_ATTACHMENT_INBOX_HOST_DIR` | 없음(그러면 `MEMENTO_ATTACHMENT_INBOX_DIR`) | 2 | 조회 결과의 `host_path` 를 만들 호스트 쪽 받는 폴더 위치. docker 는 override 예시 블록에 호스트 폴더로 적는다(9.2) |
-| `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한 |
-| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수. 1~5 로 자른다(밖이면 `[CONFIG WARN]`) |
+| `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한. 1~50MB 로 자른다(서버가 파일을 크기만큼 한 벌 메모리로 읽어 sha256 을 센다. 이 메모리는 자식과 달리 `oom_score_adj` 보호 밖이라 1.5g 컨테이너에서도 서버가 먼저 죽지 않게. 밖이면 `[CONFIG WARN]`) |
+| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수. 1~5 로 자른다(0 은 1, 6 이상은 5, 밖이면 `[CONFIG WARN]`, 정수가 아니면 기본값) |
 | `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 첨부 글 합계(호출자 설명과 변환 글, 4.3). 하한 2,000 × `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5,000. 낮으면 `[CONFIG WARN]` 과 하한 |
 | `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules`(docker 빌드 인자를 켜면 이미지 안 폴더) | 2 | 변환 패키지를 설치하는 첨부 모듈 폴더(6.2) |
 | `MEMENTO_ATTACHMENT_STORE_DIR` | DB 옆 `attachments/` | 3 | 원본 보관 폴더 |
@@ -546,7 +546,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 단계 2 시험:
 
-- 꺼짐: 플래그가 꺼지면 `remember` 입력 스키마에 `attachments` 가 없음(도구 목록 스냅숏), 인자를 억지로 넣으면 `attachments_disabled`, 기억 행 없음.
+- 꺼짐: 플래그가 꺼지면 `remember` 의 설명과 입력 스키마가 main 과 글자 그대로 같음(도구 목록 스냅숏, `attachments` 없음), 인자를 억지로 넣으면 `attachments_disabled`, 기억 행 없음.
 - 묶인 토큰: `boundAgentId` 만, `boundProjectId` 만인 토큰 각각 `attachment_bound_token_unsupported`, 4.4 문구와 글자 그대로 같음, 기억 행 없음.
 - Windows: `process.platform` 을 `win32` 로 바꾸면 `attachment_platform_unsupported`.
 - 경로 탈출: `..`, 받는 폴더 밖 절대 경로(파일이 있을 때와 없을 때 같은 코드), NUL, 4,097자, 빈 경로, 중간 디렉터리 링크로 밖, 마지막 이름 링크, 하드 링크(`nlink` 2), FIFO(멈추지 않고 곧 거절), 소켓, 검사와 열기 사이 부모 바꿔치기(시험용 훅).
@@ -556,7 +556,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 언어 자료: 자식이 언어 자료 해시를 대조하고, 없거나 다르면 네트워크로 가지 않고 `attachment_type_unsupported`.
 - 변환: 글자 없는 그림을 `description` 없이 주면 `content` 가 있어도 `attachment_conversion_empty` 와 설명 안내, `description` 이 있으면 받음. 첨부 둘 중 하나만 비었을 때 첨부마다 판단. 설명이 없는 글자 있는 그림은 글자 인식만 저장. 시간 초과(그림 60초, PDF 120초)와 호출 전체 시간 초과 때 자식이 죽음. 예산 설정 하한(낮게 주면 경고와 하한). 자식 env 에 API 키류 없음. 뮤텍스로 변환이 하나씩 돌고 대기 상한에서 `attachment_busy`. 임시 폴더 0700 과 파일 0600, 미리 있던 넓은 권한의 임시 폴더는 거절, 1시간 지난 임시 파일 정리. 글 층 없는 쪽 안내. pdfjs 를 `isEvalSupported: false` 로 부르고 설치된 판이 6.x 의 6.5.438 이상이 아니면 거절. 변환 중 네트워크 요청 없음. 첨부 모듈 폴더에 패키지가 없으면 설치 명령 안내와 함께 `attachment_type_unsupported`.
 - 전부 아니면 없음: 두 번째 첨부가 실패하면 기억 행 없음, 임시 폴더 빔.
-- 메모리: 부모가 죽이지 않은 자식 SIGKILL 이 메모리 부족 오류로 나감. 1G cgroup 확인(6.3)을 PR 에 적음.
+- 메모리: 부모가 죽이지 않은 자식 SIGKILL 이 메모리 부족 오류로 나감. 1G cgroup 확인(6.3)을 PR 에 적음. 운영 문서 점검 항목: docker 에서 켤 때 `mem_limit` 1.5g 이상, `memory.oom.group=1` 인 실행 환경(systemd `OOMPolicy=stop`, cgroup v2 의 Kubernetes 1.28 이상)에서는 자식 OOM 에 서버도 함께 죽는다는 경고.
 - 본문: 덩어리 형식, sha256 줄, 원래 파일 이름 없음, 변환 글 속 「원본 sha256:」, 「[첨부 」 줄 표시, 합계 상한에서 「(이하 생략)」, `record` 와 함께일 때 순서, `content` 없이 첨부만, `origin_source.attachments` 기록.
 - description: 2,000자 초과, \n 과 \t 밖의 제어 문자(홀로 쓴 \r 포함)는 검증 오류, \r\n 은 \n 으로 바뀜. 본문에서 호출자 설명과 글자 인식이 다른 머리 줄 아래에 놓임, `origin_source.attachments[].caller_description` 기록, 설명이 15,000자 예산에서 먼저 지켜지고 변환 글이 뒤 첨부부터 잘림.
 - 대체 자동 적용: 한쪽이라도 첨부 기억인 후보는 자동 적용되지 않고 후보로 남음.
@@ -577,7 +577,9 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 기능이 꺼져 있으면(기본) `remember` 스키마, 기동, compose 가 그대로다. 새 필수 의존이 없다.
 - 변환 패키지는 Memento 와 함께 설치되지 않는다(6.2). 기능을 쓰지 않는 설치의 디스크와 기동 시간은 그대로다. 켜는 사용자는 6.2 의 명령 한 줄로 첨부 모듈 폴더에 설치하고, 없으면 그 명령을 담은 오류를 받는다.
 - 켜는 사용자가 늘어나는 디스크: 2026-12-04 이 저장소에서 같은 패키지를 넣어 잰 `node_modules` 증가는 약 143MB(147,000KB)다. tesseract.js-core 44MB(WASM 여러 판), pdfjs-dist 38MB, pdfjs-dist 의 선택 의존 `@napi-rs/canvas` 35MB(쪽 렌더용이라 글 추출에는 쓰지 않는다), 언어 자료 패키지 22MB(쓰는 `4.0.0_best_int` 판은 4.5MB 이고 나머지는 같이 실린 옛 판이다), tesseract.js 와 그 의존 약 7MB. 첨부 모듈 폴더에 따로 설치하면 `sharp` 도 그 폴더에 한 벌 더 들어간다. 1단계 보고의 약 91MB 는 `@napi-rs/canvas` 와 언어 자료 패키지의 옛 판을 세지 않은 값이다.
-- docker: 기본 이미지에는 변환 패키지가 없어 크기가 그대로다. 빌드 인자를 켜고 빌드한 이미지만 그림과 PDF 첨부를 쓴다(15절). 이미지 증가는 디스크 약 109MB, 압축 약 48MB(이미지에 이미 있는 sharp 는 다시 넣지 않고, 쪽 렌더용 `@napi-rs/canvas` 는 `--omit=optional` 로 뺀 값). 켤 때는 `mem_limit` 을 1.5g 이상으로 올린다(6.3).
+- 질감이 센 사진(잡음이 많은 그림)은 글자가 없어도 인식기가 오래 걸려 60초 시간 상한에 흔히 걸린다(1200×800 무작위 화소 PNG 가 60.0초에 끊김). 그동안 변환 슬롯 하나를 잡는다.
+- 서버 전용 임시 폴더(`<DB 폴더>/tmp/attachments`)에는 변환하는 동안 원본 바이트 사본이 있다(끝나면 지우고, 서버가 도중에 죽으면 최대 1시간). DB 폴더째 복사하는 백업 방식이면 그 사본이 백업에 실리기도 한다. 운영 문서에 적는다.
+- docker: 기본 이미지에는 변환 패키지가 없어 크기가 그대로다. 빌드 인자를 켜고 빌드한 이미지만 그림과 PDF 첨부를 쓴다(15절). 이미지 증가는 디스크 약 109MB, 압축 약 48MB(이미지에 이미 있는 sharp 는 다시 넣지 않고, 쪽 렌더용 `@napi-rs/canvas` 는 `--omit=optional` 로 뺀 값). 켤 때는 `mem_limit` 을 1.5g 이상으로 올린다(6.3). `memory.oom.group=1` 인 실행 환경에서는 자식 OOM 에 서버도 함께 죽으므로 메모리 여유를 꼭 준다(운영 문서 점검 항목).
 - docker 사용자는 override 예시 블록으로 받는 폴더를 읽기 전용으로 연결하고 권한을 맞춘다(5.1).
 - 원격 서버 사용자는 단계 2 에서 파일을 서버 폴더에 올리는 길(동기화, scp)이 필요하다. URL 첨부는 단계 6, 묶인 토큰 첨부는 단계 7, Windows 는 단계 8 이고 각 시작 조건은 1.1 에 있다.
 - 훅이 없는 클라이언트는 도구 설명만 본다. 4.1 의 설명 문구가 곧 사용법이다.

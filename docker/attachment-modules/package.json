@@ -1,0 +1,11 @@
+{
+  "name": "memento-attachment-modules",
+  "private": true,
+  "description": "첨부 변환 패키지(#1937). Dockerfile 의 빌드 인자 MEMENTO_ATTACHMENT_MODULES=1 일 때 npm ci 로 /app/attachment-modules 에 설치한다. 판을 바꾸면 docs/agents/commands.md 의 설치 명령과 ATTACHMENT_MODULES_INSTALL_COMMAND 도 같이 바꾼다.",
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0"
+  }
+}
