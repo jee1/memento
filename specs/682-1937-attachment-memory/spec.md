@@ -166,7 +166,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_
 
 ### 4.5 대체 자동 적용에서 빼기
 
-대체 후보의 옛 기억이나 새 기억 중 하나라도 `origin_source.attachments` 가 있으면 자동 적용(`SUPERSEDE_AUTO_APPLY_ENABLED`)하지 않는다. 후보는 그대로 만들어 사람이 적용하거나 기각한다. 변환 글은 남이 쓴 글이라 숨은 지시가 판정을 움직여 멀쩡한 기억을 숨기는 길을 막으려는 규칙이다(3절).
+대체 후보의 옛 기억이나 새 기억 중 하나라도 `origin_source.attachments` 가 있으면 자동 적용(`SUPERSEDE_AUTO_APPLY_ENABLED`)하지 않는다. 후보는 그대로 만들어 사람이 적용하거나 기각한다. 변환 글은 남이 쓴 글이라 숨은 지시가 판정을 움직여 멀쩡한 기억을 숨기는 길을 막으려는 규칙이다(3절). 남는 빈틈: 수면 통합(consolidation)이 첨부 기억 본문을 요약해 만든 파생 기억에는 `origin_source.attachments` 가 이어지지 않아, 그 파생 기억이 낀 후보는 자동 적용 대상이 된다. 대체 자동 적용과 수면 통합을 함께 켠 설치에만 해당하며, 파생 기억에 출처 첨부 표시를 잇는 일은 뒤 PR 에서 정한다.
 
 ## 5. 경로 규칙
 

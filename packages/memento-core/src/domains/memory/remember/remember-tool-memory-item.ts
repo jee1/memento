@@ -23,7 +23,7 @@ import { findExistingProceduralMemory } from './remember-tool-db-helpers.js';
 import { prepareReflectionNotes } from './remember-tool-reflection.js';
 import { launchBackgroundAugmentation } from './remember-tool-augmentation.js';
 import { resolveStoredContent } from './work-record.js';
-import type { AttachmentSummary } from '../attachment/attachment-body.js';
+import { mergeOriginAttachments, type AttachmentSummary } from '../attachment/attachment-body.js';
 import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import { createMergeJudge, type MergeJudgement } from './remember-merge-judge.js';
@@ -282,13 +282,6 @@ async function insertMemoryItemRow(
   }
 }
 
-/** 첨부 기록이 있을 때만 본문 모듈을 불러와 합친다. 첨부 없는 기억(꺼진 설치 포함)은 불러오지 않는다 */
-async function mergeAttachmentOrigin(previous: string | null | undefined, next: string): Promise<string> {
-  if (!previous?.includes('"attachments"')) return next;
-  const { mergeOriginAttachments } = await import('../attachment/attachment-body.js');
-  return mergeOriginAttachments(previous, next);
-}
-
 async function persistMemoryItem(
   db: Database.Database,
   id: string,
@@ -308,7 +301,7 @@ async function persistMemoryItem(
       const createdAt = new Date().toISOString();
       // 제자리 갱신이 origin_source 를 덮어도 옛 첨부 기록은 남긴다. 대체 자동 적용 제외가 풀리지 않게 (#1937 spec 4.2)
       const origin_source = isUpdate
-        ? await mergeAttachmentOrigin((db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(id) as { origin_source?: string | null } | undefined)?.origin_source, ctx.origin_source)
+        ? mergeOriginAttachments((db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(id) as { origin_source?: string | null } | undefined)?.origin_source, ctx.origin_source)
         : ctx.origin_source;
       const sharedValues = buildSharedColumnValues(params, { ...ctx, origin_source }, previous, finalReflectionNotes, createdAt, host);
       if (isUpdate) {
@@ -682,7 +675,7 @@ export async function handleMemoryItem(
   if (reconfirmed && ctx.attachmentSummaries) {
     // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
     const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(reconfirmed.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
-    db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(await mergeAttachmentOrigin(ctx.origin_source, old ?? ctx.origin_source), reconfirmed.memoryId);
+    db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(mergeOriginAttachments(ctx.origin_source, old ?? ctx.origin_source), reconfirmed.memoryId);
   }
   if (reconfirmed) {
     recordWriteCompleted(context, ctx, reconfirmed.memoryId, contentHash, draft, true);

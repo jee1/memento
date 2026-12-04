@@ -150,6 +150,7 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
 
     expect((await inject({}, { boundAgentId: 'agent-me' })).message).not.toContain('첨부 1:');
     expect((await inject({}, { canReadMemories: false })).message).not.toContain('첨부 1:');
+    expect((await inject({}, { boundProjectId: 'proj-a' })).message).not.toContain('첨부 1:');
   });
 
   it('JSON 이 아닌 origin_source 와 첨부 없는 기억은 줄 없이 그대로 나간다', async () => {

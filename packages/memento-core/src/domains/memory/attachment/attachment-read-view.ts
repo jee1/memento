@@ -12,6 +12,8 @@ export interface AttachmentRef {
   sha256: string;
   size_bytes: number;
   path: string;
+  /** origin_source.attachments 안의 자리(1부터). 모양이 틀려 건너뛴 항목도 자리를 센다 */
+  index: number;
 }
 
 export interface RecallAttachment {
@@ -42,14 +44,21 @@ function parseObject(value: unknown): Record<string, unknown> | null {
 }
 
 /** origin_source(JSON 문자열이나 파싱된 객체)에서 첨부 항목만 꺼낸다. 모양이 틀린 항목은 건너뛴다 */
+function isInboxRelative(relPath: string): boolean {
+  if (!relPath || relPath.startsWith('/') || relPath.includes('\\')) return false;
+  return !relPath.split('/').some((part) => part === '..' || part === '');
+}
+
 function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
   const list = parseObject(originSource)?.attachments;
   if (!Array.isArray(list)) return [];
-  return list.flatMap((entry): AttachmentRef[] => {
+  return list.flatMap((entry, i): AttachmentRef[] => {
     const e = parseObject(entry);
     if (!e || (e.kind !== 'image' && e.kind !== 'pdf')) return [];
     if (typeof e.path !== 'string' || typeof e.sha256 !== 'string' || typeof e.size_bytes !== 'number') return [];
-    return [{ kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path }];
+    // 저장된 경로는 받는 폴더 기준 상대 경로여야 한다. 가져오기나 손으로 고친 행의 절대 경로, .. 는 내보내지 않는다
+    if (!isInboxRelative(e.path)) return [];
+    return [{ kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1 }];
   });
 }
 
@@ -67,8 +76,8 @@ function hostPathOf(relPath: string): string {
 async function buildAttachmentViews(refs: readonly AttachmentRef[]): Promise<RecallAttachment[]> {
   const probe = mementoConfig.attachmentsEnabled;
   return Promise.all(
-    refs.map(async (ref, i): Promise<RecallAttachment> => ({
-      index: i + 1,
+    refs.map(async (ref): Promise<RecallAttachment> => ({
+      index: ref.index,
       kind: ref.kind,
       path: sanitizeDisplayPath(ref.path),
       host_path: sanitizeDisplayPath(hostPathOf(ref.path)),

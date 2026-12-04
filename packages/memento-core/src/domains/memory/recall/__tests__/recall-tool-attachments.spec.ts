@@ -115,6 +115,22 @@ describeRecallTool('첨부 경로 (#1937 9절)', () => {
     expect(JSON.stringify(noRead)).not.toContain('secret-name');
   });
 
+  it('프로젝트에만 묶인 토큰에게는 운영자 첨부 경로를 싣지 않는다', async () => {
+    seed('m1', origin({ path: 'ok.png' }));
+    const item = await recallOne('m1', { boundProjectId: 'proj-a' });
+    expect(item).not.toHaveProperty('attachments');
+  });
+
+  it('index 는 기록 안의 자리이고, 받는 폴더 밖을 가리키게 고친 저장 경로는 내보내지 않는다', async () => {
+    seed('m1', JSON.stringify({ tool: 'remember', attachments: [
+      { kind: 'image', path: '../../.ssh/id_rsa', sha256: SHA, size_bytes: 1 },
+      { kind: 'image', path: '/etc/passwd', sha256: SHA, size_bytes: 1 },
+      { kind: 'pdf', path: 'doc.pdf', sha256: SHA, size_bytes: 1 },
+    ] }));
+    const item = await recallOne('m1');
+    expect((item.attachments as Array<{ index: number; path: string }>).map((a) => [a.index, a.path])).toEqual([[3, 'doc.pdf']]);
+  });
+
   it('토큰이 묶여 있어도 자기 기억이면 싣는다', async () => {
     seed('m1', origin({ path: 'a.png' }), 'agent-me');
 

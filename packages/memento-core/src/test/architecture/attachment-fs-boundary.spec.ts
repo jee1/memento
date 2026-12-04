@@ -108,9 +108,10 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
 
-  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 오류 문구, 금지 글자, 기동 진입 셋뿐이다(나머지는 지연 불러오기)', async () => {
+  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 넷(오류 문구, 금지 글자, 기동 진입, 본문)뿐이다(나머지는 지연 불러오기)', async () => {
     const srcRoot = path.resolve(attachmentDir, '..', '..', '..');
-    const STATIC_OK = new Set(['attachment-errors.js', 'attachment-path-chars.js', 'attachment-boot.js']);
+    // 정적으로 불러도 되는 것은 fs 와 자식 프로세스를 쓰지 않는 순수 모듈뿐이다(쓰기 트랜잭션 안의 합치기가 이벤트 루프를 넘기지 않게 본문 모듈도 여기)
+    const STATIC_OK = new Set(['attachment-errors.js', 'attachment-path-chars.js', 'attachment-boot.js', 'attachment-body.js']);
     // 첨부가 든 호출에서만 동적으로 불러오는 진입. 이 파일 안의 정적 import 는 괜찮고, 이 파일을 정적으로 부르면 안 된다
     const LAZY_ENTRY = 'domains/memory/remember/remember-tool-attachments.ts';
     const offenders: string[] = [];
@@ -136,7 +137,7 @@ describe('attachment fs boundary (#1937)', () => {
     expect(offenders).toEqual([]);
     const boot = await readFile(path.join(attachmentDir, 'attachment-boot.ts'), 'utf8');
     expect(boot).not.toMatch(/^import .*attachment-(path-guard|temp)\.js/m);
-    for (const file of ['attachment-errors.ts', 'attachment-path-chars.ts']) {
+    for (const file of ['attachment-errors.ts', 'attachment-path-chars.ts', 'attachment-body.ts']) {
       expect(findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file), file).toEqual([]);
     }
   });
