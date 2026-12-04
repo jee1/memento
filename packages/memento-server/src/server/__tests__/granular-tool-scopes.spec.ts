@@ -318,13 +318,16 @@ describe('granular-tool-scopes HTTP integration', () => {
     vi.resetModules();
     const port = await startRealHttpServer();
     const auth = { Authorization: 'Bearer sec-hook-0123456789012345678901234' };
+    // 고정 날짜를 쓰면 날짜가 지나 세션이 이벤트를 받지 않게 된다. 지금 시각 기준으로 잡는다.
+    const startedAt = Date.now();
+    const at = (offsetMs: number) => new Date(startedAt + offsetMs).toISOString();
     const base = {
       contract_version: 1, adapter_name: 'claude-code', adapter_version: '1.0.0', session_id: 'hook-session',
       scope: { owner_id: 'hook-owner', project_id: 'hook-project' },
     };
 
     const start = await request(port, '/api/v1/agent/sessions', 'POST', auth, {
-      ...base, event_id: 'e1', event_type: 'SESSION_START', occurred_at: '2026-12-03T00:00:00.000Z', sequence_no: 0,
+      ...base, event_id: 'e1', event_type: 'SESSION_START', occurred_at: at(0), sequence_no: 0,
       payload: { client_version: '1.0.0', initial_context: 'continue the work' },
     });
     expect(start.statusCode, start.body).toBe(201);
@@ -332,12 +335,12 @@ describe('granular-tool-scopes HTTP integration', () => {
     expect(Object.keys(JSON.parse(start.body).session).sort()).toEqual(['id', 'status']);
 
     const ingest = await request(port, '/api/v1/agent/observations:ingest', 'POST', auth, {
-      events: [{ ...base, event_id: 'e2', event_type: 'USER_PROMPT', occurred_at: '2026-12-03T00:00:01.000Z', sequence_no: 1, payload: { content: 'hello', content_format: 'text' } }],
+      events: [{ ...base, event_id: 'e2', event_type: 'USER_PROMPT', occurred_at: at(1000), sequence_no: 1, payload: { content: 'hello', content_format: 'text' } }],
     });
     expect(ingest.statusCode, ingest.body).toBeLessThan(300);
 
     const stop = await request(port, '/api/v1/agent/sessions/hook-session:stop', 'POST', auth, {
-      ...base, event_id: 'e3', event_type: 'STOP', occurred_at: '2026-12-03T00:00:02.000Z', sequence_no: 2, payload: { outcome: 'completed' },
+      ...base, event_id: 'e3', event_type: 'STOP', occurred_at: at(2000), sequence_no: 2, payload: { outcome: 'completed' },
     });
     expect(stop.statusCode, stop.body).toBeLessThan(300);
 
