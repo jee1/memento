@@ -31,6 +31,42 @@ const OTHER_RUN = /(?:(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Han}\p{Scri
 
 const trimEdge = (token: string): string => token.replace(/[._-]+$/u, '');
 
+// 한자어 수사(#1928). 「삼일」을 「3일」로 본다. 한 글자 수사는 삼, 육, 칠, 팔만 받는다.
+// 일, 이, 사, 오, 구, 십, 백, 천 한 글자는 「일일(매일), 이번, 사건, 구분, 십분, 천장」 같은 낱말과 겹친다(653쌍 말뭉치 19개 모두 오탐).
+// 단위 뒤에 조사 말고 다른 한글이 붙으면(「백명석」) 수사로 보지 않는다.
+const SINO_DIGIT: Readonly<Record<string, number>> = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+const SINO_UNIT: Readonly<Record<string, number>> = { 십: 10, 백: 100, 천: 1000 };
+const SINO_SINGLE = new Set(['삼', '육', '칠', '팔']);
+const SINO_NUMERAL =
+  /(?<!\p{Script=Hangul})([일이삼사오육칠팔구십백천]{1,6})(개월|시간|일|시|분|초|주|년|월|개|명|번|회|건|층|차|배|장|권|대|살)(?=(?:간|째|씩|동안|에|은|는|이|가|을|를|의|도|만|부터|까지|으로|로|과|와|이다|이고|이며|뒤|후|전)?(?!\p{Script=Hangul}))/gu;
+
+function sinoValue(digits: string): number | null {
+  let total = 0;
+  let pending = 0;
+  for (const ch of digits) {
+    const digit = SINO_DIGIT[ch];
+    if (digit !== undefined) {
+      if (pending) return null;
+      pending = digit;
+    } else {
+      total += (pending || 1) * SINO_UNIT[ch]!;
+      pending = 0;
+    }
+  }
+  return total + pending;
+}
+
+function sinoNumerals(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(SINO_NUMERAL)) {
+    const digits = m[1]!;
+    if (digits.length === 1 && !SINO_SINGLE.has(digits)) continue;
+    const value = sinoValue(digits);
+    if (value !== null) out.push(`${value}${m[2]}`);
+  }
+  return out;
+}
+
 function isIdentifierLike(token: string): boolean {
   return /[\p{Lu}\p{Nd}_-]/u.test(token);
 }
@@ -40,6 +76,7 @@ export function extractFactTokens(text: string): Set<string> {
   const normalized = text.normalize('NFKC');
   const facts = new Set<string>();
   for (const m of normalized.matchAll(NUMBER)) facts.add(m[0].toLowerCase());
+  for (const n of sinoNumerals(normalized)) facts.add(n);
   for (const m of normalized.matchAll(HEX)) facts.add(m[0]);
   for (const m of normalized.matchAll(LATIN_TOKEN)) {
     const token = trimEdge(m[0]);
@@ -85,6 +122,43 @@ function extractFactCandidates(text: string): Set<string> {
   return candidates;
 }
 
+/** 수와 그 바로 앞 낱말의 짝. 낱말은 extractWordForms 처럼 끝 글자를 뗀 꼴도 함께 둔다 */
+interface NumberBinding {
+  readonly number: string;
+  readonly forms: readonly string[];
+}
+
+function numberBindings(text: string): NumberBinding[] {
+  const normalized = text.normalize('NFKC');
+  const tokens = [
+    ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, number: m[0].toLowerCase(), forms: [] as string[] })),
+    ...[...normalized.matchAll(HANGUL_RUN)].map((m) => ({ at: m.index, number: '', forms: m[0].length > 2 ? [m[0], m[0].slice(0, -1)] : [m[0]] })),
+    ...[...normalized.matchAll(LATIN_TOKEN)].map((m) => ({ at: m.index, number: '', forms: [trimEdge(m[0]).toLowerCase()] })),
+  ].sort((a, b) => a.at - b.at);
+  const bindings: NumberBinding[] = [];
+  let forms: string[] = [];
+  for (const token of tokens) {
+    if (!token.number) forms = token.forms;
+    else if (forms.length > 0) bindings.push({ number: token.number, forms });
+  }
+  return bindings;
+}
+
+const sharesForm = (a: readonly string[], b: readonly string[]): boolean => a.some((f) => b.includes(f));
+
+/**
+ * 옛 글의 수가 새 글에서 다른 항목 이름에 붙고, 그 항목 이름은 다른 수에 붙었는지(#1928).
+ * 「파티션 12 동시 40」과 「파티션 40 동시 12」는 수와 낱말이 모두 같아 포함 비율로는 못 가른다.
+ */
+function hasSwappedBinding(oldBindings: readonly NumberBinding[], newBindings: readonly NumberBinding[]): boolean {
+  return oldBindings.some(
+    (old) =>
+      !newBindings.some((b) => b.number === old.number && sharesForm(b.forms, old.forms)) &&
+      newBindings.some((b) => b.number === old.number) &&
+      newBindings.some((b) => b.number !== old.number && sharesForm(b.forms, old.forms)),
+  );
+}
+
 function containment(oldSet: ReadonlySet<string>, newSet: ReadonlySet<string>): number {
   if (oldSet.size === 0) return 1;
   let kept = 0;
@@ -106,6 +180,7 @@ function wordContainment(oldWords: readonly string[][], newForms: ReadonlySet<st
 export function createMergeJudge(newText: string, thresholds: MergeJudgeThresholds): (oldText: string) => MergeJudgement {
   const newFacts = extractFactCandidates(newText);
   const newForms = extractWords(newText);
+  const newBindings = numberBindings(newText);
   return (oldText: string): MergeJudgement => {
     const oldFacts = extractFactTokens(oldText);
     const oldWords = extractWordForms(oldText);
@@ -114,7 +189,11 @@ export function createMergeJudge(newText: string, thresholds: MergeJudgeThreshol
     // 옛 글에서 사실도 낱말도 못 뽑으면 비교할 것이 없다. 비어 있다는 이유로 덮어쓰지 않는다
     const comparable = oldFacts.size + oldWords.length > 0;
     return {
-      accept: comparable && factContainment >= thresholds.factFloor && words >= thresholds.wordFloor,
+      accept:
+        comparable &&
+        factContainment >= thresholds.factFloor &&
+        words >= thresholds.wordFloor &&
+        !hasSwappedBinding(numberBindings(oldText), newBindings),
       factContainment,
       wordContainment: words,
     };
