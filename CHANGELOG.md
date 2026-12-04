@@ -13,10 +13,6 @@
 
 - 검색 telemetry 에 호출 주체를 남긴다. `recall` 과 `memory_injection` 의 검색 이벤트 `extra_data` 에 `caller`(`hook` 또는 `model`)와 `tool` 이 붙는다. 지침 훅(`memento hook ...`)의 recall 은 `/mcp` 로 `X-Memento-Caller: hook` 헤더를 달고, 헤더가 없거나 허용 값 밖이면 `model` 로 센다. 검색 결과, 순위, 기각 게이트 판정, 도구 스키마는 그대로다 (#1910)
 
-### Fixed
-
-- 검색: 실행 계획 통계(`sqlite_stat1`)가 낡아도 텍스트 검색이 수 초씩 걸리지 않는다. FTS 를 읽는 검색 SQL 네 곳이 `CROSS JOIN` 으로 FTS 를 먼저 읽고 rowid 로 기억 표에 붙는다. 운영 DB 사본에서 project_id 필터 검색이 중앙값 660~1,890ms 에서 2.8~6.3ms 로 줄었다. 통계가 바른 DB 에서는 전과 같다. 서버가 기동 때 한 번, 그 뒤 하루마다 검색 연결에서 `ANALYZE` 를 돌린다(배치 작업 `query_planner_stats`, 운영 DB 0.4초). 텍스트 검색 SQL 한 번이 1초를 넘으면 경고 로그를 남기고 `/health` 의 `slow_search` 에 건수와 마지막 소요를 낸다 (#1971)
-
 ## [2.3.14] - 2026-12-03
 
 ### Fixed

@@ -27,7 +27,7 @@ export const BATCH_SCHEDULER_JOB_DESCRIPTIONS: Readonly<Record<string, string>> 
   rejection_gate_drift_check:
     '기각 게이트의 주간 기각률과 활성 기억 규모가 기준에서 벗어났는지 기록합니다(임계값은 바꾸지 않음)',
   query_planner_stats:
-    '검색이 표를 읽는 순서를 정할 때 쓰는 통계를 다시 잽니다. 기동 때 한 번, 그 뒤 하루마다 돕니다',
+    '검색이 표를 읽는 순서를 정할 때 쓰는 통계를 다시 잽니다. 기동 10분 뒤 한 번, 그 뒤 하루마다 돕니다',
 };
 
 export function resolveBatchSchedulerJobDescription(jobName: string): string | null {
