@@ -11,6 +11,7 @@ import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { NeighborMemory } from '../services/memory-neighbor-service.js';
 import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import { buildResponseRelatedMemories } from '../related/related-memories.js';
+import { findPartialSupersedeNotes } from '../supersede/supersede-partial-notes.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import { getAppliedRecallFilters } from './recall-tool-filters.js';
 import { handleAutoSetAnchor, type AnchorSetResult, type RecallAnchorContext } from './recall-tool-anchor-rotation.js';
@@ -219,6 +220,26 @@ function recordRecallOutcome(context: RecallEnvelopeContext, input: RecallEnvelo
   });
 }
 
+/** #1943: 부분 대체된 옛 항목에 새 기억 id 를 붙인다. 표시는 덤이라 실패해도 응답을 막지 않는다. */
+function attachPartialSupersedeNotes(
+  host: RecallToolHost,
+  db: RecallEnvelopeContext['db'],
+  items: RecallResultItem[],
+): void {
+  if (!db || items.length === 0) return;
+  try {
+    // steps_only 처럼 본문을 뺀 항목 꼴에는 붙이지 않는다.
+    const full = items.filter(item => 'content' in item);
+    const notes = findPartialSupersedeNotes(db, full.map(item => item.memory_id));
+    for (const item of full) {
+      const found = notes.get(item.memory_id);
+      if (found) item.partially_superseded_by = found;
+    }
+  } catch (error) {
+    host.logWarning('recall_partial_supersede_failed', { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 export async function finalizeMemoryItemRecallEnvelope(
   host: RecallToolHost,
   context: RecallEnvelopeContext,
@@ -258,6 +279,7 @@ export async function finalizeMemoryItemRecallEnvelope(
   if (mementoConfig.recallProfileEnabled) {
     host.logInfo('recall_profile', { total_ms: Date.now() - input.startTime });
   }
+  attachPartialSupersedeNotes(host, context.db, processedResults);
   const resultObj: Record<string, unknown> = {
     items: processedResults,
     total_count: hasExplicitScopeFilter(filters)

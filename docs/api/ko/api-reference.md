@@ -151,8 +151,14 @@ interface MemoryItem {
   score: number;                    // 검색 점수
   recall_reason: string;            // 검색 이유
   tags?: string[];                  // 태그
+  partially_superseded_by?: {       // 이 기억의 일부 값을 바꾼 새 기억(부분 대체 판정, #1943). 없으면 키도 없음
+    memory_id: string;              // 새 기억 ID
+    note: string;                   // 「일부 값이 <새 기억 id> 로 바뀜」
+  }[];
 }
 ```
+
+부분 대체는 여러 사실이 든 옛 기억에서 값 일부만 바뀐 판정이다. 옛 기억에 아직 참인 사실이 남아 검색에서 숨기지 않고, 옛 항목에 `partially_superseded_by` 로 새 기억을 가리킨다. 근원은 대체 후보 행(판정 `partial`, 미기각, 같은 쌍의 최신 판정, 두 인용이 지금 두 본문에 있음)이고 새 관계 종류를 만들지 않는다. 표시를 없애려면 그 후보를 기각한다.
 
 #### 사용 예시
 
@@ -946,6 +952,17 @@ GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
 - `limit` (선택): 1~500, 기본 200.
 
 응답은 `items`(`event_id`, `applied_at`, `candidate_id`, `old_memory_id`, `new_memory_id`, `memory_type`, `project_id`, `rationale`, `evidence_quote`, `provider`, `model`, 본문 앞 200자, `restored_at`), `total_count`, `restored_count` 입니다. 적용 뒤 사람이 복원한 건은 `restored_at` 이 채워져 자동 적용이 틀렸는지 가늠하는 신호가 됩니다. 주간 보고에 이 목록을 붙입니다. 대시보드 세션이 필요합니다.
+
+##### 복원 검토 쌍의 숨김 유지 (#1943)
+
+```http
+POST /admin/memory/supersede-candidates/:id/keep
+Content-Type: application/json
+
+{ "reason": "판정자 둘이 통째 대체로 봄" }
+```
+
+`restore_review` 가 `true` 인 행(포인터가 살아 있는데 판정이 `compatible` 이나 `partial`)을 사람이 보고 숨김을 그대로 두기로 할 때 씁니다. 사유가 필요하고 `memory_supersede_event` 에 `kept` 사건으로 남습니다(마이그레이션 074). 기억과 포인터는 바꾸지 않아 `SUPERSEDE_APPLY_ENABLED` 와 무관합니다. 결정은 쌍에 묶여 그 쌍을 다시 판정해도 더 복원 검토로 표시되지 않습니다. 같은 쌍의 최신 판정이 아니거나 옛 기억이 실제로 숨어 있지 않은(새 기억이 지워진) 행을 포함해 복원 검토가 아닌 행은 `409` `not_restore_review`, 이미 처리한 행은 `409` `already_kept`. 대시보드 상세의 「숨김 유지」 단추가 같은 일을 합니다.
 
 ##### 대체 후보 승인과 복원 (#1551)
 

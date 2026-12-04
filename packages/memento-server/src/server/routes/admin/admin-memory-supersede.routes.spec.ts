@@ -302,6 +302,16 @@ describe('admin supersede approval routes (#1551)', () => {
     }
   });
 
+  it('#1943: keep needs a session and a reason, and refuses a pair that is not under restore review', async () => {
+    const empty = await post(`/memory/supersede-candidates/${candidateId}/keep`, { reason: '  ' });
+    expect(empty.status).toBe(400);
+    const notReview = await post(`/memory/supersede-candidates/${candidateId}/keep`, { reason: '유지' });
+    expect(notReview.status).toBe(409);
+    expect(await notReview.json()).toMatchObject({ code: 'not_restore_review' });
+    const bare = baseUrl.replace(/\/admin$/, '/no-session');
+    expect((await post(`/memory/supersede-candidates/${candidateId}/keep`, { reason: '유지' }, bare)).status).toBe(401);
+  });
+
   it('rejects dismiss when reason is empty', async () => {
     const res = await post(`/memory/supersede-candidates/${candidateId}/dismiss`, { reason: '   ' });
     expect(res.status).toBe(400);

@@ -305,6 +305,49 @@ export function reconfirmSameContentMemory(
   return changed === 1 ? { memoryId: row.id, numTimes, lastMentionedAt } : null;
 }
 
+export interface PartialSupersedeRow {
+  oldMemoryId: string;
+  newMemoryId: string;
+  oldContent: string;
+  newContent: string;
+  evidenceQuote: string;
+  oldEvidenceQuote: string;
+}
+
+/**
+ * 옛 기억들의 부분 대체 판정 (#1943). 기각되지 않았고, 두 인용이 minQuoteChars 이상이고, 같은 쌍의 최신 판정이며,
+ * 두 기억이 살아 있고 범위가 같으며 새 기억이 다른 기억에 대체되지 않은 행. 인용이 지금 본문에 있는지는 호출부가 본다.
+ */
+export function findPartialSupersedeRows(
+  db: Database.Database,
+  oldMemoryIds: readonly string[],
+): PartialSupersedeRow[] {
+  if (oldMemoryIds.length === 0) {
+    return [];
+  }
+  return db
+    .prepare(
+      `SELECT c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId, o.content AS oldContent, m.content AS newContent,
+              c.evidence_quote AS evidenceQuote, c.old_evidence_quote AS oldEvidenceQuote
+       FROM memory_supersede_candidate c
+       JOIN memory_item o ON o.id = c.old_memory_id
+       JOIN memory_item m ON m.id = c.new_memory_id
+       WHERE c.old_memory_id IN (SELECT value FROM json_each(@ids))
+         AND c.verdict = 'partial' AND c.dismissed_at IS NULL
+         AND c.evidence_quote IS NOT NULL AND c.old_evidence_quote IS NOT NULL
+         AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}
+         AND o.owner_id IS m.owner_id AND o.project_id IS m.project_id AND o.type = m.type
+         AND COALESCE(o.privacy_scope, 'private') = COALESCE(m.privacy_scope, 'private')
+         AND NOT EXISTS (
+           SELECT 1 FROM memory_supersede_candidate later
+           WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+             AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
+         )
+       ORDER BY c.created_at DESC, c.id DESC`,
+    )
+    .all({ ids: JSON.stringify(oldMemoryIds) }) as PartialSupersedeRow[];
+}
+
 /** CAS: 포인터가 비었고 삭제되지 않은 행만 바꾼다. */
 export function compareAndSetSupersededBy(db: Database.Database, oldId: string, newId: string): boolean {
   return (

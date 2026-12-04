@@ -266,6 +266,18 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.detail.querySelector('.sc-judge')!.textContent).toContain('적용됨, 복원 검토');
   });
 
+  it('#1943: shows 숨김 유지 only for 복원 검토 rows', async () => {
+    const review = createHarness(undefined, [{ ...CANDIDATE, verdict: 'partial', lifecycle_status: 'applied', restore_review: true }]);
+    await review.init();
+    expect(review.detail.querySelector('.sc-btn-keep')!.disabled).toBe(false);
+    expect(review.detail.querySelector('.sc-btn-keep')!.classes.has('hidden')).toBe(false);
+
+    const plain = createHarness();
+    await plain.init();
+    expect(plain.detail.querySelector('.sc-btn-keep')!.disabled).toBe(true);
+    expect(plain.detail.querySelector('.sc-btn-keep')!.classes.has('hidden')).toBe(true);
+  });
+
   it('#1943: shows the old-side quote next to the new-side quote', async () => {
     const page = createHarness(undefined, [{ ...CANDIDATE, verdict: 'partial', evidence_quote: '4층', old_evidence_quote: '3층' }]);
     await page.init();

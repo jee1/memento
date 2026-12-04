@@ -151,8 +151,14 @@ interface MemoryItem {
   score: number;                    // Search score
   recall_reason: string;            // Search reason
   tags?: string[];                  // Tags
+  partially_superseded_by?: {       // Newer memories that changed some values in this one (partial verdict, #1943). Absent when none
+    memory_id: string;              // New memory ID
+    note: string;                   // "일부 값이 <new memory id> 로 바뀜"
+  }[];
 }
 ```
+
+A partial supersede means only some values in an old memory that holds several facts have changed. The old memory still holds true facts, so it stays in search, and its item points at the new memory through `partially_superseded_by`. The source is the supersede candidate row (verdict `partial`, not dismissed, the latest judgment for the pair, both quotes still present in both bodies); no new relation type is created. Dismiss the candidate to remove the note.
 
 #### Usage Example
 
@@ -829,6 +835,17 @@ GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
 - `limit` (optional): 1-500, default 200.
 
 The response has `items` (`event_id`, `applied_at`, `candidate_id`, `old_memory_id`, `new_memory_id`, `memory_type`, `project_id`, `rationale`, `evidence_quote`, `provider`, `model`, 200-char previews, `restored_at`), `total_count`, and `restored_count`. A non-null `restored_at` means a human undid that auto-apply, which is the signal for judging whether auto-apply was wrong. Attach this list to the weekly report. Requires a dashboard session.
+
+##### Keep a restore-review pair hidden (#1943)
+
+```http
+POST /admin/memory/supersede-candidates/:id/keep
+Content-Type: application/json
+
+{ "reason": "both judges call it a full supersede" }
+```
+
+Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`. The decision is bound to the pair, so the pair stays off restore review even after it is judged again. Rows not under restore review, including rows that are not the latest judgment for the pair or whose old memory is not actually hidden (the new memory was deleted), return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
 
 ##### Approve or restore a supersede candidate (#1551)
 

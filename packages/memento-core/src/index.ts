@@ -129,6 +129,7 @@ export {
   applySupersedeCandidate,
   restoreSupersededMemory,
   dismissSupersedeCandidate,
+  keepSupersededMemory,
 } from './domains/memory/supersede/supersede-apply-service.js';
 export { querySupersedeAutoApplied } from './domains/memory/supersede/supersede-auto-applied-list.js';
 export type {

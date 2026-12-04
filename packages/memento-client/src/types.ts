@@ -46,6 +46,8 @@ export interface MemoryItem {
   project_id?: string;
   user_id?: string;
   metadata?: Record<string, unknown>;
+  /** recall 결과에서 이 기억의 일부 값을 바꾼 새 기억(부분 대체, #1943). 없으면 키도 없다. */
+  partially_superseded_by?: { memory_id: string; note: string }[];
 }
 
 export interface CreateMemoryParams {

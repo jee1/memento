@@ -72,6 +72,10 @@
       row.lifecycle_status === 'dismissed' ||
       row.lifecycle_status === 'applied' ||
       row.lifecycle_status === 'target_deleted';
+    // 복원 검토 쌍만 「숨김 유지」로 처리한다 (#1943).
+    const keepBtn = wrap.querySelector('.sc-btn-keep');
+    keepBtn.disabled = !row.restore_review;
+    keepBtn.classList.toggle('hidden', !row.restore_review);
   }
 
   function selectedCandidate() {
@@ -114,6 +118,7 @@
       '<button type="button" class="m-button sc-btn-apply">승인</button>' +
       '<button type="button" class="m-button m-button--secondary sc-btn-restore">되돌리기</button>' +
       '<button type="button" class="m-button m-button--secondary sc-btn-dismiss">거절</button>' +
+      '<button type="button" class="m-button m-button--secondary sc-btn-keep">숨김 유지</button>' +
       '</div>';
     const cols = wrap.querySelectorAll('.sc-detail-col');
     cols[0].querySelector('.sc-memory-id').textContent = row.old_memory_id;
@@ -153,6 +158,17 @@
         return;
       }
       void postAction('dismiss', row.id, reason.trim());
+    });
+    wrap.querySelector('.sc-btn-keep').addEventListener('click', function () {
+      const reason = window.prompt(S.keepPrompt);
+      if (reason === null) {
+        return;
+      }
+      if (!reason.trim()) {
+        setStatus('사유를 입력하세요.');
+        return;
+      }
+      void postAction('keep', row.id, reason.trim());
     });
     detail.appendChild(wrap);
     void loadDetailContents(row, wrap);

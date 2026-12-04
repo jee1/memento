@@ -1,0 +1,34 @@
+/**
+ * #1943: 부분 대체 판정을 recall 결과에 표시한다.
+ *
+ * 부분 대체는 옛 기억에 아직 참인 사실이 남는 판정이라 옛 기억을 숨기지 않는다. 대신 옛 항목에
+ * 어느 새 기억이 일부 값을 바꿨는지 붙인다. 근원은 대체 후보 행이고 새 관계 종류를 만들지 않는다
+ * (관계 종류 목록은 LLM 관계 추출이 받는 값이기도 하다). 표시를 없애려면 그 후보를 기각한다.
+ */
+import type Database from 'better-sqlite3';
+import { findPartialSupersedeRows } from '../repositories/memory-item-repository.js';
+import { quoteInContent } from './supersede-apply-service.js';
+
+export interface PartialSupersedeNote {
+  memory_id: string;
+  note: string;
+}
+
+/** 옛 기억 id 별 표시. 두 인용(8자 이상)이 지금 두 본문에 있는 판정만 쓴다. 한 번의 조회로 읽는다. */
+export function findPartialSupersedeNotes(
+  db: Database.Database,
+  oldMemoryIds: readonly string[],
+): Map<string, PartialSupersedeNote[]> {
+  const notes = new Map<string, PartialSupersedeNote[]>();
+  for (const row of findPartialSupersedeRows(db, [...new Set(oldMemoryIds)])) {
+    if (!quoteInContent(row.oldEvidenceQuote, row.oldContent) || !quoteInContent(row.evidenceQuote, row.newContent)) {
+      continue;
+    }
+    const list = notes.get(row.oldMemoryId) ?? [];
+    if (!list.some((note) => note.memory_id === row.newMemoryId)) {
+      list.push({ memory_id: row.newMemoryId, note: `일부 값이 ${row.newMemoryId} 로 바뀜` });
+    }
+    notes.set(row.oldMemoryId, list);
+  }
+  return notes;
+}
