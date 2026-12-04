@@ -112,17 +112,23 @@ describe('BatchScheduler infrastructure maintenance', () => {
     db.close();
   });
 
-  it('앞 프로세스가 하루 안에 쟀으면 재기동 10분 뒤에도 다시 재지 않고 하루가 찰 때까지 미룬다', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-05T00:00:00.000Z'));
-    const db = createStaleStatsDb();
+  function seedPlannerStatsHistory(db: Database.Database, migrationAppliedAt: string): void {
     db.exec(`CREATE TABLE job_run (
       id TEXT PRIMARY KEY, job_name TEXT NOT NULL, trigger TEXT NOT NULL, started_at TEXT NOT NULL,
       ended_at TEXT NOT NULL, success INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
       processed INTEGER, error_count INTEGER, details_json TEXT)`);
+    db.exec('CREATE TABLE memento_schema_version (version TEXT PRIMARY KEY, applied_at TIMESTAMP, migration_name TEXT NOT NULL)');
     db.prepare(
       "INSERT INTO job_run VALUES ('r1', 'query_planner_stats', 'schedule', ?, ?, 1, 400, NULL, NULL, NULL)"
     ).run('2026-12-04T22:00:00.000Z', '2026-12-04T22:00:00.400Z');
+    db.prepare("INSERT INTO memento_schema_version VALUES ('75.0', ?, 'm')").run(migrationAppliedAt);
+  }
+
+  it('앞 프로세스가 하루 안에 쟀으면 재기동 10분 뒤에도 다시 재지 않고 하루가 찰 때까지 미룬다', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T00:00:00.000Z'));
+    const db = createStaleStatsDb();
+    seedPlannerStatsHistory(db, '2026-12-04 21:00:00');
     const scheduler = new BatchScheduler({ enableLogging: false });
     schedulers.push(scheduler);
 
@@ -131,6 +137,21 @@ describe('BatchScheduler infrastructure maintenance', () => {
     expect(projectIndexStat(db)).toBe('8 2 2');
 
     await vi.advanceTimersByTimeAsync(22 * 60 * 60 * 1000);
+    expect(projectIndexStat(db)).toBe('20 20 20');
+    await scheduler.stop();
+    db.close();
+  });
+
+  it('마지막 측정 뒤 마이그레이션이 적용됐으면 미루지 않고 기동 10분 뒤에 잰다', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T00:00:00.000Z'));
+    const db = createStaleStatsDb();
+    seedPlannerStatsHistory(db, '2026-12-04 23:00:00');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+
+    await scheduler.start(db);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 4_100);
     expect(projectIndexStat(db)).toBe('20 20 20');
     await scheduler.stop();
     db.close();

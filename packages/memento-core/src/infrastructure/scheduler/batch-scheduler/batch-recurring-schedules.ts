@@ -213,18 +213,20 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
  * 기동 때 건너뛰고 첫 실행을 (마지막 성공 + 간격) 시각으로 미룬다 (#1944). 마지막 성공이 미래로 찍혀 있어도
  * 지연은 간격을 넘기지 않는다. 수동 실행은 이 경로를 타지 않는다.
  * 판정이 429 로 밀리거나 모델이 없어 실제로 안 돈 실행은 success=1 이어도 근거가 되지 않는다(lastCompletedStartedAt).
+ * minDelayMs 는 기록과 상관없이 지킬 최소 지연이다. 로그에는 실제로 거는 지연을 남긴다.
  */
 export function firstRunDelayMs(
   ctx: Pick<BatchRecurringScheduleContext, 'lastCompletedRunAt' | 'log'>,
   jobName: string,
-  interval: number
+  interval: number,
+  minDelayMs = 0
 ): number {
   const last = ctx.lastCompletedRunAt(jobName);
   if (last === null) {
-    return 0;
+    return minDelayMs;
   }
-  const delay = Math.min(last.getTime() + interval - Date.now(), interval);
-  if (delay > 0) {
+  const delay = Math.max(Math.min(last.getTime() + interval - Date.now(), interval), minDelayMs);
+  if (delay > minDelayMs) {
     ctx.log(`${jobName} startup run deferred ${delay}ms: last completed run ${last.toISOString()} is within ${interval}ms`, undefined, 'info');
   }
   return Math.max(delay, 0);

@@ -71,6 +71,20 @@ const QUERY_PLANNER_STATS_INTERVAL_MS = 24 * 60 * 60 * 1000;
  */
 const QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
 
+/** memento_schema_version.applied_at(UTC, 'YYYY-MM-DD HH:MM:SS')이 since 이후인지. 읽지 못하면 바뀐 것으로 본다. */
+function schemaChangedSince(db: Database.Database, since: Date): boolean {
+  try {
+    const row = db.prepare('SELECT MAX(applied_at) AS at FROM memento_schema_version').get() as { at: string | null } | undefined;
+    if (!row?.at) {
+      return false;
+    }
+    const appliedAt = new Date(`${row.at.replace(' ', 'T')}Z`);
+    return Number.isNaN(appliedAt.getTime()) || appliedAt.getTime() >= since.getTime();
+  } catch {
+    return true;
+  }
+}
+
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
 export class BatchScheduler implements IBatchScheduler {
   private static readonly MODEL_MIGRATION_RETRY_MS = 5_000;
@@ -291,17 +305,28 @@ export class BatchScheduler implements IBatchScheduler {
       // PRAGMA optimize 는 운영 사본에서 부분 색인 통계 하나만 틀어진 경우를 고치지 못했다 (#1971).
       this.scheduleInfrastructureJob('query_planner_stats', QUERY_PLANNER_STATS_INTERVAL_MS, async () => {
         db.exec('ANALYZE');
-      }, 3, {
-        firstRunDelayMs: Math.max(
-          QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS,
-          firstRunDelayMs(
-            buildBatchSchedulerRecurringScheduleContextFromSource(this.getRecurringContextSource()),
-            'query_planner_stats',
-            QUERY_PLANNER_STATS_INTERVAL_MS
-          )
-        )
-      });
+      }, 3, { firstRunDelayMs: this.queryPlannerStatsFirstRunDelayMs(db) });
     }
+  }
+
+  /**
+   * 하루 안에 잰 통계가 있으면 그 하루가 찰 때까지 미룬다. 그 뒤 마이그레이션이 적용됐으면 미루지 않는다.
+   * 색인을 지우거나 새로 만들면 그 색인의 통계 행이 없어지기 때문이다 (#1971).
+   */
+  private queryPlannerStatsFirstRunDelayMs(db: Database.Database): number {
+    const ctx = buildBatchSchedulerRecurringScheduleContextFromSource(this.getRecurringContextSource());
+    return firstRunDelayMs(
+      {
+        log: ctx.log,
+        lastCompletedRunAt: jobName => {
+          const last = ctx.lastCompletedRunAt(jobName);
+          return last && !schemaChangedSince(db, last) ? last : null;
+        }
+      },
+      'query_planner_stats',
+      QUERY_PLANNER_STATS_INTERVAL_MS,
+      QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS
+    );
   }
 
   async stop(): Promise<void> {
