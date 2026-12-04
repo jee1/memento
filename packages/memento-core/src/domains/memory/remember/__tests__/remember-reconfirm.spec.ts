@@ -292,15 +292,21 @@ describe('remember 같은 글 다시 확인됨 (#1938)', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM memory_content_history').get() as { n: number }).n).toBe(0);
   });
 
-  it('태그는 합집합이고 중요도, 본문, created_at 은 그대로', async () => {
+  it('태그는 합집합, 중요도는 높은 값이고 본문, created_at 은 그대로', async () => {
     const first = await save({ tags: ['a', 'b'], importance: 0.2 });
     const before = row(first.memory_id);
     await save({ tags: ['b', 'c'], importance: 0.9 });
     const after = row(first.memory_id);
     expect(JSON.parse(after.tags)).toEqual(['a', 'b', 'c']);
-    expect(after.importance).toBe(0.2);
+    expect(after.importance).toBe(0.9);
     expect(after.content).toBe(before.content);
     expect(after.created_at).toBe(before.created_at);
+  });
+
+  it('낮은 중요도로 다시 저장해도 기존 중요도를 내리지 않는다', async () => {
+    const first = await save({ importance: 0.8 });
+    await save({ importance: 0.3 });
+    expect(row(first.memory_id).importance).toBe(0.8);
   });
 
   it('호출자가 준 num_times 만큼 더하고, last_mentioned_at 은 더 늦은 값을 남긴다', async () => {
