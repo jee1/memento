@@ -76,15 +76,54 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     expect(data).not.toHaveProperty('partially_superseded_count');
   });
 
-  it('남은 예산에 맞춰 뒤 줄부터 빼되 첫 줄은 남은 몫이 없어도 넣는다', () => {
+  it('표시 줄을 늘 다 싣고, 가리키는 항목이 없으면 줄도 없다', () => {
     const notes = new Map([
       ['a', [{ memory_id: 'n1', note: '' }]],
       ['b', [{ memory_id: 'n2', note: '' }]],
     ]);
-    expect(formatPartialSupersedeSection(['a', 'b'], notes, 1000)).toMatchObject({ count: 2 });
-    const one = formatPartialSupersedeSection(['a', 'b'], notes, 12);
-    expect(one).toEqual({ text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n1', count: 1 });
-    expect(formatPartialSupersedeSection(['a', 'b'], notes, -5)).toEqual(one);
-    expect(formatPartialSupersedeSection(['a', 'b'], new Map(), 100)).toEqual({ text: '', count: 0 });
+    expect(formatPartialSupersedeSection(['a', 'b'], notes)).toEqual({
+      text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n1\n- 2번 기억은 일부 값이 바뀜: n2',
+      count: 2,
+    });
+    expect(formatPartialSupersedeSection(['b'], notes)).toEqual({ text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n2', count: 1 });
+    expect(formatPartialSupersedeSection(['c'], notes)).toEqual({ text: '', count: 0 });
+  });
+
+  it.each([
+    ['옛 기억이 1위', ['old', 'filler']],
+    ['옛 기억이 2위', ['filler', 'old']],
+  ])('예산이 빠듯하면 본문 항목을 빼서 token_estimate 가 token_budget 이하이고 표시 번호가 옛 기억을 가리킨다 (%s)', async (_name, order) => {
+    const FILLER = '프로젝트 회의 기록. '.repeat(30);
+    db.prepare("INSERT INTO memory_item (id, type, content, importance, created_at) VALUES ('filler', 'semantic', ?, 0.5, ?)")
+      .run(FILLER, '2026-11-03T00:00:00.000Z');
+    const contents: Record<string, string> = { old: OLD_TEXT, filler: FILLER };
+    vi.spyOn(context.services.hybridSearchEngine!, 'search').mockResolvedValue({
+      items: order.map((id, index) => ({
+        id, content: contents[id], type: 'semantic', importance: 0.5, created_at: '2026-11-01T00:00:00.000Z', finalScore: 0.9 - index * 0.1,
+      })),
+      total_count: 2,
+      query_time: 1,
+    } as never);
+
+    let sawDroppedOld = false;
+    let sawKeptOldWithLine = false;
+    for (let budget = 20; budget <= 400; budget += 5) {
+      const data = await inject({ token_budget: budget, max_memories: 2 });
+      expect(data.token_estimate, `budget ${budget}`).toBeLessThanOrEqual(budget);
+      const body: string = data.message;
+      const items = body.split(/\n(?=## \d+\. )/).filter((part) => /^## \d+\. /.test(part));
+      const oldIndex = items.findIndex((part) => part.includes('회의실은 3층'));
+      const marks = [...body.matchAll(/- (\d+)번 기억은 일부 값이 바뀜: new/g)].map((m) => Number(m[1]));
+      if (oldIndex < 0) {
+        expect(marks, `budget ${budget}`).toEqual([]);
+        if (data.memories_used > 0) sawDroppedOld = true;
+      } else {
+        expect(marks, `budget ${budget}`).toEqual([oldIndex + 1]);
+        expect(data.partially_superseded_count).toBe(1);
+        sawKeptOldWithLine = true;
+      }
+    }
+    expect(sawKeptOldWithLine).toBe(true);
+    if (order[0] === 'filler') expect(sawDroppedOld).toBe(true);
   });
 });

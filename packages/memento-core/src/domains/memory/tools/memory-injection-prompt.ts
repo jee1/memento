@@ -23,7 +23,11 @@ import {
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
-import { findPartialSupersedeNotes, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
+import {
+  findPartialSupersedeNotes,
+  formatPartialSupersedeSection,
+  type PartialSupersedeNote,
+} from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -216,6 +220,9 @@ export class MemoryInjectionPrompt extends BaseTool {
 
       const memoryTypesForBundle = normalizeMemoryTypesForHybridItemSearch(memory_types);
 
+      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. 표시 줄까지 token_budget 안에 넣도록
+      // 번들이 본문 항목을 빼며 맞춘다. 조회는 처음 받은 항목들로 한 번만 한다(빼기만 하므로 그 부분집합이다).
+      const partialNotes = this.partialNotesProvider(context.db);
       const bundle = await buildKnowledgeContextBundle(
         {
           db: context.db,
@@ -230,6 +237,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
+          appendixTokens: (ids) => Math.ceil(formatPartialSupersedeSection(ids, partialNotes(ids)).text.length / 4),
         },
       );
 
@@ -279,8 +287,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         startedAt: injectionStartedAt,
       });
-      // #1943: 주입된 옛 값이 그대로 쓰이는 것이 가장 위험해 연관 기억보다 먼저 예산을 쓴다.
-      const partial = this.buildPartialSupersedeSection(context.db, bundle.memoryIds, token_budget - bundle.tokenEstimate);
+      // 번들이 이 절까지 합쳐 예산을 맞췄다. 연관 기억은 그 나머지만 쓴다.
+      const partial = formatPartialSupersedeSection(bundle.memoryIds, partialNotes(bundle.memoryIds));
       const related = fitRelatedToBudget(
         await buildResponseRelatedMemories(context, {
           resultIds: bundle.memoryIds,
@@ -338,22 +346,28 @@ export class MemoryInjectionPrompt extends BaseTool {
     }
   }
 
-  /** 부분 대체 표시는 덤이라 실패해도 주입을 막지 않는다. */
-  private buildPartialSupersedeSection(
+  /**
+   * 처음 부를 때 받은 기억 id 들의 부분 대체 표시를 한 번 읽어 두고, 그 뒤에는 그 안에서 고른다.
+   * 표시는 덤이라 조회가 실패해도 주입을 막지 않고 표시 없이 간다.
+   */
+  private partialNotesProvider(
     db: Database.Database | null | undefined,
-    memoryIds: readonly string[],
-    tokensLeft: number,
-  ): { text: string; count: number } {
-    if (!db || memoryIds.length === 0) {
-      return { text: '', count: 0 };
-    }
-    try {
-      return formatPartialSupersedeSection(memoryIds, findPartialSupersedeNotes(db, memoryIds), tokensLeft);
-    } catch (error) {
-      this.logWarning('memory_injection_partial_supersede_failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return { text: '', count: 0 };
-    }
+  ): (memoryIds: readonly string[]) => ReadonlyMap<string, PartialSupersedeNote[]> {
+    let loaded: ReadonlyMap<string, PartialSupersedeNote[]> | undefined;
+    return (memoryIds) => {
+      if (loaded === undefined) {
+        loaded = new Map();
+        if (db && memoryIds.length > 0) {
+          try {
+            loaded = findPartialSupersedeNotes(db, memoryIds);
+          } catch (error) {
+            this.logWarning('memory_injection_partial_supersede_failed', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+      return loaded;
+    };
   }
 }

@@ -43,6 +43,11 @@ export interface KnowledgeContextBundleParams {
    * 개인 지식 Agent 경로는 넘기지 않는다.
    */
   itemScoreMin?: number;
+  /**
+   * 본문 뒤에 붙일 절의 토큰(같은 4글자 1토큰 셈). 있으면 본문과 이 절을 합쳐 tokenBudget 을 넘지 않을 때까지
+   * 뒤 항목부터 뺀다. 절은 남은 항목 id 로 다시 센다 (#1943, memory_injection 의 부분 대체 표시).
+   */
+  appendixTokens?: (memoryIds: string[]) => number;
 }
 
 export interface KnowledgeContextBundle {
@@ -148,6 +153,24 @@ function summarizeMemories(
   }
 
   return summaries;
+}
+
+type MemorySummary = { id: string; content: string; type: string; importance: number; summary: string };
+
+/** 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 뒤 항목부터 뺀다 (#1943). */
+function fitWithAppendix(
+  summary: MemorySummary[],
+  tokenBudget: number,
+  appendixTokens: ((memoryIds: string[]) => number) | undefined,
+): MemorySummary[] {
+  if (!appendixTokens) {
+    return summary;
+  }
+  let kept = summary;
+  while (kept.length > 0 && estimateTokens(formatMemoryPrompt(kept)) + appendixTokens(kept.map((row) => row.id)) > tokenBudget) {
+    kept = kept.slice(0, -1);
+  }
+  return kept;
 }
 
 function formatMemoryPrompt(
@@ -363,7 +386,11 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
-  const summary = summarizeMemories(overlayWorkRecordDisplay(deps.db, memories), tokenBudget, maxMemories);
+  const summary = fitWithAppendix(
+    summarizeMemories(overlayWorkRecordDisplay(deps.db, memories), tokenBudget, maxMemories),
+    tokenBudget,
+    params.appendixTokens,
+  );
   const formattedPrompt = formatMemoryPrompt(summary);
   const tokenEstimate = estimateTokens(formattedPrompt);
 
