@@ -24,7 +24,9 @@ const SUPERSEDE_LIFECYCLE_STATUS_EXPR = `CASE
 END`;
 
 /** 포인터가 이 쌍에 살아 있는데 최신 판정이 숨기면 안 된다고 본 쌍(#1943). 사람이 되돌릴지 본다. */
-const RESTORE_REVIEW_EXPR = `(m_old.superseded_by = c.new_memory_id AND c.verdict IN ('compatible', 'partial'))`;
+const RESTORE_REVIEW_EXPR = `(m_old.superseded_by = c.new_memory_id AND c.verdict IN ('compatible', 'partial')
+  AND c.dismissed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM memory_supersede_event k WHERE k.candidate_id = c.id AND k.action = 'kept'))`;
 
 const FROM_JOIN = `
   FROM memory_supersede_candidate c

@@ -219,6 +219,52 @@ export function restoreSupersededMemory(
     .immediate();
 }
 
+export type SupersedeKeepOutcome =
+  | { kind: 'kept'; eventId: string }
+  | { kind: 'rejected'; reason: 'candidate_not_found' | 'not_restore_review' | 'already_kept' };
+
+/**
+ * #1943: 복원 검토(포인터가 이 쌍에 살아 있는데 판정이 compatible 이나 partial)를 사람이 보고
+ * 숨김을 유지하기로 한 것을 사유와 함께 남긴다. 기억과 포인터는 바꾸지 않는다. 이 후보는 더 복원 검토로 뜨지 않는다.
+ */
+export function keepSupersededMemory(
+  db: Database.Database,
+  input: { candidateId: string; actor: string; reason: string },
+): SupersedeKeepOutcome {
+  const repository = new SupersedeCandidateRepository(db);
+  return db
+    .transaction((): SupersedeKeepOutcome => {
+      const candidate = repository.findCandidateById(input.candidateId);
+      if (!candidate) {
+        return { kind: 'rejected', reason: 'candidate_not_found' };
+      }
+      const old = findSupersedeApplyMemory(db, candidate.oldMemoryId);
+      if (
+        candidate.dismissedAt ||
+        (candidate.verdict !== 'compatible' && candidate.verdict !== 'partial') ||
+        old?.supersededBy !== candidate.newMemoryId
+      ) {
+        return { kind: 'rejected', reason: 'not_restore_review' };
+      }
+      if (repository.hasKeptEvent(candidate.id)) {
+        return { kind: 'rejected', reason: 'already_kept' };
+      }
+      const next = findSupersedeApplyMemory(db, candidate.newMemoryId);
+      const eventId = repository.insertEvent({
+        action: 'kept',
+        oldMemoryId: candidate.oldMemoryId,
+        newMemoryId: candidate.newMemoryId,
+        candidateId: candidate.id,
+        actor: input.actor,
+        reason: input.reason,
+        oldContentSha256: sha256Hex(old.content),
+        newContentSha256: next ? sha256Hex(next.content) : null,
+      });
+      return { kind: 'kept', eventId };
+    })
+    .immediate();
+}
+
 export type SupersedeDismissOutcome =
   | { kind: 'dismissed'; eventId: string }
   | { kind: 'rejected'; reason: 'candidate_not_found' | 'already_dismissed' | 'already_applied' };

@@ -11,6 +11,7 @@ import { MemorySupersedeCandidateMigration } from '../../../../infrastructure/da
 import { MemorySupersedePointerMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/060-memory-supersede-pointer.js';
 import { SupersedeCandidateDismissMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/065-supersede-candidate-dismiss.js';
 import { SupersedePartialVerdictMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/073-supersede-partial-verdict.js';
+import { SupersedeEventKeptMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/074-supersede-event-kept.js';
 import { applyConsolidationTestSchema } from '../../../consolidation/__tests__/consolidation-test-schema.js';
 
 export async function createSupersedeTestDb(): Promise<Database.Database> {
@@ -30,6 +31,7 @@ export async function createSupersedeTestDb(): Promise<Database.Database> {
   await new MemorySupersedePointerMigration().up(db);
   await new SupersedeCandidateDismissMigration().up(db);
   await new SupersedePartialVerdictMigration().up(db);
+  await new SupersedeEventKeptMigration().up(db);
   setLlmUsageRepository(new LlmUsageRepository(db));
   return db;
 }

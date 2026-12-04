@@ -9,6 +9,7 @@ import {
   applySupersedeCandidate,
   restoreSupersededMemory,
   dismissSupersedeCandidate,
+  keepSupersededMemory,
   querySupersedeCandidates,
   querySupersedeAutoApplied,
   parseAdminMemoryItemIdParam,
@@ -310,6 +311,22 @@ export function registerAdminMemorySupersedeRoutes(router: Router, db: Database.
         return res.status(400).json(body);
       }
       return sendOutcome(res, dismissSupersedeCandidate(database, { candidateId, actor, ...body }));
+    }),
+  );
+
+  // #1943: 복원 검토 쌍을 보고 숨김을 유지한다. 기억과 포인터는 바꾸지 않아 SUPERSEDE_APPLY_ENABLED 와 무관하다.
+  router.post(
+    '/memory/supersede-candidates/:id/keep',
+    handleSessionMutation(db, (database, req, res, actor) => {
+      const candidateId = req.params.id ?? '';
+      if (!uuidValidate(candidateId)) {
+        return res.status(400).json({ error: 'Invalid candidate id' });
+      }
+      const body = parseDismissReason(req.body);
+      if ('error' in body) {
+        return res.status(400).json(body);
+      }
+      return sendOutcome(res, keepSupersededMemory(database, { candidateId, actor, ...body }));
     }),
   );
 

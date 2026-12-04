@@ -39,7 +39,7 @@ export interface SupersedeCandidateRow {
 }
 
 export interface SupersedeEventInsert {
-  action: 'applied' | 'restored' | 'dismissed';
+  action: 'applied' | 'restored' | 'dismissed' | 'kept';
   oldMemoryId: string;
   newMemoryId: string;
   candidateId: string | null;
@@ -177,6 +177,14 @@ export class SupersedeCandidateRepository {
   /** 본문이 바뀌었거나 기억이 사라져 다시 판정할 수 없는 옛 판정의 표시를 지운다. 바뀐 본문은 새 스캔이 판정한다. */
   clearRejudgeRequest(candidateId: string): void {
     this.db.prepare('UPDATE memory_supersede_candidate SET rejudge_requested_at = NULL WHERE id = ?').run(candidateId);
+  }
+
+  hasKeptEvent(candidateId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM memory_supersede_event WHERE action = 'kept' AND candidate_id = ?`)
+        .get(candidateId) !== undefined
+    );
   }
 
   markDismissed(candidateId: string, dismissedAt: string): boolean {

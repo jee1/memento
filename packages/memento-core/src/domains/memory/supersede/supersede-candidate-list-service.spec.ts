@@ -3,7 +3,12 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { querySupersedeCandidates } from './supersede-candidate-list-service.js';
-import { dismissSupersedeCandidate, applySupersedeCandidate, restoreSupersededMemory } from './supersede-apply-service.js';
+import {
+  dismissSupersedeCandidate,
+  applySupersedeCandidate,
+  keepSupersededMemory,
+  restoreSupersededMemory,
+} from './supersede-apply-service.js';
 import {
   closeSupersedeTestDb,
   createSupersedeTestDb,
@@ -71,6 +76,35 @@ describe('querySupersedeCandidates (#1618)', () => {
     expect(querySupersedeCandidates(db, {}).candidates).toEqual([]);
     expect(querySupersedeCandidates(db, { verdict: 'compatible' }).candidates.map((row) => row.lifecycle_status)).toEqual(['restored']);
     expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+  });
+
+  it('#1943: 복원 검토 쌍을 숨김 유지로 처리하면 사유가 사건에 남고 복원 검토에서 빠지며 포인터는 그대로다', () => {
+    insertSeedMemory(db, { id: 'mem_A', content: 'A', createdAt: isoDaysAgo(10) });
+    insertSeedMemory(db, { id: 'mem_B', content: 'B', createdAt: isoDaysAgo(5) });
+    const applied = insertCandidate('mem_A', 'mem_B');
+    applySupersedeCandidate(db, { candidateId: applied, actor: 'session:abc' });
+    const rejudged = insertCandidate('mem_A', 'mem_B', { verdict: 'partial', createdAt: '2026-12-05T00:00:00.000Z' });
+
+    expect(keepSupersededMemory(db, { candidateId: applied, actor: 'session:abc', reason: 'x' })).toEqual({
+      kind: 'rejected',
+      reason: 'not_restore_review',
+    });
+    expect(keepSupersededMemory(db, { candidateId: rejudged, actor: 'session:abc', reason: '판정자 둘이 통째 대체로 봄' })).toMatchObject({
+      kind: 'kept',
+    });
+    expect(keepSupersededMemory(db, { candidateId: rejudged, actor: 'session:abc', reason: 'again' })).toEqual({
+      kind: 'rejected',
+      reason: 'already_kept',
+    });
+
+    expect(querySupersedeCandidates(db, {}).candidates.map((row) => [row.id, row.lifecycle_status, row.restore_review])).toEqual([
+      [rejudged, 'applied', false],
+    ]);
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+    expect(db.prepare("SELECT superseded_by FROM memory_item WHERE id = 'mem_A'").get()).toEqual({ superseded_by: 'mem_B' });
+    expect(
+      db.prepare("SELECT action, candidate_id, actor, reason FROM memory_supersede_event WHERE action = 'kept'").all(),
+    ).toEqual([{ action: 'kept', candidate_id: rejudged, actor: 'session:abc', reason: '판정자 둘이 통째 대체로 봄' }]);
   });
 
   it('#1943: 같은 시각의 두 판정은 id 가 큰 쪽만 최신으로 본다', () => {

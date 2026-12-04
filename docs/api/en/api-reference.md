@@ -836,6 +836,17 @@ GET /admin/memory/supersede-auto-applied?from=2026-12-01&to=2026-12-08&limit=200
 
 The response has `items` (`event_id`, `applied_at`, `candidate_id`, `old_memory_id`, `new_memory_id`, `memory_type`, `project_id`, `rationale`, `evidence_quote`, `provider`, `model`, 200-char previews, `restored_at`), `total_count`, and `restored_count`. A non-null `restored_at` means a human undid that auto-apply, which is the signal for judging whether auto-apply was wrong. Attach this list to the weekly report. Requires a dashboard session.
 
+##### Keep a restore-review pair hidden (#1943)
+
+```http
+POST /admin/memory/supersede-candidates/:id/keep
+Content-Type: application/json
+
+{ "reason": "both judges call it a full supersede" }
+```
+
+Use it when a human reviews a row with `restore_review: true` (live pointer, verdict `compatible` or `partial`) and decides to keep the old memory hidden. A reason is required, and the decision is recorded as a `kept` event in `memory_supersede_event` (migration 074). It changes neither memory nor pointer, so it works regardless of `SUPERSEDE_APPLY_ENABLED`, and the row no longer shows as restore review. Rows not under restore review return `409` `not_restore_review`; rows already kept return `409` `already_kept`. The dashboard detail's 「숨김 유지」 button does the same.
+
 ##### Approve or restore a supersede candidate (#1551)
 
 Active only when `SUPERSEDE_APPLY_ENABLED=true`. It is off by default; while off, both endpoints return `403` (`code: SUPERSEDE_APPLY_DISABLED`) and write nothing. Keep it off until current-state, history, and performance validation covers all read paths (#1552).

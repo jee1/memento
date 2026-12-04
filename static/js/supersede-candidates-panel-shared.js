@@ -20,6 +20,7 @@
     evidenceQuoteMissing: '인용 근거 없음',
     oldQuoteLabel: '옛 글 인용: ',
     restoreReview: '복원 검토(다시 판정해 보니 숨기면 안 되는 쌍)',
+    keepPrompt: '숨김을 유지하는 사유를 입력하세요(예: 두 판정자가 통째 대체로 봄):',
     newQuoteLabel: '새 글 인용: ',
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';

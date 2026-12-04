@@ -922,10 +922,10 @@ CREATE INDEX IF NOT EXISTS idx_memory_supersede_candidate_old
 CREATE INDEX IF NOT EXISTS idx_memory_supersede_candidate_new
   ON memory_supersede_candidate(new_memory_id);
 
--- Supersede audit events (migration 060, Issue #1551): 기억이 지워져도 남도록 FK 를 걸지 않는다
+-- Supersede audit events (migration 060, Issue #1551; kept 는 migration 074, #1943): 기억이 지워져도 남도록 FK 를 걸지 않는다
 CREATE TABLE IF NOT EXISTS memory_supersede_event (
   id                 TEXT PRIMARY KEY,
-  action             TEXT NOT NULL CHECK (action IN ('applied', 'restored', 'dismissed')),
+  action             TEXT NOT NULL CHECK (action IN ('applied', 'restored', 'dismissed', 'kept')),
   old_memory_id      TEXT NOT NULL,
   new_memory_id      TEXT NOT NULL,
   candidate_id       TEXT,
