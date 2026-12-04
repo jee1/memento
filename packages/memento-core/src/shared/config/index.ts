@@ -29,6 +29,7 @@ import { resolveApiTokens, resolveCredentialEnv } from './api-tokens.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
+  SUPERSEDE_DEFAULT_DAILY_BUDGET_USD,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from './constants.js';
 import {
@@ -144,6 +145,17 @@ export const SUPERSEDE_MAX_PAIRS_PATTERN = /^(?:[1-9]\d?|1\d\d|200)$/;
 export function resolveSupersedeMaxPairs(): number {
   const raw = getRawEnvValue('SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS')?.trim();
   return raw && SUPERSEDE_MAX_PAIRS_PATTERN.test(raw) ? Number(raw) : SUPERSEDE_DEFAULT_MAX_PAIRS;
+}
+
+/** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2') 기본값. */
+export const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}|100)(?:\.\d{1,4})?$/;
+
+/** 대시보드 설정이 process.env 를 바꾸므로 실행마다 부른다. */
+export function resolveSupersedeDailyBudgetUsd(): number {
+  const raw = getRawEnvValue('SUPERSEDE_DAILY_BUDGET_USD')?.trim();
+  return raw && SUPERSEDE_DAILY_BUDGET_PATTERN.test(raw) && Number(raw) <= 100
+    ? Number(raw)
+    : SUPERSEDE_DEFAULT_DAILY_BUDGET_USD;
 }
 
 export function resolveProceduralExtractionStrategy(): MementoConfig['proceduralExtractionStrategy'] {

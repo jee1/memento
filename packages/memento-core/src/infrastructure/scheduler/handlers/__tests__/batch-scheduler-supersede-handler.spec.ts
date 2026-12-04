@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeSupersedeTestDb,
@@ -87,5 +88,54 @@ describe('runSupersedeCandidateScan (#1548)', () => {
 
     expect(result).toMatchObject({ success: true, processed: 0, details: { status: 'deferred' } });
     expect(result.warnings).toEqual(['deferred']);
+  });
+
+  describe('하루 비용 상한 (#1957)', () => {
+    const spend = (count: number) => {
+      const at = new Date(Date.now() - 3_600_000).toISOString();
+      const insert = db.prepare(
+        `INSERT INTO llm_usage_attempt (id, logical_request_id, attempt_index, feature, provider, model, outcome, attempt_coverage,
+           input_tokens, output_tokens, usage_unknown, pacific_date, created_at)
+         VALUES (?, ?, 0, 'supersede_judge', 'anthropic', 'claude-haiku-5-5', 'success', 'full', 2000, 400, 0, ?, ?)`,
+      );
+      for (let i = 0; i < count; i += 1) insert.run(randomUUID(), randomUUID(), at.slice(0, 10), at);
+    };
+
+    it('지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 skipped 로 끝난다', async () => {
+      spend(650);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
+
+      const result = await runSupersedeCandidateScan(context(db, true));
+
+      expect(port.calls).toHaveLength(0);
+      expect(result).toMatchObject({
+        success: true,
+        processed: 0,
+        warnings: ['budget_exhausted'],
+        details: { status: 'skipped', reason: 'budget_exhausted', budget: { mode: 'usd', maxPairs: 0 } },
+      });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM memory_supersede_candidate').get()).toEqual({ n: 0 });
+    });
+
+    it('상한 안이면 판정하고 계획을 job_run 요약에 남긴다', async () => {
+      spend(10);
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'claude-haiku-5-5' });
+
+      const result = await runSupersedeCandidateScan(context(db, true));
+
+      expect(port.calls).toHaveLength(1);
+      expect(result).toMatchObject({ processed: 1, details: { status: 'completed', budget: { mode: 'usd', maxPairs: 45 } } });
+    });
+
+    it('단가를 모르는 모델은 24시간 20쌍 상한이 지금처럼 걸린다', async () => {
+      const port = fakeChatPort(() => judgeReply('compatible'));
+      resolveSupersedeLlm.mockResolvedValue({ port, model: 'test-model' });
+
+      const result = await runSupersedeCandidateScan(context(db, true));
+
+      expect(result.details).toMatchObject({ budget: { mode: 'pairs', maxPairs: 20 } });
+    });
   });
 });

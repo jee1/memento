@@ -8,6 +8,7 @@ import type { MementoConfig } from '../../shared/types/memory.types.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
+  SUPERSEDE_DEFAULT_DAILY_BUDGET_USD,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from '../../shared/config/constants.js';
 import {
@@ -17,7 +18,9 @@ import {
   resolveRejectionGateOnError,
   resolveRejectionGateProvider,
   resolveRejectionGateThreshold,
+  resolveSupersedeDailyBudgetUsd,
   resolveSupersedeMaxPairs,
+  SUPERSEDE_DAILY_BUDGET_PATTERN,
   SUPERSEDE_MAX_PAIRS_PATTERN,
 } from '../../shared/config/index.js';
 import { getRawEnvValue, resolveBoolean, resolveOptionalString } from '../../shared/config/environment.js';
@@ -228,7 +231,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS',
-    description: '대체 후보 스캔 한 번에 판정할 쌍의 최대 수. 429 를 받으면 그 전에 멈추고 남은 쌍은 다음 스캔이 맡는다.',
+    description: '단가를 아는 모델(claude-haiku-5-5)이 아닌 모델로 대체 후보를 판정할 때 24시간에 판정할 쌍의 최대 수. 429 를 받으면 그 전에 멈추고 남은 쌍은 다음 스캔이 맡는다.',
     kind: 'number',
     // 정수만 받는다. range 검사는 소수를 통과시켜 저장값과 적용값이 달라진다.
     pattern: SUPERSEDE_MAX_PAIRS_PATTERN,
@@ -238,6 +241,18 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
     risk: 'low',
     refresh: readsEnvDirectly,
     current: () => String(resolveSupersedeMaxPairs()),
+  },
+  {
+    key: 'SUPERSEDE_DAILY_BUDGET_USD',
+    description: '대체 후보 판정에 24시간 동안 쓸 수 있는 비용(USD). 닿으면 그 시간대의 스캔은 판정 없이 끝나고 남은 쌍은 창(7일)에서 밀려나기 전까지 다음 실행이 맡는다. 0 이면 판정하지 않는다. 단가를 아는 모델(claude-haiku-5-5)에만 적용된다.',
+    kind: 'number',
+    pattern: SUPERSEDE_DAILY_BUDGET_PATTERN,
+    defaultValue: String(SUPERSEDE_DEFAULT_DAILY_BUDGET_USD),
+    defaultSource: 'shared/config/constants.ts SUPERSEDE_DEFAULT_DAILY_BUDGET_USD',
+    apply: 'immediate',
+    risk: 'low',
+    refresh: readsEnvDirectly,
+    current: () => String(resolveSupersedeDailyBudgetUsd()),
   },
   {
     key: 'SUPERSEDE_APPLY_ENABLED',

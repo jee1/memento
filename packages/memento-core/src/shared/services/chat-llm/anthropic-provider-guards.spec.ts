@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mementoConfig, resolveSupersedeMaxPairs } from '../../config/index.js';
+import { mementoConfig, resolveSupersedeDailyBudgetUsd, resolveSupersedeMaxPairs } from '../../config/index.js';
 import { determinePreferredProvider } from '../llm-client-initializer/provider-resolution.js';
 import { SummarizationService } from '../../../domains/consolidation/services/summarization-service.js';
 import { SETTING_REGISTRY, normalizeSettingValue } from '../../../domains/settings/settings-registry.js';
@@ -40,5 +40,22 @@ describe('anthropic 경계 (#1840)', () => {
     const definition = SETTING_REGISTRY.get('SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS')!;
     expect(normalizeSettingValue(definition, '1.9')).toHaveProperty('message');
     expect(normalizeSettingValue(definition, '20')).toEqual({ value: '20' });
+  });
+
+  it('하루 비용 상한은 0~100 숫자 글자만 받고 아니면 0.25 (#1957)', () => {
+    const saved = process.env.SUPERSEDE_DAILY_BUDGET_USD;
+    const read = (value: string) => {
+      process.env.SUPERSEDE_DAILY_BUDGET_USD = value;
+      return resolveSupersedeDailyBudgetUsd();
+    };
+    try {
+      expect(['0', '0.5', ' 1.25 ', '100', '101', '-1', '1e2', 'abc', '0.12345', ''].map(read)).toEqual([0, 0.5, 1.25, 100, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]);
+    } finally {
+      if (saved === undefined) delete process.env.SUPERSEDE_DAILY_BUDGET_USD;
+      else process.env.SUPERSEDE_DAILY_BUDGET_USD = saved;
+    }
+    const definition = SETTING_REGISTRY.get('SUPERSEDE_DAILY_BUDGET_USD')!;
+    expect(normalizeSettingValue(definition, '-1')).toHaveProperty('message');
+    expect(normalizeSettingValue(definition, '0.25')).toEqual({ value: '0.25' });
   });
 });
