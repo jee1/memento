@@ -14,6 +14,10 @@ const COMBINING = /[\p{Mn}\p{Me}]/u;
 /** 머리 줄 비교에서는 사용자 정의(Co)와 미지정(Cn) 글자도 빈 글리프로 보고 지운다(파일 이름 판정에는 쓰지 않는다) */
 const UNRENDERED = /[\p{Co}\p{Cn}]/u;
 
+/** 짝 없는 UTF-16 대리 글자. 저장(UTF-8)에서 U+FFFD 로 바뀌어 저장 경로와 실제 이름이 어긋나므로 파일 이름에서 거절하고, 비교할 때는 U+FFFD 로 본다 */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const LONE_SURROGATES = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 /** 파일 이름에 남기는 서식 글자: 이모지의 ZWJ 와 변이 선택자 둘, 페르시아어와 인도계 문자의 ZWNJ */
 const NAME_JOINERS = new Set(['\u200C', '\u200D', '\uFE0E', '\uFE0F']);
 
@@ -36,7 +40,7 @@ export function isInvisibleChar(ch: string): boolean {
  */
 export function visibleForm(text: string): string {
   let out = '';
-  for (const raw of text.normalize('NFKC')) {
+  for (const raw of text.replace(LONE_SURROGATES, '\uFFFD').normalize('NFKC')) {
     const ch = CONFUSABLES[raw] ?? raw;
     if (!INVISIBLE.test(ch) && !UNRENDERED.test(ch)) out += ch;
   }
@@ -53,6 +57,7 @@ function isUnsafePathChar(ch: string): boolean {
 }
 
 export function hasUnsafePathChar(text: string): boolean {
+  if (LONE_SURROGATE.test(text)) return true;
   for (const ch of text) if (isUnsafePathChar(ch)) return true;
   return false;
 }

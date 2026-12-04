@@ -6,6 +6,7 @@ import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
+import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf';
@@ -109,6 +110,6 @@ export async function attachmentViewsForOrigins(
 /** memory_injection 의 첨부 줄. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
 export function formatAttachmentLines(views: readonly RecallAttachment[]): string {
   return views
-    .map((v) => `첨부 ${v.index}: ${v.host_path}${v.state ? ` (${STATE_WORD[v.state]})` : ''}`)
+    .map((v) => SERVER_LINE_HEADS.injectionAttachment.render(v.index, v.host_path, v.state ? STATE_WORD[v.state] : undefined))
     .join('\n');
 }
