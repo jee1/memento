@@ -17,7 +17,7 @@ describe('느린 텍스트 검색 SQL 경고 (#1971)', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('기준을 넘으면 세고 시각, 소요와 함께 경고를 남긴다', () => {
+  it('기준을 넘으면 세고 소요와 함께 경고를 남긴다. /health 로 나가는 값에 시각은 없다', () => {
     const warn = vi.spyOn(mcpLogger, 'logServer');
     const before = getSlowSearchStats().count;
 
@@ -26,7 +26,7 @@ describe('느린 텍스트 검색 SQL 경고 (#1971)', () => {
     const after = getSlowSearchStats();
     expect(after.count).toBe(before + 1);
     expect(after.last_ms).toBe(6053);
-    expect(after.last_at).not.toBeNull();
+    expect(after).not.toHaveProperty('last_at');
     expect(warn).toHaveBeenCalledWith('warn', '느린 텍스트 검색 SQL', expect.objectContaining({ duration_ms: 6053 }));
   });
 });

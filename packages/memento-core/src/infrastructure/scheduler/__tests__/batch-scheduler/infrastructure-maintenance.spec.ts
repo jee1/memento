@@ -111,4 +111,28 @@ describe('BatchScheduler infrastructure maintenance', () => {
     await scheduler.stop();
     db.close();
   });
+
+  it('앞 프로세스가 하루 안에 쟀으면 재기동 10분 뒤에도 다시 재지 않고 하루가 찰 때까지 미룬다', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T00:00:00.000Z'));
+    const db = createStaleStatsDb();
+    db.exec(`CREATE TABLE job_run (
+      id TEXT PRIMARY KEY, job_name TEXT NOT NULL, trigger TEXT NOT NULL, started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL, success INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+      processed INTEGER, error_count INTEGER, details_json TEXT)`);
+    db.prepare(
+      "INSERT INTO job_run VALUES ('r1', 'query_planner_stats', 'schedule', ?, ?, 1, 400, NULL, NULL, NULL)"
+    ).run('2026-12-04T22:00:00.000Z', '2026-12-04T22:00:00.400Z');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+
+    await scheduler.start(db);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 4_100);
+    expect(projectIndexStat(db)).toBe('8 2 2');
+
+    await vi.advanceTimersByTimeAsync(22 * 60 * 60 * 1000);
+    expect(projectIndexStat(db)).toBe('20 20 20');
+    await scheduler.stop();
+    db.close();
+  });
 });

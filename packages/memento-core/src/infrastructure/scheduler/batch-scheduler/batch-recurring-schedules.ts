@@ -214,7 +214,11 @@ export function scheduleEmbeddingReconciliation(ctx: BatchRecurringScheduleConte
  * 지연은 간격을 넘기지 않는다. 수동 실행은 이 경로를 타지 않는다.
  * 판정이 429 로 밀리거나 모델이 없어 실제로 안 돈 실행은 success=1 이어도 근거가 되지 않는다(lastCompletedStartedAt).
  */
-function firstRunDelayMs(ctx: BatchRecurringScheduleContext, jobName: string, interval: number): number {
+export function firstRunDelayMs(
+  ctx: Pick<BatchRecurringScheduleContext, 'lastCompletedRunAt' | 'log'>,
+  jobName: string,
+  interval: number
+): number {
   const last = ctx.lastCompletedRunAt(jobName);
   if (last === null) {
     return 0;

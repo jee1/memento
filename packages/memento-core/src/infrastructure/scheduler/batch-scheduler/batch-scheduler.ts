@@ -22,6 +22,7 @@ import { resolveTargetProvider } from '../handlers/batch-scheduler-embedding-han
 import { mementoConfig } from '../../../shared/config/index.js';
 import { startBatchScheduler, stopBatchScheduler } from './batch-scheduler-lifecycle.js';
 import {
+  buildBatchSchedulerRecurringScheduleContextFromSource,
   createBatchSchedulerWiring,
   emitBatchSchedulerMemoryReviewCandidatesRunRecord,
   getBatchSchedulerContextSource,
@@ -52,6 +53,7 @@ import {
 } from './batch-scheduler-job-control.js';
 import { isRegisteredManualBatchJobType } from './batch-scheduler-job-runners.js';
 import type { ScheduleBatchJobOptions } from './batch-scheduler-interval.js';
+import { firstRunDelayMs } from './batch-recurring-schedules.js';
 import {
   checkBatchSchedulerSchedulerHealth,
   getBatchSchedulerDetailedStatsReport,
@@ -61,10 +63,13 @@ import {
   type BatchSchedulerStatusState
 } from './batch-scheduler-status.js';
 
-/** 운영 DB(약 300MB)에서 전체 ANALYZE 는 0.4초다. 기동 10분 뒤 한 번, 그 뒤 하루마다 (#1971). */
+/** 운영 DB(약 300MB)에서 전체 ANALYZE 는 0.4초다. 하루마다 (#1971). */
 const QUERY_PLANNER_STATS_INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** 기동 직후 부하 구간과 잠깐 떴다 지는 stdio 프로세스에서는 돌지 않게 미룬다. */
-const QUERY_PLANNER_STATS_FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
+/**
+ * 기동 직후 부하 구간과 잠깐 떴다 지는 stdio 프로세스에서는 돌지 않게 최소 10분 미룬다.
+ * 통계는 DB 에 남으므로 앞 프로세스가 하루 안에 쟀으면 그 하루가 찰 때까지 미룬다.
+ */
+const QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
 
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
 export class BatchScheduler implements IBatchScheduler {
@@ -286,7 +291,16 @@ export class BatchScheduler implements IBatchScheduler {
       // PRAGMA optimize 는 운영 사본에서 부분 색인 통계 하나만 틀어진 경우를 고치지 못했다 (#1971).
       this.scheduleInfrastructureJob('query_planner_stats', QUERY_PLANNER_STATS_INTERVAL_MS, async () => {
         db.exec('ANALYZE');
-      }, 3, { firstRunDelayMs: QUERY_PLANNER_STATS_FIRST_RUN_DELAY_MS });
+      }, 3, {
+        firstRunDelayMs: Math.max(
+          QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS,
+          firstRunDelayMs(
+            buildBatchSchedulerRecurringScheduleContextFromSource(this.getRecurringContextSource()),
+            'query_planner_stats',
+            QUERY_PLANNER_STATS_INTERVAL_MS
+          )
+        )
+      });
     }
   }
 
