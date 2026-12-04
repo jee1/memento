@@ -12,6 +12,28 @@ interface CleanupRefs {
   writeDiagnostics: WriteDiagnostics;
 }
 
+/** 서비스 정지가 이 시간 안에 안 끝나도 DB 체크포인트와 close 로 넘어간다. 컨테이너 정지 유예(30초) 안에 끝내기 위한 상한 (#1941) */
+export const SERVICES_SHUTDOWN_DEADLINE_MS = 15000;
+
+async function withDeadline(work: Promise<unknown>, ms: number, label: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<'expired'>((resolve) => {
+    timer = setTimeout(() => resolve('expired'), ms);
+  });
+  try {
+    // 상한이 지난 뒤의 거절이 처리되지 않은 rejection 으로 남지 않게 로그만 남긴다
+    const settled = work.then(() => 'done' as const, (error: unknown) => {
+      logger.warn(`${label} 중 오류`, { error });
+      return 'done' as const;
+    });
+    if ((await Promise.race([settled, expired])) === 'expired') {
+      logger.warn(`${label} 가 ${ms}ms 안에 끝나지 않아 기다리지 않고 DB 를 닫습니다`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let isCleaningUp = false;
 let cleanupRegistered = false;
 
@@ -48,7 +70,7 @@ export async function performCleanup(refs: CleanupRefs): Promise<void> {
 
     await refs.writeDiagnostics('server_cleanup_start');
 
-    await shutdownServices(refs.getServerServices());
+    await withDeadline(shutdownServices(refs.getServerServices()), SERVICES_SHUTDOWN_DEADLINE_MS, '서비스 정지');
 
     const db = refs.getDb();
     if (db) {
