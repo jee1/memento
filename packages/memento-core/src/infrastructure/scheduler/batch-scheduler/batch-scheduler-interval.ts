@@ -48,10 +48,19 @@ export function scheduleBatchJob(
 }
 
 /**
- * 실행 중인 작업 완료 대기
+ * 정지 때 실행 중인 작업을 기다리는 상한(밀리초).
+ * 컨테이너 정지 유예(docker compose stop_grace_period 30초)보다 훨씬 짧아야 뒤따르는 WAL 체크포인트와
+ * DB close 가 유예 안에 끝난다. 상한을 넘긴 작업은 기다리지 않고 프로세스 종료에 맡긴다 (#1941).
  */
-export async function waitForRunningBatchJobs(deps: BatchSchedulerIntervalDeps): Promise<void> {
-  const maxWaitTime = 30000;
+export const SHUTDOWN_JOB_WAIT_MS = 5000;
+
+/**
+ * 실행 중인 작업 완료 대기. 상한을 넘기면 남은 작업 이름을 남기고 돌아온다.
+ */
+export async function waitForRunningBatchJobs(
+  deps: BatchSchedulerIntervalDeps,
+  maxWaitTime: number = SHUTDOWN_JOB_WAIT_MS,
+): Promise<void> {
   const startTime = Date.now();
 
   while (deps.jobQueue.runningCount > 0 && (Date.now() - startTime) < maxWaitTime) {
@@ -59,6 +68,9 @@ export async function waitForRunningBatchJobs(deps: BatchSchedulerIntervalDeps):
   }
 
   if (deps.jobQueue.runningCount > 0) {
-    deps.log(`Warning: ${deps.jobQueue.runningCount} jobs still running after timeout`, { level: 'warn' });
+    deps.log(
+      `Warning: ${deps.jobQueue.runningCount} jobs still running after ${maxWaitTime}ms, not waiting further`,
+      { level: 'warn', runningJobs: deps.jobQueue.getRunningNames() },
+    );
   }
 }
