@@ -3,7 +3,8 @@
  *
  * 병합은 옛 글 자리에 새 글을 쓴다. 옛 글의 사실이 새 글에 모두 남아 있을 때만 안전하다.
  * 벡터와 어휘 겹침은 같은 틀의 다른 사건을 가르지 못해서(2026-12-03 측정) 쓰지 않는다.
- * 사실 토큰은 숫자, 해시, 영문 식별자다. 낱말은 글자 종류마다 나누는 법이 다르다.
+ * 사실 토큰은 숫자, 한자어 수사, 해시, 영문 식별자다. 낱말은 글자 종류마다 나누는 법이 다르다.
+ * 수와 그 앞 항목 이름의 짝이 서로 바뀐 글도 덮지 않는다(#1928).
  */
 
 export interface MergeJudgeThresholds {
@@ -17,6 +18,8 @@ export interface MergeJudgement {
   readonly accept: boolean;
   readonly factContainment: number;
   readonly wordContainment: number;
+  /** 옛 글의 수와 항목 이름이 새 글에서 서로 다른 짝에 붙어 거절했는지(#1928). 이때 두 포함 비율은 1 일 수 있다 */
+  readonly swappedBinding: boolean;
 }
 
 // 수는 부호와 단위까지 한 토큰이다. 값만 보면 30초와 30분, 50MB 와 50GB 를 같은 사실로 본다.
@@ -38,31 +41,37 @@ const SINO_DIGIT: Readonly<Record<string, number>> = { 일: 1, 이: 2, 삼: 3, �
 const SINO_UNIT: Readonly<Record<string, number>> = { 십: 10, 백: 100, 천: 1000 };
 const SINO_SINGLE = new Set(['삼', '육', '칠', '팔']);
 const SINO_NUMERAL =
-  /(?<!\p{Script=Hangul})([일이삼사오육칠팔구십백천]{1,6})(개월|시간|일|시|분|초|주|년|월|개|명|번|회|건|층|차|배|장|권|대|살)(?=(?:간|째|씩|동안|에|은|는|이|가|을|를|의|도|만|부터|까지|으로|로|과|와|이다|이고|이며|뒤|후|전)?(?!\p{Script=Hangul}))/gu;
+  /(?<!\p{Script=Hangul})([일이삼사오육칠팔구십백천]{1,6})(개월|시간|일|시|분|초|주|년|월|개|명|번|회|건|층|차|배|장|권|대|살)(?=(?:간|째|씩|동안|에서|에게|에|은|는|이|가|을|를|의|도|만|마다|부터|까지|으로|로|과|와|쯤|정도|안|내|이상|이하|가량|넘게|짜리|이다|이고|이며|뒤|후|전){0,2}(?!\p{Script=Hangul}))/gu;
 
 function sinoValue(digits: string): number | null {
   let total = 0;
   let pending = 0;
+  let lastUnit = Infinity;
   for (const ch of digits) {
     const digit = SINO_DIGIT[ch];
     if (digit !== undefined) {
       if (pending) return null;
       pending = digit;
     } else {
-      total += (pending || 1) * SINO_UNIT[ch]!;
+      const unit = SINO_UNIT[ch]!;
+      // 「십십」, 「백천」처럼 자리가 작아지지 않으면 수사가 아니다
+      if (unit >= lastUnit) return null;
+      lastUnit = unit;
+      total += (pending || 1) * unit;
       pending = 0;
     }
   }
   return total + pending;
 }
 
-function sinoNumerals(text: string): string[] {
-  const out: string[] = [];
+/** 수사와 그 위치. 단위는 숫자 쪽(NUMBER)처럼 첫 글자만 남긴다(「육개월」과 「6개월」은 둘 다 6개) */
+function sinoNumerals(text: string): { at: number; end: number; token: string }[] {
+  const out: { at: number; end: number; token: string }[] = [];
   for (const m of text.matchAll(SINO_NUMERAL)) {
     const digits = m[1]!;
     if (digits.length === 1 && !SINO_SINGLE.has(digits)) continue;
     const value = sinoValue(digits);
-    if (value !== null) out.push(`${value}${m[2]}`);
+    if (value !== null) out.push({ at: m.index, end: m.index + m[0].length, token: `${value}${m[2]!.slice(0, 1)}` });
   }
   return out;
 }
@@ -71,12 +80,12 @@ function isIdentifierLike(token: string): boolean {
   return /[\p{Lu}\p{Nd}_-]/u.test(token);
 }
 
-/** 숫자, 날짜, 번호, 해시, 영문 식별자. 글자 종류와 상관없이 숫자와 해시는 같은 방식으로 뽑는다 */
+/** 숫자, 한자어 수사, 날짜, 번호, 해시, 영문 식별자. 글자 종류와 상관없이 숫자와 해시는 같은 방식으로 뽑는다 */
 export function extractFactTokens(text: string): Set<string> {
   const normalized = text.normalize('NFKC');
   const facts = new Set<string>();
   for (const m of normalized.matchAll(NUMBER)) facts.add(m[0].toLowerCase());
-  for (const n of sinoNumerals(normalized)) facts.add(n);
+  for (const n of sinoNumerals(normalized)) facts.add(n.token);
   for (const m of normalized.matchAll(HEX)) facts.add(m[0]);
   for (const m of normalized.matchAll(LATIN_TOKEN)) {
     const token = trimEdge(m[0]);
@@ -128,18 +137,34 @@ interface NumberBinding {
   readonly forms: readonly string[];
 }
 
+// 짝의 항목 이름은 짧은 것(PR, A안, v1)도 받는다. 사실, 낱말 추출과 달리 길이 하한이 없다
+const BINDING_WORD = /[\p{Script=Latin}\p{Script=Hangul}][\p{Script=Latin}\p{Script=Hangul}\p{Nd}_.-]*/gu;
+
 function numberBindings(text: string): NumberBinding[] {
   const normalized = text.normalize('NFKC');
+  const sino = sinoNumerals(normalized);
+  const inSino = (at: number) => sino.some((n) => at >= n.at && at < n.end);
   const tokens = [
-    ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, number: m[0].toLowerCase(), forms: [] as string[] })),
-    ...[...normalized.matchAll(HANGUL_RUN)].map((m) => ({ at: m.index, number: '', forms: m[0].length > 2 ? [m[0], m[0].slice(0, -1)] : [m[0]] })),
-    ...[...normalized.matchAll(LATIN_TOKEN)].map((m) => ({ at: m.index, number: '', forms: [trimEdge(m[0]).toLowerCase()] })),
+    ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, end: m.index + m[0].length, number: m[0].toLowerCase(), forms: [] as string[] })),
+    ...sino.map((n) => ({ at: n.at, end: n.end, number: n.token, forms: [] as string[] })),
+    ...[...normalized.matchAll(BINDING_WORD)]
+      .filter((m) => !inSino(m.index))
+      .map((m) => {
+        const word = trimEdge(m[0]).toLowerCase();
+        return { at: m.index, end: m.index + m[0].length, number: '', forms: word.length > 2 && /^\p{Script=Hangul}+$/u.test(word) ? [word, word.slice(0, -1)] : [word] };
+      }),
   ].sort((a, b) => a.at - b.at);
   const bindings: NumberBinding[] = [];
   let forms: string[] = [];
+  let wordEnd = -1;
   for (const token of tokens) {
-    if (!token.number) forms = token.forms;
-    else if (forms.length > 0) bindings.push({ number: token.number, forms });
+    if (!token.number) {
+      forms = token.forms;
+      wordEnd = token.end;
+    } else if (forms.length > 0 && token.at >= wordEnd) {
+      // 낱말 안의 숫자(v1 의 1, us2 의 2)는 그 낱말의 짝이 아니다
+      bindings.push({ number: token.number, forms });
+    }
   }
   return bindings;
 }
@@ -209,14 +234,12 @@ export function createMergeJudge(newText: string, thresholds: MergeJudgeThreshol
     const words = wordContainment(oldWords, newForms);
     // 옛 글에서 사실도 낱말도 못 뽑으면 비교할 것이 없다. 비어 있다는 이유로 덮어쓰지 않는다
     const comparable = oldFacts.size + oldWords.length > 0;
+    const swappedBinding = hasSwappedBinding(numberBindings(oldText), newBindings);
     return {
-      accept:
-        comparable &&
-        factContainment >= thresholds.factFloor &&
-        words >= thresholds.wordFloor &&
-        !hasSwappedBinding(numberBindings(oldText), newBindings),
+      accept: comparable && factContainment >= thresholds.factFloor && words >= thresholds.wordFloor && !swappedBinding,
       factContainment,
       wordContainment: words,
+      swappedBinding,
     };
   };
 }

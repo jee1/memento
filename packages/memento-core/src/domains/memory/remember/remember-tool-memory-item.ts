@@ -617,6 +617,7 @@ function recordWriteCompleted(
               merged: draft.nearDupMerged,
               fact_containment: Math.round(draft.mergeJudged.factContainment * 1000) / 1000,
               word_containment: Math.round(draft.mergeJudged.wordContainment * 1000) / 1000,
+              swapped_binding: draft.mergeJudged.swappedBinding,
             },
           }
         : {}),
