@@ -114,6 +114,24 @@ describe('openInboxAttachment: 경로 탈출', () => {
     await expectCode('hard.txt', 'attachment_path_not_allowed');
   });
 
+  it('받는 폴더 밖 링크 너머의 있고 없음이 오류 코드로 드러나지 않는다', async () => {
+    put(path.join(sb.outside, 'secret.txt'));
+    mkdirSync(path.join(sb.outside, 'realdir'));
+    symlinkSync(sb.outside, path.join(sb.inbox, 'jump'));
+    for (const raw of ['jump/none.txt', 'jump/none/x.png', 'jump/secret.txt/x.png', 'jump/realdir/x.png', 'jump/secret.txt/a/b.png']) {
+      await expectCode(raw, 'attachment_path_not_allowed');
+    }
+  });
+
+  it('제어 문자, 줄 구분 문자, 방향 제어 문자가 든 경로를 거절한다', async () => {
+    for (const bad of ['a\nb.png', 'a\tb.png', 'a\u007fb.png', 'a\u0085b.png', 'a\u2028b.png', 'a\u202eb.png', 'a\u2066b.png']) {
+      await expectCode(bad, 'attachment_path_not_allowed');
+    }
+    put(path.join(sb.inbox, '한글 이름 (1).png'));
+    const opened = await openInboxAttachment('한글 이름 (1).png', { root: sb.inbox });
+    await opened.handle.close();
+  });
+
   it('폴더를 거절한다', async () => {
     mkdirSync(path.join(sb.inbox, 'dir'));
     await expectCode('dir', 'attachment_path_not_allowed');
@@ -265,7 +283,7 @@ describe('probeInboxFile', () => {
     symlinkSync(sb.outside, path.join(sb.inbox, 'jump'));
     linkSync(secret, path.join(sb.inbox, 'hard.txt'));
     mkdirSync(path.join(sb.inbox, 'dir'));
-    for (const rel of ['../outside/secret.txt', secret, 'link.txt', 'jump/secret.txt', 'hard.txt', 'dir', '', 'a\0b']) {
+    for (const rel of ['../outside/secret.txt', secret, 'link.txt', 'jump/secret.txt', 'hard.txt', 'dir', '', 'a\0b', 'a\nb']) {
       expect(await probeInboxFile(rel, 4, { root: sb.inbox }), rel).toBe('missing');
     }
   });

@@ -4,11 +4,14 @@ import { constants as fsConstants } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import { expandHomeDirPath, mementoConfig } from '../../../shared/config/index.js';
+import { mementoConfig } from '../../../shared/config/index.js';
+import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors.js';
 
 const MAX_PATH_CHARS = 4096;
 const READ_CHUNK_BYTES = 64 * 1024;
+/** 제어 문자, 줄 구분 문자, 방향 제어 문자(spec 9.5). 이런 이름은 주입 통로가 된다. */
+const UNSAFE_PATH_CHARS = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 
 export interface InboxOptions {
   /** 받는 폴더. 기본은 설정 MEMENTO_ATTACHMENT_INBOX_DIR. */
@@ -56,6 +59,25 @@ function mapFsError(error: unknown): AttachmentError {
   }
 }
 
+function isMissingPathError(error: unknown): boolean {
+  const code = errnoCode(error);
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/** 경로의 realpath 가 되는 가장 깊은 실재 조상의 realpath. */
+async function nearestRealAncestor(target: string): Promise<string> {
+  let current = target;
+  for (;;) {
+    try {
+      return await realpath(current);
+    } catch (error) {
+      const parent = path.dirname(current);
+      if (!isMissingPathError(error) || parent === current) throw error;
+      current = parent;
+    }
+  }
+}
+
 function isInside(root: string, candidate: string): boolean {
   if (candidate === root) return true;
   return candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
@@ -82,7 +104,7 @@ async function resolveRealRoot(configuredRoot: string): Promise<string> {
 
 /** 파일 시스템을 건드리지 않고 받는 폴더 기준 상대 경로를 구한다. 설정 뿌리와 그 realpath 둘 다 접두로 받는다. */
 function relativeInsideRoot(rawPath: string, configuredRoot: string, realRoot: string): string {
-  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.length > MAX_PATH_CHARS || rawPath.includes('\0')) {
+  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.length > MAX_PATH_CHARS || UNSAFE_PATH_CHARS.test(rawPath)) {
     throw notAllowed();
   }
   const candidate = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(configuredRoot, rawPath);
@@ -110,7 +132,12 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   let parentReal: string;
   let filePath: string;
   try {
-    parentReal = await realpath(parent);
+    parentReal = await realpath(parent).catch(async (error: unknown) => {
+      // 부모가 없는 이유가 받는 폴더 밖 링크 너머일 수 있다. 밖의 있고 없음이 응답에 드러나지 않게 가장 가까운 실재 조상으로 가른다.
+      if (!isMissingPathError(error)) throw error;
+      if (!isInside(realRoot, await nearestRealAncestor(parent))) throw notAllowed();
+      throw error;
+    });
     if (!isInside(realRoot, parentReal)) throw notAllowed();
     filePath = path.join(parentReal, base);
     if (!(await lstat(filePath)).isFile()) throw notAllowed();
@@ -238,12 +265,12 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): P
     }
   }
   const contained: Array<[label: string, value: string | undefined]> = [
-    ['DB 파일', input.dbPath ?? expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath)],
+    ['DB 파일', input.dbPath ?? currentDbPath()],
     ['DIAGNOSTICS_LOG_DIR', input.diagnosticsLogDir ?? mementoConfig.diagnosticsLogDir],
     ['MEMENTO_STATIC_ROOT', input.staticRoot],
   ];
   for (const [label, value] of contained) {
-    if (!value || value === ':memory:' || value.toLowerCase().startsWith('file:')) continue;
+    if (!value || isSpecialDbPath(value)) continue;
     const other = await canonicalize(value);
     if (isInside(inbox, other)) {
       throw new AttachmentInboxUnsafeError(

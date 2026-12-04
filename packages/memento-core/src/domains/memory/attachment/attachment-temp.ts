@@ -2,7 +2,7 @@
 import { constants as fsConstants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { expandHomeDirPath, mementoConfig } from '../../../shared/config/index.js';
+import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
 
 const TEMP_ROOT_MODE = 0o700;
@@ -14,7 +14,9 @@ export interface AttachmentTempOptions {
   tempRoot?: string;
 }
 
-export function resolveAttachmentTempRoot(dbPath: string = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath)): string {
+/** DB 폴더가 없는 지정(:memory:, file:)이면 임시 폴더를 둘 곳이 없어 attachment_conversion_failed. */
+export function resolveAttachmentTempRoot(dbPath: string = currentDbPath()): string {
+  if (isSpecialDbPath(dbPath)) throw conversionFailed();
   return path.join(path.dirname(path.resolve(dbPath)), 'tmp', 'attachments');
 }
 
@@ -93,7 +95,9 @@ export async function sweepStaleTemp(
   olderThanMs: number = STALE_TEMP_MS,
   opts: AttachmentTempOptions & { now?: number } = {},
 ): Promise<number> {
-  const tempRoot = opts.tempRoot ?? resolveAttachmentTempRoot();
+  const dbPath = currentDbPath();
+  if (!opts.tempRoot && isSpecialDbPath(dbPath)) return 0;
+  const tempRoot = opts.tempRoot ?? resolveAttachmentTempRoot(dbPath);
   let names: string[];
   try {
     if (!isOwnedPrivateDir(await lstat(tempRoot))) throw conversionFailed();

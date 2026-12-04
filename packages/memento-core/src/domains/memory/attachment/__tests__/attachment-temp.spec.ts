@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
 import {
   createJobDir,
@@ -149,5 +149,16 @@ describe('sweepStaleTemp', () => {
     age(stale, 2 * 3_600_000);
     expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
     expect(existsSync(stale)).toBe(true);
+  });
+
+  it(':memory: 와 file: DB 는 임시 폴더를 만들지도 지우지도 않는다', async () => {
+    const cwd = process.cwd();
+    for (const dbPath of [':memory:', 'file:test?mode=memory']) {
+      vi.stubEnv('DB_PATH', dbPath);
+      expect(await sweepStaleTemp()).toBe(0);
+      expect(() => resolveAttachmentTempRoot()).toThrow(AttachmentError);
+    }
+    vi.unstubAllEnvs();
+    expect(existsSync(path.join(cwd, 'tmp', 'attachments'))).toBe(false);
   });
 });

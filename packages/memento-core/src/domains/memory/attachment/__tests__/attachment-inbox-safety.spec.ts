@@ -1,5 +1,4 @@
 import { chmodSync, existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
@@ -33,12 +32,13 @@ describe('assertAttachmentInboxSafe (spec 5.1)', () => {
     await expect(check()).resolves.toBeUndefined();
   });
 
-  it('기본 설정값(받는 폴더 ~/.memento/inbox, DB ~/.memento/memory.db)으로 켜도 기동한다', async () => {
+  it('기본 설정값과 같은 모양(받는 폴더 <홈>/.memento/inbox, DB <홈>/.memento/memory.db)으로 켜도 기동한다', async () => {
+    const dotMemento = path.join(sb.base, '.memento');
     await expect(
       assertAttachmentInboxSafe({
         enabled: true,
-        inboxDir: path.join(os.homedir(), '.memento', 'inbox'),
-        dbPath: path.join(os.homedir(), '.memento', 'memory.db'),
+        inboxDir: path.join(dotMemento, 'inbox'),
+        dbPath: path.join(dotMemento, 'memory.db'),
         diagnosticsLogDir: '/app/logs/diagnostics',
       }),
     ).resolves.toBeUndefined();
