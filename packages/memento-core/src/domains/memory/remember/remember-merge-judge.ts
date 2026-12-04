@@ -144,18 +144,39 @@ function numberBindings(text: string): NumberBinding[] {
   return bindings;
 }
 
-const sharesForm = (a: readonly string[], b: readonly string[]): boolean => a.some((f) => b.includes(f));
+/** 새 글의 짝을 수와 낱말 꼴로 찾는 색인. 옛 글 하나를 볼 때 짝마다 상수 시간이다 */
+interface BindingIndex {
+  readonly pairs: ReadonlySet<string>;
+  readonly numbers: ReadonlySet<string>;
+  readonly numbersByForm: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+function indexBindings(bindings: readonly NumberBinding[]): BindingIndex {
+  const pairs = new Set<string>();
+  const numbers = new Set<string>();
+  const numbersByForm = new Map<string, Set<string>>();
+  for (const { number, forms } of bindings) {
+    numbers.add(number);
+    for (const form of forms) {
+      pairs.add(`${form}\u0000${number}`);
+      let set = numbersByForm.get(form);
+      if (!set) numbersByForm.set(form, (set = new Set()));
+      set.add(number);
+    }
+  }
+  return { pairs, numbers, numbersByForm };
+}
 
 /**
  * 옛 글의 수가 새 글에서 다른 항목 이름에 붙고, 그 항목 이름은 다른 수에 붙었는지(#1928).
  * 「파티션 12 동시 40」과 「파티션 40 동시 12」는 수와 낱말이 모두 같아 포함 비율로는 못 가른다.
  */
-function hasSwappedBinding(oldBindings: readonly NumberBinding[], newBindings: readonly NumberBinding[]): boolean {
+function hasSwappedBinding(oldBindings: readonly NumberBinding[], next: BindingIndex): boolean {
   return oldBindings.some(
-    (old) =>
-      !newBindings.some((b) => b.number === old.number && sharesForm(b.forms, old.forms)) &&
-      newBindings.some((b) => b.number === old.number) &&
-      newBindings.some((b) => b.number !== old.number && sharesForm(b.forms, old.forms)),
+    ({ number, forms }) =>
+      next.numbers.has(number) &&
+      !forms.some((form) => next.pairs.has(`${form}\u0000${number}`)) &&
+      forms.some((form) => [...(next.numbersByForm.get(form) ?? [])].some((n) => n !== number)),
   );
 }
 
@@ -180,7 +201,7 @@ function wordContainment(oldWords: readonly string[][], newForms: ReadonlySet<st
 export function createMergeJudge(newText: string, thresholds: MergeJudgeThresholds): (oldText: string) => MergeJudgement {
   const newFacts = extractFactCandidates(newText);
   const newForms = extractWords(newText);
-  const newBindings = numberBindings(newText);
+  const newBindings = indexBindings(numberBindings(newText));
   return (oldText: string): MergeJudgement => {
     const oldFacts = extractFactTokens(oldText);
     const oldWords = extractWordForms(oldText);
