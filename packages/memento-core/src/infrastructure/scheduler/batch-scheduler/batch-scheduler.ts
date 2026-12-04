@@ -61,6 +61,9 @@ import {
   type BatchSchedulerStatusState
 } from './batch-scheduler-status.js';
 
+/** 운영 DB(약 300MB)에서 전체 ANALYZE 는 0.4초다. 기동 때 한 번, 그 뒤 하루마다 (#1971). */
+const QUERY_PLANNER_STATS_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
 export class BatchScheduler implements IBatchScheduler {
   private static readonly MODEL_MIGRATION_RETRY_MS = 5_000;
@@ -271,6 +274,15 @@ export class BatchScheduler implements IBatchScheduler {
       }, 3);
       this.scheduleInfrastructureJob('reflexion_healthcheck', this.config.reflexionHealthCheckInterval, async () => {
         reflexionWorker.performHealthCheck();
+      }, 3);
+    }
+
+    const db = this.db;
+    if (db) {
+      // 계획기 통계는 검색이 쓰는 이 연결에서 모은다. 다른 연결의 ANALYZE 는 이 연결이 다시 열릴 때까지 안 보인다.
+      // PRAGMA optimize 는 행 수가 10배 넘게 바뀐 표만 다시 재서 부분 색인 통계가 틀어진 것을 못 고친다 (#1971).
+      this.scheduleInfrastructureJob('query_planner_stats', QUERY_PLANNER_STATS_INTERVAL_MS, async () => {
+        db.exec('ANALYZE');
       }, 3);
     }
   }

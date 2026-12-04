@@ -26,6 +26,8 @@ export const BATCH_SCHEDULER_JOB_DESCRIPTIONS: Readonly<Record<string, string>> 
     '같은 범위의 옛·새 기억 쌍을 분류해 대체 후보 표에만 적습니다(기억 본문은 바꾸지 않음)',
   rejection_gate_drift_check:
     '기각 게이트의 주간 기각률과 활성 기억 규모가 기준에서 벗어났는지 기록합니다(임계값은 바꾸지 않음)',
+  query_planner_stats:
+    '검색이 표를 읽는 순서를 정할 때 쓰는 통계를 다시 잽니다. 기동 때 한 번, 그 뒤 하루마다 돕니다',
 };
 
 export function resolveBatchSchedulerJobDescription(jobName: string): string | null {

@@ -121,7 +121,8 @@ export function executeHybridQuery(params: HybridQueryParams): VectorSearchResul
       '    mi.trigger_conditions, ' +
       '    fts.rank as text_rank ' +
       '  FROM memory_item_fts fts ' +
-      '  JOIN memory_item mi ON fts.rowid = mi.rowid AND (COALESCE(mi.is_deleted, 0) = 0) ' +
+      // CROSS JOIN 으로 FTS 를 먼저 읽는다. 낡은 통계가 memory_item 을 먼저 훑게 하면 수 초가 걸렸다 (#1971).
+      '  CROSS JOIN memory_item mi ON fts.rowid = mi.rowid AND (COALESCE(mi.is_deleted, 0) = 0) ' +
       '  WHERE memory_item_fts MATCH ? ' +
       textFilter.clause +
       ' ' +

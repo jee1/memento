@@ -13,6 +13,7 @@ import {
   expandHomeDirPath,
   formatHttpBindHostForUrl,
   getBatchScheduler,
+  getSlowSearchStats,
   evaluateMementoHttpSecurityStartup,
   getVectorSearchEngine,
   initAttachmentsAtBoot,
@@ -211,6 +212,7 @@ app.get('/health', (_req, res) => {
     server: mementoConfig.serverName,
     version: mementoConfig.serverVersion,
     database: db ? 'connected' : 'disconnected',
+    slow_search: getSlowSearchStats(),
     timestamp: new Date().toISOString()
   });
 });

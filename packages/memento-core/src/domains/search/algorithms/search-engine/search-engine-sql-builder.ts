@@ -13,7 +13,7 @@ import type { BuildSearchStatementParams, BuildSearchStatementResult } from './s
 export function buildFtsRankForIdsStatement(ftsQuery: string, ids: string[]): { sql: string; params: unknown[] } {
   const sql =
     'SELECT m.id AS id, memory_item_fts.rank AS fts_rank FROM memory_item_fts ' +
-    'JOIN memory_item m ON memory_item_fts.rowid = m.rowid ' +
+    'CROSS JOIN memory_item m ON memory_item_fts.rowid = m.rowid ' +
     `WHERE memory_item_fts MATCH ? AND m.id IN (${ids.map(() => '?').join(',')})`;
   return { sql, params: [ftsQuery, ...ids] };
 }
@@ -58,6 +58,7 @@ export async function buildSearchStatement(
             `;
       } else {
         usedFtsQuery = true;
+        // CROSS JOIN 은 SQLite 에서 조인 순서를 고정한다. 통계가 낡아도 FTS 를 먼저 읽고 rowid 로 붙는다 (#1971).
         sql = `
               SELECT
                 m.id, m.content, m.type, m.importance, m.created_at,
@@ -69,7 +70,7 @@ export async function buildSearchStatement(
                 m.num_times, m.last_mentioned_at, m.project_id,
                 memory_item_fts.rank as fts_rank
               FROM memory_item_fts
-              JOIN memory_item m ON memory_item_fts.rowid = m.rowid
+              CROSS JOIN memory_item m ON memory_item_fts.rowid = m.rowid
               WHERE memory_item_fts MATCH ?
             `;
         sqlParams.push(ftsQuery);
