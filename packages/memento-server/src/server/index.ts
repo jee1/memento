@@ -9,6 +9,7 @@ createMementoCore,
 DOCTOR_REPORT_HINT,
 expandHomeDirPath,
 getExposedTools,
+initAttachmentsAtBoot,
 mementoConfig,
 parseMcpEraMode,
 shutdownServices,
@@ -38,6 +39,7 @@ import { dispatchTool } from './audit-tool-dispatch.js';
 import { countConnectionSignal, stdioUsageConnection } from './usage-recording.js';
 import { closeHttpServer, startServer as startHttpServer } from './http-server.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from './mcp-instructions.js';
+import { resolveStaticRoot } from './static-root.js';
 import { createMementoMcpServer } from './mcp-server-factory.js';
 
 const currentDbPath = (): string => expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath);
@@ -88,6 +90,7 @@ async function runHeavyInit() {
   try {
     mcpLogger.logServer('info', `Memento MCP Server v${packageJson.version} 초기화 중...`);
     validateConfig();
+    await initAttachmentsAtBoot({ staticRoot: resolveStaticRoot() });
     const core = await createMementoCore({ dbPath: currentDbPath(), integrityPreflight: 'off-thread' });
     db = core.db;
     serverServices = core.services;

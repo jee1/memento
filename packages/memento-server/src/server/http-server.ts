@@ -15,6 +15,7 @@ import {
   getBatchScheduler,
   evaluateMementoHttpSecurityStartup,
   getVectorSearchEngine,
+  initAttachmentsAtBoot,
   isHttpBindHostRemotelyReachable,
   logger,
   mementoConfig,
@@ -542,6 +543,7 @@ export async function closeHttpServer(): Promise<void> {
 export async function startServer(deps?: HttpServerDependencies): Promise<Server> {
   // DB·스케줄러 기동 전에 설정·보안 정책을 검사해 실패 시 리소스가 남지 않게 한다.
   validateConfig();
+  await initAttachmentsAtBoot({ staticRoot });
 
   const PORT = mementoConfig.port;
   const bindHostRaw = (mementoConfig.httpListenHost || '127.0.0.1').trim();

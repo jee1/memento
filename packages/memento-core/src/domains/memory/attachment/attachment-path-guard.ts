@@ -1,0 +1,259 @@
+/* eslint-disable security/detect-non-literal-fs-filename -- 받는 폴더 경로를 다루는 단 하나의 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
+import { createHash } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
+import path from 'node:path';
+import { expandHomeDirPath, mementoConfig } from '../../../shared/config/index.js';
+import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors.js';
+
+const MAX_PATH_CHARS = 4096;
+const READ_CHUNK_BYTES = 64 * 1024;
+
+export interface InboxOptions {
+  /** 받는 폴더. 기본은 설정 MEMENTO_ATTACHMENT_INBOX_DIR. */
+  root?: string;
+  /** 파일 크기 상한(바이트). 기본은 설정 MEMENTO_ATTACHMENT_MAX_BYTES. */
+  maxBytes?: number;
+  /** 시험 전용. 부모 검사(4단계)와 열기(5단계) 사이에 불려 그 경쟁을 시험이 재현하게 한다. */
+  afterParentCheck?: () => void | Promise<void>;
+}
+
+export interface OpenedInboxAttachment {
+  /** 읽기 전용 핸들. readAttachmentBytes 가 읽고 닫는다. 읽지 않으면 호출자가 닫는다. */
+  handle: FileHandle;
+  /** 받는 폴더 기준 정규화 경로, `/` 구분. origin_source.attachments[].path 에 저장하는 값. */
+  relPath: string;
+  size: number;
+}
+
+export type InboxFileState = 'present' | 'missing' | 'changed';
+
+const realRootCache = new Map<string, string>();
+
+function errnoCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | undefined)?.code;
+}
+
+function notAllowed(): AttachmentError {
+  return new AttachmentError('attachment_path_not_allowed');
+}
+
+function mapFsError(error: unknown): AttachmentError {
+  if (error instanceof AttachmentError) return error;
+  switch (errnoCode(error)) {
+    case 'ENOENT':
+    case 'ENOTDIR':
+      return new AttachmentError('attachment_not_found');
+    case 'EACCES':
+    case 'EPERM':
+      return new AttachmentError('attachment_unreadable');
+    case 'ELOOP':
+    case 'EMLINK':
+      return notAllowed();
+    default:
+      return new AttachmentError('attachment_conversion_failed');
+  }
+}
+
+function isInside(root: string, candidate: string): boolean {
+  if (candidate === root) return true;
+  return candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/** 받는 폴더의 realpath 를 구한다. 운영자 설정이라 링크여도 믿는다. 성공한 값만 캐시해 폴더를 나중에 만들어도 된다. */
+async function resolveRealRoot(configuredRoot: string): Promise<string> {
+  const cached = realRootCache.get(configuredRoot);
+  if (cached) return cached;
+  let real: string;
+  try {
+    real = await realpath(configuredRoot);
+    if (!(await stat(real)).isDirectory()) throw new AttachmentError('attachment_inbox_missing');
+  } catch (error) {
+    if (error instanceof AttachmentError) throw error;
+    const code = errnoCode(error);
+    throw code === 'EACCES' || code === 'EPERM'
+      ? new AttachmentError('attachment_unreadable')
+      : new AttachmentError('attachment_inbox_missing');
+  }
+  realRootCache.set(configuredRoot, real);
+  return real;
+}
+
+/** 파일 시스템을 건드리지 않고 받는 폴더 기준 상대 경로를 구한다. 설정 뿌리와 그 realpath 둘 다 접두로 받는다. */
+function relativeInsideRoot(rawPath: string, configuredRoot: string, realRoot: string): string {
+  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.length > MAX_PATH_CHARS || rawPath.includes('\0')) {
+    throw notAllowed();
+  }
+  const candidate = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(configuredRoot, rawPath);
+  for (const prefix of new Set([configuredRoot, realRoot])) {
+    if (candidate !== prefix && isInside(prefix, candidate)) {
+      return path.relative(prefix, candidate);
+    }
+  }
+  throw notAllowed();
+}
+
+/**
+ * 모든 첨부 경로가 거치는 유일한 입구(spec 5.2 의 2 에서 7 단계). 성공하면 8 단계의 핸들을 돌려준다.
+ * 이후 읽기는 이 핸들로만 한다.
+ */
+export async function openInboxAttachment(rawPath: string, opts: InboxOptions = {}): Promise<OpenedInboxAttachment> {
+  if (process.platform === 'win32') throw new AttachmentError('attachment_platform_unsupported');
+  const configuredRoot = path.resolve(opts.root ?? mementoConfig.attachmentInboxDir);
+  const maxBytes = opts.maxBytes ?? mementoConfig.attachmentMaxBytes;
+  const realRoot = await resolveRealRoot(configuredRoot);
+  const rel = relativeInsideRoot(rawPath, configuredRoot, realRoot);
+  const parent = path.dirname(path.join(realRoot, rel));
+  const base = path.basename(rel);
+
+  let parentReal: string;
+  let filePath: string;
+  try {
+    parentReal = await realpath(parent);
+    if (!isInside(realRoot, parentReal)) throw notAllowed();
+    filePath = path.join(parentReal, base);
+    if (!(await lstat(filePath)).isFile()) throw notAllowed();
+  } catch (error) {
+    throw mapFsError(error);
+  }
+
+  await opts.afterParentCheck?.();
+
+  let handle: FileHandle;
+  try {
+    handle = await open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+  } catch (error) {
+    throw mapFsError(error);
+  }
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || opened.nlink !== 1n) throw notAllowed();
+    if (opened.size > BigInt(maxBytes)) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
+    if ((await realpath(parent)) !== parentReal) throw notAllowed();
+    const onDisk = await lstat(filePath, { bigint: true });
+    if (!onDisk.isFile() || onDisk.dev !== opened.dev || onDisk.ino !== opened.ino) throw notAllowed();
+    return { handle, relPath: rel.split(path.sep).join('/'), size: Number(opened.size) };
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    throw mapFsError(error);
+  }
+}
+
+/** 핸들을 끝까지 흘려 읽으며 sha256 을 계산한다. 상한을 넘기는 순간 멈추고, 끝나면 핸들을 닫는다. */
+export async function readAttachmentBytes(
+  handle: FileHandle,
+  maxBytes: number = mementoConfig.attachmentMaxBytes,
+): Promise<{ bytes: Buffer; sha256: string }> {
+  const hash = createHash('sha256');
+  const chunks: Buffer[] = [];
+  const scratch = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+  let total = 0;
+  try {
+    for (;;) {
+      const { bytesRead } = await handle.read(scratch, 0, scratch.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
+      const chunk = Buffer.from(scratch.subarray(0, bytesRead));
+      hash.update(chunk);
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    throw mapFsError(error);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return { bytes: Buffer.concat(chunks, total), sha256: hash.digest('hex') };
+}
+
+/**
+ * 조회 때 쓰는 가벼운 상태 판정(spec 9.2). 열지 않고 열기 전 검사까지만 한다.
+ * 받는 폴더 밖이거나 링크이거나 일반 파일이 아니면 모두 missing 이고, 밖의 파일을 lstat 하지 않는다.
+ */
+export async function probeInboxFile(
+  relPath: string,
+  expectedSize: number,
+  opts: Pick<InboxOptions, 'root'> = {},
+): Promise<InboxFileState> {
+  if (process.platform === 'win32') return 'missing';
+  try {
+    const configuredRoot = path.resolve(opts.root ?? mementoConfig.attachmentInboxDir);
+    if (path.isAbsolute(relPath)) return 'missing';
+    const realRoot = await resolveRealRoot(configuredRoot);
+    const rel = relativeInsideRoot(relPath, realRoot, realRoot);
+    const parentReal = await realpath(path.dirname(path.join(realRoot, rel)));
+    if (!isInside(realRoot, parentReal)) return 'missing';
+    const st = await lstat(path.join(parentReal, path.basename(rel)));
+    if (!st.isFile() || st.nlink !== 1) return 'missing';
+    return st.size === expectedSize ? 'present' : 'changed';
+  } catch {
+    return 'missing';
+  }
+}
+
+export interface InboxSafetyInput {
+  enabled?: boolean;
+  inboxDir?: string;
+  dbPath?: string;
+  diagnosticsLogDir?: string;
+  /** 대시보드 정적 경로. 서버 쪽이 resolveStaticRoot() 값을 넘긴다. */
+  staticRoot?: string;
+}
+
+/** 아직 없는 경로도 있는 가장 가까운 조상의 realpath 에 남은 이름을 붙여 비교할 수 있게 한다. */
+async function canonicalize(target: string): Promise<string> {
+  const original = path.resolve(target);
+  const tail: string[] = [];
+  let current = original;
+  for (;;) {
+    try {
+      return path.join(await realpath(current), ...tail.reverse());
+    } catch (error) {
+      const code = errnoCode(error);
+      const parent = path.dirname(current);
+      if ((code !== 'ENOENT' && code !== 'ENOTDIR') || parent === current) return original;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * 기동 검사(spec 5.1). 기능이 꺼져 있으면 아무것도 하지 않는다.
+ * 받는 폴더가 없는 것은 허용한다(첫 첨부 때 attachment_inbox_missing). 있는데 폴더가 아니거나,
+ * DB 파일, 진단 로그 폴더, 정적 경로를 품거나, 정적 경로 안에 있으면 기동을 멈춘다. DB 폴더 안에 두는 것은 괜찮다.
+ */
+export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): Promise<void> {
+  if (!(input.enabled ?? mementoConfig.attachmentsEnabled)) return;
+  const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir);
+  try {
+    if (!(await stat(inbox)).isDirectory()) {
+      throw new AttachmentInboxUnsafeError(`MEMENTO_ATTACHMENT_INBOX_DIR 가 폴더가 아닙니다: ${inbox}`);
+    }
+  } catch (error) {
+    if (error instanceof AttachmentInboxUnsafeError) throw error;
+    if (errnoCode(error) !== 'ENOENT' && errnoCode(error) !== 'ENOTDIR') {
+      throw new AttachmentInboxUnsafeError(`MEMENTO_ATTACHMENT_INBOX_DIR 를 읽지 못했습니다: ${inbox}`);
+    }
+  }
+  const contained: Array<[label: string, value: string | undefined]> = [
+    ['DB 파일', input.dbPath ?? expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath)],
+    ['DIAGNOSTICS_LOG_DIR', input.diagnosticsLogDir ?? mementoConfig.diagnosticsLogDir],
+    ['MEMENTO_STATIC_ROOT', input.staticRoot],
+  ];
+  for (const [label, value] of contained) {
+    if (!value || value === ':memory:' || value.toLowerCase().startsWith('file:')) continue;
+    const other = await canonicalize(value);
+    if (isInside(inbox, other)) {
+      throw new AttachmentInboxUnsafeError(
+        `첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 ${label}(${other})를 품고 있습니다. 받는 폴더를 다른 곳으로 옮기십시오.`,
+      );
+    }
+  }
+  if (input.staticRoot && isInside(await canonicalize(input.staticRoot), inbox)) {
+    throw new AttachmentInboxUnsafeError(
+      `첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 정적 경로(MEMENTO_STATIC_ROOT) 안에 있습니다. 받는 폴더를 다른 곳으로 옮기십시오.`,
+    );
+  }
+}
