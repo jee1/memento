@@ -196,6 +196,20 @@ export interface MementoConfig {
   granularToolScopesEnabled: boolean;
   /** 영구 삭제(wipe_memory) 도구 활성화 (#1094). Env: MEMENTO_WIPE_MEMORY_ENABLED (기본 true) */
   wipeMemoryEnabled: boolean;
+  /** 첨부 기능 전체 (#1937). Env: MEMENTO_ATTACHMENTS_ENABLED (기본 false) */
+  attachmentsEnabled: boolean;
+  /** 첨부 받는 폴더, 절대 경로. Env: MEMENTO_ATTACHMENT_INBOX_DIR (기본 ~/.memento/inbox, docker 는 compose 가 /app/inbox) */
+  attachmentInboxDir: string;
+  /** 조회 결과 host_path 를 만들 호스트 쪽 받는 폴더. Env: MEMENTO_ATTACHMENT_INBOX_HOST_DIR (없으면 attachmentInboxDir) */
+  attachmentInboxHostDir: string | undefined;
+  /** 첨부 파일 하나의 크기 상한(바이트). Env: MEMENTO_ATTACHMENT_MAX_BYTES (기본 10485760) */
+  attachmentMaxBytes: number;
+  /** 한 호출의 첨부 수 상한. Env: MEMENTO_ATTACHMENT_MAX_PER_CALL (기본 5) */
+  attachmentMaxPerCall: number;
+  /** 기억 하나에 붙는 첨부 글 합계 상한(글자). Env: MEMENTO_ATTACHMENT_TEXT_MAX_CHARS (기본 15000) */
+  attachmentTextMaxChars: number;
+  /** 변환 패키지를 설치하는 첨부 모듈 폴더. Env: MEMENTO_ATTACHMENT_MODULES_DIR (기본 ~/.memento/attachment-modules) */
+  attachmentModulesDir: string;
 }
 
 /** meta_memory_stats 테이블과 일대일 대응되는 통계 */
