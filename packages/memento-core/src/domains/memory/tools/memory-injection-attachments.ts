@@ -4,7 +4,6 @@
  */
 import { filterCallerReadableOwnedIds } from '../../../tools/caller-scope.js';
 import type { ToolContext } from '../../../tools/types.js';
-import { attachmentViewsForOrigins, formatAttachmentLines } from '../attachment/attachment-read-view.js';
 import { selectAttachmentOriginSources } from '../repositories/memory-item-repository.js';
 
 export async function attachmentLinesForMemoryIds(
@@ -12,6 +11,9 @@ export async function attachmentLinesForMemoryIds(
   ids: readonly string[],
 ): Promise<Map<string, string>> {
   const rows = selectAttachmentOriginSources(context.db, ids);
+  // 첨부 기록이 든 기억이 없으면 조회 보기 모듈(가드, fs)을 불러오지 않는다
+  if (rows.length === 0) return new Map();
+  const { attachmentViewsForOrigins, formatAttachmentLines } = await import('../attachment/attachment-read-view.js');
   const owned = filterCallerReadableOwnedIds(context, rows.map((row) => row.id));
   const views = await attachmentViewsForOrigins(
     rows.map((row) => ({ id: row.id, originSource: row.originSource })),

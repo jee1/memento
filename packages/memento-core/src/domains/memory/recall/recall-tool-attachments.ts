@@ -5,8 +5,13 @@
  */
 import { filterCallerReadableOwnedIds } from '../../../tools/caller-scope.js';
 import type { ToolContext } from '../../../tools/types.js';
-import { attachmentViewsForOrigins } from '../attachment/attachment-read-view.js';
 import type { RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
+
+function hasAttachments(originSource: unknown): boolean {
+  return typeof originSource === 'string'
+    ? originSource.includes('"attachments"')
+    : !!originSource && typeof originSource === 'object' && 'attachments' in originSource;
+}
 
 export async function addRecallAttachments(
   context: Pick<ToolContext, 'db' | 'boundAgentId' | 'canReadMemories'>,
@@ -17,7 +22,9 @@ export async function addRecallAttachments(
     const id = item.id ?? item.memory_id;
     return id && item.origin_source ? [{ id, originSource: item.origin_source }] : [];
   });
-  if (entries.length === 0) return results;
+  // 첨부 기록이 든 결과가 없으면 조회 보기 모듈(가드, fs)을 불러오지 않는다
+  if (!entries.some((e) => hasAttachments(e.originSource))) return results;
+  const { attachmentViewsForOrigins } = await import('../attachment/attachment-read-view.js');
   const views = await attachmentViewsForOrigins(entries, filterCallerReadableOwnedIds(context, entries.map((e) => e.id)));
   if (views.size === 0) return results;
   return results.map((result) => {

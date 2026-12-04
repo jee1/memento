@@ -4,7 +4,8 @@
  */
 import path from 'node:path';
 import { mementoConfig } from '../../../shared/config/index.js';
-import { probeInboxFile, UNSAFE_PATH_CHARS, type InboxFileState } from './attachment-path-guard.js';
+import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
+import { UNSAFE_PATH_CHARS } from './attachment-path-chars.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf';
@@ -50,21 +51,6 @@ function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
     if (typeof e.path !== 'string' || typeof e.sha256 !== 'string' || typeof e.size_bytes !== 'number') return [];
     return [{ kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path }];
   });
-}
-
-/** recall 이 내보내는(파싱된) origin_source 에서 attachments[].path 와 size_bytes 를 지운다 */
-export function stripAttachmentPaths(originSource: unknown): unknown {
-  if (originSource === null || typeof originSource !== 'object' || Array.isArray(originSource)) return originSource;
-  const obj = originSource as Record<string, unknown>;
-  if (!Array.isArray(obj.attachments)) return originSource;
-  return {
-    ...obj,
-    attachments: obj.attachments.map((entry) => {
-      if (entry === null || typeof entry !== 'object') return null;
-      const { path: _path, size_bytes: _size, ...rest } = entry as Record<string, unknown>;
-      return rest;
-    }),
-  };
 }
 
 /** 제어 문자, 줄 구분 문자, 방향 문자, 보이지 않는 글자를 U+FFFD 로 바꾼다 (9.5) */

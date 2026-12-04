@@ -1,6 +1,4 @@
 import { mementoConfig } from '../../../shared/config/index.js';
-import { assertAttachmentInboxSafe } from './attachment-path-guard.js';
-import { sweepStaleTemp } from './attachment-temp.js';
 
 /**
  * 서버 기동 때 한 번(#1937). 기능이 꺼져 있으면 아무것도 하지 않아 기존 설치의 기동과 디스크는 그대로다.
@@ -9,6 +7,11 @@ import { sweepStaleTemp } from './attachment-temp.js';
 export async function initAttachmentsAtBoot(options: { staticRoot?: () => string | undefined } = {}): Promise<void> {
   if (!mementoConfig.attachmentsEnabled) return;
   // 정적 경로 계산(existsSync 여러 번)도 켜졌을 때만 한다
+  // 가드와 임시 폴더 모듈(fs)은 켜졌을 때만 불러온다. 꺼진 설치는 첨부 모듈을 불러오지 않는다
+  const [{ assertAttachmentInboxSafe }, { sweepStaleTemp }] = await Promise.all([
+    import('./attachment-path-guard.js'),
+    import('./attachment-temp.js'),
+  ]);
   await assertAttachmentInboxSafe({ staticRoot: options.staticRoot?.() });
   try {
     await sweepStaleTemp();

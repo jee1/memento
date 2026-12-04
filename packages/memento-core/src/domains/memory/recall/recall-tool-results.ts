@@ -2,9 +2,23 @@
  * Recall 검색 결과 → 응답 항목 매핑 (recall-tool.ts에서 분리, #350).
  */
 
-import { stripAttachmentPaths } from '../attachment/attachment-read-view.js';
 import { formatMementoResourceUri, memoryItemResourceKind } from '../../../shared/utils/memento-resource-uri.js';
 import type { RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
+
+/** recall 이 내보내는(파싱된) origin_source 에서 attachments[].path 와 size_bytes 를 지운다 (#1937 9.2) */
+function stripAttachmentPaths(originSource: unknown): unknown {
+  if (originSource === null || typeof originSource !== 'object' || Array.isArray(originSource)) return originSource;
+  const obj = originSource as Record<string, unknown>;
+  if (!Array.isArray(obj.attachments)) return originSource;
+  return {
+    ...obj,
+    attachments: obj.attachments.map((entry) => {
+      if (entry === null || typeof entry !== 'object') return null;
+      const { path: _path, size_bytes: _size, ...rest } = entry as Record<string, unknown>;
+      return rest;
+    }),
+  };
+}
 
 type ProcessedItem = Record<string, unknown>;
 
