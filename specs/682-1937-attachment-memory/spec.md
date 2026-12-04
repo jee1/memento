@@ -33,17 +33,18 @@
 | 6 | URL 첨부(11절) | 원격 서버 사용자의 요청(이슈) |
 | 7 | 묶인 토큰의 경로 첨부(owner 별 하위 폴더) | 여러 에이전트가 한 서버를 쓰는 사용자의 요청 |
 | 8 | Windows 경로 첨부 | Windows 사용자 요청과 Windows CI 러너 |
-| 9 | 그림 설명(vision, 유료) | 1단계에서 도표 묶음 적중 이득 확인과 유료 호출 승인 |
+| 9 | 서버 쪽 그림 설명(vision, 유료). 호출자가 그림을 못 보는 경우의 선택지로만 둔다. 그림을 볼 수 있는 호출자는 단계 2 에서 `description` 으로 설명을 직접 넣는다(4.1, 2026-12-04 주인 결정) | 그림을 못 보는 클라이언트 사용자의 요청과 유료 호출 승인 |
 | 10 | 첨부 기억을 클라우드 모델 경로에서 빼는 선택지 | 사용자 요청 |
 
 ## 2. 용어
 
-GLOSSARY.md 에 아래 넷을 더한다. 기존 용어(`Memory`, `Owner`, `Connection method`, `Stored material fence`)는 그대로 쓴다.
+GLOSSARY.md 에 아래 다섯을 더한다. 기존 용어(`Memory`, `Owner`, `Connection method`, `Stored material fence`)는 그대로 쓴다.
 
 | 용어 | 뜻 |
 |---|---|
 | 첨부(Attachment) | `remember` 에 함께 넘긴 파일 하나(그림, PDF, 뒤 단계에서 소리). 단계 2 에서는 변환 글과 sha256 한 줄만 본문에 남는다. 단계 3 을 붙이면 `memory_attachment` 행과 보관 파일이 생긴다. |
-| 변환기(Attachment converter) | 첨부를 글로 바꾸는 부품. 글자 인식(OCR), PDF 글 추출이 먼저고, 받아쓰기(STT), 그림 설명(vision)은 뒤 단계다. |
+| 변환기(Attachment converter) | 첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR), PDF 글 추출이 먼저고, 받아쓰기(STT), 서버 쪽 그림 설명(vision)은 뒤 단계다. |
+| 호출자 설명(Caller description) | `remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글. 서버가 만든 글이 아니라 호출자가 쓴 글이라 본문과 변환 기록에서 변환 글과 따로 둔다. |
 | 첨부 받는 폴더(Attachment inbox) | 호출자가 첨부할 파일을 넣어 두는 폴더 하나. `remember` 의 경로는 이 폴더 안만 가리킨다. 서버는 읽기만 한다. |
 | 원본 보관 폴더(Attachment store) | 단계 3 에서 서버가 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. |
 
@@ -65,17 +66,19 @@ GLOSSARY.md 에 아래 넷을 더한다. 기존 용어(`Memory`, `Owner`, `Conne
 
 ```ts
 attachments?: Array<{
-  path: string;    // 첨부 받는 폴더 기준 상대 경로. 서버가 보는 받는 폴더 안의 절대 경로도 받는다
-  hint?: string;   // 선택. 무엇을 찍은 그림인지 같은 한 줄 설명. 본문에 그대로 들어간다(최대 500자, 줄바꿈과 제어 문자 거절)
-}>;                // 최대 5개(설정 MEMENTO_ATTACHMENT_MAX_PER_CALL)
+  path: string;          // 첨부 받는 폴더 기준 상대 경로. 서버가 보는 받는 폴더 안의 절대 경로도 받는다
+  description?: string;  // 선택. 호출자 설명. 그림을 볼 수 있는 호출자가 무엇이 보이는지 적은 글(최대 2,000자, 줄바꿈 허용, 다른 제어 문자 거절)
+}>;                      // 최대 5개(설정 MEMENTO_ATTACHMENT_MAX_PER_CALL)
 ```
 
+- 호출자 설명(2026-12-04 주인 결정): 글자가 없는 그림(사진, 도표)은 서버가 그림 설명 모델을 부르지 않는다. `remember` 를 부르는 LLM 이 그림을 직접 보고 쓴 설명을 `description` 으로 받아, 글자 인식 결과와 함께 본문에 둔다. 0단계 설계의 한 줄 `hint` 를 이 용도로 넓히고 이름을 바꿨다. 설명이 없으면 글자 인식 결과만 저장해, 그림을 못 보는 클라이언트도 그대로 동작한다. 1단계에서 OCR 이 못 메운 자리(사진 속 글자 약 0.42, 도표의 값)를 이 설명이 메운다.
+- 호출자 설명은 호출자가 쓴 글이라 지금의 `content` 와 같게 다룬다. 13절의 「얼굴로 사람을 알아내지 않는다, 이름을 자동으로 넣지 않는다」는 서버가 만드는 글의 규칙이고, 호출자가 적은 이름은 지금 `remember` 본문과 같다. 대신 도구 설명에 「얼굴로 사람을 특정해 적지 말라」를 넣는다.
 - 종류(그림, PDF)는 받지 않는다. 서버가 파일 첫 바이트(매직 바이트)로 판별한다(6.1). 확장자는 믿지 않는다.
 - base64 본문 인자는 두지 않는다. MCP 도구 입력에는 파일 첨부 규격이 없고, 큰 base64 인자는 클라이언트마다 막히기도 한다.
 - `url` 칸은 단계 6 에서 더한다.
 - `MEMENTO_ATTACHMENTS_ENABLED=false` 면 `attachments` 를 `remember` 가 광고하는 JSON 스키마(`remember-tool.ts` 의 정적 스키마)에 싣지 않는다. 꺼진 설치의 에이전트가 시도했다가 `attachments_disabled` 만 받는 일을 막고, 꺼진 설치의 도구 목록 크기도 그대로 둔다. 스키마는 기동 때 한 번 정한다.
 - 서버는 광고한 JSON 스키마로 인자를 따로 검증하지 않고 zod `RememberSchema`(`.strict()`)로만 검증한다. 그래서 zod 쪽에는 `attachments` 를 늘 둔다. 빼면 꺼진 설치에서 억지로 넣은 인자가 모양 오류로 거절되어 16절의 「억지로 넣으면 `attachments_disabled`」와 달라진다.
-- 도구 설명 문구(훅 없는 클라이언트는 이것만 본다): 「첨부 받는 폴더 안 파일의 상대 경로. 서버가 글로 바꿔 본문에 넣는다. Memento 는 원본을 보관하지 않고, 기억을 지워도 원본 파일은 받는 폴더에 남는다. 변환 글은 기억 본문이라 설정된 LLM 제공자로 가기도 한다.」 `remember` 는 기본 노출 도구라 도구 목록 크기 상한(`toolset.spec.ts` 의 core 정의 합계 7,500자, `toolset-surface.spec.ts` 스냅숏)을 넘지 않게 단계 2 에서 맞춘다. 2026-12-04 main 에서 core 정의 합계는 7,409자라 여유가 91자뿐이다. 켠 설치에서도 7,500자 안에 들게 설명을 줄이거나 기존 설명을 다듬는다.
+- 도구 설명 문구(훅 없는 클라이언트는 이것만 본다)에 담을 다섯 가지: 첨부 받는 폴더 안 파일의 상대 경로이고 서버가 글자를 읽어 본문에 넣는다. 그림을 볼 수 있으면 `description` 에 무엇이 보이는지, 도표의 값과 축, 화면의 상태를 글로 적어 넣어라. 얼굴로 사람을 특정해 적지 말라. Memento 는 원본을 보관하지 않아 기억을 지워도 원본 파일은 받는 폴더에 남는다. 본문(변환 글과 설명)은 설정된 LLM 제공자로 가기도 한다. 정확한 문구는 구현 PR 이 크기에 맞춰 정하고 스냅숏으로 고정한다. `remember` 는 기본 노출 도구라 도구 목록 크기 상한(`toolset.spec.ts` 의 core 정의 합계 7,500자, `toolset-surface.spec.ts` 스냅숏)을 넘지 않게 단계 2 에서 맞춘다. 2026-12-04 main 에서 core 정의 합계는 7,409자라 여유가 91자뿐이다. 켠 설치에서도 7,500자 안에 들게 설명을 줄이거나 기존 설명을 다듬는다.
 
 ### 4.2 기존 `remember` 갈래와의 관계
 
@@ -98,7 +101,7 @@ attachments?: Array<{
 4. 매직 바이트로 종류를 판별한다.
 5. 서버 전용 임시 폴더(`<DB 폴더>/tmp/attachments/`) 아래에 그 변환 전용 무작위 이름 폴더(0700)를 만들고, 읽은 바이트를 그 안 파일로 써서 변환기 자식 프로세스에 그 경로를 넘긴다(6.3). 임시 폴더는 0700 으로 만들고, 이미 있으면 소유자가 서버 사용자이고 권한이 0700 인지 확인한다(아니면 `attachment_conversion_failed`). 파일은 `O_CREAT | O_EXCL | O_NOFOLLOW`, 0600 으로 연다. 변환이 끝나거나 실패하면 `finally` 에서 변환 전용 폴더째 지운다.
 6. 하나라도 실패하면 그 자리에서 멈추고 기억을 만들지 않는다(전부 아니면 없음). 첫 실패 하나만 돌려준다.
-7. 본문을 만들고, `origin_source` 에 `attachments: [{ kind, sha256, converter }]` 를 더한 뒤 지금의 `remember` 흐름을 탄다. 이 구조화된 칸이 4.5 의 자동 적용 제외와 단계 3 의 재연결 근거다. 본문의 sha256 줄은 사람이 읽는 표시다.
+7. 본문을 만들고, `origin_source` 에 `attachments: [{ kind, sha256, converter, caller_description }]` 를 더한 뒤(`converter` 는 서버 변환기 문자열, `caller_description` 은 호출자 설명이 있었는지. 두 변환 방법을 따로 남긴다) 지금의 `remember` 흐름을 탄다. 이 구조화된 칸이 4.5 의 자동 적용 제외와 단계 3 의 재연결 근거다. 본문의 sha256 줄은 사람이 읽는 표시다.
 
 임시 폴더의 1시간 지난 파일(서버가 도중에 죽어 남은 것)은 별도 잡 없이 기동 때와 첨부가 든 `remember` 마다 뮤텍스 안에서 지운다. 정리 시점은 이 둘뿐이고 7절도 같다.
 
@@ -107,15 +110,18 @@ attachments?: Array<{
 ```
 <호출자 content 또는 record 렌더링>
 
-[첨부 1: 그림, 글자 인식 ocr:tesseract.js-7.0.0/kor+eng] <hint 가 있으면 한 줄>
-<변환 글>
+[첨부 1: 그림]
+호출자 설명:
+<description, 있을 때만>
+글자 인식(ocr:tesseract.js-7.0.0/kor+eng):
+<변환 글, 비었으면 이 두 줄을 넣지 않음>
 원본 sha256: <64자>
 ```
 
-- 덩어리 머리에는 종류, 변환기, 호출자 hint 만 넣는다. 원래 파일 이름은 넣지 않는다(이름 속 개인정보). hint 에 무엇을 적을지는 호출자 몫이다.
-- 변환 글은 공백을 정리한다. 글자 상한은 첨부 하나가 아니라 기억 하나에 붙는 변환 글 합계(기본 15,000자)다. 로컬 임베딩은 510토큰 창 16개, 한국어 약 17,000자까지만 벡터에 넣는다(`local-embedding-service.ts` 의 `MAX_WINDOWS`). 그 뒤는 FTS 로만 찾힌다. 넘치면 뒤 첨부부터 자르고 「(이하 생략)」을 붙인다.
-- 변환 글 안에서 「원본 sha256:」 이나 「[첨부 」 로 시작하는 줄은 앞에 「> 」 를 붙여 덩어리 머리, sha256 줄과 구분한다. 덩어리 머리와 sha256 줄은 본문이라 FTS 와 임베딩에 들어간다(sha256 은 64자라 임베딩 창 하나의 작은 몫이다).
-- 글자를 하나도 뽑지 못한 첨부(글자 없는 사진, 글 층 없는 PDF)는 첨부마다 판단한다. 그 첨부의 `hint` 나 호출의 `content`, `record` 가 없으면 `attachment_conversion_empty` 로 거절한다. 빈 덩어리만 든 기억이 sha256 줄 말고는 같아 쓸모가 없고, 1단계 전에는 무엇을 찍었는지 알 길이 없어서다.
+- 덩어리 머리에는 순번과 종류만, 그 아래 두 칸의 머리에 누가 쓴 글인지(호출자 설명, 서버 변환기)를 적는다. 원래 파일 이름은 넣지 않는다(이름 속 개인정보).
+- 글자 예산은 기억 하나에 붙는 첨부 글 합계(기본 15,000자, 호출자 설명과 변환 글을 함께 센다)다. 호출자 설명은 하나에 2,000자까지라 다섯 개를 다 채워도 10,000자이고, 모양 검증에서 이미 길이를 막으므로 자르지 않는다. 변환 글은 남은 몫(15,000자에서 설명 글자 수를 뺀 것, 최소 5,000자)을 앞 첨부부터 쓰고, 넘치면 뒤 첨부부터 자르고 「(이하 생략)」을 붙인다. 호출자가 그림을 보고 쓴 설명이 OCR 보다 정확하기 때문에(1단계에서 그림 설명은 화면, 사진 정답 사실 1.000) 설명을 먼저 지킨다. 로컬 임베딩은 510토큰 창 16개, 한국어 약 17,000자까지만 벡터에 넣는다(`local-embedding-service.ts` 의 `MAX_WINDOWS`). 그 뒤는 FTS 로만 찾힌다.
+- 변환 글은 공백을 정리한다. 호출자 설명과 변환 글 안에서 「원본 sha256:」, 「[첨부 」, 「호출자 설명:」, 「글자 인식(」 으로 시작하는 줄은 앞에 「> 」 를 붙여 머리 줄과 구분한다. 머리 줄과 sha256 줄은 본문이라 FTS 와 임베딩에 들어간다(sha256 은 64자라 임베딩 창 하나의 작은 몫이다).
+- 글자를 하나도 뽑지 못하고 호출자 설명도 없는 첨부(글자 없는 사진, 도표, 글 층 없는 PDF)는 `attachment_conversion_empty` 로 거절하고, 그림을 볼 수 있으면 `description` 에 무엇이 보이는지 적어 다시 보내라고 안내한다. 호출의 `content` 나 `record` 가 있어도 거절한다. 그 첨부가 본문에 더하는 것이 sha256 줄뿐이라 쓸모가 없다(설계 리뷰 12번을 2026-12-04 주인 결정에 맞춰 정함). 첨부마다 판단한다.
 - PDF 는 글 층만 읽는다. 글 층이 없는 쪽이 있으면 덩어리 끝에 「(글 층 없는 쪽 N개는 빠짐)」을 붙인다. 쪽 OCR 은 단계 5.
 
 저장 자료 경계(`Stored material fence`)는 `memory_injection`, 개인 에이전트, 클라이언트 주입(`memento-client`), 비서 패키지의 턴 앞 주입(`memento-assistant`)에서만 기억 본문을 감싼다. `recall` 결과와 `/api/v1/agent` 응답은 감싸지 않는다. 변환 글은 남이 쓴 글이기도 해서 이 두 출구에서는 다른 기억 본문과 같은 수준으로만 보호된다. `recall` 결과를 감쌀지는 첨부만의 일이 아니라 따로 다룬다.
@@ -126,12 +132,13 @@ attachments?: Array<{
 
 ```ts
 attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_bytes: number;
-                     converter: string; text_chars: number; text_truncated: boolean }>
+                     converter: string; text_chars: number; text_truncated: boolean;
+                     description_chars: number }>
 ```
 
 오류는 두 갈래다.
 
-- 모양 오류(검증 오류, `ToolInputValidationError`, JSON-RPC -32602): `path` 없음이나 빈 값, NUL, 4,096자 초과, 개수 초과, hint 500자 초과, 4.2 의 금지 조합. 지금 `RememberSchema` 의 검증과 같은 길이다.
+- 모양 오류(검증 오류, `ToolInputValidationError`, JSON-RPC -32602): `path` 없음이나 빈 값, NUL, 4,096자 초과, 개수 초과, `description` 2,000자 초과나 줄바꿈 밖 제어 문자, 4.2 의 금지 조합. 지금 `RememberSchema` 의 검증과 같은 길이다.
 - 실행 오류(`createErrorResult`): 아래 코드 하나와 `attachment_index`, 상한 오류면 `limit` 이름. 첫 실패 하나만.
 
 | 코드 | 뜻 |
@@ -145,7 +152,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_
 | `attachment_unreadable` | 권한 오류(EACCES). docker 는 컨테이너 사용자(uid 1001)가 폴더를 지나가고 파일을 읽도록 권한을 맞추라는 안내(5.1)를 붙인다 |
 | `attachment_too_large` | 크기, 화소 수, 쪽수 상한 초과 |
 | `attachment_type_unsupported` | 판별한 형식을 받지 않거나 그 변환기가 설치되지 않았다(설치 안내를 붙인다) |
-| `attachment_conversion_empty` | 뽑은 글이 없고 `content`, `hint` 도 없다 |
+| `attachment_conversion_empty` | 뽑은 글이 없고 그 첨부의 `description` 도 없다. 「그림을 볼 수 있으면 description 에 무엇이 보이는지 적어 다시 보내십시오」 안내를 붙인다 |
 | `attachment_conversion_failed` | 변환기 오류 |
 | `attachment_conversion_timeout` | 변환 시간 상한이나 호출 전체 시간 상한 초과 |
 | `attachment_busy` | 변환 대기가 상한을 넘음 |
@@ -154,7 +161,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_
 
 오류 메시지에 서버의 절대 경로를 넣지 않는다. 변환기 오류 문구는 코드마다 고정 문자열이고, 자식의 stderr 는 경로를 지우고 500자로 잘라 디버그 로그에만 남긴다.
 
-로그 가림: `RememberSchema.parse` 는 모양 오류에 `ZodError` 를 던지고(`remember-tool.ts` 의 `handle`), 그 `catch` 가 원래 인자를 `handleFailure` 로 넘긴다. `base-tool.ts` 의 `handleFailure` 는 `ToolInputValidationError` 만 건너뛰어 `ZodError` 는 실패 탐지(Reflexion)와 `logError({ params })` 로 간다. 그래서 가림은 `RememberTool.handle` 의 `catch` 에서, 파싱 전 원래 인자에 건다. `attachments` 가 배열이 아니거나 항목이 객체가 아닌 모양이어도 `attachments` 칸 전체를 `[redacted]` 로 바꾼다. 실행 오류(`createErrorResult`)는 `handleFailure` 를 타지 않지만 같은 가림 함수를 거쳐 로그를 남긴다. 4,097자 경로, NUL, 개수 초과, 긴 hint 의 `ZodError` 경로에서 로그와 Reflexion 에 경로와 hint 가 없음을 시험한다.
+로그 가림: `RememberSchema.parse` 는 모양 오류에 `ZodError` 를 던지고(`remember-tool.ts` 의 `handle`), 그 `catch` 가 원래 인자를 `handleFailure` 로 넘긴다. `base-tool.ts` 의 `handleFailure` 는 `ToolInputValidationError` 만 건너뛰어 `ZodError` 는 실패 탐지(Reflexion)와 `logError({ params })` 로 간다. 그래서 가림은 `RememberTool.handle` 의 `catch` 에서, 파싱 전 원래 인자에 건다. `attachments` 가 배열이 아니거나 항목이 객체가 아닌 모양이어도 `attachments` 칸 전체를 `[redacted]` 로 바꾼다. 실행 오류(`createErrorResult`)는 `handleFailure` 를 타지 않지만 같은 가림 함수를 거쳐 로그를 남긴다. 4,097자 경로, NUL, 개수 초과, 긴 `description` 의 `ZodError` 경로에서 로그와 Reflexion 에 경로와 설명이 없음을 시험한다.
 
 ### 4.5 대체 자동 적용에서 빼기
 
@@ -220,7 +227,9 @@ interface AttachmentConverter {
 ```
 
 - 확정(1단계, 2026-12-04): OCR 은 tesseract.js 7.0.0(WASM), PDF 는 pdfjs-dist 6.5.438. 시스템 tesseract 명령과 apt 패키지는 쓰지 않는다. 근거는 12.5.
-- 새 npm 의존(`tesseract.js`, `pdfjs-dist`, 언어 자료 `@tesseract.js-data/kor`, `@tesseract.js-data/eng`, 그림 해석 `sharp`)은 `optionalDependencies` 와 동적 `import` 로 둔다. `sharp` 는 지금도 `@huggingface/transformers` 를 거쳐 설치되지만, 남의 의존에 기대지 않게 선택 의존으로 이름을 적는다. 첨부를 쓰지 않는 사용자에게 새 필수 의존이 없다. 설치되지 않았으면 `available()` 이 이유를 돌려주고 그 종류는 `attachment_type_unsupported` 와 설치 안내로 거절한다.
+- 변환에 쓰는 npm 패키지(`tesseract.js@7.0.0`, `pdfjs-dist@6.5.438`, 언어 자료 `@tesseract.js-data/kor@1.0.0`, `@tesseract.js-data/eng@1.0.0`, 그림 해석 `sharp`)는 Memento 의 `dependencies` 에도 `optionalDependencies` 에도 넣지 않는다(2026-12-04 마름 결정, 이슈 #1957 에서 주인이 정한 「외부 사용자가 고르고, 우리가 그들의 비용을 올리지 않는다」와 같은 원칙). `optionalDependencies` 는 npm 이 기본으로 설치해 기능을 쓰지 않는 모든 설치에 약 143MB 를 얹기 때문이다(17절).
+- 기능을 켜려는 사용자가 첨부 모듈 폴더(`MEMENTO_ATTACHMENT_MODULES_DIR`, 기본 `~/.memento/attachment-modules`)에 한 줄로 따로 설치한다: `npm install --prefix ~/.memento/attachment-modules tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. 서버는 이 폴더를 기준으로 동적 `import` 한다. npx, 전역 설치, 저장소 클론, docker 어느 설치 방식이든 같은 폴더를 보므로 Memento 의 설치 위치와 상관없다. 이 폴더에 없으면 서버 자신의 모듈 경로에서 한 번 더 찾는다(저장소 개발과 시험은 `devDependencies` 로 둔 같은 판을 쓴다). 둘 다 없으면 `available()` 이 이유를 돌려주고 그 종류는 `attachment_type_unsupported` 와 「첨부 기능에 필요한 패키지가 없습니다. 이 명령으로 설치하십시오: <위 명령>」으로 거절한다. 설치된 판을 각 패키지의 `package.json` 으로 확인해, `tesseract.js` 가 7.x 가 아니거나 `pdfjs-dist` 가 4.2.67 보다 오래되었으면 같은 코드로 거절한다.
+- 기능이 꺼져 있으면(기본) 서버는 이 패키지들과 변환기 모듈을 불러오지 않는다. 그래서 꺼진 설치는 디스크와 기동 시간이 그대로다. 구현 PR 이 `package.json` 의 `dependencies`, `optionalDependencies` 에 이 패키지가 없음을 시험하고, 기동 시간을 바뀌기 전과 견주어 PR 에 적는다.
 - 언어 자료: tesseract.js 는 `langPath` 를 주지 않으면 첫 워커를 만들 때 jsdelivr 에서 언어 자료를 받는다(1단계에서 확인). 그래서 `@tesseract.js-data/kor@1.0.0`, `@tesseract.js-data/eng@1.0.0` 의 `4.0.0_best_int` 판(gz 4.5MB, 풀면 7.4MB)을 쓰고, 자식이 두 gz 파일의 sha256 을 고정 값과 대조한 뒤 자기 임시 폴더에 모아 로컬 `langPath` 로 넘긴다. `cacheMethod: 'none'` 으로 캐시를 읽거나 쓰지 않는다(쓰면 자식 cwd 인 임시 폴더에 `<언어>.traineddata` 가 남는다). 언어 자료가 없거나 해시가 다르면 네트워크로 가지 않고 `attachment_type_unsupported` 다. 변환 중 네트워크 요청이 없음을 시험한다(언어 자료가 없는 경우 포함).
 - 그림 전처리(1단계에서 잰 그대로, 그림 해석은 `sharp`):
   1. 영역 나누기: 그림을 회색으로 바꾸고(PIL 과 같은 정수 가중치 299/587/114), 위 8% 와 한 가지 색뿐인 줄은 빼고 열마다 밝기 중앙값을 구한다. 중앙값이 6 이상 바뀌는 자리에서, 양쪽이 폭의 8%(최소 40px) 이상 이어지고 그 폭 안에서 중앙값 변화가 4 미만이며, 그 자리 좌우 3px 에 글자 픽셀(전체 중앙값보다 60 이상 어두운 픽셀)이 없을 때만 자른다. 옆 메뉴와 본문을 나누려는 규칙이다. 빈 띠 기준 자르기는 표의 열을 갈라 쓰지 않는다.
@@ -240,7 +249,7 @@ interface AttachmentConverter {
 - 시간 상한: 그림 30초, PDF 120초(1단계에서 확정). 넘으면 자식을 죽이고 `attachment_conversion_timeout`. 그림 시간은 글이 꽉 찬 4K 화면이 27초라 그 근처 그림은 부하에 따라 넘기도 한다.
 - 메모리 상한은 걸지 않는다. 1단계 뒤 확인(2026-12-04, Node 24.22.1): `prlimit --as` 는 1G, 2G, 4G, 16G 에서 tesseract.js 워커가 뜨지 못하고(WASM 이 큰 가상 주소를 미리 잡는다) 64G 에서야 돈다. 64G 는 상한 구실을 못 한다. `--max-old-space-size` 는 WASM 과 네이티브 메모리를 못 막는다. 그래서 아래 동시성 1, `oom_score_adj`, 시간 상한으로만 막는다. macOS 도 같다.
 - 동시에 도는 변환은 하나(뮤텍스 하나, 대기 4개, 4.3). 1단계에서 변환 프로세스 최대 메모리는 표본 화면 341MB, 글이 꽉 찬 4K 467MB 였다. 운영 컨테이너 `mem_limit` 1g 안에서 서버(평소 620~820MiB)와 변환이 함께 돌면 넘기도 한다. 부모가 자식을 띄운 직후 자식의 `/proc/<pid>/oom_score_adj` 를 1000 으로 써서, 컨테이너가 메모리를 넘으면 서버 대신 자식이 죽게 한다(같은 사용자가 올리는 것은 권한이 필요 없다. `/proc` 가 없는 macOS 는 건너뛴다).
-- Node 권한 모델: 자식을 `--permission` 으로 띄워 읽기는 입력 파일, 모듈 폴더, 그 변환 전용 폴더로, 쓰기는 그 변환 전용 폴더로 좁힌다. 1단계 뒤 확인으로 tesseract.js 자식이 권한 모델 아래에서 같은 글을 낸다. 다만 그림 자식은 `--allow-worker`(tesseract.js 가 worker_threads 를 쓴다)와 `--allow-addons`(sharp 가 네이티브 모듈이다)가 있어야 돌고, Node 는 이 둘이 권한 모델을 무력화하기도 한다고 경고한다. PDF 자식은 둘 다 없이 돈다. 권한 모델은 네트워크를 막지 않는다.
+- Node 권한 모델: 자식을 `--permission` 으로 띄워 읽기는 입력 파일, 변환 패키지가 있는 모듈 폴더(첨부 모듈 폴더나 서버 모듈 경로), 그 변환 전용 폴더로, 쓰기는 그 변환 전용 폴더로 좁힌다. 1단계 뒤 확인으로 tesseract.js 자식이 권한 모델 아래에서 같은 글을 낸다. 다만 그림 자식은 `--allow-worker`(tesseract.js 가 worker_threads 를 쓴다)와 `--allow-addons`(sharp 가 네이티브 모듈이다)가 있어야 돌고, Node 는 이 둘이 권한 모델을 무력화하기도 한다고 경고한다. PDF 자식은 둘 다 없이 돈다. 권한 모델은 네트워크를 막지 않는다.
 - 남는 위험: 자식은 서버와 같은 사용자다. 권한 모델이 막는 것은 자바스크립트 수준의 파일 접근이라, 해석기(특히 네이티브 모듈 sharp 나 WASM) 취약점으로 뚫리면 DB 파일과 부모의 `/proc/<pid>/environ`(API 키 포함)을 읽고 네트워크를 쓰기도 한다. 문서에는 「충돌과 멈춤 격리」로만 적는다.
 
 ### 6.4 변환기와 개인정보 기본값
@@ -263,7 +272,7 @@ Memento 는 단계 2 에서 원본을 보관하지 않는다. 지워지는 자�
 
 ## 8. 변환 글이 밖으로 나가는 길
 
-그림 설명을 꺼도 변환 글은 기억 본문이라, 지금 본문이 가는 곳으로 함께 간다.
+변환 글과 호출자 설명은 기억 본문이라, 지금 본문이 가는 곳으로 함께 간다. 호출자 설명은 호출 LLM 이 이미 본 그림을 글로 적은 것이라, 원본 바이트는 그 클라이언트의 모델 제공자에게 이미 간 것이고 Memento 가 따로 보내지 않는다.
 
 - `remember` 뒤 관계 추출(`remember-tool-augmentation.ts`), 대체 후보 판정, 수면 통합 요약이 설정된 LLM 제공자로 본문을 보낸다.
 - 임베딩 제공자를 원격으로 설정했으면 본문이 그쪽으로 간다(기본은 로컬).
@@ -428,17 +437,17 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 - 단계 3(판정하지 않음, 12.3): 정답 글 대비 권장 OCR 의 적중 차이는 화면 +5.8%p [+1.7, +10.8], 사진 +16.7%p [+6.7, +28.3] 다. 글 층 PDF 는 변환 글자 오류율 0.009 인데도 +4.4%p 가 나서, 화면 차이는 이 잡음 바닥 근처다. 그림 설명으로 다시 뽑으면 두 묶음 모두 정답 글과 차이가 2%p 안으로 줄어든다. 다시 뽑기에는 원본이 필요하지만 원본은 받는 폴더에도 남으므로, 단계 3 은 1.1 의 조건으로 연다.
 - 단계 5: 쪽 OCR 시제품(300dpi, 시스템 tesseract)이 OCR 없음보다 스캔형 적중을 50%p [30, 67] 올려 기준(구간 아래 끝 10%p)을 넘는다. 연다. 다만 300dpi 쪽 렌더가 쪽당 18~29초라 동기로는 못 하고, 비동기나 쪽 상한, 낮은 dpi 를 함께 설계한다.
-- 단계 9: 도표 묶음에서 그림 설명이 권장 OCR 보다 적중 8.9%p [2.2, 17.8] 높아 후보로 올린다. 기본은 꺼짐.
+- 단계 9: 도표 묶음에서 그림 설명이 권장 OCR 보다 적중 8.9%p [2.2, 17.8] 높다. 이 이득은 단계 2 의 호출자 설명(4.1)으로 먼저 얻는다. 서버 쪽 그림 설명은 그림을 못 보는 호출자를 위한 선택지로만 후보에 남기고 기본은 꺼짐.
 - 단계 4: 소리는 재지 않았다(이 PC 에 TTS 와 whisper 가 없다). 자료가 비어 있다.
 
-**사용자에게 밝힐 남는 한계.** 화면 정답 사실 비율은 약 0.82 다. 표(7/12), 두 단(8/12), 이슈(8/12)가 약하고 단위가 붙은 숫자와 짧은 영문을 일부 틀린다. 사진 속 글자는 약 0.42 다(1차 변환기로만 쟀다). 도표의 값은 읽지 못하고 제목, 축, 범례만 읽힌다. 표본이 깨끗한 렌더라 작은 글자, 겹친 창, 저해상도 화면은 재지 않았다. 이 한계는 도구 설명이 아니라 사용 문서에 적는다(도구 목록 크기, 4.1).
+**사용자에게 밝힐 남는 한계.** 서버 글자 인식만 쓸 때의 값이다. 화면 정답 사실 비율은 약 0.82 다. 표(7/12), 두 단(8/12), 이슈(8/12)가 약하고 단위가 붙은 숫자와 짧은 영문을 일부 틀린다. 사진 속 글자는 약 0.42 다(1차 변환기로만 쟀다). 도표의 값은 읽지 못하고 제목, 축, 범례만 읽힌다. 그림을 볼 수 있는 호출자가 `description` 을 함께 넣으면 사진과 도표의 이 빈자리를 그 설명이 메운다(4.1, 1단계에서 그림 설명은 화면, 사진 정답 사실 1.000). 그림을 못 보는 클라이언트는 위 값 그대로다. 표본이 깨끗한 렌더라 작은 글자, 겹친 창, 저해상도 화면은 재지 않았다. 이 한계는 도구 설명이 아니라 사용 문서에 적는다(도구 목록 크기, 4.1).
 
 ## 13. 개인정보 기본값 (주인 결정)
 
 | 기본값 | 지키는 자리 | 시험 |
 |---|---|---|
 | 얼굴로 사람을 알아내지 않는다 | 얼굴 검출, 얼굴 임베딩, 사람 식별, 화자 분리 모델을 넣지 않는다 | 변환기 등록 표가 `ocr`, `pdf-text` 만(단계 2). `package.json` 의존 금지 목록 시험(얼굴, 화자 모델 패키지). 단계 4 받아쓰기는 화자 분리 끔 시험. 단계 9 그림 설명 프롬프트 스냅숏 |
-| 이름을 자동으로 넣지 않는다 | 덩어리 머리에는 종류, 변환기, 호출자 hint 만. 원래 파일 이름을 넣지 않는다. OCR 이 그림 속 글자로 읽은 이름은 그림에 적힌 글자 그대로라 남는다 | 덩어리 머리 형식 시험(파일 이름이 이름처럼 생겨도 본문에 없음) |
+| 이름을 자동으로 넣지 않는다 | 서버가 만드는 글의 규칙이다. 머리 줄에는 순번, 종류, 변환기만. 원래 파일 이름을 넣지 않는다. OCR 이 그림 속 글자로 읽은 이름은 그림에 적힌 글자 그대로라 남는다. 호출자 설명에 호출자가 적은 이름은 지금 `remember` 본문과 같게 다루고, 도구 설명에 「얼굴로 사람을 특정해 적지 말라」를 넣는다(4.1) | 덩어리 머리 형식 시험(파일 이름이 이름처럼 생겨도 본문에 없음) |
 | 원본은 소유자만 | 단계 2 는 Memento 가 원본을 갖지 않는다. 단계 3 은 10.4, 10.5 | 단계 3 의 권한 시험(0600, 0700, umask 000), 메타 권한 행렬 |
 
 ## 14. 설정
@@ -449,11 +458,12 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox`(docker 는 compose 가 `/app/inbox` 를 넣음) | 2 | 첨부 받는 폴더 |
 | `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한 |
 | `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수 |
-| `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 변환 글 합계 |
+| `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 첨부 글 합계(호출자 설명과 변환 글, 4.3) |
+| `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules`(docker 빌드 인자를 켜면 이미지 안 폴더) | 2 | 변환 패키지를 설치하는 첨부 모듈 폴더(6.2) |
 | `MEMENTO_ATTACHMENT_STORE_DIR` | DB 옆 `attachments/` | 3 | 원본 보관 폴더 |
 | `MEMENTO_STT_COMMAND` | 없음 | 4 | 받아쓰기 명령 |
 | `MEMENTO_ATTACHMENT_URL_ENABLED` | `false` | 6 | URL 첨부 |
-| `MEMENTO_ATTACHMENT_VISION_ENABLED` | `false` | 9 | 그림 설명(유료). 켜면 원본이 Anthropic 으로 간다 |
+| `MEMENTO_ATTACHMENT_VISION_ENABLED` | `false` | 9 | 서버 쪽 그림 설명(유료). 그림을 못 보는 호출자를 위한 선택지. 켜면 원본이 Anthropic 으로 간다 |
 
 새 키는 `env.example`, `docker-compose.base.yml` 의 화이트리스트, 설정 문서에 함께 넣는다. 화이트리스트에 없는 키는 컨테이너에서 기본값으로 조용히 돈다. 받는 폴더 볼륨은 base compose 가 아니라 `docker-compose.override.example.yml` 의 주석 블록이다(5.1).
 
@@ -464,7 +474,9 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | 첫 조각 범위(그림 OCR, PDF 글 추출, 받는 폴더 파일) | 결정(2026-12-04, 주인 결정, [이슈 댓글](https://github.com/jee1/memento/issues/1937#issuecomment-7403695233)). 나머지는 단계로 남김(1.1) |
 | 원본 보관 | 결정: 글만 먼저. 단계 3 은 다시 뽑기 작업이 사본을 필요로 할 때. 측정은 판단 자료만(12.3) |
 | 서버 쪽 모델 판정의 주입 위험 | 결정: 위협 모델에 적고(3절), 첨부 기억은 대체 자동 적용에서 뺀다(4.5) |
-| docker 이미지에 tesseract 넣기 | 결정(2026-12-04): 시스템 tesseract 를 넣지 않는다. OCR 은 npm 선택 의존 tesseract.js 라 `Dockerfile` 의 `npm ci --omit=dev` 가 함께 설치하고, 이미지는 npm 선택 의존 크기만큼 는다(17절) |
+| docker 이미지에 tesseract 넣기 | 결정(2026-12-04): 시스템 tesseract 와 apt 패키지를 넣지 않는다. `Dockerfile` 에 빌드 인자(기본 꺼짐)를 두어, 켜면 6.2 의 설치 명령으로 이미지 안 첨부 모듈 폴더에 넣는다. 기본 이미지 크기는 그대로다. 주인 운영 이미지를 이 인자로 빌드할지는 구현 PR 이 늘어나는 이미지 크기와 함께 올린다 |
+| 첨부 변환 패키지 설치 | 결정(2026-12-04 마름, #1957 원칙): 선택 의존으로도 넣지 않고, 켜려는 사용자가 첨부 모듈 폴더에 따로 설치한다(6.2). 언어 자료를 저장소에 넣지 않는다(git 이력에 바이너리가 남는다) |
+| 글자 없는 그림 | 결정(2026-12-04 주인): 서버가 그림 설명 모델을 부르지 않고, 호출 LLM 이 쓴 설명을 `description` 으로 받는다(4.1). 서버 쪽 그림 설명은 그림을 못 보는 호출자를 위한 단계 9 선택지 |
 | OCR 엔진, 전처리, 상한 | 결정(2026-12-04, 1단계 3차 통과): 6.1, 6.2, 12.5 |
 | 삭제 보장 범위 | 결정: 7절, 10.6 으로 좁혀 문서와 시험에 |
 | 변환 글의 클라우드 모델 전송 | 결정: 문서와 설정 설명에 적음(8절). 빼는 선택지는 단계 10 후보 |
@@ -491,17 +503,17 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 경로 오류 구분: 받는 폴더 안에서 부모가 없으면 `attachment_not_found`, 부모가 밖을 가리키는 링크면 `attachment_path_not_allowed`. 받는 폴더 밖 오류에 상대 경로 안내가 붙음. 뿌리가 링크일 때 설정 경로로 보낸 절대 경로를 받음. EACCES 면 `attachment_unreadable` 과 docker 안내.
 - 형식: 확장자와 매직 바이트가 다름, GIF, SVG, 화소 상한, 폭이 좁고 긴 그림은 키우지 않음(키운 화소가 상한을 넘을 때), 쪽 상한, 크기 상한(흘려 읽다 멈춤).
 - 언어 자료: 자식이 언어 자료 해시를 대조하고, 없거나 다르면 네트워크로 가지 않고 `attachment_type_unsupported`.
-- 변환: 글자 없는 그림을 `content`, `record`, `hint` 없이 주면 `attachment_conversion_empty`, `hint` 가 있으면 받음. 첨부 둘 중 하나만 비었을 때 첨부마다 판단. 시간 초과와 호출 전체 시간 초과 때 자식이 죽음. 자식 env 에 API 키류 없음. 뮤텍스로 변환이 하나씩 돌고 대기 상한에서 `attachment_busy`. 임시 폴더 0700 과 파일 0600, 미리 있던 넓은 권한의 임시 폴더는 거절, 1시간 지난 임시 파일 정리. 글 층 없는 쪽 안내. pdfjs 를 `isEvalSupported: false` 로 부르고 최소 판 고정(`package.json` 검사). tesseract.js 를 고르면 변환 중 네트워크 요청 없음.
+- 변환: 글자 없는 그림을 `description` 없이 주면 `content` 가 있어도 `attachment_conversion_empty` 와 설명 안내, `description` 이 있으면 받음. 첨부 둘 중 하나만 비었을 때 첨부마다 판단. 설명이 없는 글자 있는 그림은 글자 인식만 저장. 시간 초과와 호출 전체 시간 초과 때 자식이 죽음. 자식 env 에 API 키류 없음. 뮤텍스로 변환이 하나씩 돌고 대기 상한에서 `attachment_busy`. 임시 폴더 0700 과 파일 0600, 미리 있던 넓은 권한의 임시 폴더는 거절, 1시간 지난 임시 파일 정리. 글 층 없는 쪽 안내. pdfjs 를 `isEvalSupported: false` 로 부르고 설치된 판이 4.2.67 보다 오래되면 거절. 변환 중 네트워크 요청 없음. 첨부 모듈 폴더에 패키지가 없으면 설치 명령 안내와 함께 `attachment_type_unsupported`.
 - 전부 아니면 없음: 두 번째 첨부가 실패하면 기억 행 없음, 임시 폴더 빔.
 - 본문: 덩어리 형식, sha256 줄, 원래 파일 이름 없음, 변환 글 속 「원본 sha256:」, 「[첨부 」 줄 표시, 합계 상한에서 「(이하 생략)」, `record` 와 함께일 때 순서, `content` 없이 첨부만, `origin_source.attachments` 기록.
-- hint: 줄바꿈과 제어 문자는 검증 오류.
+- description: 2,000자 초과, 줄바꿈(\n)과 탭 밖의 제어 문자는 검증 오류. 본문에서 호출자 설명과 글자 인식이 다른 머리 줄 아래에 놓임, `origin_source.attachments[].caller_description` 기록, 설명이 15,000자 예산에서 먼저 지켜지고 변환 글이 뒤 첨부부터 잘림.
 - 대체 자동 적용: 한쪽이라도 첨부 기억인 후보는 자동 적용되지 않고 후보로 남음.
 - 갈래: core/vault 와 첨부, `memory_id` 와 첨부, `memory_id` 없이 `update_mode` 만 있는 호출과 첨부, `expected_version` 과 첨부는 검증 오류.
-- 응답과 로그: 응답이 4.4 모양(변환 글 없음), 도구 설명 문구 스냅숏(4.1), 오류 메시지에 서버 절대 경로 없음, `ZodError` 경로(4,097자 경로, NUL, 개수 초과, 긴 hint, 배열이 아닌 `attachments`)와 실행 오류 경로 모두 실패 로그와 Reflexion 에 `path`, `hint` 가 가려짐, 변환기 오류 문구가 고정 문자열.
+- 응답과 로그: 응답이 4.4 모양(변환 글 없음), 도구 설명 문구 스냅숏(4.1), 오류 메시지에 서버 절대 경로 없음, `ZodError` 경로(4,097자 경로, NUL, 개수 초과, 긴 `description`, 배열이 아닌 `attachments`)와 실행 오류 경로 모두 실패 로그와 Reflexion 에 `path`, `description` 이 가려짐, 변환기 오류 문구가 고정 문자열.
 - 삭제 범위: 7절 시험.
 - 개인정보: 13절 시험.
 - 구조: `memory/attachment/` 의 `fs` 호출이 허용 파일(5.2)에만.
-- 꾸러미: 새 필수 의존 없음(`dependencies` 변화 없음, 선택 의존만), 도구 목록 크기 상한 통과(켠 때와 끈 때), base compose 에는 볼륨이 없고 override 예시에 `:ro` 주석 블록, 화이트리스트에 새 env 키.
+- 꾸러미: `dependencies` 와 `optionalDependencies` 에 변환 패키지 없음, 꺼진 설치는 변환기 모듈을 불러오지 않음(기동 시간 비교는 PR 에), 도구 목록 크기 상한 통과(켠 때와 끈 때), base compose 에는 볼륨이 없고 override 예시에 `:ro` 주석 블록, 화이트리스트에 새 env 키, `Dockerfile` 빌드 인자 기본 꺼짐에서 이미지 크기 그대로.
 
 단계 6 시험(SSRF): 주소 판정 함수(전역 유니캐스트만, IPv4 를 품은 IPv6 형식, 10진, 8진, 16진 표기, 끝 점 호스트), 리다이렉트마다 재검사, 검사한 주소로 연결(DNS 재바인딩), URL 자격 증명 거절, `https` 에서 `http` 로 가는 리다이렉트 거절, 압축 풀린 크기 상한과 흘려 읽기 상한, 시간 상한, 허용 호스트에도 주소 검사, 막힘과 DNS 실패가 같은 코드.
 
@@ -510,8 +522,9 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 ## 17. 외부 사용자 관점
 
 - 기능이 꺼져 있으면(기본) `remember` 스키마, 기동, compose 가 그대로다. 새 필수 의존이 없다.
-- 선택 의존은 `optionalDependencies` 라 npm 이 기본으로 함께 설치한다. 설치에 실패해도 패키지 설치는 멈추지 않고 그 종류만 거절된다. 그래서 기능을 쓰지 않아도 설치 크기는 는다. 2026-12-04 이 저장소에서 잰 `node_modules` 증가는 약 143MB(147,000KB)다. tesseract.js-core 44MB(WASM 여러 판), pdfjs-dist 38MB, pdfjs-dist 의 선택 의존 `@napi-rs/canvas` 35MB(쪽 렌더용이라 글 추출에는 쓰지 않는다), 언어 자료 패키지 22MB(쓰는 `4.0.0_best_int` 판은 4.5MB 이고 나머지는 같이 실린 옛 판이다), tesseract.js 와 그 의존 약 7MB. `sharp` 는 이미 설치되어 늘지 않는다. 1단계 보고의 약 91MB 는 `@napi-rs/canvas` 와 언어 자료 패키지의 옛 판을 세지 않은 값이다. `npm install --omit=optional` 은 sqlite-vec 의 플랫폼 패키지도 빼서 벡터 검색을 깨므로 이 증가를 피하는 방법으로 권하지 않는다.
-- docker 이미지는 시스템 tesseract 없이 npm 선택 의존으로 OCR 을 갖는다. 이미지도 같은 만큼 는다.
+- 변환 패키지는 Memento 와 함께 설치되지 않는다(6.2). 기능을 쓰지 않는 설치의 디스크와 기동 시간은 그대로다. 켜는 사용자는 6.2 의 명령 한 줄로 첨부 모듈 폴더에 설치하고, 없으면 그 명령을 담은 오류를 받는다.
+- 켜는 사용자가 늘어나는 디스크: 2026-12-04 이 저장소에서 같은 패키지를 넣어 잰 `node_modules` 증가는 약 143MB(147,000KB)다. tesseract.js-core 44MB(WASM 여러 판), pdfjs-dist 38MB, pdfjs-dist 의 선택 의존 `@napi-rs/canvas` 35MB(쪽 렌더용이라 글 추출에는 쓰지 않는다), 언어 자료 패키지 22MB(쓰는 `4.0.0_best_int` 판은 4.5MB 이고 나머지는 같이 실린 옛 판이다), tesseract.js 와 그 의존 약 7MB. 첨부 모듈 폴더에 따로 설치하면 `sharp` 도 그 폴더에 한 벌 더 들어간다. 1단계 보고의 약 91MB 는 `@napi-rs/canvas` 와 언어 자료 패키지의 옛 판을 세지 않은 값이다.
+- docker: 기본 이미지에는 변환 패키지가 없어 크기가 그대로다. 빌드 인자를 켜고 빌드한 이미지만 그림과 PDF 첨부를 쓴다(15절).
 - docker 사용자는 override 예시 블록으로 받는 폴더를 읽기 전용으로 연결하고 권한을 맞춘다(5.1).
 - 원격 서버 사용자는 단계 2 에서 파일을 서버 폴더에 올리는 길(동기화, scp)이 필요하다. URL 첨부는 단계 6, 묶인 토큰 첨부는 단계 7, Windows 는 단계 8 이고 각 시작 조건은 1.1 에 있다.
 - 훅이 없는 클라이언트는 도구 설명만 본다. 4.1 의 설명 문구가 곧 사용법이다.
