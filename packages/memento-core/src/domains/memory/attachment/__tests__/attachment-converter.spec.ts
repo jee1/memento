@@ -1,0 +1,211 @@
+/**
+ * 첨부 변환기 시험. 자식은 빌드된 dist 파일로 띄운다(CI test-core 는 core 를 먼저 빌드한다).
+ * 변환 패키지(tesseract.js, pdfjs-dist, 언어 자료)는 저장소 devDependencies 로 설치되어 있다.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AttachmentError } from '../attachment-errors.js';
+import {
+  OUT_OF_MEMORY_DETAIL, convertAttachment, detectAttachmentKind, withConversionSlot, type ConvertInput,
+} from '../attachment-converter.js';
+import { LANG_DATA_SHA256, resolveAttachmentModules } from '../attachment-module-resolver.js';
+
+const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
+const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer | object) => {
+  png(): { toBuffer(): Promise<Buffer> };
+};
+
+let jobDir: string;
+beforeEach(() => {
+  jobDir = mkdtempSync(join(tmpdir(), 'attachment-converter-'));
+});
+afterEach(() => {
+  rmSync(jobDir, { recursive: true, force: true });
+});
+
+function input(kind: ConvertInput['kind'], bytes: Buffer, extra: Partial<ConvertInput> = {}): ConvertInput {
+  const filePath = join(jobDir, 'input');
+  writeFileSync(filePath, bytes);
+  return { kind, filePath, jobDir, maxChars: 15000, childPath: DIST_CHILD, ...extra };
+}
+
+async function textImage(text: string, width = 900, height = 200): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+    + `<rect width="100%" height="100%" fill="white"/>`
+    + `<text x="30" y="${Math.round(height / 2) + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="56" fill="black">${text}</text></svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+/** 글 층이 있는 한 쪽짜리 PDF. xref 위치를 계산해 만든다 */
+function textPdf(text: string): Buffer {
+  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets = objects.map((object, i) => {
+    const at = body.length;
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
+
+/** 시험용 가짜 자식. 권한 모델로 띄워지는 것은 같다 */
+function fakeChild(body: string): string {
+  const path = join(jobDir, 'fake-child.mjs');
+  writeFileSync(path, body);
+  return path;
+}
+
+describe('install footprint', () => {
+  it('keeps converter packages out of what users install', () => {
+    const root = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../../../../package.json', import.meta.url)), 'utf8')) as Record<string, Record<string, string> | undefined>;
+    for (const name of ['tesseract.js', 'pdfjs-dist', '@tesseract.js-data/kor', '@tesseract.js-data/eng', 'sharp']) {
+      expect(root.dependencies?.[name], name).toBeUndefined();
+      expect(root.optionalDependencies?.[name], name).toBeUndefined();
+    }
+    expect(root.devDependencies?.['tesseract.js']).toBe('7.0.0');
+  });
+});
+
+describe('detectAttachmentKind', () => {
+  it('trusts magic bytes, not names', async () => {
+    expect(detectAttachmentKind(await textImage('A'))).toBe('image');
+    expect(detectAttachmentKind(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image');
+    expect(detectAttachmentKind(Buffer.from('RIFF\0\0\0\0WEBPVP8 '))).toBe('image');
+    expect(detectAttachmentKind(textPdf('x'))).toBe('pdf');
+    expect(detectAttachmentKind(Buffer.from('GIF89a'))).toBeNull();
+    expect(detectAttachmentKind(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
+  });
+});
+
+describe('convertAttachment', () => {
+  it('has the built child and the dev converter packages', () => {
+    expect(existsSync(DIST_CHILD)).toBe(true);
+    const modules = resolveAttachmentModules(undefined);
+    expect(modules.image?.tesseractVersion).toBe('7.0.0');
+    expect(modules.pdf?.pdfjsVersion).toMatch(/^6\./);
+    for (const [lang, file] of [['kor', modules.image!.langKor], ['eng', modules.image!.langEng]] as const) {
+      const digest = createRequire(import.meta.url)('node:crypto').createHash('sha256').update(readFileSync(file)).digest('hex');
+      expect(digest).toBe(LANG_DATA_SHA256[lang]);
+    }
+  });
+
+  it('reads text from an image', async () => {
+    const out = await convertAttachment(input('image', await textImage('MEMENTO 1937 INVOICE')));
+    expect(out.converter).toBe('ocr:tesseract.js-7.0.0/kor+eng');
+    expect(out.text).toContain('MEMENTO');
+    expect(out.text).toContain('1937');
+  }, 60_000);
+
+  it('shrinks an image over the read cap instead of rejecting it', async () => {
+    const out = await convertAttachment(input('image', await textImage('PHONE PHOTO 4000', 4000, 3000)));
+    expect(out.text).toContain('PHONE');
+  }, 90_000);
+
+  it('rejects an image over the decode cap from its header', async () => {
+    const huge = await sharp({ create: { width: 7200, height: 7000, channels: 3, background: '#ffffff' } }).png().toBuffer();
+    await expect(convertAttachment(input('image', huge))).rejects.toMatchObject({ code: 'attachment_too_large', limit: 'pixels' });
+  }, 60_000);
+
+  it('extracts the text layer of a PDF and counts empty pages', async () => {
+    const out = await convertAttachment(input('pdf', textPdf('Hello Memento')));
+    expect(out.converter).toBe('pdf-text:pdfjs-6.5.438');
+    expect(out.text).toContain('Hello Memento');
+    expect(out.emptyPages).toBe(0);
+  }, 60_000);
+
+  it('passes only PATH, LANG and TMPDIR to the child', async () => {
+    process.env.MEMENTO_TEST_SECRET = 'should-not-leak';
+    try {
+      const childPath = fakeChild("process.stdout.write(JSON.stringify({ ok: true, text: JSON.stringify(Object.keys(process.env).sort()) }) + '\\n');");
+      const out = await convertAttachment(input('pdf', textPdf('x'), { childPath }));
+      expect(JSON.parse(out.text)).toEqual(['LANG', 'PATH', 'TMPDIR']);
+    } finally {
+      delete process.env.MEMENTO_TEST_SECRET;
+    }
+  });
+
+  it('kills the child when the call deadline passes', async () => {
+    const childPath = fakeChild(`import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000);`);
+    const controller = new AbortController();
+    const pending = convertAttachment(input('pdf', textPdf('x'), { childPath, signal: controller.signal }));
+    setTimeout(() => controller.abort(), 500);
+    await expect(pending).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
+    const pid = Number(readFileSync(join(jobDir, 'pid'), 'utf8'));
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it('reports an outside SIGKILL as running out of memory', async () => {
+    const childPath = fakeChild("process.kill(process.pid, 'SIGKILL');");
+    const error = await convertAttachment(input('pdf', textPdf('x'), { childPath })).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AttachmentError);
+    expect((error as AttachmentError).code).toBe('attachment_conversion_failed');
+    expect((error as AttachmentError).message).toContain(OUT_OF_MEMORY_DETAIL);
+  });
+});
+
+describe('child process', () => {
+  // 연결을 시도하면 실패로 끝나게 하는 미리 불러오기. 워커 스레드에도 같은 execArgv 가 이어진다
+  const blockNetwork = () => {
+    const path = join(jobDir, 'block-network.mjs');
+    writeFileSync(path, [
+      "import net from 'node:net'; import dns from 'node:dns';",
+      "const deny = () => { throw new Error('network blocked'); };",
+      'net.Socket.prototype.connect = deny; dns.lookup = deny; globalThis.fetch = deny;',
+    ].join('\n'));
+    return path;
+  };
+
+  function runChildDirectly(job: object): { ok: boolean; code?: string; text?: string } {
+    const result = spawnSync(process.execPath, ['--import', blockNetwork(), DIST_CHILD, JSON.stringify(job)], {
+      cwd: jobDir, encoding: 'utf8', timeout: 60_000,
+    });
+    return JSON.parse(result.stdout.trim().split('\n').pop() ?? '{}');
+  }
+
+  it('converts with the network blocked', async () => {
+    const filePath = join(jobDir, 'input');
+    writeFileSync(filePath, await textImage('OFFLINE 42'));
+    const image = resolveAttachmentModules(undefined).image!;
+    const out = runChildDirectly({ kind: 'image', filePath, maxChars: 1000, modules: image, langSha256: LANG_DATA_SHA256 });
+    expect(out.ok).toBe(true);
+    expect(out.text).toContain('OFFLINE');
+  }, 60_000);
+
+  it('refuses missing language data without going to the network', async () => {
+    const filePath = join(jobDir, 'input');
+    writeFileSync(filePath, await textImage('A'));
+    const image = { ...resolveAttachmentModules(undefined).image!, langKor: join(jobDir, 'missing.gz') };
+    expect(runChildDirectly({ kind: 'image', filePath, maxChars: 1000, modules: image, langSha256: LANG_DATA_SHA256 }))
+      .toMatchObject({ ok: false, code: 'unsupported' });
+  });
+});
+
+describe('withConversionSlot', () => {
+  it('runs one conversion at a time and refuses a fifth waiter', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const first = withConversionSlot(() => new Promise<void>((done) => { order.push('first'); release = done; }));
+    const waiters = [1, 2, 3, 4].map((n) => withConversionSlot(async () => { order.push(`w${n}`); }));
+    await expect(withConversionSlot(async () => undefined)).rejects.toMatchObject({ code: 'attachment_busy' });
+    await Promise.resolve();
+    expect(order).toEqual(['first']);
+    release();
+    await Promise.all([first, ...waiters]);
+    expect(order).toEqual(['first', 'w1', 'w2', 'w3', 'w4']);
+  });
+});

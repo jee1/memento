@@ -90,6 +90,16 @@ RUN npm ci --omit=dev --ignore-scripts && \
            /app/node_modules/onnxruntime-web && \
     npm cache clean --force
 
+# 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 109MB, 압축 약 48MB).
+# sharp 는 이미 /app/node_modules 에 있어 서버 모듈 경로에서 찾는다. --omit=optional 로 pdfjs-dist 의 쪽 렌더용 @napi-rs/canvas 를 뺀다.
+ARG MEMENTO_ATTACHMENT_MODULES=0
+RUN if [ "$MEMENTO_ATTACHMENT_MODULES" = "1" ]; then \
+      npm install --prefix /app/attachment-modules --omit=optional --ignore-scripts --no-audit --no-fund \
+        tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 && \
+      npm cache clean --force; \
+    fi
+ENV MEMENTO_ATTACHMENT_MODULES_DIR=/app/attachment-modules
+
 # Create data directory
 RUN mkdir -p /app/data /app/.memento
 
