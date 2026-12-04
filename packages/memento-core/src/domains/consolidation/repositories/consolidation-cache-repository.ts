@@ -30,7 +30,7 @@ export class ClusterJudgeScoreRepository {
     return rows.reverse().map(row => [row.cache_key, row.score]);
   }
 
-  /** 다른 scope 의 행과 limit 밖의 오래된 행을 지운다 */
+  /** 다른 scope 의 행과 limit 밖의 오래된 행을 지운다. 이 표를 쓰는 판정기는 서버의 하나라고 본다(모델이나 질문 판이 바뀌면 옛 점수는 쓸모없다) */
   prune(scope: string, limit: number): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM cluster_judge_score WHERE scope != ?').run(scope);

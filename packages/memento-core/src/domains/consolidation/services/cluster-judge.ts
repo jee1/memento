@@ -87,6 +87,8 @@ export class JevClusterJudge implements IClusterJudge {
   private readonly scoreCacheMaxEntries: number;
   private readonly scoreStore: ClusterJudgeScoreStore | null;
   private storeLoaded = false;
+  /** 아직 저장소에 못 쓴 점수. 쓰기가 실패하면 남아 다음 저장 때 함께 쓴다 */
+  private readonly unsavedScores: Array<[string, number]> = [];
 
   constructor(options: JevClusterJudgeOptions) {
     this.apiKey = options.apiKey;
@@ -110,10 +112,14 @@ export class JevClusterJudge implements IClusterJudge {
     const missKeys = keys.filter((_, i) => cached[i] === undefined);
     const misses = pairs.filter((_, i) => cached[i] === undefined);
     // A restart in the middle of a long run must not lose what was judged, so scores are saved as they arrive.
-    const unsaved: Array<[string, number]> = [];
+    const unsaved = this.unsavedScores;
     const saveUnsaved = (): void => {
       if (unsaved.length > 0) {
-        this.guardStore('save', store => store.save(this.scope, unsaved.splice(0)));
+        // 쓰기가 실패하면 비우지 않아 다음 저장 때 함께 다시 쓴다
+        const batch = unsaved.slice();
+        if (this.guardStore('save', store => store.save(this.scope, batch))) {
+          unsaved.splice(0, batch.length);
+        }
       }
     };
     const fresh =
@@ -142,8 +148,10 @@ export class JevClusterJudge implements IClusterJudge {
     if (usedKeys.length > 0) {
       this.guardStore('touch', store => store.touch(usedKeys));
     }
-    if (evicted.length > 0) {
-      this.guardStore('remove', store => store.remove(evicted));
+    // 같은 호출에서 밀려났다가 다시 쓴 열쇠는 메모리에 있으니 저장소에서 지우지 않는다
+    const gone = evicted.filter(key => !this.scoreCache.has(key));
+    if (gone.length > 0) {
+      this.guardStore('remove', store => store.remove(gone));
     }
     return scores;
   }
@@ -167,14 +175,16 @@ export class JevClusterJudge implements IClusterJudge {
   }
 
   /** Every store call is best effort: a failure is logged and the judge keeps working from memory. */
-  private guardStore(action: string, call: (store: ClusterJudgeScoreStore) => void): void {
+  private guardStore(action: string, call: (store: ClusterJudgeScoreStore) => void): boolean {
     if (!this.scoreStore) {
-      return;
+      return false;
     }
     try {
       call(this.scoreStore);
+      return true;
     } catch (error) {
       logger.warn(`Consolidation judge: score store ${action} failed (${errorMessage(error)})`);
+      return false;
     }
   }
 

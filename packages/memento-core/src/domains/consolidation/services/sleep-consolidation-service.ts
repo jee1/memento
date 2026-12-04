@@ -555,7 +555,13 @@ export class SleepConsolidationService {
     const embedded: LabelFreeVectorRow[] = [];
     const noLongerNeeded: string[] = [];
     // 첫 실행이 1~2분 걸려 도중에 재기동해도 만든 벡터가 남게 일정 건수마다 쓴다
-    const flush = (): void => this.storeLabelFreeVectors(() => this.labelFreeStore.save(embedded.splice(0)), embedded.length > 0);
+    // 쓰기가 실패하면 비우지 않아 다음 저장 때 함께 다시 쓴다
+    const flush = (): void => {
+      const batch = embedded.slice();
+      if (this.storeLabelFreeVectors(() => this.labelFreeStore.save(batch), batch.length > 0)) {
+        embedded.splice(0, batch.length);
+      }
+    };
     for (const candidate of candidates) {
       const stored = embMap.get(candidate.id);
       if (!stored) {
@@ -621,16 +627,19 @@ export class SleepConsolidationService {
     }
   }
 
-  private storeLabelFreeVectors(write: () => void, needed: boolean): void {
+  /** 쓰기에 성공했으면 true. 쓸 것이 없으면 false */
+  private storeLabelFreeVectors(write: () => void, needed: boolean): boolean {
     if (!needed) {
-      return;
+      return false;
     }
     try {
       write();
+      return true;
     } catch (error) {
       mcpLogger.logServer('warn', 'Consolidation: label-free vectors not written', {
         error: error instanceof Error ? error.message : String(error)
       });
+      return false;
     }
   }
 

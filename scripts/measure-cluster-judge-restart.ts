@@ -8,6 +8,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,7 +33,7 @@ if (!dbPath) {
   process.stderr.write('사용: measure-cluster-judge-restart.ts --db <사본.db> [--runs 2]\n');
   process.exit(64);
 }
-if (resolve(dbPath).includes(`${sep}.memento${sep}`)) {
+if ([resolve(dbPath), realpathSync(dbPath)].some(path => path.includes(`${sep}.memento${sep}`))) {
   process.stderr.write('운영 DB 경로는 받지 않는다. 읽기 전용 사본을 만들어 그 경로를 준다.\n');
   process.exit(64);
 }
@@ -88,6 +89,7 @@ const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 
 const db = new Database(dbPath);
 db.pragma('busy_timeout = 5000');
+db.pragma('foreign_keys = ON');
 
 const useStore = !process.argv.includes('--no-store');
 await new ConsolidationRestartCacheMigration().up(db);

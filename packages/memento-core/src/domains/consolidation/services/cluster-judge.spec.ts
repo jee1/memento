@@ -326,6 +326,36 @@ describe('#1972: JevClusterJudge score store', () => {
     db.close();
   });
 
+  it('keeps scores whose save failed and writes them with the next save', async () => {
+    const { db, store } = setup();
+    vi.stubGlobal('fetch', answeringFetch(0.6));
+    let failures = 1;
+    const flaky = Object.assign(Object.create(store), {
+      save: (scope: string, entries: Array<[string, number]>) => {
+        if (failures-- > 0) throw new Error('database is locked');
+        store.save(scope, entries);
+      }
+    }) as ClusterJudgeScoreStore;
+    const judge = new JevClusterJudge({ apiKey: 'key', scoreStore: flaky });
+
+    await judge.scorePairs([pairs[0]!]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM cluster_judge_score').get()).toEqual({ n: 0 });
+    await judge.scorePairs([pairs[1]!]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM cluster_judge_score').get()).toEqual({ n: 2 });
+    db.close();
+  });
+
+  it('does not delete a row from the store when the same call wrote its key to memory again', async () => {
+    const { db, store } = setup();
+    vi.stubGlobal('fetch', answeringFetch(0.6));
+    const judge = new JevClusterJudge({ apiKey: 'key', scoreStore: store, scoreCacheMaxEntries: 1 });
+    // 용량 1 에서 [K, A, K]: A 가 K 를 밀어냈다가 K 가 다시 들어온다. 메모리에 남은 K 의 행은 저장소에도 있어야 한다
+    await judge.scorePairs([pairs[0]!, pairs[1]!, { ...pairs[0]! }]);
+    const rows = db.prepare('SELECT COUNT(*) AS n FROM cluster_judge_score').get() as { n: number };
+    expect(rows.n).toBe(1);
+    db.close();
+  });
+
   it('judges again after the model changes and drops the old model rows', async () => {
     const { db, store } = setup();
     const fetchMock = answeringFetch();
