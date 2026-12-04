@@ -15,7 +15,7 @@ export type AttachmentErrorCode =
 
 /** 변환 패키지를 첨부 모듈 폴더에 설치하는 명령. 변환기 PR 이 type_unsupported 안내에 붙인다. */
 export const ATTACHMENT_MODULES_INSTALL_COMMAND =
-  'npm install --prefix ~/.memento/attachment-modules tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6';
+  'npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6';
 
 /** 코드마다 고정한 문구. 서버의 절대 경로를 넣지 않는다(spec 4.4). */
 const ATTACHMENT_ERROR_MESSAGES: Record<AttachmentErrorCode, string> = {

@@ -99,6 +99,16 @@ describe('DB 폴더 옆 폴더', () => {
     });
   }
 
+  it('어긋난 받는 폴더의 경고는 여러 번 불러도 한 번만 낸다', async () => {
+    put(path.join(sb.base, 'data', 'memory.db'));
+    const inbox = path.join(sb.base, 'warn-inbox');
+    symlinkSync(path.join(sb.base, 'data'), inbox);
+    const write = vi.mocked(process.stderr.write);
+    write.mockClear();
+    for (let i = 0; i < 3; i++) expect(await codeOf('memory.db', inbox)).toBe('attachment_inbox_missing');
+    expect(write.mock.calls.filter(([line]) => String(line).includes('[CONFIG WARN]'))).toHaveLength(1);
+  });
+
   it('기동 뒤 DB 폴더를 가리키게 만든 받는 폴더는 첫 첨부 때 막는다', async () => {
     put(path.join(sb.base, 'data', 'memory.db'));
     const inbox = path.join(sb.base, 'late-inbox');

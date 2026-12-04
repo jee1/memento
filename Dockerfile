@@ -91,13 +91,15 @@ RUN npm ci --omit=dev --ignore-scripts && \
     npm cache clean --force
 
 # 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 109MB, 압축 약 48MB).
-# sharp 는 이미 /app/node_modules 에 있어 서버 모듈 경로에서 찾는다. --omit=optional 로 pdfjs-dist 의 쪽 렌더용 @napi-rs/canvas 를 뺀다.
+# docker/attachment-modules 의 잠금 파일로 npm ci 해 전이 의존까지 판을 고정한다. sharp 는 이미 /app/node_modules 에 있어
+# 서버 모듈 경로에서 찾고, --omit=optional 로 pdfjs-dist 의 쪽 렌더용 @napi-rs/canvas 를 뺀다.
 ARG MEMENTO_ATTACHMENT_MODULES=0
+COPY docker/attachment-modules/package.json docker/attachment-modules/package-lock.json /tmp/attachment-modules/
 RUN if [ "$MEMENTO_ATTACHMENT_MODULES" = "1" ]; then \
-      npm install --prefix /app/attachment-modules --omit=optional --ignore-scripts --no-audit --no-fund \
-        tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 && \
+      mkdir -p /app/attachment-modules && cp /tmp/attachment-modules/package.json /tmp/attachment-modules/package-lock.json /app/attachment-modules/ && \
+      npm ci --prefix /app/attachment-modules --omit=optional --ignore-scripts --no-audit --no-fund && \
       npm cache clean --force; \
-    fi
+    fi && rm -rf /tmp/attachment-modules
 ENV MEMENTO_ATTACHMENT_MODULES_DIR=/app/attachment-modules
 
 # Create data directory

@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
@@ -113,6 +114,13 @@ describe('initAttachmentsAtBoot', () => {
     mementoConfig.attachmentsEnabled = false;
     await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
     expect(existsSync(path.join(sb.inbox, 'tmp'))).toBe(false);
+  });
+
+  it('HTTP 와 stdio 서버 기동이 모두 initAttachmentsAtBoot 를 부른다', () => {
+    const serverDir = fileURLToPath(new URL('../../../../../../memento-server/src/server/', import.meta.url));
+    for (const file of ['http-server.ts', 'index.ts']) {
+      expect(readFileSync(path.join(serverDir, file), 'utf8'), file).toMatch(/await initAttachmentsAtBoot\(\{ staticRoot: /);
+    }
   });
 
   it('꺼져 있으면 정적 경로도 계산하지 않는다', async () => {

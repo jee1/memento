@@ -96,14 +96,14 @@ describe('resolveAttachmentConfig (#1937)', () => {
     process.env.MEMENTO_ATTACHMENT_TEXT_MAX_CHARS = '1000';
     expect(resolveAttachmentConfig().attachmentTextMaxChars).toBe(15000);
   });
-  it('첨부 수 0 은 1 로, 파일 크기는 100MB 천장으로 자르고 경고한다', () => {
+  it('첨부 수 0 은 1 로, 파일 크기는 50MB 천장으로 자르고 경고한다', () => {
     clear();
     const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     process.env.MEMENTO_ATTACHMENT_MAX_PER_CALL = '0';
     process.env.MEMENTO_ATTACHMENT_MAX_BYTES = String(16 * 1024 ** 3);
     const config = resolveAttachmentConfig();
     expect(config.attachmentMaxPerCall).toBe(1);
-    expect(config.attachmentMaxBytes).toBe(100 * 1024 * 1024);
+    expect(config.attachmentMaxBytes).toBe(50 * 1024 * 1024);
     expect(warn.mock.calls.map(([line]) => String(line)).join('')).toMatch(/MAX_PER_CALL[\s\S]*MAX_BYTES|MAX_BYTES[\s\S]*MAX_PER_CALL/);
   });
 });

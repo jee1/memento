@@ -18,8 +18,11 @@ const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
 const DEFAULT_TEXT_MAX_CHARS = 15_000;
 const MAX_PER_CALL_LIMIT = 5;
-/** 파일은 메모리로 다 읽어 sha256 을 세고 변환 폴더로 옮긴다. 운영자가 큰 값을 넣어도 첫 첨부에 서버가 죽지 않게 천장을 둔다 */
-const MAX_BYTES_CEILING = 100 * 1024 * 1024;
+/**
+ * 파일은 서버 메모리로 한 번 읽어(크기만큼 한 벌) sha256 을 세고 변환 폴더로 옮긴다. 이 메모리는 자식과 달리
+ * oom_score_adj 보호 밖이라, 1.5g 컨테이너에서도 서버가 먼저 죽지 않게 50MB 천장을 둔다
+ */
+const MAX_BYTES_CEILING = 50 * 1024 * 1024;
 /** 호출자 설명은 하나에 2,000자까지라, 글 합계가 이보다 낮으면 설명만으로 예산을 넘는다(spec 4.3). 변환 글 몫은 최소 5,000자. */
 const DESCRIPTION_MAX_CHARS = 2_000;
 const CONVERTED_TEXT_MIN_CHARS = 5_000;

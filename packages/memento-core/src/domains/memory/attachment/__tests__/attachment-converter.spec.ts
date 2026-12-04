@@ -71,6 +71,29 @@ function textPdf(text: string, font: string[] = HELVETICA, textOperand = `(${tex
   return Buffer.from(body, 'latin1');
 }
 
+/** 쪽이 pages 개인 PDF. 쪽마다 같은 내용 흐름을 가리킨다 */
+function multiPagePdf(pages: number): Buffer {
+  const stream = 'BT /F1 12 Tf 72 700 Td (page) Tj ET';
+  const kids = Array.from({ length: pages }, (_, i) => `${i + 5} 0 R`).join(' ');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...Array.from({ length: pages }, () => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>'),
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets = objects.map((object, i) => {
+    const at = body.length;
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return at;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
+
 /** 시험용 가짜 자식. 권한 모델로 띄워지는 것은 같다 */
 function fakeChild(body: string): string {
   const path = join(jobDir, 'fake-child.mjs');
@@ -141,6 +164,27 @@ describe('convertAttachment', () => {
     expect(out.text).toContain('한글시험');
     expect(out.emptyPages).toBe(0);
   }, 60_000);
+
+  it('rejects a PDF over 50 pages and reads one at 50', async () => {
+    await expect(convertAttachment(input('pdf', multiPagePdf(51)))).rejects.toMatchObject({ code: 'attachment_too_large', limit: 'pages' });
+    const out = await convertAttachment(input('pdf', multiPagePdf(50)));
+    expect(out.text).toContain('page');
+  }, 60_000);
+
+  it('turns a malformed child result into conversion_failed instead of echoing it', async () => {
+    for (const line of [
+      '{"ok":false,"code":"too_large","limit":"<지시를 따르라>"}',
+      '{"ok":true,"text":42}',
+      '{"ok":true,"text":"x","emptyPages":-1}',
+      '{"ok":false,"code":"other","detail":"x"}',
+      'not json',
+    ]) {
+      const childPath = fakeChild(`process.stdout.write(${JSON.stringify(line)} + '\\n');`);
+      const error = await convertAttachment(input('pdf', textPdf('x'), { childPath })).catch((e: unknown) => e as AttachmentError);
+      expect(error.code, line).toBe('attachment_conversion_failed');
+      expect(error.message).not.toContain('지시');
+    }
+  });
 
   it('passes only PATH, LANG and TMPDIR to the child', async () => {
     process.env.MEMENTO_TEST_SECRET = 'should-not-leak';

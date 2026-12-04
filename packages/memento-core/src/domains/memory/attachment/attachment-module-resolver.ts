@@ -39,10 +39,10 @@ export interface AttachmentModules {
   readRoots: string[];
 }
 
-function makeResolver(modulesDir: string | undefined): (request: string) => string | null {
+function makeResolver(modulesDir: string | undefined, searchServerModules: boolean): (request: string) => string | null {
   const requires = [
     ...(modulesDir ? [createRequire(join(modulesDir, 'package.json'))] : []),
-    createRequire(import.meta.url),
+    ...(searchServerModules ? [createRequire(import.meta.url)] : []),
   ];
   return (request) => {
     for (const req of requires) {
@@ -73,16 +73,23 @@ function packageVersion(pkgDir: string): string {
   return String((JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
 }
 
+const isRelease = (version: string): boolean => /^\d+\.\d+\.\d+$/.test(version);
+
+/** 사전 판(6.5.438-beta.1 처럼 '-' 가 든 판)은 semver 로 정식 판보다 낮아 거절한다 */
 function versionAtLeast(version: string, min: readonly number[]): boolean {
-  const parts = version.split(/[.-]/).slice(0, 3).map(Number);
+  if (!isRelease(version)) return false;
+  const parts = version.split('.').map(Number);
   for (let i = 0; i < min.length; i++) {
     if ((parts[i] ?? 0) !== min[i]!) return (parts[i] ?? 0) > min[i]!;
   }
   return true;
 }
 
-export function resolveAttachmentModules(modulesDir: string | undefined): AttachmentModules {
-  const resolve = makeResolver(modulesDir);
+export function resolveAttachmentModules(
+  modulesDir: string | undefined,
+  options: { searchServerModules?: boolean } = {},
+): AttachmentModules {
+  const resolve = makeResolver(modulesDir, options.searchServerModules ?? true);
   const roots = new Set<string>();
   // 찾지 못하거나 모양이 다르면(node_modules 밖 배치, 깨진 package.json) 없는 것으로 본다. 호출자는 attachment_type_unsupported 를 받는다
   const found = (request: string, name: string): { file: string; dir: string; version: string } | null => {
@@ -105,7 +112,8 @@ export function resolveAttachmentModules(modulesDir: string | undefined): Attach
   const tesseractVersion = tesseract?.version ?? '';
   // sharp 는 첨부 모듈 폴더에 없으면 서버 자신의 것(transformers 의존, docker 이미지 포함)을 쓴다. 잰 판의 0.35.x 만 받는다
   const sharpVersion = sharp?.version ?? '';
-  const image = tesseract && sharp && kor && eng && tesseractVersion.split('.')[0] === '7' && sharpVersion.startsWith('0.35.')
+  const image = tesseract && sharp && kor && eng && isRelease(tesseractVersion) && tesseractVersion.split('.')[0] === '7'
+    && isRelease(sharpVersion) && sharpVersion.startsWith('0.35.')
     ? {
         tesseract: tesseract.file,
         sharp: sharp.file,

@@ -197,31 +197,34 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   }
 }
 
-/** 핸들을 끝까지 흘려 읽으며 sha256 을 계산한다. 상한을 넘기는 순간 멈추고, 끝나면 핸들을 닫는다. */
+/**
+ * 핸들을 끝까지 흘려 읽으며 sha256 을 계산한다. 상한을 넘기는 순간 멈추고, 끝나면 핸들을 닫는다.
+ * 열 때 잰 크기만큼 한 벌만 잡고 그 안에 바로 읽는다(조각을 모아 다시 잇는 두 벌 복사를 하지 않는다).
+ */
 export async function readAttachmentBytes(
   handle: FileHandle,
   maxBytes: number = mementoConfig.attachmentMaxBytes,
 ): Promise<{ bytes: Buffer; sha256: string }> {
   const hash = createHash('sha256');
-  const chunks: Buffer[] = [];
-  const scratch = Buffer.allocUnsafe(READ_CHUNK_BYTES);
   let total = 0;
+  let buffer: Buffer;
   try {
+    const expected = Number((await handle.stat()).size);
+    buffer = Buffer.allocUnsafe(Math.min(Math.max(expected, 0), maxBytes) + 1);
     for (;;) {
-      const { bytesRead } = await handle.read(scratch, 0, scratch.length, null);
+      if (total === buffer.length) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
+      const { bytesRead } = await handle.read(buffer, total, Math.min(READ_CHUNK_BYTES, buffer.length - total), null);
       if (bytesRead === 0) break;
+      hash.update(buffer.subarray(total, total + bytesRead));
       total += bytesRead;
       if (total > maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
-      const chunk = Buffer.from(scratch.subarray(0, bytesRead));
-      hash.update(chunk);
-      chunks.push(chunk);
     }
   } catch (error) {
     throw mapFsError(error);
   } finally {
     await handle.close().catch(() => undefined);
   }
-  return { bytes: Buffer.concat(chunks, total), sha256: hash.digest('hex') };
+  return { bytes: buffer.subarray(0, total), sha256: hash.digest('hex') };
 }
 
 /**
