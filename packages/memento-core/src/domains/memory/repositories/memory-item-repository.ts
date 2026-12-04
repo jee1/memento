@@ -459,24 +459,37 @@ export function findRecentSupersedeScopeMemories(
   return rows.flatMap((row) => toSupersedeScopeRow(row) ?? []);
 }
 
+/** #1957: 한 번에 읽는 행 수. 7일 창 2,367쌍에서 묶음 하나가 최대 17ms 이고 그 사이 이벤트 루프를 내준다. */
+const SUPERSEDE_SCOPE_CHUNK = 100;
+
 /**
- * 탐색 대상 전부를 한 행씩 훑는다. 전체를 배열로 올리지 않는다 (#1789).
- * 벡터가 없는 기억은 방문하지 않고 개수만 돌려준다.
+ * 탐색 대상 전부를 id 순으로 100행씩 읽어 훑고, 묶음 사이에 이벤트 루프를 내준다. 전체를 배열로 올리지 않는다 (#1789).
+ * 훑는 동안 쓰기가 끼어도 id 이어받기라 같은 행을 두 번 보지 않는다. 벡터가 없는 기억은 방문하지 않고 개수만 돌려준다.
  */
-export function forEachSupersedeScopeMemory(
+export async function forEachSupersedeScopeMemory(
   db: Database.Database,
   visit: (row: SupersedeScopeMemoryRow) => void,
-): { withoutEmbedding: number } {
+  chunkSize = SUPERSEDE_SCOPE_CHUNK,
+): Promise<{ withoutEmbedding: number }> {
+  const page = db.prepare(`${SUPERSEDE_SCOPE_SQL} AND mi.id > ? ORDER BY mi.id LIMIT ?`);
   let withoutEmbedding = 0;
-  for (const raw of db.prepare(SUPERSEDE_SCOPE_SQL).iterate() as IterableIterator<SupersedeScopeSqlRow>) {
-    const row = toSupersedeScopeRow(raw);
-    if (row) {
-      visit(row);
-    } else {
-      withoutEmbedding += 1;
+  let after = '';
+  for (;;) {
+    const raws = page.all(after, chunkSize) as SupersedeScopeSqlRow[];
+    for (const raw of raws) {
+      const row = toSupersedeScopeRow(raw);
+      if (row) {
+        visit(row);
+      } else {
+        withoutEmbedding += 1;
+      }
     }
+    if (raws.length < chunkSize) {
+      return { withoutEmbedding };
+    }
+    after = raws[raws.length - 1]!.id;
+    await new Promise<void>((resolve) => setImmediate(resolve));
   }
-  return { withoutEmbedding };
 }
 
 /** 행 전체. 자동 병합이 덮기 전의 행을 이력에 남길 때 읽는다 (#1923) */

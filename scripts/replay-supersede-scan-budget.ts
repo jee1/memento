@@ -6,7 +6,10 @@
  * 새 방식은 운영과 같은 `planSupersedeScanBudget` 를 쓰고, 옛 방식은 하루 한 번 `--old-pairs` 쌍이다.
  * 쌍당 토큰은 사본의 운영 사용량 기록 평균이다. 판정은 최신 기억 쌍부터이고 7일이 지난 쌍은 판정 없이 창을 나간다.
  *
- * Usage: npx tsx scripts/replay-supersede-scan-budget.ts --db <copy.db> [--days 14] [--budget 0.25] [--per-run 45] [--old-pairs 20] [--lookback-days 7]
+ * `--forward` 는 과거 재생 대신 지금부터 `--days` 일을 투영한다. 시작 대기열은 지금 7일 창의 미판정 쌍이고,
+ * 이후 도착은 지난 7일의 도착 시각을 7일씩 밀어 되풀이한다(지출 기록은 비어 있다고 본다).
+ *
+ * Usage: npx tsx scripts/replay-supersede-scan-budget.ts --db <copy.db> [--days 14] [--budget 0.25] [--per-run 45] [--old-pairs 20] [--lookback-days 7] [--forward]
  */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -24,6 +27,7 @@ const { values: args } = parseArgs({
     'per-run': { type: 'string', default: '45' },
     'old-pairs': { type: 'string', default: '20' },
     'lookback-days': { type: 'string', default: '7' },
+    forward: { type: 'boolean', default: false },
   },
 });
 if (!args.db) throw new Error('--db <copy.db> is required');
@@ -81,16 +85,25 @@ await new SupersedeCandidateService({ db, port, model: 'issue-1957-replay' }).sc
   maxPairs: 1_000_000,
 });
 
-const end = Date.now();
-const start = end - DAYS * DAY_MS;
-const arrivals = (
+const now = Date.now();
+const pairRows = (
   db
     .prepare(
-      `SELECT n.created_at AS at FROM memory_supersede_candidate c JOIN memory_item n ON n.id = c.new_memory_id
+      `SELECT n.created_at AS at, c.model AS model FROM memory_supersede_candidate c JOIN memory_item n ON n.id = c.new_memory_id
        WHERE n.created_at >= ? ORDER BY n.created_at`,
     )
-    .all(new Date(start).toISOString()) as Array<{ at: string }>
-).map(row => Date.parse(row.at));
+    .all(new Date(now - DAYS * DAY_MS).toISOString()) as Array<{ at: string; model: string }>
+).map(row => ({ at: Date.parse(row.at), unjudged: row.model === 'issue-1957-replay' }));
+const windowStart = now - LOOKBACK_DAYS * DAY_MS;
+const start = args.forward ? now : now - DAYS * DAY_MS;
+const end = start + DAYS * DAY_MS;
+const lastWeek = pairRows.filter(row => row.at >= windowStart);
+const arrivals = args.forward
+  ? [
+      ...lastWeek.filter(row => row.unjudged).map(row => row.at),
+      ...Array.from({ length: Math.ceil(DAYS / LOOKBACK_DAYS) }, (_, k) => lastWeek.map(row => row.at + (k + 1) * LOOKBACK_DAYS * DAY_MS)).flat(),
+    ].sort((a, b) => a - b)
+  : pairRows.map(row => row.at);
 const measured = db
   .prepare(
     `SELECT AVG(input_tokens) AS input, AVG(output_tokens) AS output, COUNT(*) AS n FROM llm_usage_attempt
@@ -160,7 +173,7 @@ function simulate(policy: 'budget' | 'old'): DayRow[] {
 const budget = simulate('budget');
 const old = simulate('old');
 const sum = (rows: DayRow[], key: 'judged' | 'usd' | 'expired') => rows.reduce((total, row) => total + row[key], 0);
-process.stdout.write(`# 재생 ${DAYS}일, 쌍 ${arrivals.length}, 쌍당 토큰 입력 ${tokens.input} 출력 ${tokens.output}(표본 ${measured.n}), 상한 ${BUDGET_USD}달러, 실행당 ${PER_RUN}쌍\n`);
+process.stdout.write(`# ${args.forward ? '투영' : '재생'} ${DAYS}일, 쌍 ${arrivals.length}, 쌍당 토큰 입력 ${tokens.input} 출력 ${tokens.output}(표본 ${measured.n}), 상한 ${BUDGET_USD}달러, 실행당 ${PER_RUN}쌍\n`);
 process.stdout.write('| 날짜 | 새 쌍 | 새 방식 판정 | 새 방식 달러 | 새 방식 대기 | 옛 방식 판정 | 옛 방식 대기 |\n|---|---|---|---|---|---|---|\n');
 budget.forEach((row, index) => {
   const o = old[index]!;

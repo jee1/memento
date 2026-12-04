@@ -136,13 +136,14 @@ function canSupersede(old: PairMemory, next: PairMemory): boolean {
 
 /**
  * 최근 기억마다 같은 범위의 더 오래된 기억 중 유사도 상위 TOP_OLD_PER_NEW 개와 짝을 짓는다.
- * 옛 기억은 한 행씩 훑으며 최근 기억별 상위 목록만 갱신해, 전체를 메모리에 올리지 않는다 (#1789).
+ * 옛 기억은 100행 묶음으로 훑으며 최근 기억별 상위 목록만 갱신해, 전체를 메모리에 올리지 않는다 (#1789).
+ * 묶음 사이에 이벤트 루프를 내줘 한 번에 막히는 시간이 1.4초에서 최대 17ms 로 줄었다 (#1957).
  * 같은 유사도는 훑은 순서가 앞선 쌍이 먼저다.
  *
  * #1939: 상위 NEAR_DUP_VECTOR_LIMIT 개까지 쥐고, 같은 대상 후보(sameTargetCandidateJudge)는 상위 3개 밖이어도 쌍으로 더한다.
  * 본문은 이 조건을 볼 때만 읽는다. 우선 쌍이 앞서고, 각 묶음 안의 순서는 새 기억 최신순, 유사도 높은 순이다.
  */
-function buildPairs(db: Database.Database, lookbackDays: number): { pairs: CandidatePair[]; withoutEmbedding: number } {
+async function buildPairs(db: Database.Database, lookbackDays: number): Promise<{ pairs: CandidatePair[]; withoutEmbedding: number }> {
   const thresholds: SameTargetThresholds = {
     dedupThreshold: mementoConfig.rememberDedupThreshold,
     lexicalFloor: mementoConfig.rememberDedupLexicalFloor,
@@ -163,7 +164,7 @@ function buildPairs(db: Database.Database, lookbackDays: number): { pairs: Candi
     }
   });
 
-  const { withoutEmbedding } = forEachSupersedeScopeMemory(db, ({ embedding, ...old }) => {
+  const { withoutEmbedding } = await forEachSupersedeScopeMemory(db, ({ embedding, ...old }) => {
     for (const index of recentByGroup.get(groupKey(old)) ?? []) {
       const next = recent[index]!;
       if (old.createdJd >= next.createdJd || !canSupersede(old, next)) {
@@ -244,7 +245,7 @@ export class SupersedeCandidateService {
 
     const lookbackDays = options.lookbackDays ?? SUPERSEDE_DEFAULT_LOOKBACK_DAYS;
     const maxPairs = options.maxPairs ?? SUPERSEDE_DEFAULT_MAX_PAIRS;
-    const { pairs, withoutEmbedding } = buildPairs(this.deps.db, lookbackDays);
+    const { pairs, withoutEmbedding } = await buildPairs(this.deps.db, lookbackDays);
     summary.skippedNoEmbedding = withoutEmbedding;
     summary.pairsConsidered = pairs.length;
     summary.priorityPairs = pairs.filter((pair) => pair.priority).length;
