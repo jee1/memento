@@ -221,6 +221,7 @@ export class RememberTool extends BaseTool {
     ownerId: string | null,
     origin_source: string,
     startTime: number,
+    importanceGiven: boolean,
   ): MemoryItemContext {
     const sessionId = parsedParams.session_id ?? context.sessionId ?? null;
     const isImplicitTarget = !parsedParams.memory_id;
@@ -234,6 +235,7 @@ export class RememberTool extends BaseTool {
       confidenceVal: parsedParams.confidence ?? null,
       origin_source,
       startTime,
+      importanceGiven,
       project_id_param: parsedParams.project_id ?? (isImplicitTarget ? context.projectId : undefined),
       // 미래 시각은 지금으로 자른다. 망각이 last_mentioned_at 을 마지막 사용으로 세므로 미리 걸어 두는 연장을 막는다 (#1938)
       last_mentioned_at_param: clampToNow(parsedParams.last_mentioned_at) ?? null,
@@ -271,7 +273,7 @@ export class RememberTool extends BaseTool {
       return await handleMemoryItem(
         parsedParams,
         context,
-        this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime),
+        this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime, params.importance != null),
         this.host
       );
     } catch (error) {

@@ -309,6 +309,14 @@ describe('remember 같은 글 다시 확인됨 (#1938)', () => {
     expect(row(first.memory_id).importance).toBe(0.8);
   });
 
+  it('중요도를 안 보낸 재저장은 낮은 기존 중요도를 그대로 두고, 보낸 0.8 은 올린다', async () => {
+    const first = await save({ importance: 0.3 });
+    await save({}, { importanceGiven: false });
+    expect(row(first.memory_id).importance).toBe(0.3);
+    await save({ importance: 0.8 }, { importanceGiven: true });
+    expect(row(first.memory_id).importance).toBe(0.8);
+  });
+
   it('호출자가 준 num_times 만큼 더하고, last_mentioned_at 은 더 늦은 값을 남긴다', async () => {
     const first = await save({}, { numTimes: 2, last_mentioned_at_param: '2026-11-20T00:00:00.000Z' });
     await save({}, { numTimes: 3, last_mentioned_at_param: '2026-11-01T00:00:00.000Z' });

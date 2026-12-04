@@ -626,6 +626,31 @@ describe('remember near-duplicate write path (#730, #997)', () => {
     expect(count.c).toBe(1);
   });
 
+  it('자동 병합에서 importance 를 안 보냈으면 기존 중요도를 그대로 두고, 보냈으면 최댓값을 쓴다', async () => {
+    insertMemory(db, {
+      id: 'mem_merge_imp', type: 'semantic', content: OVERLAPPING_BASE, owner_id: 'owner-a', project_id: 'proj-a', importance: 0.3,
+    });
+    searchMock.mockResolvedValue([
+      { memory_id: 'mem_merge_imp', similarity: 0.93, content: OVERLAPPING_BASE, type: 'semantic', owner_id: 'owner-a', project_id: 'proj-a' },
+    ]);
+    const imp = () => (DatabaseUtils.get(db, 'SELECT importance FROM memory_item WHERE id = ?', ['mem_merge_imp']) as { importance: number }).importance;
+
+    await handleMemoryItem(
+      { type: 'semantic', content: OVERLAPPING_VARIANT, importance: 0.5, update_mode: 'incremental' },
+      context, { ...baseCtx('semantic'), importanceGiven: false }, host,
+    );
+    expect(imp()).toBe(0.3);
+
+    searchMock.mockResolvedValue([
+      { memory_id: 'mem_merge_imp', similarity: 0.93, content: OVERLAPPING_VARIANT, type: 'semantic', owner_id: 'owner-a', project_id: 'proj-a' },
+    ]);
+    await handleMemoryItem(
+      { type: 'semantic', content: OVERLAPPING_VARIANT + ' 추가', importance: 0.8, update_mode: 'incremental' },
+      context, { ...baseCtx('semantic'), importanceGiven: true }, host,
+    );
+    expect(imp()).toBe(0.8);
+  });
+
   describe('fact-based merge judge (#1923)', () => {
     const OLD_TEXT = '검색 랭킹 지침: recency scale 은 0.30 으로 둔다. 근거는 1175 운영 5건 통과';
     const NEW_TEXT = `${OLD_TEXT}, 야간 4건도 통과`;

@@ -271,6 +271,18 @@ describe('remember explicit memory_id target (#1000)', () => {
     expect(JSON.parse(row.tags)).toEqual(expect.arrayContaining(['old', 'new']));
   });
 
+  it('memory_id + incremental 에서 importance 를 안 보냈으면 기존 중요도를 그대로 두고, 보냈으면 최댓값을 쓴다', async () => {
+    insertMemory(db, { id: 'mem_ep_imp', type: 'episodic', content: '원본', owner_id: 'owner-a', project_id: 'proj-a', importance: 0.3 });
+    const imp = () => (DatabaseUtils.get(db, 'SELECT importance FROM memory_item WHERE id = ?', ['mem_ep_imp']) as { importance: number }).importance;
+    const params = { type: 'episodic', content: '갱신', memory_id: 'mem_ep_imp', update_mode: 'incremental', importance: 0.5 } as const;
+
+    await handleMemoryItem({ ...params }, context, { ...baseCtx('episodic'), importanceGiven: false }, host);
+    expect(imp()).toBe(0.3);
+
+    await handleMemoryItem({ ...params, importance: 0.8 }, context, { ...baseCtx('episodic'), importanceGiven: true }, host);
+    expect(imp()).toBe(0.8);
+  });
+
   it('memory_id + incremental (semantic)는 num_times를 1 증가시킨다', async () => {
     insertMemory(db, {
       id: 'mem_sem_inc',
