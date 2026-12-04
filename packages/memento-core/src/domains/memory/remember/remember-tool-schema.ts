@@ -5,6 +5,20 @@
 import { z } from 'zod';
 import { CommonSchemas } from '../../../tools/types.js';
 import { WorkRecordSchema } from './work-record.js';
+import { mementoConfig } from '../../../shared/config/index.js';
+import { UNSAFE_PATH_CHARS } from '../attachment/attachment-path-guard.js';
+
+/** 호출자 설명에서 받는 제어 문자는 줄바꿈과 탭뿐이다. \r\n 은 먼저 \n 으로 바꾼다 (spec 4.1) */
+const DESCRIPTION_CONTROL = /[^\P{Cc}\n\t]/u;
+
+const AttachmentInputSchema = z.object({
+  path: z.string().min(1).max(4096)
+    .refine((value) => !UNSAFE_PATH_CHARS.test(value), { message: '첨부 경로에 제어 문자나 보이지 않는 글자가 있습니다. 파일 이름을 바꿔 다시 넣으십시오' }),
+  description: z.string()
+    .transform((value) => value.replace(/\r\n/g, '\n'))
+    .pipe(z.string().max(2000).refine((value) => !DESCRIPTION_CONTROL.test(value), { message: 'description 에 줄바꿈과 탭 밖의 제어 문자가 있습니다' }))
+    .optional(),
+}).strict();
 
 export const RememberSchema = z.object({
   content: CommonSchemas.Content,
@@ -48,6 +62,8 @@ export const RememberSchema = z.object({
   confidence: z.number().min(0).max(1).optional(),
   record: WorkRecordSchema.optional()
     .describe('episodic 작업 기록. 임베딩과 FTS 는 라벨 없는 필드 값만 본다'),
+  // #1937: 광고 스키마에는 기능을 켠 설치에만 싣지만 검증은 늘 한다(꺼진 설치는 attachments_disabled 로 답한다)
+  attachments: z.array(AttachmentInputSchema).min(1).optional(),
 }).strict().refine((data) => {
   if (data.record && data.type !== 'episodic') {
     return false;
@@ -59,9 +75,15 @@ export const RememberSchema = z.object({
   if (data.type === 'core' || data.type === 'vault') {
     return !!(data.key && data.value);
   }
-  return !!(data.content || data.record);
+  return !!(data.content || data.record || data.attachments);
 }, {
-  message: "type='core' 또는 'vault'일 때는 key, value가 필수이고, 나머지는 content 또는 episodic record가 필수입니다",
+  message: "type='core' 또는 'vault'일 때는 key, value가 필수이고, 나머지는 content, episodic record, attachments 중 하나가 필수입니다",
+}).refine((data) => !data.attachments || (data.type !== 'core' && data.type !== 'vault'), {
+  message: 'attachments 는 core, vault 기억에 붙이지 않습니다',
+}).refine((data) => !data.attachments || (!data.memory_id && !data.update_mode && data.expected_version === undefined), {
+  message: 'attachments 는 새 기억에만 붙입니다. memory_id, update_mode, expected_version 과 함께 쓰지 않습니다',
+}).refine((data) => !data.attachments || data.attachments.length <= mementoConfig.attachmentMaxPerCall, {
+  message: '첨부 수가 한 호출 상한(MEMENTO_ATTACHMENT_MAX_PER_CALL)을 넘었습니다',
 }).refine((data) => {
   if (data.expected_version === undefined) {
     return true;

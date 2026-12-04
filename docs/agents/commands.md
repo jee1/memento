@@ -219,7 +219,22 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 
 ### 첨부 설정 (#1937 단계 2)
 
-기본은 꺼져 있고, 꺼진 설치는 기동과 디스크가 그대로다. `remember` 에 연결하는 변환 코드는 뒤 PR 에서 들어오며, 지금은 설정과 받는 폴더 경로 가드, 임시 폴더만 있다.
+기본은 꺼져 있고, 꺼진 설치는 기동과 디스크가 그대로다(`remember` 의 도구 설명과 스키마도 글자 그대로 같다). 켜면 `remember` 가 `attachments: [{ path, description? }]` 를 받아, 받는 폴더의 그림(PNG, JPEG, WebP)과 PDF 를 서버에서 글로 바꿔 본문에 넣는다. 설계는 `specs/682-1937-attachment-memory/spec.md`.
+
+켜는 순서:
+
+1. 변환 패키지를 따로 설치한다(Memento 와 함께 설치되지 않는다, 약 164MB): `npm install --prefix ~/.memento/attachment-modules tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6`. `MEMENTO_ATTACHMENT_MODULES_DIR` 를 바꿨으면 `--prefix` 를 그 폴더로. docker 는 `--build-arg MEMENTO_ATTACHMENT_MODULES=1` 로 이미지를 다시 빌드한다(디스크 약 109MB, 압축 약 48MB).
+2. 받는 폴더를 만들고 `MEMENTO_ATTACHMENTS_ENABLED=true`. docker 는 `docker-compose.override.example.yml` 주석 블록(`:ro` bind, `group_add`, `MEMENTO_ATTACHMENT_INBOX_HOST_DIR`).
+3. docker 는 `mem_limit` 을 1.5g 이상으로 올린다. 변환 자식이 최대 약 474MB 를 써서 서버(평소 620~820MiB)와 합치면 1g 를 넘는다. 넘으면 커널이 자식만 죽이고(`oom_score_adj` 1000) 호출자는 메모리 부족 오류를 받는다. `memory.oom.group=1` 인 실행 환경(systemd `OOMPolicy=stop`, cgroup v2 의 Kubernetes 1.28 이상)에서는 cgroup 전체가 죽어 서버도 함께 죽는다.
+
+알아 둘 것:
+
+- Memento 는 원본을 보관하지 않는다. 기억을 지워도 원본 파일은 받는 폴더에 남는다. 받는 폴더에서 파일을 옮기거나 지우면 기억의 경로가 깨진다.
+- 변환 글과 호출자 설명은 기억 본문이라 관계 추출, 대체 판정, 요약에 쓰는 설정된 LLM 제공자로 가기도 한다. 원본 바이트는 이 기계 밖으로 나가지 않는다.
+- 그림을 볼 수 있는 클라이언트는 `description` 에 보이는 것, 도표의 값과 축, 화면 상태를 적는다. 글자도 설명도 없는 그림은 거절한다.
+- 서버 글자 인식만 쓸 때의 한계(1단계 측정): 화면 정답 사실 비율 약 0.82. 표(7/12), 두 단(8/12), 이슈 화면(8/12)이 약하고 단위가 붙은 숫자와 짧은 영문을 일부 틀린다. 사진 속 글자는 약 0.42, 도표의 값은 읽지 못한다(제목, 축, 범례만). 글 층이 없는 스캔 PDF 는 글이 없다.
+- 그림 하나 60초, PDF 120초, 한 호출 300초(대기 포함) 상한. 3840×2160 화소를 넘는 그림은 줄여 읽는다. 파일 10MB, PDF 50쪽.
+- 변환하는 동안 `<DB 폴더>/tmp/attachments/` 에 원본 바이트 사본이 있다(끝나면 지우고, 서버가 도중에 죽으면 최대 1시간). DB 폴더째 복사하는 백업이면 그 사본이 백업에 실리기도 한다.
 
 | 변수 | 기본값 | 설명 |
 |------|--------|------|

@@ -23,6 +23,7 @@ import { findExistingProceduralMemory } from './remember-tool-db-helpers.js';
 import { prepareReflectionNotes } from './remember-tool-reflection.js';
 import { launchBackgroundAugmentation } from './remember-tool-augmentation.js';
 import { resolveStoredContent } from './work-record.js';
+import { mergeOriginAttachments, type AttachmentSummary } from '../attachment/attachment-body.js';
 import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import { createMergeJudge, type MergeJudgement } from './remember-merge-judge.js';
@@ -56,6 +57,10 @@ export interface MemoryItemContext {
   last_mentioned_at_param: string | undefined | null;
   /** 호출자가 importance 를 보냈는지. 스키마 기본값 0.5 와 구분한다. 없으면 보낸 것으로 본다 */
   importanceGiven?: boolean;
+  /** #1937: 첨부 덩어리 본문. content 나 record 렌더링 뒤에 붙는다 */
+  attachmentBody?: string;
+  /** #1937: 응답에 싣는 첨부 요약(변환 글은 싣지 않는다, spec 4.4) */
+  attachmentSummaries?: AttachmentSummary[];
 }
 
 async function assertMemoryVersionConflict(
@@ -294,7 +299,11 @@ async function persistMemoryItem(
   try {
     await DatabaseUtils.runTransaction(db, async () => {
       const createdAt = new Date().toISOString();
-      const sharedValues = buildSharedColumnValues(params, ctx, previous, finalReflectionNotes, createdAt, host);
+      // 제자리 갱신이 origin_source 를 덮어도 옛 첨부 기록은 남긴다. 대체 자동 적용 제외가 풀리지 않게 (#1937 spec 4.2)
+      const origin_source = isUpdate
+        ? mergeOriginAttachments((db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(id) as { origin_source?: string | null } | undefined)?.origin_source, ctx.origin_source)
+        : ctx.origin_source;
+      const sharedValues = buildSharedColumnValues(params, { ...ctx, origin_source }, previous, finalReflectionNotes, createdAt, host);
       if (isUpdate) {
         if (mergeHistory) insertMergeHistory(db, mergeHistory);
         await updateMemoryItemRow(db, id, sharedValues, ctx.ownerId, ctx.project_id_param ?? null, expected_version);
@@ -631,10 +640,12 @@ export async function handleMemoryItem(
   ctx: MemoryItemContext,
   host: RememberToolHost
 ): Promise<ToolResult> {
+  const stored = resolveStoredContent(params.content, params.record);
   params = {
     ...params,
-    content: resolveStoredContent(params.content, params.record),
+    content: [stored, ctx.attachmentBody].filter(Boolean).join('\n\n'),
   };
+  const attachmentsResult = ctx.attachmentSummaries ? { attachments: ctx.attachmentSummaries } : {};
   const { type } = ctx;
   const { content, task_goal, reflection_notes, importance } = params;
 
@@ -671,6 +682,7 @@ export async function handleMemoryItem(
         num_times: reconfirmed.numTimes,
         last_mentioned_at: reconfirmed.lastMentionedAt,
       },
+      ...attachmentsResult,
       message: `같은 내용의 기억이 이미 있어 다시 확인됨으로 기록했습니다: ${reconfirmed.memoryId}`,
     });
   }
@@ -734,6 +746,7 @@ export async function handleMemoryItem(
       ? `기억이 갱신되었습니다: ${id}`
       : `기억이 저장되었습니다: ${id}`,
     embedding_pending: true,
+    ...attachmentsResult,
     ...(similarity_warning ? { similarity_warning } : {}),
     ...(related_memories ? { related_memories } : {}),
   });

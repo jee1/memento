@@ -52,6 +52,7 @@ export class AttachmentError extends Error {
   readonly code: AttachmentErrorCode;
   readonly limit?: string;
   readonly attachmentIndex?: number;
+  readonly detail?: string;
 
   constructor(code: AttachmentErrorCode, options: AttachmentErrorOptions = {}) {
     const base = ATTACHMENT_ERROR_MESSAGES[code];
@@ -60,6 +61,7 @@ export class AttachmentError extends Error {
     this.code = code;
     this.limit = options.limit;
     this.attachmentIndex = options.attachmentIndex;
+    this.detail = options.detail;
   }
 }
 

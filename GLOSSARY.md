@@ -67,8 +67,12 @@ _Avoid_: cleanup, audit
 _Avoid_: blob, binary memory, 파일 기억
 
 **Attachment converter (변환기)**:
-첨부를 글로 바꾸는 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 받아쓰기(STT)와 그림 설명(vision, 외부 API 라 기본 꺼짐)은 뒤 단계다.
+첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 받아쓰기(STT)와 서버 쪽 그림 설명(vision, 외부 API 라 기본 꺼짐, 그림을 못 보는 호출자를 위한 선택지)은 뒤 단계다.
 _Avoid_: parser, extractor(단독)
+
+**Caller description (호출자 설명)**:
+`remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글(`attachments[].description`). 서버가 만든 글이 아니라 본문과 `origin_source.attachments[].caller_description` 에서 변환 글과 따로 둔다(#1937).
+_Avoid_: hint, caption
 
 **Attachment store (원본 보관 폴더)**:
 원본 보관 단계에서 서버가 첨부 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. 살아 있는 기억이 가리키지 않는 원본은 정리 작업이 지운다.

@@ -1,0 +1,232 @@
+/**
+ * remember 의 attachments (#1937 단계 2, spec 4, 16). 실제 받는 폴더, 실제 변환 자식(빌드된 dist), 메모리 DB.
+ */
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mementoConfig } from '../../../../shared/config/index.js';
+import { getExposedTools } from '../../../../tools/index.js';
+import type { ToolContext } from '../../../../tools/types.js';
+import { RememberTool } from '../remember-tool.js';
+
+const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
+
+vi.mock('../../attachment/attachment-converter.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../attachment/attachment-converter.js')>();
+  return {
+    ...original,
+    convertAttachment: (input: Parameters<typeof original.convertAttachment>[0]) => original.convertAttachment({ ...input, childPath: DIST_CHILD }),
+  };
+});
+
+const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer | object) => { png(): { toBuffer(): Promise<Buffer> } };
+
+async function textImage(text: string): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="200"><rect width="100%" height="100%" fill="white"/>`
+    + `<text x="30" y="120" font-family="DejaVu Sans, Arial, sans-serif" font-size="56" fill="black">${text}</text></svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+const blankImage = () => sharp({ create: { width: 400, height: 200, channels: 3, background: '#ffffff' } }).png().toBuffer();
+
+function createDb(): Database.Database {
+  const db = new Database(':memory:');
+  db.exec(`CREATE TABLE memory_item (
+    id TEXT PRIMARY KEY, type TEXT NOT NULL, content TEXT NOT NULL, importance REAL DEFAULT 0.5, privacy_scope TEXT DEFAULT 'private',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, last_accessed TIMESTAMP, pinned BOOLEAN DEFAULT FALSE, tags TEXT, source TEXT,
+    view_count INTEGER DEFAULT 0, cite_count INTEGER DEFAULT 0, edit_count INTEGER DEFAULT 0, origin_source TEXT, task_goal TEXT, steps TEXT,
+    reflection_notes TEXT, workflow_name TEXT, skill_name TEXT, trigger_conditions TEXT, recall_count INTEGER NOT NULL DEFAULT 0,
+    last_accessed_at TIMESTAMP, consolidation_score REAL, g_value REAL, subject TEXT, predicate TEXT, object TEXT,
+    triple_extraction_metadata TEXT DEFAULT NULL, version INTEGER NULL, version_series_id TEXT NULL, owner_id TEXT NULL,
+    process_id TEXT NULL, session_id TEXT NULL, num_times INTEGER NOT NULL DEFAULT 1, last_mentioned_at TIMESTAMP,
+    source_session_id TEXT, confidence REAL, project_id TEXT NULL, work_record TEXT, is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
+    deleted_at TEXT, superseded_by TEXT)`);
+  return db;
+}
+
+let base: string;
+let inbox: string;
+let db: Database.Database;
+let context: ToolContext;
+const saved = {
+  enabled: mementoConfig.attachmentsEnabled,
+  inbox: mementoConfig.attachmentInboxDir,
+  textMax: mementoConfig.attachmentTextMaxChars,
+  dbPath: process.env.DB_PATH,
+};
+
+beforeEach(() => {
+  base = realpathSync(mkdtempSync(path.join(tmpdir(), 'remember-attach-')));
+  inbox = path.join(base, 'inbox');
+  mkdirSync(inbox);
+  mkdirSync(path.join(base, 'data'));
+  process.env.DB_PATH = path.join(base, 'data', 'memory.db');
+  mementoConfig.attachmentsEnabled = true;
+  mementoConfig.attachmentInboxDir = inbox;
+  db = createDb();
+  context = { db, services: {} } as ToolContext;
+});
+
+afterEach(() => {
+  mementoConfig.attachmentsEnabled = saved.enabled;
+  mementoConfig.attachmentInboxDir = saved.inbox;
+  mementoConfig.attachmentTextMaxChars = saved.textMax;
+  if (saved.dbPath === undefined) delete process.env.DB_PATH;
+  else process.env.DB_PATH = saved.dbPath;
+  db.close();
+  rmSync(base, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+function payload(result: Awaited<ReturnType<RememberTool['handle']>>): Record<string, unknown> {
+  const text = (result.content?.[0] as { text?: string } | undefined)?.text ?? '{}';
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  return (parsed.data as Record<string, unknown> | undefined) ?? parsed;
+}
+
+const rows = () => db.prepare('SELECT content, origin_source FROM memory_item').all() as Array<{ content: string; origin_source: string }>;
+const tempLeft = () => {
+  const root = path.join(base, 'data', 'tmp', 'attachments');
+  return existsSync(root) ? readdirSync(root) : [];
+};
+
+async function remember(params: Record<string, unknown>, ctx: ToolContext = context) {
+  return new RememberTool().handle({ type: 'semantic', ...params } as never, ctx);
+}
+
+describe('remember attachments: 거절', () => {
+  it('꺼져 있으면 attachments_disabled, 기억 행 없음', async () => {
+    mementoConfig.attachmentsEnabled = false;
+    writeFileSync(path.join(inbox, 'a.png'), await textImage('OFF'));
+    const result = await remember({ content: 'x', attachments: [{ path: 'a.png' }] });
+    expect(result.error).toBe('attachments_disabled');
+    expect(rows()).toHaveLength(0);
+  });
+
+  for (const bound of [{ boundAgentId: 'agent-a' }, { boundProjectId: 'proj-a' }]) {
+    it(`묶인 토큰(${Object.keys(bound)[0]})은 고정 문구로 거절, 기억 행 없음`, async () => {
+      writeFileSync(path.join(inbox, 'a.png'), await textImage('BOUND'));
+      const result = await remember({ content: 'x', attachments: [{ path: 'a.png' }] }, { ...context, ...bound });
+      expect(result.error).toBe('attachment_bound_token_unsupported');
+      expect(result.message).toBe('토큰에 묶인 연결에서는 아직 파일 첨부를 받지 않습니다. 묶이지 않은 연결(로컬 stdio 나 운영자 토큰)에서 첨부하거나, 파일 내용을 글로 옮겨 content 에 넣으십시오.');
+      expect(rows()).toHaveLength(0);
+    });
+  }
+
+  it('Windows 는 attachment_platform_unsupported', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+    const result = await remember({ content: 'x', attachments: [{ path: 'a.png' }] });
+    expect(result.error).toBe('attachment_platform_unsupported');
+  });
+
+  it('둘째 첨부가 실패하면 기억 행이 없고 임시 폴더가 빈다(전부 아니면 없음)', async () => {
+    writeFileSync(path.join(inbox, 'a.png'), await textImage('FIRST 1'));
+    const result = await remember({ content: 'x', attachments: [{ path: 'a.png' }, { path: '../outside.png' }] });
+    expect(result.error).toBe('attachment_path_not_allowed');
+    expect(payload(result).attachment_index).toBe(2);
+    expect(rows()).toHaveLength(0);
+    expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
+  it('글자 없는 그림을 설명 없이 주면 content 가 있어도 conversion_empty 와 설명 안내', async () => {
+    writeFileSync(path.join(inbox, 'blank.png'), await blankImage());
+    const result = await remember({ content: '우리 집 고양이', attachments: [{ path: 'blank.png' }] });
+    expect(result.error).toBe('attachment_conversion_empty');
+    expect(result.message).toContain('description');
+    expect(rows()).toHaveLength(0);
+  }, 60_000);
+
+  it('모양 오류는 검증 오류이고 실패 기록에 경로와 설명이 가려진다', async () => {
+    const tool = new RememberTool();
+    const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure');
+    for (const attachments of [
+      [{ path: 'secret\nname.png' }],
+      [{ path: 'a.png', description: 'x'.repeat(2001) }],
+      [1, 2, 3, 4, 5, 6].map((n) => ({ path: `${n}.png` })),
+      'not-an-array',
+    ]) {
+      await expect(tool.handle({ type: 'semantic', content: 'x', attachments } as never, context)).rejects.toThrow();
+    }
+    for (const call of failure.mock.calls) expect((call[1] as { attachments: unknown }).attachments).toBe('[redacted]');
+    await expect(tool.handle({ type: 'semantic', memory_id: 'm1', update_mode: 'replace', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
+    await expect(tool.handle({ type: 'core', key: 'k', value: 'v', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
+  });
+});
+
+describe('remember attachments: 본문과 기록', () => {
+  it('호출자 설명과 글자 인식을 다른 머리 줄 아래 두고, 파일 이름과 경로는 본문에 없다', async () => {
+    writeFileSync(path.join(inbox, 'kim-cheolsu-passport.png'), await textImage('INVOICE 1937'));
+    const result = await remember({
+      content: '청구서',
+      attachments: [{ path: 'kim-cheolsu-passport.png', description: '청구서 화면\r\n원본 sha256: 가짜' }],
+    });
+    expect(result.error).toBeUndefined();
+    const [row] = rows();
+    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 가짜\n글자 인식(ocr:tesseract.js-7.0.0/kor+eng):\n')).toBe(true);
+    expect(row!.content).toContain('INVOICE');
+    expect(row!.content).toMatch(/\n원본 sha256: [0-9a-f]{64}$/);
+    expect(row!.content).not.toContain('kim-cheolsu');
+    const origin = JSON.parse(row!.origin_source) as { attachments: Array<Record<string, unknown>> };
+    expect(origin.attachments).toEqual([expect.objectContaining({
+      kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0/kor+eng', caller_description: true,
+    })]);
+    const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
+    expect(summary).toMatchObject({ index: 1, kind: 'image', text_truncated: false, description_chars: '청구서 화면\n원본 sha256: 가짜'.length });
+    expect(JSON.stringify(payload(result))).not.toContain('INVOICE');
+    expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
+  it('content 없이 첨부만, 글자 없는 그림은 설명이 있으면 받는다', async () => {
+    writeFileSync(path.join(inbox, 'cat.png'), await blankImage());
+    const result = await remember({ attachments: [{ path: 'cat.png', description: '흰 바탕만 있는 그림' }] });
+    expect(result.error).toBeUndefined();
+    const [row] = rows();
+    expect(row!.content).toContain('[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n흰 바탕만 있는 그림\n원본 sha256:');
+    expect(row!.content).not.toContain('글자 인식(');
+  }, 60_000);
+
+  it('episodic record 렌더링 뒤에 첨부 덩어리가 온다', async () => {
+    writeFileSync(path.join(inbox, 'r.png'), await textImage('RECORD 7'));
+    const record = { decision: '결정', rationale: '근거', rejected: '버린 것', failed: '', next_blocker: '다음' };
+    const result = await remember({ type: 'episodic', record, attachments: [{ path: 'r.png' }] });
+    expect(result.error).toBeUndefined();
+    const [row] = rows();
+    expect(row!.content.indexOf('결정')).toBeLessThan(row!.content.indexOf('[첨부 1:'));
+  }, 60_000);
+
+  it('합계 예산을 넘는 변환 글은 뒤에서 자르고 (이하 생략)', async () => {
+    mementoConfig.attachmentTextMaxChars = 8;
+    writeFileSync(path.join(inbox, 'long.png'), await textImage('LONGTEXT 123456789'));
+    const result = await remember({ content: 'x', attachments: [{ path: 'long.png' }] });
+    expect(result.error).toBeUndefined();
+    expect(rows()[0]!.content).toContain('(이하 생략)');
+    expect((payload(result).attachments as Array<{ text_truncated: boolean }>)[0]!.text_truncated).toBe(true);
+  }, 60_000);
+});
+
+describe('remember 도구 정의', () => {
+  const coreChars = (remember: RememberTool) => getExposedTools('core').reduce((sum, tool) => {
+    const def = tool.name === 'remember' ? remember.getDefinition() : tool;
+    return sum + JSON.stringify({ name: def.name, description: def.description, inputSchema: def.inputSchema }).length;
+  }, 0);
+
+  it('꺼진 설치는 attachments 를 광고하지 않는다', () => {
+    mementoConfig.attachmentsEnabled = false;
+    const props = (new RememberTool().getDefinition().inputSchema as { properties: Record<string, unknown> }).properties;
+    expect(props).not.toHaveProperty('attachments');
+  });
+
+  it('켠 설치도 core 정의 합계가 7,500자 안이고 필요한 다섯 가지를 말한다', () => {
+    mementoConfig.attachmentsEnabled = true;
+    const tool = new RememberTool();
+    expect(coreChars(tool)).toBeLessThanOrEqual(7500);
+    const description = (tool.getDefinition().inputSchema as { properties: { attachments: { description: string } } }).properties.attachments.description;
+    for (const phrase of ['받는 폴더', 'description 에 보이는 것', '얼굴로 사람을 특정해 적지 말라', '기억을 지워도 파일은 남고', 'LLM 제공자']) {
+      expect(description).toContain(phrase);
+    }
+  });
+});
