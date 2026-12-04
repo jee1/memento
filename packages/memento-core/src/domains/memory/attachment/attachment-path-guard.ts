@@ -10,8 +10,11 @@ import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors
 
 const MAX_PATH_CHARS = 4096;
 const READ_CHUNK_BYTES = 64 * 1024;
-/** 제어 문자, 줄 구분 문자, 방향 제어 문자(spec 9.5). 이런 이름은 주입 통로가 된다. */
-const UNSAFE_PATH_CHARS = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
+/**
+ * 제어 문자, 줄 구분 문자, 방향 제어 문자, 방향 표시(LRM, RLM, ALM), 제로폭 공백, BOM, 태그 문자(spec 9.5).
+ * 이런 이름은 주입 통로가 된다. 태그 문자는 보이지 않는 ASCII 를 심는다. 이모지 이름에 쓰는 ZWJ(U+200D)는 받는다.
+ */
+const UNSAFE_PATH_CHARS = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\u200B\uFEFF\u{E0000}-\u{E007F}]/u;
 
 export interface InboxOptions {
   /** 받는 폴더. 기본은 설정 MEMENTO_ATTACHMENT_INBOX_DIR. */
@@ -80,14 +83,34 @@ async function resolveRealRoot(configuredRoot: string): Promise<string> {
       ? new AttachmentError('attachment_unreadable')
       : new AttachmentError('attachment_inbox_missing');
   }
+  const unsafe = await inboxSafetyVerdict(real);
+  if (unsafe) {
+    if (!warnedUnsafe.has(unsafe)) {
+      warnedUnsafe.add(unsafe);
+      process.stderr.write(`[CONFIG WARN] ${unsafe}\n`);
+    }
+    throw new AttachmentError('attachment_inbox_missing');
+  }
+  return real;
+}
+
+/** 조회 한 번에 첨부 여럿을 볼 때 같은 검사를 되풀이하지 않게 받는 폴더 realpath 마다 5초 동안 판정을 둔다 */
+const SAFETY_VERDICT_MS = 5000;
+const safetyVerdicts = new Map<string, { at: number; unsafe: string | null }>();
+const warnedUnsafe = new Set<string>();
+
+async function inboxSafetyVerdict(real: string): Promise<string | null> {
+  const cached = safetyVerdicts.get(real);
+  if (cached && Date.now() - cached.at < SAFETY_VERDICT_MS) return cached.unsafe;
+  let unsafe: string | null = null;
   try {
     await assertAttachmentInboxSafe({ enabled: true, inboxDir: real, staticRoot: bootStaticRoot });
   } catch (error) {
     if (!(error instanceof AttachmentInboxUnsafeError)) throw error;
-    process.stderr.write(`[CONFIG WARN] ${error.message}\n`);
-    throw new AttachmentError('attachment_inbox_missing');
+    unsafe = error.message;
   }
-  return real;
+  safetyVerdicts.set(real, { at: Date.now(), unsafe });
+  return unsafe;
 }
 
 /**

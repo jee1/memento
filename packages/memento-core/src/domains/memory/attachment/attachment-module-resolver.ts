@@ -27,6 +27,8 @@ export interface ImageModules {
 
 export interface PdfModules {
   pdfjs: string;
+  /** CID 글꼴의 CMap 과 표준 글꼴 자료를 읽을 패키지 폴더 */
+  pdfjsDir: string;
   pdfjsVersion: string;
 }
 
@@ -82,21 +84,27 @@ function versionAtLeast(version: string, min: readonly number[]): boolean {
 export function resolveAttachmentModules(modulesDir: string | undefined): AttachmentModules {
   const resolve = makeResolver(modulesDir);
   const roots = new Set<string>();
-  const found = (request: string, name: string): { file: string; dir: string } | null => {
-    const file = resolve(request);
-    if (!file) return null;
-    const dir = packageDir(file, name);
-    roots.add(nodeModulesRoot(dir));
-    return { file, dir };
+  // 찾지 못하거나 모양이 다르면(node_modules 밖 배치, 깨진 package.json) 없는 것으로 본다. 호출자는 attachment_type_unsupported 를 받는다
+  const found = (request: string, name: string): { file: string; dir: string; version: string } | null => {
+    try {
+      const file = resolve(request);
+      if (!file) return null;
+      const dir = packageDir(file, name);
+      const version = packageVersion(dir);
+      roots.add(nodeModulesRoot(dir));
+      return { file, dir, version };
+    } catch {
+      return null;
+    }
   };
 
   const tesseract = found('tesseract.js', 'tesseract.js');
   const sharp = found('sharp', 'sharp');
   const kor = found('@tesseract.js-data/kor', '@tesseract.js-data/kor');
   const eng = found('@tesseract.js-data/eng', '@tesseract.js-data/eng');
-  const tesseractVersion = tesseract ? packageVersion(tesseract.dir) : '';
+  const tesseractVersion = tesseract?.version ?? '';
   // sharp 는 첨부 모듈 폴더에 없으면 서버 자신의 것(transformers 의존, docker 이미지 포함)을 쓴다. 잰 판의 0.35.x 만 받는다
-  const sharpVersion = sharp ? packageVersion(sharp.dir) : '';
+  const sharpVersion = sharp?.version ?? '';
   const image = tesseract && sharp && kor && eng && tesseractVersion.split('.')[0] === '7' && sharpVersion.startsWith('0.35.')
     ? {
         tesseract: tesseract.file,
@@ -108,9 +116,9 @@ export function resolveAttachmentModules(modulesDir: string | undefined): Attach
     : null;
 
   const pdfjs = found('pdfjs-dist/legacy/build/pdf.mjs', 'pdfjs-dist');
-  const pdfjsVersion = pdfjs ? packageVersion(pdfjs.dir) : '';
+  const pdfjsVersion = pdfjs?.version ?? '';
   const pdf = pdfjs && pdfjsVersion.split('.')[0] === '6' && versionAtLeast(pdfjsVersion, PDFJS_MIN_VERSION)
-    ? { pdfjs: pdfjs.file, pdfjsVersion }
+    ? { pdfjs: pdfjs.file, pdfjsDir: pdfjs.dir, pdfjsVersion }
     : null;
 
   return { image, pdf, readRoots: [...roots] };

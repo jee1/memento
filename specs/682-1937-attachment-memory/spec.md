@@ -242,7 +242,7 @@ interface AttachmentConverter {
   2. 크기: 원래 폭이 2,000px 미만이면 조각마다 lanczos3 로 2배 키운다. 키운 화소가 6.1 의 상한을 넘으면 키우지 않는다.
   3. 조각은 왼쪽부터 따로 읽어 줄바꿈으로 잇는다.
 - 인식(두 번 읽어 합치기): psm 6(줄 단위)으로 kor+eng 와 eng 를 각각 읽는다. kor+eng 낱말 중 한글이 없고 영문이나 숫자가 있는 낱말만, 그 상자(여백 max(2px, 글자 높이의 0.15)) 안에 중심이 들고 가로 범위도 드는 eng 낱말들로 바꾼다. 바꾼 글에 영문자가 있고 영숫자 수가 원래보다 둘 이상 줄지 않을 때만 받는다. 줄 안 빈칸은 낱말 상자 사이 간격이 글자 높이의 0.25 를 넘을 때 넣는다. 한국어 모델이 한국어 줄 안의 단위 영문과 대문자를 숫자로 읽는 오류(B→8, G→6)를 줄이려는 규칙이다.
-- pdfjs 는 `isEvalSupported: false` 로 부르고, 6.x 의 6.5.438 이상만 받는다(글꼴 처리 취약점 CVE-2024-4367 은 4.2.67 에서 고쳐졌고 그보다 새 판이다). 글 층만 읽고 쪽마다 글이 비었는지 센다.
+- pdfjs 는 `isEvalSupported: false` 로 부르고, 한국어 CID 글꼴(Adobe-Korea1)이 글을 내도록 패키지의 `cmaps/` 와 `standard_fonts/` 를 넘긴다(Node 에서는 기본값이 없어 글꼴을 넣지 않은 한국어 PDF 의 글이 빈다). 6.x 의 6.5.438 이상만 받는다(글꼴 처리 취약점 CVE-2024-4367 은 4.2.67 에서 고쳐졌고 그보다 새 판이다). 글 층만 읽고 쪽마다 글이 비었는지 센다.
 - 변환기 `converter` 문자열은 `<id>:<엔진>-<판>/<언어>` 다(`ocr:tesseract.js-7.0.0/kor+eng`, `pdf-text:pdfjs-6.5.438`). 변환기를 바꿨을 때 어느 기억을 다시 뽑을지 고르는 기준이다. 전처리나 합치기 규칙을 바꾸면 판 뒤에 규칙 판을 붙여 구분한다.
 
 ### 6.3 격리
@@ -328,7 +328,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_pa
 
 리눅스 파일 이름은 줄바꿈과 제어 문자를 품을 수 있다. 받는 폴더에 웹에서 내려받은 파일이 들면 이름이 곧 주입 통로가 된다.
 
-- 받을 때: `path` 에 제어 문자(U+0000~U+001F, U+007F, U+0080~U+009F), 줄 구분 문자(U+2028, U+2029), 방향 제어 문자(U+202A~U+202E, U+2066~U+2069)가 있으면 모양 오류로 거절한다. 방향 제어 문자는 보이는 글자 순서를 뒤집어 사람이 읽는 경로를 속인다. 그런 이름의 파일은 호출자가 이름을 바꿔 넣는다.
+- 받을 때: `path` 에 제어 문자(U+0000~U+001F, U+007F, U+0080~U+009F), 줄 구분 문자(U+2028, U+2029), 방향 제어 문자(U+202A~U+202E, U+2066~U+2069), 방향 표시(LRM U+200E, RLM U+200F, ALM U+061C), 제로폭 공백(U+200B), BOM(U+FEFF), 태그 문자(U+E0000~U+E007F)가 있으면 모양 오류로 거절한다. 방향 제어 문자는 보이는 글자 순서를 뒤집어 사람이 읽는 경로를 속이고, 태그 문자는 보이지 않는 ASCII 를 심는 프롬프트 주입 수법이다. 이모지 이름에 쓰는 ZWJ(U+200D)는 받는다. 그런 이름의 파일은 호출자가 이름을 바꿔 넣는다.
 - 내보낼 때: `recall` 의 `attachments` 칸과 `memory_injection` 의 첨부 줄은 `path`, `host_path` 의 같은 문자를 U+FFFD 로 바꿔 내보낸다. 받을 때 이미 막지만, 호스트 폴더 설정이나 이 규칙 전에 저장된 값에도 같은 보장을 준다.
 - 길이: `path` 는 4,096자까지(4.4). `host_path` 는 설정 값에 그 경로를 붙인 것이다.
 
@@ -505,8 +505,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | `MEMENTO_ATTACHMENTS_ENABLED` | `false` | 2 | 첨부 기능 전체. 설명에 「변환 글은 기억 본문이라 관계 추출, 대체 판정, 요약에 쓰는 LLM 제공자로 간다」 |
 | `MEMENTO_ATTACHMENT_INBOX_DIR` | `~/.memento/inbox`(docker 는 compose 가 `/app/inbox` 를 넣음) | 2 | 첨부 받는 폴더 |
 | `MEMENTO_ATTACHMENT_INBOX_HOST_DIR` | 없음(그러면 `MEMENTO_ATTACHMENT_INBOX_DIR`) | 2 | 조회 결과의 `host_path` 를 만들 호스트 쪽 받는 폴더 위치. docker 는 override 예시 블록에 호스트 폴더로 적는다(9.2) |
-| `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한 |
-| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수. 1~5 로 자른다(밖이면 `[CONFIG WARN]`) |
+| `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 2 | 파일 크기 상한. 1~100MB 로 자른다(파일을 메모리로 다 읽어 sha256 을 세므로 큰 값이 첫 첨부에 서버를 죽이지 않게. 밖이면 `[CONFIG WARN]`) |
+| `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 2 | 한 호출의 첨부 수. 1~5 로 자른다(0 은 1, 6 이상은 5, 밖이면 `[CONFIG WARN]`, 정수가 아니면 기본값) |
 | `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 첨부 글 합계(호출자 설명과 변환 글, 4.3). 하한 2,000 × `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5,000. 낮으면 `[CONFIG WARN]` 과 하한 |
 | `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules`(docker 빌드 인자를 켜면 이미지 안 폴더) | 2 | 변환 패키지를 설치하는 첨부 모듈 폴더(6.2) |
 | `MEMENTO_ATTACHMENT_STORE_DIR` | DB 옆 `attachments/` | 3 | 원본 보관 폴더 |
@@ -577,6 +577,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 기능이 꺼져 있으면(기본) `remember` 스키마, 기동, compose 가 그대로다. 새 필수 의존이 없다.
 - 변환 패키지는 Memento 와 함께 설치되지 않는다(6.2). 기능을 쓰지 않는 설치의 디스크와 기동 시간은 그대로다. 켜는 사용자는 6.2 의 명령 한 줄로 첨부 모듈 폴더에 설치하고, 없으면 그 명령을 담은 오류를 받는다.
 - 켜는 사용자가 늘어나는 디스크: 2026-12-04 이 저장소에서 같은 패키지를 넣어 잰 `node_modules` 증가는 약 143MB(147,000KB)다. tesseract.js-core 44MB(WASM 여러 판), pdfjs-dist 38MB, pdfjs-dist 의 선택 의존 `@napi-rs/canvas` 35MB(쪽 렌더용이라 글 추출에는 쓰지 않는다), 언어 자료 패키지 22MB(쓰는 `4.0.0_best_int` 판은 4.5MB 이고 나머지는 같이 실린 옛 판이다), tesseract.js 와 그 의존 약 7MB. 첨부 모듈 폴더에 따로 설치하면 `sharp` 도 그 폴더에 한 벌 더 들어간다. 1단계 보고의 약 91MB 는 `@napi-rs/canvas` 와 언어 자료 패키지의 옛 판을 세지 않은 값이다.
+- 서버 전용 임시 폴더(`<DB 폴더>/tmp/attachments`)에는 변환하는 동안 원본 바이트 사본이 있다(끝나면 지우고, 서버가 도중에 죽으면 최대 1시간). DB 폴더째 복사하는 백업 방식이면 그 사본이 백업에 실리기도 한다. 운영 문서에 적는다.
 - docker: 기본 이미지에는 변환 패키지가 없어 크기가 그대로다. 빌드 인자를 켜고 빌드한 이미지만 그림과 PDF 첨부를 쓴다(15절). 이미지 증가는 디스크 약 109MB, 압축 약 48MB(이미지에 이미 있는 sharp 는 다시 넣지 않고, 쪽 렌더용 `@napi-rs/canvas` 는 `--omit=optional` 로 뺀 값). 켤 때는 `mem_limit` 을 1.5g 이상으로 올린다(6.3). `memory.oom.group=1` 인 실행 환경에서는 자식 OOM 에 서버도 함께 죽으므로 메모리 여유를 꼭 준다(운영 문서 점검 항목).
 - docker 사용자는 override 예시 블록으로 받는 폴더를 읽기 전용으로 연결하고 권한을 맞춘다(5.1).
 - 원격 서버 사용자는 단계 2 에서 파일을 서버 폴더에 올리는 길(동기화, scp)이 필요하다. URL 첨부는 단계 6, 묶인 토큰 첨부는 단계 7, Windows 는 단계 8 이고 각 시작 조건은 1.1 에 있다.

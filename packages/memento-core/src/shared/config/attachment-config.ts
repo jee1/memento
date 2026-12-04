@@ -18,17 +18,26 @@ const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
 const DEFAULT_TEXT_MAX_CHARS = 15_000;
 const MAX_PER_CALL_LIMIT = 5;
+/** 파일은 메모리로 다 읽어 sha256 을 세고 변환 폴더로 옮긴다. 운영자가 큰 값을 넣어도 첫 첨부에 서버가 죽지 않게 천장을 둔다 */
+const MAX_BYTES_CEILING = 100 * 1024 * 1024;
 /** 호출자 설명은 하나에 2,000자까지라, 글 합계가 이보다 낮으면 설명만으로 예산을 넘는다(spec 4.3). 변환 글 몫은 최소 5,000자. */
 const DESCRIPTION_MAX_CHARS = 2_000;
 const CONVERTED_TEXT_MIN_CHARS = 5_000;
 
-/** 양의 정수만 받는다. 아니면 경고 한 줄을 남기고 기본값으로 떨어진다(첨부 설정 오류가 기동을 막지 않게). */
+/** 0 이상의 정수만 받는다. 아니면 경고 한 줄을 남기고 기본값으로 떨어진다(첨부 설정 오류가 기동을 막지 않게). */
 function resolvePositiveInt(key: string, fallback: number): number {
   const raw = getRawEnvValue(key)?.trim();
   if (!raw) return fallback;
-  if (/^[1-9]\d{0,14}$/.test(raw)) return Number(raw);
+  if (/^\d{1,15}$/.test(raw)) return Number(raw);
   warn(key, `="${raw.slice(0, 32)}" 은 양의 정수가 아니어서 기본값 ${fallback} 을 씁니다.`);
   return fallback;
+}
+
+function resolveMaxBytes(): number {
+  const raw = resolvePositiveInt('MEMENTO_ATTACHMENT_MAX_BYTES', DEFAULT_MAX_BYTES);
+  const value = Math.min(Math.max(raw, 1), MAX_BYTES_CEILING);
+  if (value !== raw) warn('MEMENTO_ATTACHMENT_MAX_BYTES', `=${raw} 은 1~${MAX_BYTES_CEILING} 밖이어서 ${value} 을 씁니다.`);
+  return value;
 }
 
 function warn(key: string, message: string): void {
@@ -43,7 +52,7 @@ function resolvePath(key: string, fallback: string): string {
 /** #1937 단계 2 첨부 설정. 기능이 꺼져 있으면 아무도 읽지 않는 값이다. */
 export function resolveAttachmentConfig(): AttachmentConfig {
   const perCallRaw = resolvePositiveInt('MEMENTO_ATTACHMENT_MAX_PER_CALL', DEFAULT_MAX_PER_CALL);
-  const perCall = Math.min(perCallRaw, MAX_PER_CALL_LIMIT);
+  const perCall = Math.min(Math.max(perCallRaw, 1), MAX_PER_CALL_LIMIT);
   if (perCall !== perCallRaw) {
     warn('MEMENTO_ATTACHMENT_MAX_PER_CALL', `=${perCallRaw} 은 1~${MAX_PER_CALL_LIMIT} 밖이어서 ${perCall} 으로 줄입니다.`);
   }
@@ -58,7 +67,7 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     attachmentsEnabled: resolveBoolean('MEMENTO_ATTACHMENTS_ENABLED', { defaultValue: false }),
     attachmentInboxDir: resolvePath('MEMENTO_ATTACHMENT_INBOX_DIR', path.join(os.homedir(), '.memento', 'inbox')),
     attachmentInboxHostDir: hostDir ? expandHomeDirPath(hostDir) : undefined,
-    attachmentMaxBytes: resolvePositiveInt('MEMENTO_ATTACHMENT_MAX_BYTES', DEFAULT_MAX_BYTES),
+    attachmentMaxBytes: resolveMaxBytes(),
     attachmentMaxPerCall: perCall,
     attachmentTextMaxChars: text,
     attachmentModulesDir: resolvePath('MEMENTO_ATTACHMENT_MODULES_DIR', path.join(os.homedir(), '.memento', 'attachment-modules')),

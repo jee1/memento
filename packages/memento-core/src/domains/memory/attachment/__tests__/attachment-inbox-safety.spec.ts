@@ -115,6 +115,13 @@ describe('initAttachmentsAtBoot', () => {
     expect(existsSync(path.join(sb.inbox, 'tmp'))).toBe(false);
   });
 
+  it('꺼져 있으면 정적 경로도 계산하지 않는다', async () => {
+    mementoConfig.attachmentsEnabled = false;
+    let called = false;
+    await initAttachmentsAtBoot({ staticRoot: () => { called = true; return undefined; } });
+    expect(called).toBe(false);
+  });
+
   it('켜면 받는 폴더를 검사하고 어긋나면 던진다', async () => {
     arm(path.join(sb.inbox, 'memory.db'));
     mementoConfig.attachmentsEnabled = true;

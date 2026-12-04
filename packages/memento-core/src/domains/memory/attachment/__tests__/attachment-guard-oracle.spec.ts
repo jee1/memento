@@ -75,6 +75,19 @@ describe('링크 너머 밖은 한 가지 코드', () => {
   });
 });
 
+describe('보이지 않는 글자가 든 이름', () => {
+  for (const [label, ch] of [['태그 문자', '\u{E0041}'], ['LRM', '\u200E'], ['RLM', '\u200F'], ['ALM', '\u061C'], ['제로폭 공백', '\u200B'], ['BOM', '\uFEFF']]) {
+    it(`${label} 가 든 이름은 path_not_allowed`, async () => {
+      expect(await codeOf(`a${ch}b.png`)).toBe('attachment_path_not_allowed');
+    });
+  }
+
+  it('이모지 이름에 쓰는 ZWJ 는 받는다', async () => {
+    put(path.join(sb.inbox, 'a\u200Db.txt'));
+    expect(await codeOf('a\u200Db.txt')).toBe('opened');
+  });
+});
+
 describe('DB 폴더 옆 폴더', () => {
   for (const name of ['backups', 'logs', 'quarantine', 'tmp']) {
     it(`받는 폴더가 DB 폴더의 ${name} 이거나 그 안이면 기동 실패`, async () => {

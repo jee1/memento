@@ -15,7 +15,9 @@ export type AttachmentKind = 'image' | 'pdf';
 
 const PDF_MAX_PAGES = 50;
 const MAX_WAITING = 4;
-export const OUT_OF_MEMORY_DETAIL = '변환 프로세스가 메모리가 모자라 끝났습니다. 그림을 줄여 다시 보내거나 운영자가 메모리 한도를 올려야 합니다.';
+export const OUT_OF_MEMORY_DETAIL = '변환 프로세스가 강제로 끝났습니다(대개 메모리 부족). 그림을 줄여 다시 보내거나 운영자가 메모리 한도를 올려야 합니다.';
+/** 서버 절대 경로 대신 설정 이름과 docker 빌드 인자로 안내한다 (spec 4.4) */
+const INSTALL_HINT = `이 명령으로 설치하십시오: ${ATTACHMENT_MODULES_INSTALL_COMMAND} (MEMENTO_ATTACHMENT_MODULES_DIR 를 바꿨으면 --prefix 를 그 폴더로. docker 는 --build-arg MEMENTO_ATTACHMENT_MODULES=1 로 이미지를 다시 빌드)`;
 
 /** 매직 바이트로만 판별한다. 확장자는 믿지 않는다 (spec 6.1) */
 export function detectAttachmentKind(head: Uint8Array): AttachmentKind | null {
@@ -96,6 +98,7 @@ function childArgs(entry: ConverterEntry, input: ConvertInput, childPath: string
 }
 
 function runChild(args: string[], job: ChildJob, input: ConvertInput, timeoutMs: number): Promise<ChildResult> {
+  if (input.signal?.aborted) return Promise.reject(new AttachmentError('attachment_conversion_timeout'));
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [...args, JSON.stringify(job)], {
       cwd: input.jobDir,
@@ -127,7 +130,7 @@ function runChild(args: string[], job: ChildJob, input: ConvertInput, timeoutMs:
       clearTimeout(timer);
       input.signal?.removeEventListener('abort', onAbort);
       if (failure) return reject(failure);
-      // 우리가 죽이지 않은 SIGKILL 은 커널 OOM 이다(oom_score_adj 1000 이라 서버보다 먼저 죽는다)
+      // 우리가 죽이지 않은 SIGKILL 은 대개 커널 OOM 이다(oom_score_adj 1000 이라 서버보다 먼저 죽는다)
       if (signal === 'SIGKILL') return reject(new AttachmentError('attachment_conversion_failed', { detail: OUT_OF_MEMORY_DETAIL }));
       try {
         resolve(JSON.parse(stdout.trim().split('\n').pop() ?? '') as ChildResult);
@@ -145,7 +148,7 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   const modules = resolveAttachmentModules(input.modulesDir);
   const prepared = entry.prepare(modules, input.filePath, input.maxChars);
   if (!prepared) {
-    throw new AttachmentError('attachment_type_unsupported', { detail: `첨부 기능에 필요한 패키지가 없습니다. 이 명령으로 설치하십시오: ${ATTACHMENT_MODULES_INSTALL_COMMAND}` });
+    throw new AttachmentError('attachment_type_unsupported', { detail: `첨부 기능에 필요한 패키지가 없거나 판이 다릅니다. ${INSTALL_HINT}` });
   }
   const childPath = input.childPath ?? DEFAULT_CHILD_PATH;
   const result = await runChild(childArgs(entry, input, childPath, modules.readRoots), prepared.job, input, entry.timeoutMs);
@@ -153,7 +156,7 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   if (result.code === 'too_large') throw new AttachmentError('attachment_too_large', { limit: result.limit });
   logger.debug('첨부 변환 실패', { code: result.code, detail: scrubStderr(result.detail) });
   if (result.code === 'unsupported') {
-    throw new AttachmentError('attachment_type_unsupported', { detail: `언어 자료가 없거나 판이 다릅니다. 이 명령으로 다시 설치하십시오: ${ATTACHMENT_MODULES_INSTALL_COMMAND}` });
+    throw new AttachmentError('attachment_type_unsupported', { detail: `언어 자료가 없거나 판이 다릅니다. ${INSTALL_HINT}` });
   }
   throw new AttachmentError('attachment_conversion_failed');
 }
@@ -166,17 +169,28 @@ let tail: Promise<unknown> = Promise.resolve();
 /** 도는 것 하나와 기다리는 것들 */
 let inFlight = 0;
 
-export async function withConversionSlot<T>(task: () => Promise<T>): Promise<T> {
+export async function withConversionSlot<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (inFlight > MAX_WAITING) throw new AttachmentError('attachment_busy');
   inFlight++;
   const previous = tail;
   let release!: () => void;
   tail = new Promise<void>((done) => { release = done; });
   try {
-    await previous;
+    // 기다리다 호출 상한(대기 포함 300초, spec 4.3)이 지나면 차례를 기다리지 않고 빠진다. 뒤 호출은 앞 차례가 끝나야 돈다
+    await waitOrAbort(previous, signal);
+    if (signal?.aborted) throw new AttachmentError('attachment_conversion_timeout');
     return await task();
   } finally {
     inFlight--;
-    release();
+    previous.then(release, release);
   }
+}
+
+function waitOrAbort(previous: Promise<unknown>, signal?: AbortSignal): Promise<unknown> {
+  if (!signal) return previous;
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(undefined);
+    signal.addEventListener('abort', () => resolve(undefined), { once: true });
+    void previous.then(resolve, resolve);
+  });
 }

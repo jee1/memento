@@ -5,44 +5,61 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /**
- * #1937 spec 5.2: domains/memory/attachment/ 안에서 fs 를 부르는 파일은 허용 목록뿐이다.
+ * #1937 spec 5.2: domains/memory/attachment/ 안에서 fs, child_process, module 을 부르는 파일은 허용 목록뿐이다.
  * 경로를 다루는 코드가 가드를 거치지 않고 늘어나는 것을 막는다. scripts/check-path-traversal.ts 가 허용 파일을
  * 위반으로 잡으면 그 파일만 --exclude 로 빼고, 이 시험이 대신 지킨다.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const attachmentDir = path.resolve(here, '..', '..', 'domains', 'memory', 'attachment');
 
-const FS_ALLOWED_FILES = [
-  'attachment-path-guard.ts',
-  'attachment-temp.ts',
-  'attachment-convert-child.ts',
-  'attachment-module-resolver.ts',
-] as const;
+/**
+ * 모듈마다 쓸 수 있는 파일. fs 는 경로를 다루는 자리, child_process 는 변환 자식을 띄우는 자리,
+ * module(createRequire)은 변환 패키지를 절대 경로로 불러오는 자리뿐이다. fs-extra, graceful-fs 와
+ * process.binding 은 어디에서도 쓰지 않는다(가드를 건너뛰는 다른 길이 된다).
+ */
+const MODULE_ALLOWLIST: Record<string, readonly string[]> = {
+  fs: ['attachment-path-guard.ts', 'attachment-temp.ts', 'attachment-convert-child.ts', 'attachment-module-resolver.ts'],
+  child_process: ['attachment-converter.ts'],
+  module: ['attachment-convert-child.ts', 'attachment-module-resolver.ts'],
+  'fs-extra': [],
+  'graceful-fs': [],
+  'process.binding': [],
+};
 
-const FS_MODULES = new Set(['fs', 'fs/promises', 'node:fs', 'node:fs/promises']);
-const FS_MODULE_PATTERN = /^(?:node:)?fs(?:\/promises)?$/;
+/** 'node:fs/promises' 같은 지정자를 허용 목록의 열쇠로. 감시하지 않는 모듈이면 null */
+function watchedModule(specifier: string): string | null {
+  const name = specifier.replace(/^node:/, '').replace(/^fs\/promises$/, 'fs');
+  return name in MODULE_ALLOWLIST ? name : null;
+}
 
-function findFsUsage(source: string, fileName = 'probe.ts'): string[] {
+function findWatchedUsage(source: string, fileName = 'probe.ts'): Array<{ module: string; how: string }> {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  const found: string[] = [];
+  const found: Array<{ module: string; how: string }> = [];
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      if (FS_MODULES.has(node.moduleSpecifier.text)) found.push(`import ${node.moduleSpecifier.text}`);
+      const module = watchedModule(node.moduleSpecifier.text);
+      if (module) found.push({ module, how: `import ${node.moduleSpecifier.text}` });
     }
     if (ts.isCallExpression(node)) {
       const [arg] = node.arguments;
       const callee = node.expression;
       const isDynamicImport = callee.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(callee) && callee.text === 'require';
-      if ((isDynamicImport || isRequire) && arg && ts.isStringLiteralLike(arg) && FS_MODULE_PATTERN.test(arg.text)) {
-        found.push(`${isRequire ? 'require' : 'import()'} ${arg.text}`);
-      }
+      const module = (isDynamicImport || isRequire) && arg && ts.isStringLiteralLike(arg) ? watchedModule(arg.text) : null;
+      if (module) found.push({ module, how: `${isRequire ? 'require' : 'import()'} ${(arg as ts.StringLiteralLike).text}` });
+    }
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'process'
+      && (node.name.text === 'binding' || node.name.text === 'dlopen')) {
+      found.push({ module: 'process.binding', how: `process.${node.name.text}` });
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
   return found;
 }
+
+const findFsUsage = (source: string, fileName?: string): string[] =>
+  findWatchedUsage(source, fileName).filter((u) => u.module === 'fs').map((u) => u.how);
 
 /** 하위 폴더까지 훑는다. 시험 폴더(__tests__)와 spec 은 뺀다. */
 async function listProductionFiles(dir: string, prefix = ''): Promise<string[]> {
@@ -58,21 +75,24 @@ async function listProductionFiles(dir: string, prefix = ''): Promise<string[]> 
 }
 
 describe('attachment fs boundary (#1937)', () => {
-  it('fs 를 쓰는 파일은 허용 목록뿐이다', async () => {
+  it('fs, child_process, module 을 쓰는 파일은 모듈마다 허용 목록뿐이다', async () => {
     const files = await listProductionFiles(attachmentDir);
     expect(files).toContain('attachment-path-guard.ts');
     const offenders = [];
     for (const file of files) {
-      if ((FS_ALLOWED_FILES as readonly string[]).includes(file)) continue;
-      const usage = findFsUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file);
-      if (usage.length > 0) offenders.push(`${file}: ${usage.join(', ')}`);
+      for (const { module, how } of findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file)) {
+        if (!MODULE_ALLOWLIST[module]!.includes(file)) offenders.push(`${file}: ${how}`);
+      }
     }
     expect(offenders).toEqual([]);
   });
 
-  it('허용 파일은 가드와 임시 파일 모듈이 실제로 fs 를 쓴다(허용 목록이 죽은 항목을 품지 않는다)', async () => {
-    for (const file of ['attachment-path-guard.ts', 'attachment-temp.ts']) {
-      expect(findFsUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file).length).toBeGreaterThan(0);
+  it('허용 목록의 파일은 모두 있고 그 모듈을 실제로 쓴다(죽은 항목이 없다)', async () => {
+    for (const [module, files] of Object.entries(MODULE_ALLOWLIST)) {
+      for (const file of files) {
+        const usage = findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file);
+        expect(usage.some((u) => u.module === module), `${file} ${module}`).toBe(true);
+      }
     }
   });
 
@@ -83,5 +103,8 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findFsUsage("const m = await import('fs/promises');")).toHaveLength(1);
     expect(findFsUsage("const fs = require('node:fs');")).toHaveLength(1);
     expect(findFsUsage("import path from 'node:path';")).toEqual([]);
+    expect(findWatchedUsage("import { spawn } from 'node:child_process';")[0]?.module).toBe('child_process');
+    expect(findWatchedUsage("import fse from 'fs-extra';")[0]?.module).toBe('fs-extra');
+    expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
 });

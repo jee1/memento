@@ -138,6 +138,10 @@ async function convertPdf(job: Extract<ChildJob, { kind: 'pdf' }>): Promise<Chil
     data: new Uint8Array(readFileSync(job.filePath)),
     isEvalSupported: false,
     useSystemFonts: false,
+    // 한국어 CID 글꼴(Adobe-Korea1, UniKS-UCS2-H 등)은 CMap 이 있어야 글이 나온다. Node 에서는 기본값이 없다
+    cMapUrl: `${join(job.modules.pdfjsDir, 'cmaps')}/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${join(job.modules.pdfjsDir, 'standard_fonts')}/`,
     disableFontFace: true,
     verbosity: 0,
   }).promise;

@@ -41,15 +41,23 @@ async function textImage(text: string, width = 900, height = 200): Promise<Buffe
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-/** 글 층이 있는 한 쪽짜리 PDF. xref 위치를 계산해 만든다 */
-function textPdf(text: string): Buffer {
-  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
+const HELVETICA = ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+/** 글꼴을 넣지 않은 한국어 CID 글꼴. 미리 정의된 CMap(UniKS-UCS2-H)으로만 글자가 풀린다 */
+const KOREAN_CID = [
+  '<< /Type /Font /Subtype /Type0 /BaseFont /HYSMyeongJo-Medium /Encoding /UniKS-UCS2-H /DescendantFonts [6 0 R] >>',
+  '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HYSMyeongJo-Medium /CIDSystemInfo << /Registry (Adobe) /Ordering (Korea1) /Supplement 1 >> /FontDescriptor 7 0 R >>',
+  '<< /Type /FontDescriptor /FontName /HYSMyeongJo-Medium /Flags 6 /FontBBox [0 -148 1001 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 60 >>',
+];
+
+/** 글 층이 있는 한 쪽짜리 PDF. xref 위치를 계산해 만든다. textOperand 는 `(Hello)` 나 `<D55CAE00>` */
+function textPdf(text: string, font: string[] = HELVETICA, textOperand = `(${text})`): Buffer {
+  const stream = `BT /F1 24 Tf 72 700 Td ${textOperand} Tj ET`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...font,
   ];
   let body = '%PDF-1.4\n';
   const offsets = objects.map((object, i) => {
@@ -128,6 +136,12 @@ describe('convertAttachment', () => {
     expect(out.emptyPages).toBe(0);
   }, 60_000);
 
+  it('reads Korean text set in a non-embedded CID font through the bundled CMaps', async () => {
+    const out = await convertAttachment(input('pdf', textPdf('', KOREAN_CID, '<D55CAE00C2DCD5D8>')));
+    expect(out.text).toContain('한글시험');
+    expect(out.emptyPages).toBe(0);
+  }, 60_000);
+
   it('passes only PATH, LANG and TMPDIR to the child', async () => {
     process.env.MEMENTO_TEST_SECRET = 'should-not-leak';
     try {
@@ -143,7 +157,9 @@ describe('convertAttachment', () => {
     const childPath = fakeChild(`import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000);`);
     const controller = new AbortController();
     const pending = convertAttachment(input('pdf', textPdf('x'), { childPath, signal: controller.signal }));
-    setTimeout(() => controller.abort(), 500);
+    // 자식이 pid 를 쓴 뒤에 상한을 넘긴다(느린 기계에서 기동이 늦어도 같은 순서)
+    while (!existsSync(join(jobDir, 'pid'))) await new Promise((done) => setTimeout(done, 50));
+    controller.abort();
     await expect(pending).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
     const pid = Number(readFileSync(join(jobDir, 'pid'), 'utf8'));
     expect(() => process.kill(pid, 0)).toThrow();
@@ -196,6 +212,19 @@ describe('child process', () => {
 });
 
 describe('withConversionSlot', () => {
+  it('leaves the queue when the call deadline passes while waiting', async () => {
+    let release!: () => void;
+    const first = withConversionSlot(() => new Promise<void>((done) => { release = done; }));
+    const controller = new AbortController();
+    let ran = false;
+    const waiter = withConversionSlot(async () => { ran = true; }, controller.signal);
+    controller.abort();
+    await expect(waiter).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
+    expect(ran).toBe(false);
+    release();
+    await first;
+  });
+
   it('runs one conversion at a time and refuses a fifth waiter', async () => {
     const order: string[] = [];
     let release!: () => void;
