@@ -1,3 +1,0 @@
-Changed
-- 자동 병합(`remember` 의 `update_mode=incremental`, `memory_id` 없음)이 병합할지를 사실 단위로 정한다. 옛 글의 사실 토큰(단위와 부호가 붙은 수, 날짜, 번호, 해시, 영문 식별자)이 새 글에 모두 있고 옛 글의 낱말이 새 글에 하나도 빠짐없이(기본 `MEMENTO_REMEMBER_MERGE_WORD_FLOOR=1`) 있어야 병합한다. 벡터 1위에 어휘 겹침 0.7 이상이던 옛 규칙은 같은 틀의 다른 사건을 덮어쓰는 것을 못 막았다. 병합 대상도 벡터 1위가 아니라 이 판정을 통과한 첫 후보다. 에이전트에게 주는 `similarity_warning.suggestion: 'incremental'` 힌트도 같은 판정을 통과한 후보가 있을 때만 붙는다. 하한 값(사실 1, 낱말 1)은 `MEMENTO_REMEMBER_MERGE_FACT_FLOOR`, `MEMENTO_REMEMBER_MERGE_WORD_FLOOR` 로 바꾼다. 낱말 0.8 은 겹치지 않는 341쌍 표본에서 통과한 쌍의 정밀도가 87.2%(95% 구간 80.3~92.4)라 기준을 못 넘었고, 낱말 1 은 세 번째 표본에서 다른 사실 0/187 이 통과했다 (#1923)
-- `memory.write.completed` telemetry 에 `update_mode` 와 병합 판정 근거(`merge_judge`: 판정 통과 여부, 실제 병합 여부, 사실 포함, 낱말 포함 비율)를 남긴다 (#1923)
