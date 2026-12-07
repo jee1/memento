@@ -953,6 +953,24 @@ CREATE TABLE IF NOT EXISTS memory_supersede_judge_failure (
 CREATE INDEX IF NOT EXISTS idx_memory_supersede_judge_failure_new
   ON memory_supersede_judge_failure(new_memory_id);
 
+-- Consolidation restart cache (migration 076, Issue #1972): 재기동 뒤에도 군집 판정 점수와 라벨 뗀 군집용 벡터를 다시 계산하지 않는다. 둘 다 본문에서 다시 만들 수 있는 값
+CREATE TABLE IF NOT EXISTS cluster_judge_score (
+  cache_key    TEXT PRIMARY KEY,
+  scope        TEXT NOT NULL,
+  score        REAL NOT NULL,
+  last_used_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_cluster_judge_score_scope_used
+  ON cluster_judge_score(scope, last_used_at);
+
+CREATE TABLE IF NOT EXISTS consolidation_label_free_vector (
+  memory_id   TEXT PRIMARY KEY,
+  content_key TEXT NOT NULL,
+  embedding   BLOB NOT NULL,
+  updated_at  TEXT NOT NULL,
+  FOREIGN KEY (memory_id) REFERENCES memory_item(id) ON DELETE CASCADE
+);
+
 -- Procedural execution evidence (migration 061, Issue #1550): 실행한 행이 지워져도 남도록 FK 를 걸지 않는다
 CREATE TABLE IF NOT EXISTS procedural_execution_evidence (
   id             TEXT PRIMARY KEY,

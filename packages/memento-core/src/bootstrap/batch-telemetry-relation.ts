@@ -3,6 +3,7 @@ import { mementoConfig } from '../shared/config/index.js';
 import { getBatchScheduler } from '../infrastructure/scheduler/batch-scheduler.js';
 import { SleepConsolidationService } from '../domains/consolidation/services/sleep-consolidation-service.js';
 import { createClusterJudge } from '../domains/consolidation/services/cluster-judge.js';
+import { ClusterJudgeScoreRepository } from '../domains/consolidation/repositories/consolidation-cache-repository.js';
 import { createRelationGraph } from '../infrastructure/relation-graph-factory.js';
 import { IntrospectionScanCache } from '../domains/memory/introspection/introspection-scan-cache.js';
 import { TelemetryRepository } from '../domains/telemetry/repositories/telemetry-repository.js';
@@ -54,7 +55,11 @@ export async function createBatchTelemetryRelationAndSleep(
     relationGraph: relationGraph,
     memoryEmbeddingService: embeddingService,
     telemetryService,
-    clusterJudge: createClusterJudge(mementoConfig.typesafeApiKey, mementoConfig.typesafeModel)
+    clusterJudge: createClusterJudge(
+      mementoConfig.typesafeApiKey,
+      mementoConfig.typesafeModel,
+      new ClusterJudgeScoreRepository(db)
+    )
   });
   batchScheduler.setSleepConsolidationService(sleepConsolidationService);
   await batchScheduler.start(db, reflexionWorker, mementoConfig.batchSchedulerEnabled);

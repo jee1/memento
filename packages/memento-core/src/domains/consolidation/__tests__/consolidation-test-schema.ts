@@ -51,6 +51,21 @@ export function applyConsolidationTestSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_memory_embedding_memory_provider ON memory_embedding(memory_id, embedding_provider);
     CREATE INDEX IF NOT EXISTS idx_memory_embedding_provider_projection ON memory_embedding(embedding_provider, projection_type);
 
+    CREATE TABLE IF NOT EXISTS cluster_judge_score (
+      cache_key    TEXT PRIMARY KEY,
+      scope        TEXT NOT NULL,
+      score        REAL NOT NULL,
+      last_used_at TEXT NOT NULL
+    ) WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS consolidation_label_free_vector (
+      memory_id   TEXT PRIMARY KEY,
+      content_key TEXT NOT NULL,
+      embedding   BLOB NOT NULL,
+      updated_at  TEXT NOT NULL,
+      FOREIGN KEY (memory_id) REFERENCES memory_item(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS memory_relation (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       source_id TEXT NOT NULL,

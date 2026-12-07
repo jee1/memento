@@ -488,6 +488,120 @@ describe('SleepConsolidationService', () => {
       expect(generateEmbedding).toHaveBeenCalledTimes(3);
     });
 
+    it('#1972: a service created after a restart reads the stored vectors and embeds nothing', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEpisodic(db, 'e2', { owner: 'agent-x', content: templateContent('beta') });
+      insertEmbedding(db, 'e1', emb, provider);
+      insertEmbedding(db, 'e2', emb, provider);
+      const embedAlphaBeta = async (text: string) => ({
+        embedding: text.includes('alpha') ? [1, 0, 0, 0] : [0, 1, 0, 0],
+        provider
+      });
+
+      const before = setupService();
+      const firstEmbed = vi.spyOn(before.uni, 'generateEmbedding').mockImplementation(embedAlphaBeta);
+      const first = await before.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(firstEmbed).toHaveBeenCalledTimes(2);
+
+      const after = setupService();
+      const secondEmbed = vi.spyOn(after.uni, 'generateEmbedding').mockImplementation(embedAlphaBeta);
+      const second = await after.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(secondEmbed).not.toHaveBeenCalled();
+      expect(second.clustersFound).toBe(first.clustersFound);
+    });
+
+    it('#1972: a stored vector of changed content is embedded again', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEmbedding(db, 'e1', emb, provider);
+      const embedOnes = async () => ({ embedding: [1, 0, 0, 0], provider });
+
+      const before = setupService();
+      vi.spyOn(before.uni, 'generateEmbedding').mockImplementation(embedOnes);
+      await before.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      db.prepare('UPDATE memory_item SET content = ? WHERE id = ?').run(templateContent('alpha gamma'), 'e1');
+      const after = setupService();
+      const embed = vi.spyOn(after.uni, 'generateEmbedding').mockImplementation(embedOnes);
+      await after.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(embed).toHaveBeenCalledTimes(1);
+    });
+
+    it('#1972: a full run drops the stored vector of a memory that left the candidates', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEpisodic(db, 'e2', { owner: 'agent-x', content: templateContent('beta') });
+      insertEmbedding(db, 'e1', emb, provider);
+      insertEmbedding(db, 'e2', emb, provider);
+      const { uni, svc } = setupService();
+      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => ({
+        embedding: text.includes('alpha') ? [1, 0, 0, 0] : [0, 1, 0, 0],
+        provider
+      }));
+      await svc.run({ dryRun: true });
+      expect(db.prepare('SELECT memory_id FROM consolidation_label_free_vector ORDER BY memory_id').all()).toEqual([
+        { memory_id: 'e1' },
+        { memory_id: 'e2' }
+      ]);
+
+      db.prepare('UPDATE memory_item SET is_consolidated = 1 WHERE id = ?').run('e2');
+      await svc.run({ dryRun: true });
+
+      expect(db.prepare('SELECT memory_id FROM consolidation_label_free_vector').all()).toEqual([{ memory_id: 'e1' }]);
+    });
+
+    it('#1972: a candidate whose body is no longer a template loses its stored vector', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEmbedding(db, 'e1', emb, provider);
+      const before = setupService();
+      vi.spyOn(before.uni, 'generateEmbedding').mockImplementation(async () => ({ embedding: [1, 0, 0, 0], provider }));
+      await before.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 1 });
+
+      db.prepare('UPDATE memory_item SET content = ? WHERE id = ?').run('plain text without labels', 'e1');
+      const after = setupService();
+      vi.spyOn(after.uni, 'generateEmbedding').mockImplementation(async () => ({ embedding: [1, 0, 0, 0], provider }));
+      await after.svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 0 });
+    });
+
+    it('#1972: vectors are saved while a long first run is still embedding', async () => {
+      for (let i = 0; i < 205; i++) {
+        insertEpisodic(db, `e${i}`, { owner: 'agent-x', content: templateContent(`topic ${i}`) });
+        insertEmbedding(db, `e${i}`, emb, provider);
+      }
+      const { uni, svc } = setupService();
+      let savedMidRun = -1;
+      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => {
+        if (text.includes('topic 204')) {
+          savedMidRun = (db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get() as { n: number }).n;
+        }
+        return { embedding: [1, 0, 0, 0], provider };
+      });
+
+      await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      expect(savedMidRun).toBe(200);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get()).toEqual({ n: 205 });
+    });
+
+    it('#1972: when the vector table is unreadable the run still embeds and clusters', async () => {
+      insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
+      insertEpisodic(db, 'e2', { owner: 'agent-x', content: templateContent('beta') });
+      insertEmbedding(db, 'e1', emb, provider);
+      insertEmbedding(db, 'e2', emb, provider);
+      db.exec('DROP TABLE consolidation_label_free_vector');
+      const { uni, svc } = setupService();
+      const generateEmbedding = vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => ({
+        embedding: text.includes('alpha') ? [1, 0, 0, 0] : [0, 1, 0, 0],
+        provider
+      }));
+
+      const result = await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+
+      expect(generateEmbedding).toHaveBeenCalledTimes(2);
+      expect(result.clustersFound).toBe(0);
+    });
+
     it('#1771: an owner-filtered run keeps the cached vectors of other memories', async () => {
       insertEpisodic(db, 'e1', { owner: 'agent-x', content: templateContent('alpha') });
       insertEpisodic(db, 'e2', { owner: 'agent-y', content: templateContent('beta') });
