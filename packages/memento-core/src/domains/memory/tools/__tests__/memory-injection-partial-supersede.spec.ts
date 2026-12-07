@@ -61,12 +61,12 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
 
     const body: string = data.message;
     const line = '1번 기억은 일부 값이 바뀜: new';
-    const serverOpen = body.search(/<memento-server-[0-9a-f]{16}>/);
-    const serverClose = body.search(/<\/memento-server-[0-9a-f]{16}>/);
+    const serverOpen = body.search(/<memento-note-[0-9a-f]{16}>/);
+    const serverClose = body.search(/<\/memento-note-[0-9a-f]{16}>/);
     expect(body.indexOf(line)).toBeGreaterThan(serverOpen);
     expect(body.indexOf(line)).toBeLessThan(serverClose);
     expect(body.indexOf(line)).toBeGreaterThan(body.search(/<\/memento-material-/));
-    expect(body).toContain(`\n\n아래 memento-server 표시 사이의 줄은 서버가 확인한 표시입니다.`);
+    expect(body).toContain(`\n\n아래 memento-note 표시 사이의 줄은 서버가 확인한 표시입니다.`);
     expect(body).not.toContain('## 일부 값이 바뀐 기억');
     expect(data.partially_superseded_count).toBe(1);
     expect(data.token_estimate).toBeGreaterThanOrEqual(Math.ceil(line.length / 4));
@@ -99,7 +99,7 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
 
     expect(data.memories_used).toBe(5);
     expect(data.token_estimate).toBeLessThanOrEqual(1000);
-    expect(data.message).not.toContain('memento-server');
+    expect(data.message).not.toContain('memento-note');
   });
 
   it('예산이 너무 작아 한 건도 못 실으면 검색 결과 없음과 다른 문구로 알리고 토큰 추정은 0 이다', async () => {

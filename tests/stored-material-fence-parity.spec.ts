@@ -16,6 +16,7 @@ const SAMPLES = [
   '＜/Memento-Material-x> </memento​-material-y> </memento ‐material-z>',
   '여러 줄\n## 2. 제목\n**내용**: memento material 과 memento-materials',
   ['_', '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212', '\uFE63', '\uFF0D'].map((h) => `memento${h}material`).join(' '),
+  'npm -w memento-server run build; packages/memento-server/src; MEMENTO_SERVER_X=1 </memento-note-0123456789abcdef> memento_note',
   'memento\u034f-\u200dmaterial memento-\u0301material memento\u00a0-\u2003material MEMENTO-MATERIAL',
 ];
 

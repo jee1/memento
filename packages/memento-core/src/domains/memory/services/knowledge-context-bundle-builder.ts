@@ -222,6 +222,19 @@ function renderSummary(
   return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
 }
 
+const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
+/** 항목 머리(「## 2.」) 모양. 앞뒤의 공백과 서식 문자, 전각 글자(NFKC)도 같은 모양으로 본다 */
+const ITEM_HEADING = /^[\s\p{Cf}]*#{1,6}[\s\p{Cf}]*\p{Nd}+\./u;
+
+/** 서버 표시 경계가 기억을 번호로 가리키니(#1937 9.2) 본문 안의 항목 머리 모양 줄에 「> 」 를 붙여 가짜 항목이 번호를 가로채지 못하게 한다 */
+function quoteItemHeadings(text: string): string {
+  return text
+    .replace(OTHER_LINE_BREAKS, '\n')
+    .split('\n')
+    .map((line) => (ITEM_HEADING.test(line.normalize('NFKC')) ? `> ${line}` : line))
+    .join('\n');
+}
+
 function formatMemoryPrompt(
   summaries: Array<{ id: string; content: string; type: string; importance: number; summary: string }>,
 ): string {
@@ -237,7 +250,7 @@ function formatMemoryPrompt(
 
     prompt += `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억\n`;
     prompt += `**중요도**: ${importanceStars} (${memory.importance.toFixed(2)})\n`;
-    prompt += `**내용**: ${memory.summary}\n\n`;
+    prompt += `**내용**: ${quoteItemHeadings(memory.summary)}\n\n`;
   });
 
   return prompt.trimEnd();

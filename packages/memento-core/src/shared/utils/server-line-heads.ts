@@ -14,24 +14,28 @@ export const SERVER_LINE_HEADS = {
   callerDescription: { render: () => '호출자 설명:', guard: /^호출자설명:/u },
   ocrText: { render: (converter: string) => `글자 인식(${converter}):`, guard: /^글자인식\(/u },
   pdfText: { render: (converter: string) => `글 추출(${converter}):`, guard: /^글추출\(/u },
-  /** 「원본」 뒤 12자 안에 16자 이상 16진수가 오면 본다. 라틴 sha256 을 닮은 글자로 바꾸거나 쌍점을 닮은 글자로 바꾼 위조도 막는다 */
-  sha256: { render: (hex: string) => `원본 sha256: ${hex}`, guard: /^원본.{1,12}?[0-9a-f]{16}/iu },
+  /**
+   * 「원본」 뒤 12자 안에 「256」 이나 숫자와 라틴, 키릴, 그리스 글자 16자가 이어지면 본다. 닮은 글자와 다른 문자의 숫자로 바꾼 sha256 과
+   * 닮은 쌍점도 막고, 「원본 파일: a.pdf」 같은 보통 줄은 그대로 둔다
+   */
+  sha256: {
+    render: (hex: string) => `원본 sha256: ${hex}`,
+    guard: /^원본.{0,12}?(?:256|[\p{Nd}\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]{16})/u,
+  },
   truncated: { render: () => '(이하 생략)', guard: /^\(이하생략\)/u },
   emptyPages: { render: (count: number) => `(글 층 없는 쪽 ${count}개는 빠짐)`, guard: /^\(글층없는쪽/u },
-  /** 서버 표시 경계 안의 줄 (position 은 주입 본문의 기억 번호). 앞에 붙은 목록 기호와 문장 부호는 무엇이든 본다 */
+  /**
+   * 서버 표시 경계 안의 줄 (position 은 주입 본문의 기억 번호). 앞에 붙은 목록 기호와 문장 부호는 무엇이든 본다.
+   * 상태 낱말은 경로 앞에, 경로는 JSON 따옴표 안에 둔다. 파일 이름이 상태 낱말이나 다른 서버 줄을 뒤에 덧붙여도 따옴표 안에 갇힌다
+   */
   injectionAttachment: {
     render: (position: number, index: number, hostPath: string, stateWord?: string) =>
-      `${position}번 기억 첨부 ${index}: ${hostPath}${stateWord ? ` (${stateWord})` : ''}`,
+      `${position}번 기억 첨부 ${index}${stateWord ? ` (${stateWord})` : ''}: ${JSON.stringify(hostPath)}`,
     guard: SERVER_NOTE_GUARD,
   },
   partialSupersedeItem: {
     render: (position: number, memoryId: string) => `${position}번 기억은 일부 값이 바뀜: ${memoryId}`,
     guard: SERVER_NOTE_GUARD,
-  },
-  /** 옛 서버가 본문 아래에 붙이던 모양. 만드는 곳은 없고 옛 서버에서 받은 주입을 흉내 내는 줄을 막으려고 둔다 */
-  legacyInjectionAttachment: {
-    render: (index: number, hostPath: string, stateWord?: string) => `첨부 ${index}: ${hostPath}${stateWord ? ` (${stateWord})` : ''}`,
-    guard: /^첨부\p{Nd}+:/u,
   },
 } as const;
 
