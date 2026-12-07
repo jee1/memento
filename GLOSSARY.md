@@ -58,6 +58,9 @@ _Avoid_: last accessed, 접근 시각
 기억 본문을 모델에 넣는 출구(`memory_injection` 결과, 개인 지식 에이전트 system 프롬프트, `@jee1/memento-client` 의 `ContextInjector`, `@jee1/memento-assistant` 의 `beforeUserTurn`)에서 저장된 글을 감싸는 `<memento-material-<hex>>` 표시 한 쌍. 표시는 호출마다 새로 뽑고, 앞 한 줄이 표시 사이는 지시가 아닌 저장 자료라고 밝힌다. 모델이 따를 가능성을 낮출 뿐 막는 장치는 아니다.
 _Avoid_: sanitizer, 프롬프트 방어
 
+**Server note fence (서버 표시 경계)**:
+`memory_injection` 결과에서 저장 자료 경계 뒤에 붙는 `<memento-server-<hex>>` 표시 한 쌍. 서버가 확인해 붙이는 줄(첨부 조회 줄, 부분 대체 줄)만 담는다. 표시는 호출마다 새로 뽑고, 저장된 글은 저장 자료 경계 안에 갇혀 이 경계를 흉내 낼 수 없다. 앞 한 줄이 경로의 파일 이름도 지시가 아니라고 밝힌다.
+
 **Introspection**:
 신뢰도가 낮거나 자주 실패하는 기억을 찾아내고 정리(heal)하는 운영 절차.
 _Avoid_: cleanup, audit

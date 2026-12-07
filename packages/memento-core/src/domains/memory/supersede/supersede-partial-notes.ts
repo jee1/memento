@@ -35,17 +35,16 @@ export function findPartialSupersedeNotes(
 }
 
 /**
- * memory_injection 끝에 붙일 절(#1943). 주입 본문은 기억을 번호로만 보여 주니 그 번호로 가리킨다.
- * 예산은 주입 번들이 이 절까지 합쳐 맞춘다(appendixTokens). 표시가 가리키는 항목이 빠지면 그 줄도 없다.
+ * memory_injection 서버 표시 경계에 넣을 줄(#1943). 주입 본문은 기억을 번호로만 보여 주니 그 번호로 가리킨다.
+ * 예산은 주입 번들이 서버 표시 전체를 합쳐 맞춘다(loadServerNotes). 표시가 가리키는 항목이 빠지면 그 줄도 없다.
  */
-export function formatPartialSupersedeSection(
+export function partialSupersedeLines(
   memoryIds: readonly string[],
   notes: ReadonlyMap<string, PartialSupersedeNote[]>,
-): { text: string; count: number } {
-  const lines = memoryIds.flatMap((id, index) =>
+): string[] {
+  return memoryIds.flatMap((id, index) =>
     (notes.get(id) ?? []).map((note) => SERVER_LINE_HEADS.partialSupersedeItem.render(index + 1, note.memory_id)),
   );
-  return lines.length > 0 ? { text: [SERVER_LINE_HEADS.partialSupersedeHeading.render(), ...lines].join('\n'), count: lines.length } : { text: '', count: 0 };
 }
 
 /**
