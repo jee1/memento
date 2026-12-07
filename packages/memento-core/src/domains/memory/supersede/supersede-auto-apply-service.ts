@@ -9,6 +9,7 @@ import type Database from 'better-sqlite3';
 import { logger } from '../../../shared/utils/logger.js';
 import { listAutoApplySupersedeCandidateIds } from '../repositories/memory-item-repository.js';
 import { applySupersedeCandidate, AUTO_APPLY_MIN_QUOTE_CHARS } from './supersede-apply-service.js';
+import { SUPERSEDE_PROMPT_VERSION } from './supersede-judge.js';
 
 /** 켜자마자 쌓인 후보가 한꺼번에 포인터를 받지 않게 한 번에 적용하는 수를 제한한다. 남은 후보는 다음 스캔이 맡는다. */
 const AUTO_APPLY_MAX_PER_RUN = 50;
@@ -31,6 +32,7 @@ export function autoApplyConfirmedCandidates(
   const ids = listAutoApplySupersedeCandidateIds(db, {
     includeEpisodic: options.includeEpisodic ?? false,
     minQuoteChars: AUTO_APPLY_MIN_QUOTE_CHARS,
+    promptVersion: SUPERSEDE_PROMPT_VERSION,
   }).slice(0, AUTO_APPLY_MAX_PER_RUN);
   const summary: SupersedeAutoApplySummary = { considered: ids.length, applied: 0, rejected: {} };
   const reject = (reason: string) => {

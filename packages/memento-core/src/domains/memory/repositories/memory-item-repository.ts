@@ -202,11 +202,12 @@ export function findSupersedeApplyMemory(
  * 새 기억이 최근인 쌍부터 돌려, 같은 옛 기억에 확정이 여럿이면 가장 최근 값이 포인터를 가진다.
  * 첨부 기억(origin_source.attachments)은 변환 글이 남이 쓴 글이라 어느 쪽이든 뺀다(#1937 4.5). 후보는 그대로 남는다.
  * origin_source 는 옛 행에서 JSON 이 아닐 수 있어 json_valid 로 먼저 거른다.
+ * 지금 프롬프트 판이 낸 확정만 고른다. 옛 판의 확정은 스캔이 다시 판정한 뒤에 대상이 된다(#1982).
  * 나머지 조건(범위, 본문 해시, 인용, 순환)은 적용 트랜잭션이 다시 본다.
  */
 export function listAutoApplySupersedeCandidateIds(
   db: Database.Database,
-  options: { includeEpisodic: boolean; minQuoteChars: number },
+  options: { includeEpisodic: boolean; minQuoteChars: number; promptVersion: string },
 ): string[] {
   return (
     db
@@ -214,7 +215,7 @@ export function listAutoApplySupersedeCandidateIds(
         `SELECT c.id FROM memory_supersede_candidate c
          JOIN memory_item o ON o.id = c.old_memory_id
          JOIN memory_item n ON n.id = c.new_memory_id
-         WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL
+         WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL AND c.prompt_version = @promptVersion
            AND LENGTH(TRIM(COALESCE(c.evidence_quote, ''))) >= @minQuoteChars
            AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
            AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
@@ -232,7 +233,7 @@ export function listAutoApplySupersedeCandidateIds(
            )
          ORDER BY n.created_at DESC, c.created_at DESC, c.id`,
       )
-      .all({ includeEpisodic: options.includeEpisodic ? 1 : 0, minQuoteChars: options.minQuoteChars }) as Array<{ id: string }>
+      .all({ ...options, includeEpisodic: options.includeEpisodic ? 1 : 0 }) as Array<{ id: string }>
   ).map((row) => row.id);
 }
 

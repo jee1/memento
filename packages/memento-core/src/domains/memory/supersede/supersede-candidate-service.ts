@@ -402,9 +402,12 @@ export class SupersedeCandidateService {
       }
     }
 
-    // #1943: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
-    if (summary.status === 'completed' && attempts < maxPairs) {
-      for (const row of this.repository.listRejudgeRequested(maxPairs - attempts)) {
+    // #1943, #1982: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
+    if (summary.status === 'completed') {
+      for (const row of this.repository.listRejudgeRequested(SUPERSEDE_PROMPT_VERSION)) {
+        if (attempts >= maxPairs) {
+          break;
+        }
         const old = findSupersedeApplyMemory(this.deps.db, row.oldMemoryId);
         const next = findSupersedeApplyMemory(this.deps.db, row.newMemoryId);
         if (
