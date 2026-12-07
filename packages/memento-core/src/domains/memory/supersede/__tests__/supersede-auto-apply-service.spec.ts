@@ -12,6 +12,7 @@ import { autoApplyConfirmedCandidates } from '../supersede-auto-apply-service.js
 import { querySupersedeAutoApplied } from '../supersede-auto-applied-list.js';
 import { querySupersedeCandidates } from '../../supersede/supersede-candidate-list-service.js';
 import { closeSupersedeTestDb, createSupersedeTestDb, insertSeedMemory, isoDaysAgo } from './supersede-test-support.js';
+import { SUPERSEDE_PROMPT_VERSION } from '../supersede-judge.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const OLD_TEXT = '회의실은 3층에 있다.';
@@ -35,7 +36,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
   function candidate(
     oldId: string,
     newId: string,
-    options: { verdict?: string; quote?: string | null; oldQuote?: string | null; createdAt?: string } = {},
+    options: { verdict?: string; quote?: string | null; oldQuote?: string | null; createdAt?: string; promptVersion?: string } = {},
   ): string {
     const read = (id: string) =>
       db.prepare('SELECT content, type FROM memory_item WHERE id = ?').get(id) as { content: string; type: string };
@@ -45,7 +46,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
          id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict,
          rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256, provider, model,
          prompt_version, input_hash, llm_logical_request_id, created_at
-       ) VALUES (?, ?, ?, NULL, NULL, 'private', ?, ?, '근거', ?, ?, ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
+       ) VALUES (?, ?, ?, NULL, NULL, 'private', ?, ?, '근거', ?, ?, ?, ?, 'gemini', 'm', ?, ?, NULL, ?)`,
     ).run(
       id,
       oldId,
@@ -56,6 +57,7 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
       options.oldQuote === undefined ? OLD_QUOTE : options.oldQuote,
       sha256(read(oldId).content),
       sha256(read(newId).content),
+      options.promptVersion ?? SUPERSEDE_PROMPT_VERSION,
       id,
       options.createdAt ?? new Date().toISOString(),
     );
@@ -76,6 +78,15 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     memory('new', 1, NEW_TEXT);
     return candidate('old', 'new');
   }
+
+  it('옛 프롬프트 판이 낸 확정은 다시 판정하기 전에는 적용하지 않는다 (#1982)', () => {
+    memory('old', 10, OLD_TEXT);
+    memory('new', 1, NEW_TEXT);
+    candidate('old', 'new', { promptVersion: 'supersede-v3-x' });
+
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 0, applied: 0, rejected: {} });
+    expect(pointer('old')).toBeNull();
+  });
 
   it('확정이고 인용이 새 본문에 있으면 포인터를 걸고 auto 사건을 남긴다. 지우지 않는다', () => {
     const candidateId = seedPair();

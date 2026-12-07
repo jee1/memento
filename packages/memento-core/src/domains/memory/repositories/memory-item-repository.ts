@@ -198,15 +198,33 @@ export function findSupersedeApplyMemory(
 }
 
 /**
- * 자동 적용 후보 id (#1940). episodic 은 같은 일의 다음 단계가 다른 사실이라 includeEpisodic 일 때만 넣는다.
+ * 자동 적용이 건드릴 수 있는 쌍. 바깥 값이 들어가지 않는 코드 상수라 SQL 에 끼워 넣는다. 후보 c, 옛 기억 o, 새 기억 n 을 묶은 질의에 넣고 @includeEpisodic 을 바인딩한다.
+ * 자동 적용 후보와 옛 판 확정의 재판정 대상(#1982)이 함께 써서, 적용할 일이 없는 행에 유료 호출을 쓰지 않는다.
+ * episodic 은 같은 일의 다음 단계가 다른 사실이라 켰을 때만 넣는다. 첨부 기억(origin_source.attachments)은
+ * 변환 글이 남이 쓴 글이라 어느 쪽이든 뺀다(#1937 4.5). origin_source 는 옛 행에서 JSON 이 아닐 수 있어 json_valid 로 먼저 거른다.
+ */
+const SUPERSEDE_AUTO_APPLY_PAIR_SQL = `
+  o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
+  AND o.owner_id IS c.owner_id AND o.project_id IS c.project_id AND o.type = c.memory_type
+  AND n.owner_id IS c.owner_id AND n.project_id IS c.project_id AND n.type = c.memory_type
+  AND COALESCE(o.privacy_scope, 'private') = c.privacy_scope AND COALESCE(n.privacy_scope, 'private') = c.privacy_scope
+  AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
+  AND CASE WHEN json_valid(o.origin_source) THEN json_type(o.origin_source, '$.attachments') END IS NULL
+  AND CASE WHEN json_valid(n.origin_source) THEN json_type(n.origin_source, '$.attachments') END IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM memory_supersede_event e
+    WHERE e.action = 'applied' AND e.old_memory_id = c.old_memory_id AND e.new_memory_id = c.new_memory_id
+  )`;
+
+/**
+ * 자동 적용 후보 id (#1940).
  * 새 기억이 최근인 쌍부터 돌려, 같은 옛 기억에 확정이 여럿이면 가장 최근 값이 포인터를 가진다.
- * 첨부 기억(origin_source.attachments)은 변환 글이 남이 쓴 글이라 어느 쪽이든 뺀다(#1937 4.5). 후보는 그대로 남는다.
- * origin_source 는 옛 행에서 JSON 이 아닐 수 있어 json_valid 로 먼저 거른다.
- * 나머지 조건(범위, 본문 해시, 인용, 순환)은 적용 트랜잭션이 다시 본다.
+ * 지금 프롬프트 판이 낸 확정만 고른다. 옛 판의 확정은 스캔이 다시 판정한 뒤에 대상이 된다(#1982).
+ * 고르지 않은 후보는 그대로 남는다. 나머지 조건(본문 해시, 인용, 순환)은 적용 트랜잭션이 다시 본다.
  */
 export function listAutoApplySupersedeCandidateIds(
   db: Database.Database,
-  options: { includeEpisodic: boolean; minQuoteChars: number },
+  options: { includeEpisodic: boolean; minQuoteChars: number; promptVersion: string },
 ): string[] {
   return (
     db
@@ -214,26 +232,73 @@ export function listAutoApplySupersedeCandidateIds(
         `SELECT c.id FROM memory_supersede_candidate c
          JOIN memory_item o ON o.id = c.old_memory_id
          JOIN memory_item n ON n.id = c.new_memory_id
-         WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL
+         WHERE c.verdict = 'confirmed' AND c.dismissed_at IS NULL AND c.prompt_version = @promptVersion
            AND LENGTH(TRIM(COALESCE(c.evidence_quote, ''))) >= @minQuoteChars
            AND LENGTH(TRIM(COALESCE(c.old_evidence_quote, ''))) >= @minQuoteChars
-           AND o.superseded_by IS NULL AND COALESCE(o.is_deleted, 0) = 0 AND COALESCE(n.is_deleted, 0) = 0
-           AND (@includeEpisodic = 1 OR c.memory_type != 'episodic')
-           AND CASE WHEN json_valid(o.origin_source) THEN json_type(o.origin_source, '$.attachments') END IS NULL
-           AND CASE WHEN json_valid(n.origin_source) THEN json_type(n.origin_source, '$.attachments') END IS NULL
+           AND ${SUPERSEDE_AUTO_APPLY_PAIR_SQL}
            AND NOT EXISTS (
              SELECT 1 FROM memory_supersede_candidate later
              WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
                AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
            )
-           AND NOT EXISTS (
-             SELECT 1 FROM memory_supersede_event e
-             WHERE e.action = 'applied' AND e.old_memory_id = c.old_memory_id AND e.new_memory_id = c.new_memory_id
-           )
          ORDER BY n.created_at DESC, c.created_at DESC, c.id`,
       )
-      .all({ includeEpisodic: options.includeEpisodic ? 1 : 0, minQuoteChars: options.minQuoteChars }) as Array<{ id: string }>
+      .all({ ...options, includeEpisodic: options.includeEpisodic ? 1 : 0 }) as Array<{ id: string }>
   ).map((row) => row.id);
+}
+
+/**
+ * 고친 판정기로 다시 판정할 옛 판정(#1943). 표시가 있고, 기각되지 않았고, 같은 쌍에 더 나중 판정이 없는 행.
+ * 다시 판정한 새 행이 생기면 더는 고르지 않는다.
+ * autoApply 를 주면(자동 적용이 켜진 때) 지금 판이 아닌 프롬프트가 낸 미적용 확정 중 자동 적용이 건드릴 쌍도
+ * 다시 판정한다 (#1982). 판정할 수 없는 행이 예산 자리를 차지하지 않게
+ * 개수는 호출부가 센다.
+ */
+export function listSupersedeRejudgeRequested(
+  db: Database.Database,
+  promptVersion: string,
+  autoApply: { includeEpisodic: boolean } | null | undefined,
+): Array<{
+  id: string;
+  oldMemoryId: string;
+  newMemoryId: string;
+  oldContentSha256: string;
+  newContentSha256: string;
+}> {
+  return db
+    .prepare(
+      `SELECT c.id, c.old_memory_id AS oldMemoryId, c.new_memory_id AS newMemoryId,
+              c.old_content_sha256 AS oldContentSha256, c.new_content_sha256 AS newContentSha256
+       FROM memory_supersede_candidate c
+       WHERE c.dismissed_at IS NULL
+         AND (c.rejudge_requested_at IS NOT NULL OR (
+           @oldVersions = 1 AND c.verdict = 'confirmed' AND c.prompt_version != @promptVersion
+           AND NOT EXISTS (
+             SELECT 1 FROM memory_supersede_candidate same
+             WHERE same.old_memory_id = c.old_memory_id AND same.new_memory_id = c.new_memory_id
+               AND same.old_content_sha256 = c.old_content_sha256 AND same.new_content_sha256 = c.new_content_sha256
+               AND same.prompt_version = @promptVersion
+           )
+           AND EXISTS (
+             SELECT 1 FROM memory_item o, memory_item n
+             WHERE o.id = c.old_memory_id AND n.id = c.new_memory_id
+                 AND ${SUPERSEDE_AUTO_APPLY_PAIR_SQL}
+           )
+         ))
+         AND NOT EXISTS (
+           SELECT 1 FROM memory_supersede_candidate later
+           WHERE later.old_memory_id = c.old_memory_id AND later.new_memory_id = c.new_memory_id
+             AND (later.created_at > c.created_at OR (later.created_at = c.created_at AND later.id > c.id))
+         )
+       ORDER BY c.created_at DESC, c.id`,
+    )
+    .all({ promptVersion, oldVersions: autoApply ? 1 : 0, includeEpisodic: autoApply?.includeEpisodic ? 1 : 0 }) as Array<{
+    id: string;
+    oldMemoryId: string;
+    newMemoryId: string;
+    oldContentSha256: string;
+    newContentSha256: string;
+  }>;
 }
 
 /** 첨부 기억의 origin_source. memory_injection 이 첨부 줄을 만들 때 쓴다(#1937). attachments 가 든 행만 미리 거른다 */

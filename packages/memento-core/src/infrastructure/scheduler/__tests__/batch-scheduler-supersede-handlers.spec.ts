@@ -5,9 +5,12 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import {
   closeSupersedeTestDb,
   createSupersedeTestDb,
+  fakeChatPort,
   insertSeedMemory,
   isoDaysAgo,
+  judgeReply,
 } from '../../../domains/memory/supersede/__tests__/supersede-test-support.js';
+import { SUPERSEDE_PROMPT_VERSION } from '../../../domains/memory/supersede/supersede-judge.js';
 import { runSupersedeCandidateScan } from '../handlers/batch-scheduler-supersede-handlers.js';
 import type { BatchSchedulerRunContext } from '../handlers/batch-scheduler-run-context.js';
 
@@ -48,8 +51,8 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
          rationale, evidence_quote, old_evidence_quote, old_content_sha256, new_content_sha256, provider, model,
          prompt_version, input_hash, llm_logical_request_id, created_at
        ) VALUES (?, 'old', 'new', NULL, NULL, 'private', 'semantic', 'confirmed', '근거', '회의실을 4층으로 옮겼다',
-                 '회의실은 3층에 있다', ?, ?, 'gemini', 'm', 'v', ?, NULL, ?)`,
-    ).run(id, sha256(oldText), sha256(newText), id, new Date().toISOString());
+                 '회의실은 3층에 있다', ?, ?, 'gemini', 'm', ?, ?, NULL, ?)`,
+    ).run(id, sha256(oldText), sha256(newText), SUPERSEDE_PROMPT_VERSION, id, new Date().toISOString());
   });
 
   afterEach(() => {
@@ -81,6 +84,19 @@ describe('runSupersedeCandidateScan 자동 적용 (#1940)', () => {
     expect(result.success).toBe(false);
     expect(result.errors).toEqual(['llm 설정 깨짐']);
     expect(result.details).toMatchObject({ autoApply: { applied: 1 } });
+  });
+
+  it('옛 판 확정은 지금 판으로 다시 판정한 뒤 같은 실행에서 적용한다 (#1982)', async () => {
+    mementoConfig.supersedeApplyEnabled = true;
+    mementoConfig.supersedeAutoApplyEnabled = true;
+    db.prepare("UPDATE memory_supersede_candidate SET prompt_version = 'supersede-v3-x'").run();
+    const port = fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '회의실을 4층으로 옮겼다', '회의실은 3층에 있다'));
+    resolveLlm.mockResolvedValue({ port, model: 'm' });
+
+    const result = await run();
+
+    expect(result.details).toMatchObject({ rejudged: 1, autoApply: { applied: 1 } });
+    expect(pointer()).toBe('new');
   });
 
   it.each([

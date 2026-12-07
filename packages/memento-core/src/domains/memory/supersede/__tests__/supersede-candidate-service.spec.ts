@@ -172,6 +172,72 @@ describe('SupersedeCandidateService (#1548)', () => {
     });
   });
 
+  it('옛 판이 낸 미적용 확정만 남은 예산 안에서 다시 판정하고, 본문이 바뀐 행이 예산을 막지 않는다 (#1982)', async () => {
+    const cases = [
+      { i: 1, verdict: 'confirmed', version: 'supersede-v3-x' },
+      { i: 2, verdict: 'confirmed', version: 'supersede-v3-x', changed: true },
+      { i: 3, verdict: 'confirmed', version: 'supersede-v3-x', dismissed: true },
+      { i: 4, verdict: 'confirmed', version: 'supersede-v3-x', applied: true },
+      { i: 5, verdict: 'pending', version: 'supersede-v3-x' },
+      { i: 6, verdict: 'confirmed', version: SUPERSEDE_PROMPT_VERSION },
+      // 자동 적용이 건드리지 않는 쌍: 지워진 새 기억, 범위가 바뀐 옛 기억, 이미 대체됨, 첨부, episodic
+      { i: 7, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET is_deleted = 1 WHERE id = 'ln7'" },
+      { i: 8, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET project_id = 'p' WHERE id = 'lo8'" },
+      { i: 9, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET superseded_by = 'ln1' WHERE id = 'lo9'" },
+      { i: 10, verdict: 'confirmed', version: 'supersede-v3-x', after: `UPDATE memory_item SET origin_source = '{"attachments":[]}' WHERE id = 'ln10'` },
+      { i: 11, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET type = 'episodic' WHERE id IN ('lo11', 'ln11'); UPDATE memory_supersede_candidate SET memory_type = 'episodic' WHERE id = 'c11'" },
+    ];
+    for (const { i, verdict, version, changed, dismissed, applied, after } of cases) {
+      insertSeedMemory(db, { id: `lo${i}`, content: `옛 ${i}`, createdAt: isoDaysAgo(40) });
+      insertSeedMemory(db, { id: `ln${i}`, content: `새 ${i}`, createdAt: isoDaysAgo(30) });
+      db.prepare(
+        `INSERT INTO memory_supersede_candidate (
+           id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+           evidence_quote, old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash,
+           llm_logical_request_id, created_at, dismissed_at
+         ) VALUES (?, ?, ?, NULL, NULL, 'private', 'semantic', ?, 'r', NULL, ?, ?, 'gemini', 'm', ?, ?, NULL, ?, ?)`,
+      ).run(`c${i}`, `lo${i}`, `ln${i}`, verdict, sha256(changed ? '다른 본문' : `옛 ${i}`), sha256(`새 ${i}`), version, `h${i}`, isoDaysAgo(10 + i), dismissed ? isoDaysAgo(1) : null);
+      if (after) db.exec(after);
+      if (applied) {
+        db.prepare(
+          `INSERT INTO memory_supersede_event (id, action, old_memory_id, new_memory_id, candidate_id, actor, old_content_sha256, new_content_sha256, created_at)
+           VALUES (?, 'applied', ?, ?, ?, 'op', 'a', 'b', ?)`,
+        ).run(`e${i}`, `lo${i}`, `ln${i}`, `c${i}`, isoDaysAgo(1));
+      }
+    }
+    // c2(본문 바뀜)가 c1 보다 최근 행이 아니어도, 순서와 상관없이 예산 1 은 판정할 수 있는 행에 간다.
+    db.prepare("UPDATE memory_supersede_candidate SET created_at = ? WHERE id = 'c2'").run(isoDaysAgo(2));
+    const port = fakeChatPort(() => judgeReply('compatible'));
+
+    const autoApply = { includeEpisodic: false };
+    expect(await service(port).scan({ runId: 'run-0' })).toMatchObject({ rejudged: 0 });
+    expect(port.calls).toHaveLength(0);
+
+    const first = await service(port).scan({ runId: 'run-1', maxPairs: 1, autoApply });
+    const second = await service(port).scan({ runId: 'run-2', maxPairs: 5, autoApply });
+
+    expect(first).toMatchObject({ rejudged: 1, judged: 1 });
+    expect(second).toMatchObject({ rejudged: 0, judged: 0 });
+    expect(candidates().filter((row) => row.prompt_version === SUPERSEDE_PROMPT_VERSION && row.verdict === 'compatible').map((row) => row.old_memory_id)).toEqual(['lo1']);
+  });
+
+  it('지금 판의 판정이 이미 있는 쌍은 나중 행이 다른 판이어도 다시 부르지 않는다 (#1982)', async () => {
+    insertSeedMemory(db, { id: 'ro', content: '옛', createdAt: isoDaysAgo(40) });
+    insertSeedMemory(db, { id: 'rn', content: '새', createdAt: isoDaysAgo(30) });
+    const insert = db.prepare(
+      `INSERT INTO memory_supersede_candidate (
+         id, old_memory_id, new_memory_id, owner_id, project_id, privacy_scope, memory_type, verdict, rationale,
+         old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash, created_at
+       ) VALUES (?, 'ro', 'rn', NULL, NULL, 'private', 'semantic', 'confirmed', 'r', ?, ?, 'gemini', 'm', ?, ?, ?)`,
+    );
+    insert.run('current', sha256('옛'), sha256('새'), SUPERSEDE_PROMPT_VERSION, 'a', isoDaysAgo(9));
+    insert.run('later', sha256('옛'), sha256('새'), 'supersede-v9-x', 'b', isoDaysAgo(1));
+    const port = fakeChatPort(() => judgeReply('compatible'));
+
+    expect(await service(port).scan({ runId: 'run-1', autoApply: { includeEpisodic: false } })).toMatchObject({ rejudged: 0 });
+    expect(port.calls).toHaveLength(0);
+  });
+
   it('같은 내용을 다시 scan 하면 judge 를 부르지 않고, 새 기억 본문이 바뀌면 다시 판정한다', async () => {
     seedPair();
     const port = fakeChatPort(() => judgeReply('pending'));
