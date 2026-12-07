@@ -33,7 +33,7 @@ describe('judgeSupersedePair (#1548)', () => {
       judgment: { verdict: 'confirmed', rationale: '층이 바뀌었다', evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: '3층이다' },
     });
     expect(port.calls).toHaveLength(1);
-    expect(port.calls[0]).toMatchObject({ model: 'model-x', temperature: 0, json: true, maxOutputTokens: 4000, jsonSchema: expect.objectContaining({ required: ['verdict', 'rationale', 'old_quote', 'new_quote'] }) });
+    expect(port.calls[0]).toMatchObject({ model: 'model-x', temperature: 0, json: true, maxOutputTokens: 4000, jsonSchema: expect.objectContaining({ required: ['old_only_facts', 'verdict', 'rationale', 'old_quote', 'new_quote'] }) });
   });
 
   it('네 상태의 정의를 system prompt 에 담고 본문은 구분자로 감싸 데이터로만 취급하게 한다', async () => {
@@ -83,7 +83,7 @@ describe('judgeSupersedePair (#1548)', () => {
   });
 
   it('프롬프트 버전은 프롬프트 해시를 담는다', () => {
-    expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v3-[0-9a-f]{12}$/);
+    expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v4-[0-9a-f]{12}$/);
   });
 
   it.each([
@@ -105,6 +105,75 @@ describe('judgeSupersedePair (#1548)', () => {
     if (expected === 'pending') {
       expect(outcome).toMatchObject({ judgment: { rationale: expect.stringContaining('인용 확인 실패') } });
     }
+  });
+
+  it('가리키기만 하는 것은 새 기억에 있는 것이 아니라고 지시하고 사실 대조 칸을 결론보다 먼저 받는다 (#1977)', async () => {
+    const port = fakeChatPort(() => judgeReply('compatible'));
+    await judgeSupersedePair(port, 'm', old, next);
+
+    const system = port.calls[0]!.messages[0]!.content;
+    expect(system).toContain('가리키기만 하고 내용');
+    expect(system).toContain('old_only_facts 가 하나라도 있으면 confirmed 가 아니라 partial');
+    expect(Object.keys((port.calls[0]!.jsonSchema as { properties: object }).properties)[0]).toBe('old_only_facts');
+  });
+
+  it.each([
+    ['confirmed', ['예외: 문서 사이트는 담당이 직접 배포한다'], 'partial'],
+    ['confirmed', [], 'confirmed'],
+    ['confirmed', ['  '], 'confirmed'],
+    ['compatible', ['다른 대상의 사실'], 'compatible'],
+    ['confirmed', ['없음'], 'confirmed'],
+    ['confirmed', ['해당 없음.'], 'confirmed'],
+    ['pending', ['아직 모르는 사실'], 'pending'],
+  ] as const)('%s 판정은 옛 기억에만 남는 사실이 %j 일 때 %s 가 된다 (#1977)', async (verdict, facts, expected) => {
+    const outcome = await judgeSupersedePair(
+      fakeChatPort(() => judgeReply(verdict, '근거', '4층으로 옮겼다', '3층이다', [...facts])),
+      'm',
+      old,
+      next,
+    );
+    expect(outcome).toMatchObject({ judgment: { verdict: expected } });
+    if (verdict === 'confirmed' && expected === 'partial') {
+      expect(outcome).toMatchObject({
+        judgment: { rationale: expect.stringContaining('옛 기억에만 남는 사실 1개, confirmed 에서 내림: 예외: 문서 사이트는 담당이 직접 배포한다'), evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: '3층이다' },
+      });
+    }
+  });
+
+  it.each([
+    ['문자열 하나', '예외는 담당이 직접 배포한다'],
+    ['객체 배열', [{ fact: '예외는 담당이 직접 배포한다' }]],
+    ['숫자', 3],
+  ])('사실 대조 칸이 %s 이면 대조 결과를 알 수 없어 confirmed 를 partial 로 내린다 (#1977)', async (_name, facts) => {
+    const reply = JSON.stringify({ old_only_facts: facts, verdict: 'confirmed', rationale: '근거', old_quote: '3층이다', new_quote: '4층으로 옮겼다' });
+    expect(await judgeSupersedePair(fakeChatPort(() => reply), 'm', old, next)).toMatchObject({
+      judgment: { verdict: 'partial', rationale: expect.stringContaining('사실 대조 칸을 읽지 못함') },
+    });
+  });
+
+  it('pending 판정은 그대로 두고 옛 기억에만 남는 사실을 근거 앞에 보인다 (#1977)', async () => {
+    const outcome = await judgeSupersedePair(
+      fakeChatPort(() => judgeReply('pending', '계획만 있다', null, null, ['보존 기간은 90일이다'])),
+      'm',
+      old,
+      next,
+    );
+    expect(outcome).toMatchObject({ judgment: { verdict: 'pending', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간은 90일이다] 계획만 있다' } });
+  });
+
+  it('내린 partial 에 두 인용이 같은 문장이면 인용을 남기지 않는다 (#1977)', async () => {
+    const outcome = await judgeSupersedePair(
+      fakeChatPort(() => judgeReply('confirmed', '근거', '회의실', '회의실', ['예외는 담당이 직접 배포한다'])),
+      'm',
+      old,
+      next,
+    );
+    expect(outcome).toMatchObject({ judgment: { verdict: 'partial', evidenceQuote: null, oldEvidenceQuote: null } });
+  });
+
+  it('사실 대조 칸이 없는 응답(구조화 출력을 못 쓰는 제공자)은 전과 같이 읽는다 (#1977)', async () => {
+    const reply = JSON.stringify({ verdict: 'confirmed', rationale: '층이 바뀌었다', old_quote: '3층이다', new_quote: '4층으로 옮겼다' });
+    expect(await judgeSupersedePair(fakeChatPort(() => reply), 'm', old, next)).toMatchObject({ judgment: { verdict: 'confirmed' } });
   });
 
   it('모델이 구분자를 바꾼 본문에서 옮긴 인용도 원래 본문과 대조한다', async () => {

@@ -109,6 +109,7 @@ export function judgeReply(
   rationale = '판정 근거',
   newQuote: string | null = null,
   oldQuote: string | null = null,
+  oldOnlyFacts: string[] = [],
 ): string {
-  return JSON.stringify({ verdict, rationale, old_quote: oldQuote, new_quote: newQuote });
+  return JSON.stringify({ old_only_facts: oldOnlyFacts, verdict, rationale, old_quote: oldQuote, new_quote: newQuote });
 }
