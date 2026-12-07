@@ -180,8 +180,14 @@ describe('SupersedeCandidateService (#1548)', () => {
       { i: 4, verdict: 'confirmed', version: 'supersede-v3-x', applied: true },
       { i: 5, verdict: 'pending', version: 'supersede-v3-x' },
       { i: 6, verdict: 'confirmed', version: SUPERSEDE_PROMPT_VERSION },
+      // 자동 적용이 건드리지 않는 쌍: 지워진 새 기억, 범위가 바뀐 옛 기억, 이미 대체됨, 첨부, episodic
+      { i: 7, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET is_deleted = 1 WHERE id = 'ln7'" },
+      { i: 8, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET project_id = 'p' WHERE id = 'lo8'" },
+      { i: 9, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET superseded_by = 'ln1' WHERE id = 'lo9'" },
+      { i: 10, verdict: 'confirmed', version: 'supersede-v3-x', after: `UPDATE memory_item SET origin_source = '{"attachments":[]}' WHERE id = 'ln10'` },
+      { i: 11, verdict: 'confirmed', version: 'supersede-v3-x', after: "UPDATE memory_item SET type = 'episodic' WHERE id IN ('lo11', 'ln11'); UPDATE memory_supersede_candidate SET memory_type = 'episodic' WHERE id = 'c11'" },
     ];
-    for (const { i, verdict, version, changed, dismissed, applied } of cases) {
+    for (const { i, verdict, version, changed, dismissed, applied, after } of cases) {
       insertSeedMemory(db, { id: `lo${i}`, content: `옛 ${i}`, createdAt: isoDaysAgo(40) });
       insertSeedMemory(db, { id: `ln${i}`, content: `새 ${i}`, createdAt: isoDaysAgo(30) });
       db.prepare(
@@ -191,6 +197,7 @@ describe('SupersedeCandidateService (#1548)', () => {
            llm_logical_request_id, created_at, dismissed_at
          ) VALUES (?, ?, ?, NULL, NULL, 'private', 'semantic', ?, 'r', NULL, ?, ?, 'gemini', 'm', ?, ?, NULL, ?, ?)`,
       ).run(`c${i}`, `lo${i}`, `ln${i}`, verdict, sha256(changed ? '다른 본문' : `옛 ${i}`), sha256(`새 ${i}`), version, `h${i}`, isoDaysAgo(10 + i), dismissed ? isoDaysAgo(1) : null);
+      if (after) db.exec(after);
       if (applied) {
         db.prepare(
           `INSERT INTO memory_supersede_event (id, action, old_memory_id, new_memory_id, candidate_id, actor, old_content_sha256, new_content_sha256, created_at)
@@ -202,8 +209,12 @@ describe('SupersedeCandidateService (#1548)', () => {
     db.prepare("UPDATE memory_supersede_candidate SET created_at = ? WHERE id = 'c2'").run(isoDaysAgo(2));
     const port = fakeChatPort(() => judgeReply('compatible'));
 
-    const first = await service(port).scan({ runId: 'run-1', maxPairs: 1 });
-    const second = await service(port).scan({ runId: 'run-2', maxPairs: 5 });
+    const autoApply = { includeEpisodic: false };
+    expect(await service(port).scan({ runId: 'run-0' })).toMatchObject({ rejudged: 0 });
+    expect(port.calls).toHaveLength(0);
+
+    const first = await service(port).scan({ runId: 'run-1', maxPairs: 1, autoApply });
+    const second = await service(port).scan({ runId: 'run-2', maxPairs: 5, autoApply });
 
     expect(first).toMatchObject({ rejudged: 1, judged: 1 });
     expect(second).toMatchObject({ rejudged: 0, judged: 0 });
@@ -223,7 +234,7 @@ describe('SupersedeCandidateService (#1548)', () => {
     insert.run('later', sha256('옛'), sha256('새'), 'supersede-v9-x', 'b', isoDaysAgo(1));
     const port = fakeChatPort(() => judgeReply('compatible'));
 
-    expect(await service(port).scan({ runId: 'run-1' })).toMatchObject({ rejudged: 0 });
+    expect(await service(port).scan({ runId: 'run-1', autoApply: { includeEpisodic: false } })).toMatchObject({ rejudged: 0 });
     expect(port.calls).toHaveLength(0);
   });
 

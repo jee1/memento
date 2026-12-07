@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import type { SupersedeVerdict } from './supersede-judge.js';
+import { SUPERSEDE_AUTO_APPLY_PAIR_SQL } from '../repositories/memory-item-repository.js';
 
 export interface SupersedeCandidateInsert {
   oldMemoryId: string;
@@ -177,10 +178,11 @@ export class SupersedeCandidateRepository {
   /**
    * 고친 판정기로 다시 판정할 옛 판정(#1943). 표시가 있고, 기각되지 않았고, 같은 쌍에 더 나중 판정이 없는 행.
    * 다시 판정한 새 행이 생기면 더는 고르지 않는다.
-   * 지금 판이 아닌 프롬프트가 낸 미적용 확정도 다시 판정한다 (#1982). 판정할 수 없는 행이 예산 자리를 차지하지
+   * autoApply 를 주면(자동 적용이 켜진 때) 지금 판이 아닌 프롬프트가 낸 미적용 확정 중 자동 적용이 건드릴 쌍도
+   * 다시 판정한다 (#1982). 판정할 수 없는 행이 예산 자리를 차지하지
    * 않게 개수는 호출부가 센다.
    */
-  listRejudgeRequested(promptVersion: string): Array<{
+  listRejudgeRequested(promptVersion: string, autoApply: { includeEpisodic: boolean } | null | undefined): Array<{
     id: string;
     oldMemoryId: string;
     newMemoryId: string;
@@ -194,16 +196,16 @@ export class SupersedeCandidateRepository {
          FROM memory_supersede_candidate c
          WHERE c.dismissed_at IS NULL
            AND (c.rejudge_requested_at IS NOT NULL OR (
-             c.verdict = 'confirmed' AND c.prompt_version != @promptVersion
+             @oldVersions = 1 AND c.verdict = 'confirmed' AND c.prompt_version != @promptVersion
              AND NOT EXISTS (
                SELECT 1 FROM memory_supersede_candidate same
                WHERE same.old_memory_id = c.old_memory_id AND same.new_memory_id = c.new_memory_id
                  AND same.old_content_sha256 = c.old_content_sha256 AND same.new_content_sha256 = c.new_content_sha256
                  AND same.prompt_version = @promptVersion
              )
-             AND NOT EXISTS (
-               SELECT 1 FROM memory_supersede_event e
-               WHERE e.action = 'applied' AND e.old_memory_id = c.old_memory_id AND e.new_memory_id = c.new_memory_id
+             AND EXISTS (
+               SELECT 1 FROM memory_item o, memory_item n
+               WHERE o.id = c.old_memory_id AND n.id = c.new_memory_id AND ${SUPERSEDE_AUTO_APPLY_PAIR_SQL}
              )
            ))
            AND NOT EXISTS (
@@ -213,7 +215,7 @@ export class SupersedeCandidateRepository {
            )
          ORDER BY c.created_at DESC, c.id`,
       )
-      .all({ promptVersion }) as Array<{
+      .all({ promptVersion, oldVersions: autoApply ? 1 : 0, includeEpisodic: autoApply?.includeEpisodic ? 1 : 0 }) as Array<{
       id: string;
       oldMemoryId: string;
       newMemoryId: string;

@@ -16,7 +16,12 @@ interface BudgetedScan {
 }
 
 /** #1957: 지난 24시간 지출이 상한에 닿았으면 쌍도 만들지 않고 끝낸다(summary null). 남은 쌍은 다음 실행(한 시간 뒤)이 맡는다. */
-async function runBudgetedScan(db: Database.Database, runId: string, budgetUsd: number | null): Promise<BudgetedScan> {
+async function runBudgetedScan(
+  db: Database.Database,
+  runId: string,
+  budgetUsd: number | null,
+  autoApply: { includeEpisodic: boolean } | null,
+): Promise<BudgetedScan> {
   const llm = await resolveSupersedeLlm();
   // 상한을 설정하지 않은 설치는 옛 동작 그대로다: 하루 한 번, 한 번에 SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS 쌍.
   // 상한은 스캔 주기와 같은 때(기동)에 한 번 읽은 값이라 설정 탭에서 바꿔도 다음 기동까지 주기와 어긋나지 않는다.
@@ -35,7 +40,7 @@ async function runBudgetedScan(db: Database.Database, runId: string, budgetUsd: 
     db,
     port: llm?.port ?? null,
     model: llm?.model ?? null,
-  }).scan({ runId, maxPairs: budget?.maxPairs ?? resolveSupersedeMaxPairs() });
+  }).scan({ runId, maxPairs: budget?.maxPairs ?? resolveSupersedeMaxPairs(), autoApply });
   return { summary, budget };
 }
 
@@ -58,9 +63,12 @@ export async function runSupersedeCandidateScan(ctx: BatchSchedulerRunContext): 
     }
 
     const runId = randomUUID();
+    const autoApplyOptions = mementoConfig.supersedeApplyEnabled && mementoConfig.supersedeAutoApplyEnabled
+      ? { includeEpisodic: mementoConfig.supersedeAutoApplyEpisodic }
+      : null;
     let scan: BudgetedScan = { summary: null, budget: null };
     try {
-      scan = await runBudgetedScan(ctx.db, runId, ctx.config.supersedeDailyBudgetUsd);
+      scan = await runBudgetedScan(ctx.db, runId, ctx.config.supersedeDailyBudgetUsd, autoApplyOptions);
     } catch (error) {
       result.errors.push(error instanceof Error ? error.message : String(error));
     }
@@ -68,9 +76,9 @@ export async function runSupersedeCandidateScan(ctx: BatchSchedulerRunContext): 
 
     // #1940: 판정이 막혀(LLM 미설정, 429, 스캔 예외) 있어도 쌓인 확정 후보는 LLM 없이 적용한다. 적용 실패가 스캔 결과를 지우지 않는다.
     let autoApply: SupersedeAutoApplySummary | null = null;
-    if (mementoConfig.supersedeApplyEnabled && mementoConfig.supersedeAutoApplyEnabled) {
+    if (autoApplyOptions) {
       try {
-        autoApply = autoApplyConfirmedCandidates(ctx.db, { includeEpisodic: mementoConfig.supersedeAutoApplyEpisodic });
+        autoApply = autoApplyConfirmedCandidates(ctx.db, autoApplyOptions);
       } catch (error) {
         result.errors.push(`auto apply failed: ${error instanceof Error ? error.message : String(error)}`);
       }

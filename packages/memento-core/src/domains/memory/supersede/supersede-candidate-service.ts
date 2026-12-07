@@ -43,6 +43,8 @@ export interface SupersedeScanOptions {
   /** run 하나의 판정 시도 수. 일일 상한이 아니다. */
   maxPairs?: number;
   runId: string;
+  /** 자동 적용이 켜진 때만 준다. 없으면 옛 프롬프트 판의 확정을 다시 판정하지 않는다(#1982). */
+  autoApply?: { includeEpisodic: boolean } | null;
 }
 
 export interface SupersedeScanSummary {
@@ -404,7 +406,7 @@ export class SupersedeCandidateService {
 
     // #1943, #1982: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
     if (summary.status === 'completed') {
-      for (const row of this.repository.listRejudgeRequested(SUPERSEDE_PROMPT_VERSION)) {
+      for (const row of this.repository.listRejudgeRequested(SUPERSEDE_PROMPT_VERSION, options.autoApply)) {
         if (attempts >= maxPairs) {
           break;
         }
