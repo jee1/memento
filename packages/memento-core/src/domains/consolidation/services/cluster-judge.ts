@@ -27,7 +27,7 @@ export interface ClusterJudgeScore {
 
 /**
  * #1972: keeps judge scores across restarts. Every method may throw; the judge swallows it and judges again.
- * The key is the judge's cache key; `scope` is its model and prompt version.
+ * The key is the judge's cache key; `scope` is its model and the shape of the question it asks.
  */
 export interface ClusterJudgeScoreStore {
   /** Scores of this scope, least recently used first, at most `limit`. Reads only. */
@@ -57,8 +57,15 @@ const BATCH_SIZE = 1;
 /** #1831: 152 requests, 10 at once, returned no 429. Longer bursts were not measured. */
 const MAX_CONCURRENT_REQUESTS = 10;
 const TEXT_CHARS = 400;
-/** Bump when QUESTION, TEXT_CHARS or the label stripping changes, so cached scores are not reused. */
+/** Bump for a request change that PROMPT_KEY and the sent texts do not show (question type, response field). */
 const PROMPT_VERSION = 1;
+const instructionsFor = (k: number): string => `${QUESTION} (기억 A = a${k}, 기억 B = b${k})`;
+const sentText = (text: string): string => stripMemoryTemplateLabels(text).slice(0, TEXT_CHARS);
+/**
+ * #1972: scores outlive deploys, so a changed question or batch size must change the keys by itself.
+ * Changed label stripping or TEXT_CHARS shows in the hashes of the sent texts.
+ */
+const PROMPT_KEY = `${PROMPT_VERSION}:${BATCH_SIZE}:${hashMemoryContent(instructionsFor(0)).slice(0, 12)}`;
 /**
  * #1668: production saw 2,012 distinct pairs in 36h (~1,340/day). 10,000 covers about a week,
  * the time between deploys, in about 3 MB of heap and the same rows in cluster_judge_score (#1972).
@@ -102,7 +109,7 @@ export class JevClusterJudge implements IClusterJudge {
 
   /**
    * #1668: rejected members stay unconsolidated and come back every hourly run with the same
-   * content, so a pair is judged once per (content, model, prompt) and its score reused.
+   * content, so a pair is judged once per (sent texts, model, question) and its score reused.
    * The threshold is applied by the caller, so changing it needs no invalidation.
    */
   async scorePairs(pairs: ClusterJudgePair[]): Promise<ClusterJudgeScore[]> {
@@ -157,7 +164,7 @@ export class JevClusterJudge implements IClusterJudge {
   }
 
   private get scope(): string {
-    return `${this.model}:${PROMPT_VERSION}`;
+    return `${this.model}:${PROMPT_KEY}`;
   }
 
   /** #1972: first call after a restart. Rows of another model or prompt version are dropped by the store. */
@@ -189,7 +196,7 @@ export class JevClusterJudge implements IClusterJudge {
   }
 
   private cacheKey(pair: ClusterJudgePair): string {
-    return `${this.model}:${PROMPT_VERSION}:${hashMemoryContent(pair.a)}:${hashMemoryContent(pair.b)}`;
+    return `${this.scope}:${hashMemoryContent(sentText(pair.a))}:${hashMemoryContent(sentText(pair.b))}`;
   }
 
   private readCachedScore(key: string): number | undefined {
@@ -245,9 +252,9 @@ export class JevClusterJudge implements IClusterJudge {
     const state: Record<string, string> = {};
     const questions: Record<string, { type: 'noul'; instructions: string }> = {};
     batch.forEach((pair, k) => {
-      state[`a${k}`] = stripMemoryTemplateLabels(pair.a).slice(0, TEXT_CHARS);
-      state[`b${k}`] = stripMemoryTemplateLabels(pair.b).slice(0, TEXT_CHARS);
-      questions[`q${k}`] = { type: 'noul', instructions: `${QUESTION} (기억 A = a${k}, 기억 B = b${k})` };
+      state[`a${k}`] = sentText(pair.a);
+      state[`b${k}`] = sentText(pair.b);
+      questions[`q${k}`] = { type: 'noul', instructions: instructionsFor(k) };
     });
 
     const controller = new AbortController();

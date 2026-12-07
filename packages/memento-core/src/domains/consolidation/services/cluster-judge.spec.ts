@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClusterJudgeScoreRepository } from '../repositories/consolidation-cache-repository.js';
 import { applyConsolidationTestSchema } from '../__tests__/consolidation-test-schema.js';
@@ -366,7 +367,26 @@ describe('#1972: JevClusterJudge score store', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(second.every(s => !s.cacheHit)).toBe(true);
-    expect(db.prepare('SELECT DISTINCT scope FROM cluster_judge_score').all()).toEqual([{ scope: 'jev-b:1' }]);
+    // 질문 글과 배치 크기가 scope 에 들어 있어, 바꾸면 옛 점수가 저절로 버려진다
+    const { questions } = JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body));
+    const asked = createHash('sha256').update(questions.q0.instructions).digest('hex').slice(0, 12);
+    expect(db.prepare('SELECT DISTINCT scope FROM cluster_judge_score').all()).toEqual([{ scope: `jev-b:1:1:${asked}` }]);
+    db.close();
+  });
+
+  it('keys on the text that is sent, so a change past the cut reuses the score and one inside it does not', async () => {
+    const { db, store } = setup();
+    const fetchMock = answeringFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const judge = (): JevClusterJudge => new JevClusterJudge({ apiKey: 'key', scoreStore: store });
+    const head = 'x'.repeat(399);
+
+    await judge().scorePairs([{ a: `${head}y old tail`, b: 'b' }]);
+    const after = judge();
+    await after.scorePairs([{ a: `${head}y new tail`, b: 'b' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await after.scorePairs([{ a: `${head}z old tail`, b: 'b' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     db.close();
   });
 
