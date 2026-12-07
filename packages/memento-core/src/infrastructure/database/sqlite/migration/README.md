@@ -51,6 +51,8 @@ export interface Migration {
 
 새 DB(빈 폴더)는 위 흐름을 타지 않는다. `schema.sql` 을 적용하고 모든 마이그레이션 버전을 기준선으로 기록하는데, 이 둘을 한 쓰기 잠금(`BEGIN IMMEDIATE`) 안에서 한다. 같은 빈 DB 를 함께 초기화하는 다른 프로세스는 표와 기록이 다 있는 DB 나 빈 DB 만 본다. 표만 있고 기록이 없는 DB 를 보면 기존 DB 로 여겨 002 부터 다시 돌리다 `duplicate column name` 으로 멈췄다 (#1976).
 
+2.3.15 이하가 표만 만들고 기준선을 못 쓴 DB(002 의 열 `memory_item.origin_source` 는 있고 `2.0` 기록은 없음)는 기동 때 `init-half-initialized.ts` 가 먼저 본다. 새 DB 와 비교해 schema.sql 이 넣는 행 말고는 비었으면 `backups/` 에 `VACUUM INTO` 로 백업한 뒤 쓰기 잠금 안에서 객체를 모두 지우고 새 DB 경로로 다시 만든다. 어느 판의 schema.sql 이 만들었는지 모르므로 기준선을 찍지 않는다. 행이 있거나 기록이 일부만 있으면 손대지 않고 복구 방법을 담은 오류를 던진다 (#1986).
+
 ## 스키마 버전 관리
 
 `memento_schema_version` 테이블을 사용하여 스키마 버전을 추적합니다:
