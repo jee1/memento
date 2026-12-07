@@ -28,6 +28,7 @@ LICENSE  NOTICE  README.md
 ```
 
 - 변환 도구 버전은 `requirements.txt` 로 고정한다(측정에 쓴 환경의 목록에서 보안 갱신만 올렸고, 올린 목록으로 다시 만든 파일도 `sha256.json` 과 같았다. python 3.12).
+- `requirements.txt` 의 판마다 배포 파일 sha256 을 붙여 두고 `pip` 이 그 파일만 설치한다(`--require-hashes`). 판을 바꾸면 `python lock_hashes.py` 로 hash 를 다시 붙인다. torch 처럼 판에 `+cpu` 가 붙은 패키지는 PyTorch CPU 색인에서, 나머지는 PyPI 에서만 hash 를 받는다.
 - `build.py` 는 원본을 고정한 revision 으로 받아 변환하고 `sha256.json` 과 대조한다. 하나라도 어긋나면 멈춘다. 같은 기계, 같은 도구 버전에서는 비트 단위로 같았다. 다른 기계에서 같은지는 모른다. 어긋나면 게시하지 않는다.
 - 처음 게시는 주인의 npm 로그인으로 한다. npm OIDC trusted publishing 은 이미 있는 패키지에만 붙고 새 패키지를 만들지 못한다.
 - 게시 워크플로는 없다. 모델 파일이 바뀔 때만 다시 게시한다.
