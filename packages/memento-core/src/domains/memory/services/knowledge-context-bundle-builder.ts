@@ -44,15 +44,11 @@ export interface KnowledgeContextBundleParams {
    */
   itemScoreMin?: number;
   /**
-   * 본문 뒤에 붙일 절의 토큰(같은 4글자 1토큰 셈). 있으면 본문과 이 절을 합쳐 tokenBudget 을 넘지 않을 때까지
-   * 뒤 항목부터 뺀다. 절은 남은 항목 id 로 다시 센다 (#1943, memory_injection 의 부분 대체 표시).
+   * 서버 표시 경계(#1937 첨부 조회 줄, #1943 부분 대체 줄)를 만드는 로더. 검색 뒤 후보 id 로 한 번 비동기로 읽고,
+   * 남은 id 목록을 받아 경계 전체 글(줄이 없으면 '')을 돌려주는 동기 렌더러를 준다.
+   * 경계는 저장 자료 경계 밖에 붙지만 응답 상한은 같아서, 본문과 이 글을 합쳐 tokenBudget 을 넘지 않을 때까지 뒤 항목부터 뺀다.
    */
-  appendixTokens?: (memoryIds: string[]) => number;
-  /**
-   * 기억 id 별로 본문 아래에 붙일 줄(#1937 첨부 경로). 검색 뒤 후보 id 로 한 번 부른다.
-   * 줄은 그 기억 본문과 같이 요약 예산에 세므로 appendixTokens 와 함께 넘긴다.
-   */
-  loadMemoryNotes?: (memoryIds: string[]) => Promise<Map<string, string>>;
+  loadServerNotes?: (candidateIds: string[]) => Promise<(keptIds: string[]) => string>;
 }
 
 export interface KnowledgeContextBundle {
@@ -63,6 +59,8 @@ export interface KnowledgeContextBundle {
   /** 프롬프트에 실린 기억 id, 프롬프트 순서 (#1932) */
   memoryIds: string[];
   tokenEstimate: number;
+  /** 서버 표시 경계 전체 글(loadServerNotes 를 넘기지 않았거나 줄이 없으면 ''). 저장 자료 경계 밖에 붙이고 tokenEstimate 에는 들어 있지 않다 */
+  serverNotesText: string;
   /** Agent Loop 메타용 한 줄 요약 */
   contextSummary: string;
   query: string;
@@ -76,6 +74,11 @@ export interface KnowledgeContextBundle {
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
+}
+
+/** 본문 뒤에 붙는 글의 토큰. 앞 글과 잇는 빈 줄(2글자)까지 본문과 같은 4글자 1토큰으로 센다. */
+export function sectionTokens(text: string): number {
+  return text ? Math.ceil((text.length + 2) / 4) : 0;
 }
 
 function getMemoryTypeEmoji(type: string): string {
@@ -162,11 +165,11 @@ function summarizeMemories(
   return summaries;
 }
 
-/** appendixTokens 를 넘긴 호출에서 예산이 모자라 한 건도 싣지 못했을 때의 본문. 검색 결과가 없을 때와 가른다. */
+/** loadServerNotes 를 넘긴 호출에서 예산이 모자라 한 건도 싣지 못했을 때의 본문. 검색 결과가 없을 때와 가른다. */
 const BUDGET_TOO_SMALL_TEXT = '토큰 예산이 모자라 기억을 싣지 못했습니다.';
 
 /**
- * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 절까지 합쳐 상한을 지키게 한다 (#1943).
+ * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 서버 표시 경계까지 합쳐 상한을 지키게 한다 (#1943).
  * 처음 요약에 실린 항목들 안에서만 고친다. 같은 항목들로 넘친 몫만큼 요약을 줄여 보고, 그래도 넘치면
  * 뒤에서 한 건씩 빼며 다시 해 본다. 처음에 맞으면 그대로 돌려줘 예산 안의 응답은 글자 그대로 같다.
  */
@@ -174,15 +177,14 @@ function summarizeWithinBudget(
   memories: HybridSearchResult[],
   tokenBudget: number,
   maxMemories: number,
-  appendixTokens: ((memoryIds: string[]) => number) | undefined,
-  notes?: ReadonlyMap<string, string>,
+  renderServerNotes: ((keptIds: string[]) => string) | undefined,
 ): MemorySummary[] {
   const summary = summarizeMemories(memories, tokenBudget, maxMemories);
-  if (!appendixTokens) {
+  if (!renderServerNotes) {
     return summary;
   }
   const overBy = (rows: MemorySummary[]) =>
-    estimateTokens(formatMemoryPrompt(rows, notes)) + appendixTokens(rows.map((row) => row.id)) - tokenBudget;
+    estimateTokens(formatMemoryPrompt(rows)) + sectionTokens(renderServerNotes(rows.map((row) => row.id))) - tokenBudget;
   if (overBy(summary) <= 0) {
     return summary;
   }
@@ -203,22 +205,38 @@ function summarizeWithinBudget(
   return [];
 }
 
+/** 실린 항목이 있을 때만 서버 표시 경계를 만든다 */
+function serverNotesFor(summary: MemorySummary[], render: ((keptIds: string[]) => string) | undefined): string {
+  return summary.length > 0 && render ? render(summary.map((row) => row.id)) : '';
+}
+
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */
 function renderSummary(
   summary: MemorySummary[],
   budgetFitted: boolean,
-  notes?: ReadonlyMap<string, string>,
 ): { formattedPrompt: string; tokenEstimate: number } {
   if (summary.length === 0 && budgetFitted) {
     return { formattedPrompt: BUDGET_TOO_SMALL_TEXT, tokenEstimate: 0 };
   }
-  const formattedPrompt = formatMemoryPrompt(summary, notes);
+  const formattedPrompt = formatMemoryPrompt(summary);
   return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
+}
+
+const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
+/** 항목 머리(「## 2.」) 모양. 앞뒤의 공백과 서식 문자, 전각 글자(NFKC)도 같은 모양으로 본다 */
+const ITEM_HEADING = /^[\s\p{Cf}]*#{1,6}[\s\p{Cf}]*\p{Nd}+\./u;
+
+/** 서버 표시 경계가 기억을 번호로 가리키니(#1937 9.2) 본문 안의 항목 머리 모양 줄에 「> 」 를 붙여 가짜 항목이 번호를 가로채지 못하게 한다 */
+function quoteItemHeadings(text: string): string {
+  return text
+    .replace(OTHER_LINE_BREAKS, '\n')
+    .split('\n')
+    .map((line) => (ITEM_HEADING.test(line.normalize('NFKC')) ? `> ${line}` : line))
+    .join('\n');
 }
 
 function formatMemoryPrompt(
   summaries: Array<{ id: string; content: string; type: string; importance: number; summary: string }>,
-  notes?: ReadonlyMap<string, string>,
 ): string {
   if (summaries.length === 0) {
     return '관련 기억을 찾을 수 없습니다.';
@@ -232,8 +250,7 @@ function formatMemoryPrompt(
 
     prompt += `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억\n`;
     prompt += `**중요도**: ${importanceStars} (${memory.importance.toFixed(2)})\n`;
-    const note = notes?.get(memory.id);
-    prompt += `**내용**: ${memory.summary}\n${note ? `${note}\n` : ''}\n`;
+    prompt += `**내용**: ${quoteItemHeadings(memory.summary)}\n\n`;
   });
 
   return prompt.trimEnd();
@@ -424,6 +441,7 @@ export async function buildKnowledgeContextBundle(
       itemCount: 0,
       memoryIds: [],
       tokenEstimate: 0,
+      serverNotesText: '',
       contextSummary: '관련 기억 0건',
       query,
       itemFilter,
@@ -431,15 +449,15 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
-  const notes = await params.loadMemoryNotes?.(memories.slice(0, maxMemories).map((memory) => memory.id));
+  const renderServerNotes = await params.loadServerNotes?.(memories.slice(0, maxMemories).map((memory) => memory.id));
   const summary = summarizeWithinBudget(
     overlayWorkRecordDisplay(deps.db, memories),
     tokenBudget,
     maxMemories,
-    params.appendixTokens,
-    notes,
+    renderServerNotes,
   );
-  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.appendixTokens !== undefined, notes);
+  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.loadServerNotes !== undefined);
+  const serverNotesText = serverNotesFor(summary, renderServerNotes);
 
   const typeCounts = summary.reduce<Record<string, number>>((acc, row) => {
     acc[row.type] = (acc[row.type] ?? 0) + 1;
@@ -470,6 +488,7 @@ export async function buildKnowledgeContextBundle(
     itemCount: summary.length,
     memoryIds: summary.map((row) => row.id),
     tokenEstimate,
+    serverNotesText,
     contextSummary,
     query,
     topMemoryId: summary[0]?.id,

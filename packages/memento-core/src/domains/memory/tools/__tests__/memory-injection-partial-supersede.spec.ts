@@ -8,7 +8,7 @@ import { MemoryEmbeddingService } from '../../../embedding/services/memory-embed
 import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import type { ToolContext } from '../../../tools/types.js';
-import { createPartialNotesProvider, formatPartialSupersedeSection } from '../../supersede/supersede-partial-notes.js';
+import { createPartialNotesProvider, partialSupersedeLines } from '../../supersede/supersede-partial-notes.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const OLD_TEXT = '회의실은 3층에 있다. 프로젝터는 2대다.';
@@ -56,15 +56,20 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
     return JSON.parse(result.content?.[0]?.text ?? '{}');
   }
 
-  it('주입된 옛 기억의 번호로 「일부 값이 바뀜: 새 기억 id」 한 줄을 펜스 안에 붙이고 토큰 추정에 넣는다', async () => {
+  it('주입된 옛 기억의 번호로 「일부 값이 바뀜: 새 기억 id」 한 줄을 서버 표시 경계 안, 저장 자료 경계 밖에 붙이고 토큰 추정에 넣는다', async () => {
     const data = await inject();
 
     const body: string = data.message;
-    const line = '- 1번 기억은 일부 값이 바뀜: new';
-    expect(body).toContain(`## 일부 값이 바뀐 기억\n${line}`);
-    expect(body.indexOf(line)).toBeLessThan(body.search(/<\/memento-material-/));
+    const line = '1번 기억은 일부 값이 바뀜: new';
+    const serverOpen = body.search(/<memento-note-[0-9a-f]{16}>/);
+    const serverClose = body.search(/<\/memento-note-[0-9a-f]{16}>/);
+    expect(body.indexOf(line)).toBeGreaterThan(serverOpen);
+    expect(body.indexOf(line)).toBeLessThan(serverClose);
+    expect(body.indexOf(line)).toBeGreaterThan(body.search(/<\/memento-material-/));
+    expect(body).toContain(`\n\n아래 memento-note 표시 사이의 줄은 서버가 확인한 표시입니다.`);
+    expect(body).not.toContain('## 일부 값이 바뀐 기억');
     expect(data.partially_superseded_count).toBe(1);
-    expect(data.token_estimate).toBeGreaterThanOrEqual(Math.ceil(`## 일부 값이 바뀐 기억\n${line}`.length / 4));
+    expect(data.token_estimate).toBeGreaterThanOrEqual(Math.ceil(line.length / 4));
   });
 
   it('표시할 판정이 없으면 절도 칸도 없다', async () => {
@@ -94,6 +99,7 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
 
     expect(data.memories_used).toBe(5);
     expect(data.token_estimate).toBeLessThanOrEqual(1000);
+    expect(data.message).not.toContain('memento-note');
   });
 
   it('예산이 너무 작아 한 건도 못 실으면 검색 결과 없음과 다른 문구로 알리고 토큰 추정은 0 이다', async () => {
@@ -142,12 +148,9 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
       ['a', [{ memory_id: 'n1', note: '' }]],
       ['b', [{ memory_id: 'n2', note: '' }]],
     ]);
-    expect(formatPartialSupersedeSection(['a', 'b'], notes)).toEqual({
-      text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n1\n- 2번 기억은 일부 값이 바뀜: n2',
-      count: 2,
-    });
-    expect(formatPartialSupersedeSection(['b'], notes)).toEqual({ text: '## 일부 값이 바뀐 기억\n- 1번 기억은 일부 값이 바뀜: n2', count: 1 });
-    expect(formatPartialSupersedeSection(['c'], notes)).toEqual({ text: '', count: 0 });
+    expect(partialSupersedeLines(['a', 'b'], notes)).toEqual(['1번 기억은 일부 값이 바뀜: n1', '2번 기억은 일부 값이 바뀜: n2']);
+    expect(partialSupersedeLines(['b'], notes)).toEqual(['1번 기억은 일부 값이 바뀜: n2']);
+    expect(partialSupersedeLines(['c'], notes)).toEqual([]);
   });
 
   it.each([
@@ -172,10 +175,11 @@ describe('memory_injection 부분 대체 표시 (#1943)', () => {
       const data = await inject({ token_budget: budget, max_memories: 2 });
       expect(data.token_estimate, `budget ${budget}`).toBeLessThanOrEqual(budget);
       const body: string = data.message;
-      const items = body.split(/\n(?=## \d+\. )/).filter((part) => /^## \d+\. /.test(part));
+      const material = body.slice(0, body.search(/<\/memento-material-/));
+      const items = material.split(/\n(?=## \d+\. )/).filter((part) => /^## \d+\. /.test(part));
       // 요약이 줄어도 첫머리는 남는다. 옛 기억은 「회의실」, 채움 기억은 「F」로 시작한다.
       const oldIndex = items.findIndex((part) => part.includes('**내용**: 회의'));
-      const marks = [...body.matchAll(/- (\d+)번 기억은 일부 값이 바뀜: new/g)].map((m) => Number(m[1]));
+      const marks = [...body.matchAll(/^(\d+)번 기억은 일부 값이 바뀜: new$/gm)].map((m) => Number(m[1]));
       if (oldIndex < 0) {
         expect(marks, `budget ${budget}`).toEqual([]);
         if (data.memories_used > 0) sawDroppedOld = true;

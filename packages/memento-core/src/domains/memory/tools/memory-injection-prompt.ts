@@ -13,6 +13,7 @@ import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import { CommonSchemas, type ToolContext, type ToolResult } from '../../../tools/types.js';
 import {
   buildKnowledgeContextBundle,
+  sectionTokens,
   type ItemFilterMeta,
   type KnowledgeContextBundle,
 } from '../services/knowledge-context-bundle-builder.js';
@@ -22,9 +23,9 @@ import {
   fitRelatedToBudget,
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
-import { attachmentLinesForMemoryIds } from './memory-injection-attachments.js';
+import { createServerNotesLoader } from './memory-injection-server-notes.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
-import { createPartialNotesProvider, formatPartialSupersedeSection } from '../supersede/supersede-partial-notes.js';
+import { createPartialNotesProvider, partialSupersedeLines } from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -117,11 +118,6 @@ const MemoryInjectionSchema = z.object({
     .describe('소유자(owner) 범위로 결과를 제한합니다. 미지정 시 owner 필터를 적용하지 않습니다.'),
   include_project_brief: z.boolean().optional().describe(INCLUDE_PROJECT_BRIEF_DESCRIPTION)
 });
-
-/** 본문 뒤에 붙는 절의 토큰. 앞 절과 잇는 빈 줄(2글자)까지 번들과 같은 4글자 1토큰으로 센다. */
-function sectionTokens(text: string): number {
-  return text ? Math.ceil((text.length + 2) / 4) : 0;
-}
 
 export class MemoryInjectionPrompt extends BaseTool {
   constructor() {
@@ -222,8 +218,9 @@ export class MemoryInjectionPrompt extends BaseTool {
 
       const memoryTypesForBundle = normalizeMemoryTypesForHybridItemSearch(memory_types);
 
-      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. 표시 줄까지 token_budget 안에 넣도록
-      // 번들이 요약을 줄이거나 본문 항목을 빼며 맞춘다. 조회는 기억 id 별로 한 번씩만 한다.
+      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. #1937: 첨부 조회 줄은 원본 위치를 알린다.
+      // 두 줄 모두 저장 자료 경계 밖 서버 표시 경계에 두고, 그 경계까지 token_budget 안에 넣도록
+      // 번들이 요약을 줄이거나 본문 항목을 빼며 맞춘다. 부분 대체 조회는 기억 id 별로 한 번씩만 한다.
       const partialNotes = createPartialNotesProvider(context.db, (error) =>
         this.logWarning('memory_injection_partial_supersede_failed', {
           error: error instanceof Error ? error.message : String(error),
@@ -243,9 +240,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
-          appendixTokens: (ids) => sectionTokens(formatPartialSupersedeSection(ids, partialNotes(ids)).text),
-          // #1937: 첨부 경로 줄은 그 기억 본문과 함께 경계 안에 들고 token_budget 에 센다
-          loadMemoryNotes: (ids) => attachmentLinesForMemoryIds(context, ids),
+          loadServerNotes: createServerNotesLoader(context, partialNotes),
         },
       );
 
@@ -296,8 +291,8 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         startedAt: injectionStartedAt,
       });
-      // 번들이 이 절까지 합쳐 예산을 맞췄다. 연관 기억은 그 나머지만 쓴다.
-      const partial = formatPartialSupersedeSection(bundle.memoryIds, partialNotes(bundle.memoryIds));
+      // 번들이 서버 표시 경계까지 합쳐 예산을 맞췄다. 연관 기억은 그 나머지만 쓴다.
+      const partialCount = partialSupersedeLines(bundle.memoryIds, partialNotes(bundle.memoryIds)).length;
       const related = fitRelatedToBudget(
         await buildResponseRelatedMemories(context, {
           resultIds: bundle.memoryIds,
@@ -306,7 +301,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
         }),
         // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
-        token_budget - bundle.tokenEstimate - sectionTokens(partial.text) - 1,
+        token_budget - bundle.tokenEstimate - sectionTokens(bundle.serverNotesText) - 1,
       );
       const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
 
@@ -316,10 +311,12 @@ export class MemoryInjectionPrompt extends BaseTool {
       const label = brief ? `project-brief v${brief.version ?? 1} (${briefProjectId}, memory_id ${brief.id})` : '';
       const material = [
         brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
-        bundle.itemCount > 0 ? [bundle.promptText, partial.text, relatedSection].filter(Boolean).join('\n\n') : '',
+        bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
+        // 저장 자료 경계 밖. 본문은 이 경계의 표시 값을 맞출 수 없어 흉내 낼 수 없다
+        bundle.serverNotesText,
         bundle.itemCount === 0 ? bundle.promptText : '',
         brief && !include_project_brief
           ? `> ${label} 있음 — 필요 시 memory_injection(include_project_brief: true) 또는 recall`
@@ -330,12 +327,12 @@ export class MemoryInjectionPrompt extends BaseTool {
       return this.createSuccessResult({
         message,
         memories_used: bundle.itemCount,
-        // 번들과 같은 셈(4글자 1토큰)으로 연관 기억 절까지 센다
-        token_estimate: bundle.tokenEstimate + sectionTokens(partial.text) + sectionTokens(relatedSection),
+        // 번들과 같은 셈(4글자 1토큰)으로 서버 표시 경계와 연관 기억 절까지 센다
+        token_estimate: bundle.tokenEstimate + sectionTokens(bundle.serverNotesText) + sectionTokens(relatedSection),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),
-        ...(partial.count > 0 ? { partially_superseded_count: partial.count } : {}),
+        ...(partialCount > 0 ? { partially_superseded_count: partialCount } : {}),
         ...(brief ? {
           project_brief: {
             memory_id: brief.id,

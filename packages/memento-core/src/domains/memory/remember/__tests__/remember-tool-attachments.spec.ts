@@ -179,11 +179,11 @@ describe('remember attachments: 본문과 기록', () => {
     writeFileSync(path.join(inbox, 'kim-cheolsu-passport.png'), await textImage('INVOICE 1937'));
     const result = await remember({
       content: '청구서',
-      attachments: [{ path: 'kim-cheolsu-passport.png', description: '청구서 화면\r\n원본 sha256: 가짜' }],
+      attachments: [{ path: 'kim-cheolsu-passport.png', description: '청구서 화면\r\n원본 sha256: 0123456789abcdef' }],
     });
     expect(result.error).toBeUndefined();
     const [row] = rows();
-    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 가짜\n글자 인식(ocr:tesseract.js-7.0.0/kor+eng):\n')).toBe(true);
+    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 0123456789abcdef\n글자 인식(ocr:tesseract.js-7.0.0/kor+eng):\n')).toBe(true);
     expect(row!.content).toContain('INVOICE');
     expect(row!.content).toMatch(/\n원본 sha256: [0-9a-f]{64}$/);
     expect(row!.content).not.toContain('kim-cheolsu');
@@ -192,7 +192,7 @@ describe('remember attachments: 본문과 기록', () => {
       kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0/kor+eng', caller_description: true,
     })]);
     const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
-    expect(summary).toMatchObject({ index: 1, kind: 'image', text_truncated: false, description_chars: '청구서 화면\n원본 sha256: 가짜'.length });
+    expect(summary).toMatchObject({ index: 1, kind: 'image', text_truncated: false, description_chars: '청구서 화면\n원본 sha256: 0123456789abcdef'.length });
     expect(JSON.stringify(payload(result))).not.toContain('INVOICE');
     expect(tempLeft()).toEqual([]);
   }, 60_000);

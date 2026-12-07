@@ -1,5 +1,5 @@
 /**
- * 첨부 기억의 조회용 모양 (#1937 9절). recall 의 `attachments` 칸과 memory_injection 의 첨부 줄이 같은 값을 쓴다.
+ * 첨부 기억의 조회용 모양 (#1937 9절). recall 의 `attachments` 칸과 memory_injection 서버 표시의 첨부 줄이 같은 값을 쓴다.
  * origin_source 는 옛 행에서 JSON 이 아닌 글일 수 있어 어떤 입력에도 던지지 않는다.
  */
 import path from 'node:path';
@@ -107,9 +107,9 @@ export async function attachmentViewsForOrigins(
   return out;
 }
 
-/** memory_injection 의 첨부 줄. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
-export function formatAttachmentLines(views: readonly RecallAttachment[]): string {
-  return views
-    .map((v) => SERVER_LINE_HEADS.injectionAttachment.render(v.index, v.host_path, v.state ? STATE_WORD[v.state] : undefined))
-    .join('\n');
+/** memory_injection 서버 표시 경계의 첨부 줄. position 은 주입 본문의 기억 번호. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
+export function formatAttachmentLines(position: number, views: readonly RecallAttachment[]): string[] {
+  return views.map((v) =>
+    SERVER_LINE_HEADS.injectionAttachment.render(position, v.index, v.host_path, v.state ? STATE_WORD[v.state] : undefined),
+  );
 }
