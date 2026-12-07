@@ -258,7 +258,7 @@
     } else if (state.pagination) {
       setStatus('총 ' + state.pagination.total_count + '건');
     }
-    if (!selectedCandidate() && state.candidates[0]) {
+    if (state.selectedId !== '' && !selectedCandidate() && state.candidates[0]) {
       state.selectedId = state.candidates[0].id;
       renderDetail(state.candidates[0]);
     } else {
@@ -281,8 +281,7 @@
         return {};
       });
       if (data.code === 'judged_again') {
-        await loadList();
-        setStatus(S.judgedAgain);
+        await reloadSamePair(id);
         return;
       }
       if (!response.ok) {
@@ -325,7 +324,24 @@
     }
   }
 
-  async function loadList() {
+  /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
+  async function reloadSamePair(staleId) {
+    const stale = state.candidates.find(function (c) {
+      return c.id === staleId;
+    });
+    let found = false;
+    await loadList(function (candidates) {
+      const same = candidates.find(function (c) {
+        return stale && c.old_memory_id === stale.old_memory_id && c.new_memory_id === stale.new_memory_id;
+      });
+      found = Boolean(same);
+      return same ? same.id : '';
+    });
+    setStatus(found ? S.judgedAgain : S.judgedAgainGone);
+  }
+
+  /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
+  async function loadList(pickSelected) {
     setStatus('불러오는 중…');
     const response = await ns.apiFetch(ns.buildListUrl());
     if (!response.ok) {
@@ -335,6 +351,9 @@
     const data = await response.json();
     state.candidates = data.candidates || [];
     state.pagination = data.pagination || null;
+    if (pickSelected) {
+      state.selectedId = pickSelected(state.candidates);
+    }
     renderList();
   }
 

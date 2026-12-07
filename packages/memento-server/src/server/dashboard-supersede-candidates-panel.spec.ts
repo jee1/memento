@@ -148,7 +148,7 @@ function createHarness(
     return {
       ok: true,
       status: 200,
-      json: async () => ({ candidates, pagination: { total_count: candidates.length, page: 1, page_size: 25 } }),
+      json: async () => ({ candidates: [...candidates], pagination: { total_count: candidates.length, page: 1, page_size: 25 } }),
     };
   });
 
@@ -358,16 +358,23 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.detail.querySelector('.sc-btn-apply')!.disabled).toBe(false);
   });
 
-  it('#1992: reloads the list and says why when the row was judged again', async () => {
-    const page = createHarness(undefined, [CANDIDATE], { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) });
+  const judgedAgain = { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) };
+  const OTHER = { ...CANDIDATE, id: 'c-other', old_memory_id: 'mem_other_old', new_memory_id: 'mem_other_new' };
+  it.each([
+    { name: 'selects the new row of the same pair', after: [OTHER, { ...CANDIDATE, id: 'c-new' }], selected: 'c-new', message: '지금 판정을 확인' },
+    { name: 'selects nothing when the pair left the list', after: [OTHER], selected: undefined, message: '목록에 없습니다' },
+  ])('#1992: after judged_again the panel $name', async ({ after, selected, message }) => {
+    const rows = [CANDIDATE];
+    const page = createHarness(undefined, rows, judgedAgain);
     await page.init();
-    const listLoads = () => page.fetchMock.mock.calls.filter(([url]) => url.includes('page_size')).length;
-    const before = listLoads();
+    rows.splice(0, rows.length, ...after);
     page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
     await flushPromises();
 
-    expect(listLoads()).toBe(before + 1);
-    expect(page.elements.get('sc-status-line')!.textContent).toContain('다시 판정');
+    const marked = page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected')).map((tr) => tr.dataset.id);
+    expect(marked).toEqual(selected ? [selected] : []);
+    expect(page.detail.querySelector('.sc-btn-apply') !== null).toBe(Boolean(selected));
+    expect(page.elements.get('sc-status-line')!.textContent).toContain(message);
   });
 
   it('#1645 I1: blocks apply for compatible verdict after bodies load', async () => {
