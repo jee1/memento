@@ -159,7 +159,7 @@ function quote(name: string): string {
 }
 
 function count(db: Database.Database, table: string): number {
-  return db.prepare(`SELECT COUNT(*) FROM ${quote(table)}`).pluck().get() as number;
+  return db.prepare(`SELECT COUNT(*) FROM "${table.replaceAll('"', '""')}"`).pluck().get() as number;
 }
 
 function primaryKey(db: Database.Database, table: string): string[] {
@@ -170,7 +170,7 @@ function primaryKey(db: Database.Database, table: string): string[] {
 function keysOf(db: Database.Database, table: string): string[] {
   const columns = primaryKey(db, table);
   if (columns.length === 0) return [];
-  return db.prepare(`SELECT json_array(${columns.map(quote).join(', ')}) FROM ${quote(table)}`).pluck().all() as string[];
+  return db.prepare(`SELECT json_array(${columns.map(quote).join(', ')}) FROM "${table.replaceAll('"', '""')}"`).pluck().all() as string[];
 }
 
 function halfInitializedError(): Error {
