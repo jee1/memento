@@ -935,11 +935,11 @@ Content-Type: application/json
 { "reason": "동일 주제 유지" }
 ```
 
-`SUPERSEDE_APPLY_ENABLED` 와 무관하게 동작합니다. `dismissed_at` 을 기록하고 `memory_supersede_event` 에 `dismissed` 사건을 남깁니다. 이미 적용된 후보는 `409` `already_applied`.
+`SUPERSEDE_APPLY_ENABLED` 와 무관하게 동작합니다. `dismissed_at` 을 기록하고 `memory_supersede_event` 에 `dismissed` 사건을 남깁니다. 이미 적용된 후보는 `409` `already_applied`. 그 뒤에 같은 쌍을 다시 판정한 행은 `409` `judged_again` 입니다. 목록을 새로 읽고 최신 행으로 정합니다(#1994).
 
 ##### 대체 후보 자동 적용과 적용 목록 (#1940)
 
-`SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, `SUPERSEDE_CANDIDATE_SCAN_ENABLED` 가 모두 true 일 때(자동 적용은 스캔 잡 안에서 돕니다), 대체 후보 스캔 잡이 끝난 뒤 한 번에 최대 50건을 판정이 `confirmed` 이고 두 인용(`old_evidence_quote`, `evidence_quote`)이 적용 시점의 옛 기억과 새 기억 본문에 각각 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. 옛 기억에서 인용 구간을 뺀 나머지 낱말 중 새 기억에 있는 비율이 0.5 미만이면 옛 기억에 아직 참인 다른 사실이 남는 것으로 보고 적용하지 않습니다(`old_facts_outside_quote`). 지금 판정 프롬프트 판이 낸 `confirmed` 만 적용합니다(#1982). 자동 적용이 켜진 동안, 옛 판이 낸 미적용 `confirmed` 중 자동 적용이 건드릴 쌍(옛 기억이 아직 대체되지 않음, 삭제 없음, 범위 그대로, 첨부 아님, episodic 은 켠 때만)은 같은 실행당 상한과 하루 예산 안에서 유료 호출로 먼저 다시 판정합니다. 프롬프트가 바뀌는 판으로 올리면 그때까지 적용을 기다립니다. 자동 적용이 꺼져 있으면 다시 판정하지 않습니다. `partial`, `pending`, 인용이 하나라도 없는 후보(옛 기억 쪽 인용이 없는 #1943 전 판정 포함)는 대기열에 남습니다. 마이그레이션 073 은 #1943 전 판정기의 미기각 `confirmed` 에 재판정 표시를 남기고, 적용된 적 없는 쌍은 `pending` 으로 내립니다(근거 앞에 「v2 확정, #1943 재판정 대기」). 적용된 적 있는 쌍은 판정값을 그대로 둡니다. 대체 후보 스캔은 새 쌍을 판정하고 남은 예산(기본 한 번에 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`쌍, `SUPERSEDE_DAILY_BUDGET_USD` 를 설정했으면 실행당 45쌍과 남은 하루 비용) 안에서 이 행들을 고친 판정기로 한 번씩 다시 판정합니다(잡 결과의 `rejudged`).
+`SUPERSEDE_AUTO_APPLY_ENABLED`, `SUPERSEDE_APPLY_ENABLED`, `SUPERSEDE_CANDIDATE_SCAN_ENABLED` 가 모두 true 일 때(자동 적용은 스캔 잡 안에서 돕니다), 대체 후보 스캔 잡이 끝난 뒤 한 번에 최대 50건을 판정이 `confirmed` 이고 두 인용(`old_evidence_quote`, `evidence_quote`)이 적용 시점의 옛 기억과 새 기억 본문에 각각 실제로 있는(8자 이상) 후보를 사람 검토 없이 적용합니다. 기본은 꺼짐입니다. 옛 기억에 `superseded_by` 포인터만 걸고 지우지 않으며, 승인 경로와 같은 검사(범위, 본문 해시, 순환, 이미 대체됨)를 거칩니다. LLM 설정이 없거나 429 로 판정이 막혀도 쌓인 후보는 적용합니다. 같은 옛 기억에 확정이 여럿이면 가장 최근 새 기억이 포인터를 갖고 나머지는 대기열에 남습니다. 한 번이라도 적용했다가 복원한 쌍은 다시 적용하지 않습니다. 후보를 고른 뒤 같은 쌍이 다시 판정되면 적용하지 않습니다(`judged_again`, #1994). episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC=true` 일 때만 적용합니다. 옛 기억에서 인용 구간을 뺀 나머지 낱말 중 새 기억에 있는 비율이 0.5 미만이면 옛 기억에 아직 참인 다른 사실이 남는 것으로 보고 적용하지 않습니다(`old_facts_outside_quote`). 지금 판정 프롬프트 판이 낸 `confirmed` 만 적용합니다(#1982). 자동 적용이 켜진 동안, 옛 판이 낸 미적용 `confirmed` 중 자동 적용이 건드릴 쌍(옛 기억이 아직 대체되지 않음, 삭제 없음, 범위 그대로, 첨부 아님, episodic 은 켠 때만)은 같은 실행당 상한과 하루 예산 안에서 유료 호출로 먼저 다시 판정합니다. 프롬프트가 바뀌는 판으로 올리면 그때까지 적용을 기다립니다. 자동 적용이 꺼져 있으면 다시 판정하지 않습니다. `partial`, `pending`, 인용이 하나라도 없는 후보(옛 기억 쪽 인용이 없는 #1943 전 판정 포함)는 대기열에 남습니다. 마이그레이션 073 은 #1943 전 판정기의 미기각 `confirmed` 에 재판정 표시를 남기고, 적용된 적 없는 쌍은 `pending` 으로 내립니다(근거 앞에 「v2 확정, #1943 재판정 대기」). 적용된 적 있는 쌍은 판정값을 그대로 둡니다. 대체 후보 스캔은 새 쌍을 판정하고 남은 예산(기본 한 번에 `SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`쌍, `SUPERSEDE_DAILY_BUDGET_USD` 를 설정했으면 실행당 45쌍과 남은 하루 비용) 안에서 이 행들을 고친 판정기로 한 번씩 다시 판정합니다(잡 결과의 `rejudged`).
 
 자동 적용은 `memory_supersede_event` 에 `applied` 사건으로 남고 `actor` 가 `auto:supersede-judge` 입니다. 사람이 적용한 사건의 `actor` 는 `session:<해시>` 입니다. 복원은 아래 복원 endpoint 를 그대로 씁니다.
 
@@ -993,7 +993,7 @@ Content-Type: application/json
 - `400`: 잘못된 후보 id 나 기억 id, 문자열이 아닌 `reason`
 - `401`: 대시보드 세션 없음(`SESSION_REQUIRED`)
 - `404`: `candidate_not_found`, `memory_not_found`
-- `409`: `already_superseded`(다른 승인이 먼저 포인터를 걸었다), `dangling_pointer`(포인터의 target 이 지워졌다. restore 로 먼저 정리한다), `cycle`, `input_changed`(판정 뒤 본문이 바뀌었다), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable`(`compatible`, 또는 `accept_lost_facts: true` 없이 보낸 `partial`), `judged_again`(이 행 뒤에 같은 쌍을 다시 판정했다. 판정과 상관없이 거절하니 목록을 새로 읽고 최신 행으로 정한다, #1992), `pointer_changed`, `not_superseded`
+- `409`: `already_superseded`(다른 승인이 먼저 포인터를 걸었다), `dangling_pointer`(포인터의 target 이 지워졌다. restore 로 먼저 정리한다), `cycle`, `input_changed`(판정 뒤 본문이 바뀌었다), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable`(`compatible`, 또는 `accept_lost_facts: true` 없이 보낸 `partial`), `judged_again`(승인할 수 있는 판정의 행이지만 뒤에 같은 쌍을 다시 판정했다. 목록을 새로 읽고 최신 행으로 정한다, #1992. 낡은 `compatible` 행과 `accept_lost_facts` 없이 보낸 낡은 `partial` 행은 `verdict_not_applicable` 이 먼저다), `pointer_changed`, `not_superseded`
 
 옛 기억은 포인터가 가리키는 기억이 살아 있을 때만 대체된 상태입니다. 그 기억이 지워지면 쓰기 없이 다시 현재가 됩니다. `memory_relation` 이나 `memory_link` 편집은 이 상태를 바꾸지 않습니다.
 

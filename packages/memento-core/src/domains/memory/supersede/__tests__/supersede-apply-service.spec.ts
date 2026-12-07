@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findSupersededMemoryIds } from '../../repositories/memory-item-repository.js';
-import { applySupersedeCandidate, restoreSupersededMemory } from '../supersede-apply-service.js';
+import { applySupersedeCandidate, dismissSupersedeCandidate, restoreSupersededMemory } from '../supersede-apply-service.js';
 import { querySupersedeCandidates } from '../supersede-candidate-list-service.js';
 import { SupersedeCandidateService } from '../supersede-candidate-service.js';
 import {
@@ -358,6 +358,21 @@ describe('direct supersede apply and restore (#1551)', () => {
     });
     expect(pointer('A')).toBeNull();
     expect(events()).toEqual([]);
+  });
+
+  it('다시 판정된 쌍의 낡은 행은 기각하지 않는다 (#1994)', () => {
+    memory('A', 30);
+    memory('B', 20);
+    const stale = candidate('A', 'B');
+    db.prepare("UPDATE memory_supersede_candidate SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(stale);
+    candidate('A', 'B', 'pending');
+
+    expect(dismissSupersedeCandidate(db, { candidateId: stale, actor: 'operator', reason: '다름' })).toEqual({
+      kind: 'rejected',
+      reason: 'judged_again',
+    });
+    expect(events()).toEqual([]);
+    expect(db.prepare('SELECT dismissed_at AS at FROM memory_supersede_candidate WHERE id = ?').get(stale)).toEqual({ at: null });
   });
 
   it('확인 값이 있어도 compatible 은 적용하지 않는다 (#1983)', () => {
