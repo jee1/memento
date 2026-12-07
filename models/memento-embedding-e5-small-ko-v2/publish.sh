@@ -5,6 +5,7 @@
 # usage: ./publish.sh            # 가상환경 준비, 변환, 대조, dry-run 크기 확인, 확인 뒤 게시
 #        ./publish.sh --dry-run  # 게시 직전에 멈춘다
 # PYTHON=<python> 을 주면 가상환경을 만들지 않고 그 python 을 쓴다(requirements.txt 와 같은 버전이어야 한다).
+#   이때는 hash 검사 설치를 거치지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -13,7 +14,8 @@ dry_run=0
 
 python="${PYTHON:-}"
 if [ -z "$python" ]; then
-  [ -d .venv ] || python3 -m venv .venv
+  # 남은 .venv 의 패키지는 pip 이 hash 를 다시 검사하지 않아 매번 비우고 만든다
+  python3.12 -m venv --clear .venv
   .venv/bin/pip install --quiet -r requirements.txt
   python=.venv/bin/python
 fi
