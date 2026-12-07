@@ -138,7 +138,7 @@ function createHarness(
       }
       return { ok: true, status: 200, json: async () => ({}) };
     }
-    if (url.includes('/supersede-candidates/') && url.endsWith('/apply')) {
+    if (url.includes('/supersede-candidates/') && /\/(apply|dismiss)$/.test(url)) {
       applyBodies.push(init?.body ?? '');
       return applyResponse;
     }
@@ -402,6 +402,18 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     await flushPromises();
 
     expect(page.elements.get('sc-status-line')!.textContent).toContain('불러오지 못했습니다');
+  });
+
+  it('#1994: 낡은 행의 기각이 judged_again 이면 같은 쌍의 새 행을 고르고 처리하지 않았다고 알린다', async () => {
+    const rows = [CANDIDATE];
+    const page = createHarness(undefined, rows, judgedAgain);
+    await page.init();
+    rows.splice(0, rows.length, OTHER, { ...CANDIDATE, id: 'c-new' });
+    page.detail.querySelector('.sc-btn-dismiss')!.listeners.click![0]!();
+    await flushPromises();
+
+    expect(page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected')).map((tr) => tr.dataset.id)).toEqual(['c-new']);
+    expect(page.elements.get('sc-status-line')!.textContent).toContain('처리하지 않았습니다');
   });
 
   it('#1645 I1: blocks apply for compatible verdict after bodies load', async () => {

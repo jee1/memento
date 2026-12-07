@@ -102,7 +102,7 @@ _Avoid_: dedup threshold, similarity merge
 _Avoid_: dedup, exact-match merge
 
 **Supersede auto-apply**:
-대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 근거 인용 둘(옛 기억 쪽 `old_evidence_quote`, 새 기억 쪽 `evidence_quote`)이 각 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 옛 기억에서 인용 밖 낱말의 절반 이상이 새 기억에 있어야 한다(부분 대체를 숨기지 않게). 사람이 복원한 쌍은 다시 적용하지 않는다. 지금 프롬프트 판이 낸 확정만 적용한다. 옛 판이 낸 미적용 확정 중 자동 적용이 건드릴 쌍은 자동 적용이 켜진 동안 스캔이 남는 예산으로 다시 판정한 뒤에 대상이 된다(#1982). episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
+대체 후보 스캔이 끝난 뒤 판정이 `confirmed` 이고 근거 인용 둘(옛 기억 쪽 `old_evidence_quote`, 새 기억 쪽 `evidence_quote`)이 각 본문에 실제로 있는 후보를 사람 검토 없이 적용하는 것(`SUPERSEDE_AUTO_APPLY_ENABLED`, 기본 꺼짐). 옛 기억에 포인터만 걸고 지우지 않으며, 사건의 actor 가 `auto:supersede-judge` 라서 사람이 적용한 사건(`session:<해시>`)과 가른다. 옛 기억에서 인용 밖 낱말의 절반 이상이 새 기억에 있어야 한다(부분 대체를 숨기지 않게). 사람이 복원한 쌍은 다시 적용하지 않는다. 고른 뒤 같은 쌍이 다시 판정된 후보도 적용하지 않는다(#1994). 지금 프롬프트 판이 낸 확정만 적용한다. 옛 판이 낸 미적용 확정 중 자동 적용이 건드릴 쌍은 자동 적용이 켜진 동안 스캔이 남는 예산으로 다시 판정한 뒤에 대상이 된다(#1982). episodic 후보는 `SUPERSEDE_AUTO_APPLY_EPISODIC` 을 켠 때만 적용한다. `pending` 과 인용이 없는 후보는 대기열에 남는다.
 _Avoid_: 자동 병합(병합은 본문을 덮어쓰는 다른 기능)
 
 **Related memories (관련 기억, `related_memories`)**:
