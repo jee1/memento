@@ -183,6 +183,23 @@ Pending server creation failed: MCP error -32000: Connection closed
 6. 서버를 **하나만** 기동합니다(MCP 클라이언트 하나만 켭니다). 남은 마이그레이션이 이어서 적용됩니다.
 7. 확인: 3번 명령을 다시 실행해 `missing:` 이 없고(`node` 는 `missing: none`), 도구 호출(예: `recall`)이 오류 없이 되는지 봅니다. 그다음 다른 클라이언트를 켭니다.
 
+### 6. 기동할 때마다 `mirix-schema-expansion (v2.0): duplicate column name: origin_source` 나 「표는 있지만 마이그레이션 기록이 없습니다」로 실패함
+
+**증상**: 서버가 뜰 때마다 같은 오류로 멈추고, 다시 시작해도 같습니다. 2.3.15 이하에서 처음 DB 를 만들던 서버가 표를 만든 뒤 마이그레이션 기록을 쓰기 전에 끝난 DB 입니다. 빈 폴더에서 MCP 클라이언트 둘이 함께 뜨거나, 첫 기동 중에 프로세스가 강제로 끝났을 때 생깁니다(#1976, #1986).
+
+**2.3.16 부터**: 그 DB 가 비어 있으면 서버가 DB 옆 `backups` 폴더에 `memory-backup-half-initialized-*.db` 를 남긴 뒤 새 DB 로 다시 만듭니다. 할 일은 없습니다.
+
+**「자동으로 고치지 않았습니다」가 나오면**: 표에 행이 있거나 기록이 일부만 있어 서버가 손대지 않은 경우입니다. 이 상태의 DB 는 첫 기동부터 계속 실패했으므로 보통 Memento 로 저장한 기억은 없습니다.
+
+1. 이 DB 를 쓰는 Memento 서버를 모두 끕니다(MCP 클라이언트를 모두 닫습니다).
+2. 기억이 필요 없으면 DB 파일과 같은 이름의 `-wal`, `-shm` 파일을 다른 폴더로 옮깁니다. 기본 경로는 `~/.memento/memory.db` 이고, `DB_PATH` 를 정했으면 그 값입니다.
+   ```bash
+   DB=~/.memento/memory.db
+   mkdir -p ~/memento-half-initialized && for f in "$DB" "$DB-wal" "$DB-shm"; do [ -f "$f" ] && mv "$f" ~/memento-half-initialized/; done
+   ```
+3. 서버를 하나만 기동합니다. 새 DB 로 시작합니다.
+4. 기억이 필요하면 파일을 그대로 두고 `memento doctor --report` 로 이슈 초안을 만들어 보고합니다.
+
 ## 🔍 문제 진단
 
 ### 1. Node.js 버전 확인

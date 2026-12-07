@@ -79,3 +79,22 @@ export async function bootstrapNewDatabaseSchema(db: Database.Database): Promise
     await applySchemaWithMigrationBaseline(db);
   }
 }
+
+/**
+ * 표만 있고 기록이 없는 빈 DB 를 새 DB 로 다시 만들기 전에 객체를 모두 지운다(#1986, 호출 init-half-initialized.ts). 쓰기 잠금 안에서 부른다.
+ * 트리거를 먼저 지운다. 지운 표를 가리키는 트리거가 남으면 다음 DROP 이 no such table 로 실패한다.
+ * 가상 표를 부속 표보다 먼저 지워 부속 표가 함께 지워지게 한다. 인덱스는 표와 함께 지워진다.
+ */
+export function dropAllSchemaObjects(db: Database.Database): void {
+  for (const { type, name } of db
+    .prepare(`SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view') ORDER BY type = 'view'`)
+    .all() as Array<{ type: string; name: string }>) {
+    db.exec(`DROP ${type.toUpperCase()} IF EXISTS "${name.replaceAll('"', '""')}"`);
+  }
+  for (const name of db
+    .prepare(`SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual', 'shadow') AND name NOT LIKE 'sqlite_%' ORDER BY type <> 'virtual'`)
+    .pluck()
+    .all() as string[]) {
+    db.exec(`DROP TABLE IF EXISTS "${name.replaceAll('"', '""')}"`);
+  }
+}

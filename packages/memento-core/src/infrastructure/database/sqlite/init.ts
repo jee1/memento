@@ -17,6 +17,7 @@ import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { createCoreMemoryRepository } from '../factories/core-memory-repository.factory.js';
 import { runDatabaseIntegrityPreflight, runDatabaseIntegrityPreflightOffThread } from './db-integrity-preflight.js';
 import { bootstrapNewDatabaseSchema } from './init-bootstrap-new-db.js';
+import { clearHalfInitializedDatabase } from './init-half-initialized.js';
 import { ensureMemoryEmbeddingMetadataDefaults } from './ensure-memory-embedding-metadata-defaults.js';
 import { log } from './init-log.js';
 import { migrateExistingDatabaseIfNeeded } from './init-migrate-existing.js';
@@ -68,7 +69,7 @@ export async function initializeDatabase(
       SELECT name FROM sqlite_master
       WHERE type='table' AND name IN ('memory_item', 'core_memory', 'knowledge_vault')
     `).all() as Array<{ name: string }>;
-    const isExistingDatabase = existingTables.length > 0;
+    const isExistingDatabase = existingTables.length > 0 && !(await clearHalfInitializedDatabase(db));
 
     if (isExistingDatabase) {
       await migrateExistingDatabaseIfNeeded(db);
