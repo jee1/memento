@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { DOCTOR_REPORT_HINT } from '../../../domains/telemetry/usage/usage-report.js';
 import { applySchema } from './apply-schema.js';
 import { log } from './init-log.js';
@@ -32,19 +32,18 @@ export async function clearHalfInitializedDatabase(db: Database.Database): Promi
   const seedRows = await seedRowCounts();
   // VACUUM INTO 는 트랜잭션 안에서 돌지 않아 백업은 잠금 밖에서 한다. 잠금 안에서 다시 판정해 그사이 다른 프로세스가 지웠거나
   // 새로 만들었으면 그 상태를 따른다. 잠금 안에서도 비었으면 백업 뒤 자료가 생기지 않았다는 뜻이다.
-  const backedUp = judge(db, seedRows) === 'empty';
-  const backupError = backedUp ? backUp(db) : undefined;
+  const backup = judge(db, seedRows) === 'empty' ? backUp(db) : undefined;
   db.exec('BEGIN IMMEDIATE');
   try {
     const state = judge(db, seedRows);
-    if (state === 'has-rows' || state === 'partial-baseline') throw halfInitializedError();
-    if (state === 'empty' && !backedUp) {
+    if (state === 'has-rows' || state === 'partial-baseline') throw halfInitializedError(db.name, backup?.error ? undefined : backup?.path);
+    if (state === 'empty' && !backup) {
       // 잠금 밖에서는 비지 않았던 DB 가 그사이 비었다. 백업부터 다시 한다
       db.exec('COMMIT');
       return clearHalfInitializedDatabase(db);
     }
     if (state === 'empty') {
-      if (backupError) throw backupFailedError(backupError);
+      if (backup?.error) throw backupFailedError(db.name, backup.path, backup.error);
       dropAllSchemaObjects(db);
     }
     db.exec('COMMIT');
@@ -61,27 +60,28 @@ export async function clearHalfInitializedDatabase(db: Database.Database): Promi
 }
 
 /**
- * 실패하면 그 오류를, 성공하면 undefined 를 돌려준다. BackupManager 는 쓰지 않는다. 같은 DB 를 함께 연 프로세스들이 같은 backups 폴더에서
+ * 백업 경로와, 실패했으면 그 오류. BackupManager 는 쓰지 않는다. 같은 DB 를 함께 연 프로세스들이 같은 backups 폴더에서
  * 돌리면 서로의 작업 중 파일을 지워 실패한다. VACUUM INTO 는 읽기 스냅숏 하나로 새 파일을 써서 다른 프로세스의 쓰기와 겹쳐도 일관된다.
  */
-function backUp(db: Database.Database): unknown {
+function backUp(db: Database.Database): { path: string; error?: unknown } {
+  const dir = join(dirname(db.name), 'backups');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const path = join(dir, `memory-backup-half-initialized-${stamp}-${randomUUID().slice(0, 8)}.db`);
   try {
-    const dir = join(dirname(db.name), 'backups');
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- 열린 DB 파일 옆 고정 이름 폴더다. 외부 입력이 닿지 않는다.
     mkdirSync(dir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    db.prepare('VACUUM INTO ?').run(join(dir, `memory-backup-half-initialized-${stamp}-${randomUUID().slice(0, 8)}.db`));
-    return undefined;
+    db.prepare('VACUUM INTO ?').run(path);
+    return { path };
   } catch (error) {
-    return error;
+    return { path, error };
   }
 }
 
-function backupFailedError(cause: unknown): Error {
+function backupFailedError(dbPath: string, backupPath: string, cause: unknown): Error {
   const message = cause instanceof Error ? cause.message : String(cause);
   return new Error(
-    `[memento] 표만 있고 마이그레이션 기록이 없는 DB 를 다시 만들기 전에 백업을 만들지 못해 아무것도 지우지 않았습니다(${message}). ` +
-      'DB 옆 backups 폴더의 디스크 공간과 쓰기 권한을 확인한 뒤 서버를 다시 시작하세요.',
+    `[memento] 표만 있고 마이그레이션 기록이 없는 DB(${dbPath})를 다시 만들기 전에 백업(${backupPath})을 만들지 못해 아무것도 지우지 않았습니다(${message}). ` +
+      `백업 폴더(${dirname(backupPath)})의 디스크 공간과 쓰기 권한을 확인한 뒤 서버를 다시 시작하세요.`,
     { cause }
   );
 }
@@ -173,6 +173,9 @@ function keysOf(db: Database.Database, table: string): string[] {
   return db.prepare(`SELECT json_array(${columns.map(quote).join(', ')}) FROM "${table.replaceAll('"', '""')}"`).pluck().all() as string[];
 }
 
-function halfInitializedError(): Error {
-  return new Error(`[memento] DB 에 표는 있지만 마이그레이션 기록이 없습니다. 이전 판이 처음 DB 를 만들다 멈춘 흔적입니다 (#1986). ${LEAVE_IT} ${DOCTOR_REPORT_HINT}`);
+function halfInitializedError(dbPath: string, backupPath: string | undefined): Error {
+  const files = `DB 파일: ${dbPath} (같은 폴더의 ${basename(dbPath)}-wal, ${basename(dbPath)}-shm 도 함께)` + (backupPath ? `. 만든 백업: ${backupPath}` : '');
+  return new Error(
+    `[memento] DB 에 표는 있지만 마이그레이션 기록이 없습니다. 이전 판이 처음 DB 를 만들다 멈춘 흔적입니다 (#1986). ${files}. ${LEAVE_IT} ${DOCTOR_REPORT_HINT}`
+  );
 }

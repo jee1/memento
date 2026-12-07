@@ -95,7 +95,8 @@ describe('a DB an old release left with tables but no migration baseline (#1986)
     await halfInitialized(path, db => db.exec(insert));
     const before = objects(path);
 
-    await expect(initializeDatabase(path)).rejects.toThrow(/자동으로 고치지 않았습니다[\s\S]*-wal/);
+    await expect(initializeDatabase(path)).rejects.toThrow(`DB 파일: ${path} (같은 폴더의 memory.db-wal, memory.db-shm 도 함께)`);
+    await expect(initializeDatabase(path)).rejects.toThrow(/자동으로 고치지 않았습니다/);
 
     expect(objects(path)).toEqual(before);
     expect(scalar(path, read)).toBe(value);
@@ -129,7 +130,7 @@ describe('a DB an old release left with tables but no migration baseline (#1986)
     writeFileSync(join(dir, 'backups'), 'a file where the backup folder goes');
     const before = objects(path);
 
-    await expect(initializeDatabase(path)).rejects.toThrow(/백업/);
+    await expect(initializeDatabase(path)).rejects.toThrow(`DB(${path})를 다시 만들기 전에 백업(${join(dir, 'backups', 'memory-backup-half-initialized-')}`);
 
     expect(objects(path)).toEqual(before);
     expect(existsSync(join(dir, 'backups'))).toBe(true);
