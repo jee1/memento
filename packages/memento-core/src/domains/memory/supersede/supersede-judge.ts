@@ -168,6 +168,23 @@ function quoteIn(quote: unknown, content: string): string | null {
   return trimmed !== '' && content.includes(trimmed) ? trimmed : null;
 }
 
+const NO_FACT_PLACEHOLDER = /^(없음|없다|해당 없음|none|n\/a|-)[.。]?$/i;
+const UNREADABLE_OLD_ONLY_FACTS = '사실 대조 칸을 읽지 못함';
+
+/**
+ * 칸이 없으면(구조화 출력을 못 쓰는 제공자) 빈 목록이다. 칸이 있는데 문자열 배열이 아니면 대조 결과를 알 수 없으니
+ * 잃는 사실이 있는 쪽으로 본다(#1977). 스키마를 강제하는 어댑터는 anthropic 뿐이다.
+ */
+function readOldOnlyFacts(value: unknown): string[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.some((fact) => typeof fact !== 'string')) {
+    return [UNREADABLE_OLD_ONLY_FACTS];
+  }
+  return (value as string[]).map((fact) => fact.trim()).filter((fact) => fact !== '' && !NO_FACT_PLACEHOLDER.test(fact));
+}
+
 function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): SupersedeJudgment | null {
   const parsed = parseJsonObject(content);
   if (!parsed) {
@@ -180,22 +197,23 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
   if (typeof rationale !== 'string' || rationale.trim() === '') {
     return null;
   }
-  const oldOnlyFacts = Array.isArray(parsed.old_only_facts)
-    ? parsed.old_only_facts.filter((fact): fact is string => typeof fact === 'string' && fact.trim() !== '')
-    : [];
+  const oldOnlyFacts = readOldOnlyFacts(parsed.old_only_facts);
   const evidenceQuote = quoteIn(parsed.new_quote, next.content);
   const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content);
-  if (verdict === 'confirmed' && oldOnlyFacts.length > 0) {
-    // 모델이 스스로 적은 잃는 사실이 결론보다 우선한다 (#1977). partial 은 옛 기억을 숨기지 않아 인용이 없어도 둔다.
-    return {
-      verdict: 'partial',
-      rationale: `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개, confirmed 에서 내림: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
-      evidenceQuote,
-      oldEvidenceQuote,
-    };
-  }
   // 두 본문에 똑같이 있는 문장은 바뀐 값을 보여 주지 못한다.
   const sameSentence = evidenceQuote !== null && evidenceQuote === oldEvidenceQuote;
+  if (oldOnlyFacts.length > 0 && (verdict === 'confirmed' || verdict === 'pending')) {
+    // 모델이 스스로 적은 잃는 사실이 결론보다 우선한다 (#1977). partial 은 옛 기억을 숨기지 않아 인용이 없어도 둔다.
+    // pending 은 사람이 적용할 수 있어 판정은 두고 잃을 사실만 앞에 보인다.
+    const lowered = verdict === 'confirmed';
+    return {
+      verdict: lowered ? 'partial' : 'pending',
+      rationale: `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개${lowered ? ', confirmed 에서 내림' : ''}: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+      // 같은 문장 둘은 바뀐 값을 보여 주지 못해 부분 대체 표시의 근거로 남기지 않는다.
+      evidenceQuote: sameSentence ? null : evidenceQuote,
+      oldEvidenceQuote: sameSentence ? null : oldEvidenceQuote,
+    };
+  }
   const quoteMissing = verdict === 'confirmed' && (!evidenceQuote || !oldEvidenceQuote || sameSentence);
   return {
     // 양쪽 인용을 본문에서 찾지 못한 대체 판정은 같은 대상을 가리킨다고 볼 수 없어 사람 검토로 보낸다.
