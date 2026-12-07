@@ -15,6 +15,7 @@ import {
   forEachSupersedeScopeMemory,
   getMemoryContentById,
   type SupersedeScopeMemoryRow,
+  listSupersedeRejudgeRequested,
 } from '../repositories/memory-item-repository.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { createMergeJudge } from '../remember/remember-merge-judge.js';
@@ -406,7 +407,7 @@ export class SupersedeCandidateService {
 
     // #1943, #1982: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
     if (summary.status === 'completed') {
-      for (const row of this.repository.listRejudgeRequested(SUPERSEDE_PROMPT_VERSION, options.autoApply)) {
+      for (const row of listSupersedeRejudgeRequested(this.deps.db, SUPERSEDE_PROMPT_VERSION, options.autoApply)) {
         if (attempts >= maxPairs) {
           break;
         }
