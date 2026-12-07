@@ -49,6 +49,8 @@ export interface Migration {
 6. **실패 시**: SQL `ROLLBACK` 이 그 마이그레이션의 변경을 모두 되돌린다. 실행기는 `down()` 을 부르지 않고 기록도 지우지 않는다(남이 적용한 버전을 지우지 않게, #1905). `ROLLBACK` 자체가 실패하면 실행기는 `rollbackSuccess=false` 로 멈추고, 사용자가 backups 폴더의 자동 백업으로 직접 복구한다
 7. **로깅**: 모든 단계를 로그 파일에 기록
 
+새 DB(빈 폴더)는 위 흐름을 타지 않는다. `schema.sql` 을 적용하고 모든 마이그레이션 버전을 기준선으로 기록하는데, 이 둘을 한 쓰기 잠금(`BEGIN IMMEDIATE`) 안에서 한다. 같은 빈 DB 를 함께 초기화하는 다른 프로세스는 표와 기록이 다 있는 DB 나 빈 DB 만 본다. 표만 있고 기록이 없는 DB 를 보면 기존 DB 로 여겨 002 부터 다시 돌리다 `duplicate column name` 으로 멈췄다 (#1976).
+
 ## 스키마 버전 관리
 
 `memento_schema_version` 테이블을 사용하여 스키마 버전을 추적합니다:
