@@ -18,7 +18,8 @@ import { sha256Hex, type SupersedeVerdict } from './supersede-judge.js';
 
 /**
  * compatible 은 둘 다 참이라는 판정이라 대체로 적용하지 않는다. pending 은 승인이 곧 확인이다.
- * partial 은 옛 기억에 아직 참인 사실이 남는다는 판정이라 옛 기억을 숨기지 않는다 (#1943).
+ * partial 은 옛 기억에 아직 참인 사실이 남는다는 판정이라 옛 기억을 숨기지 않는다 (#1943). 다만 판정이 틀리기도 해서
+ * 사람이 잃을 사실을 보고 확인한 승인(`acceptLostFacts`)은 받는다 (#1983).
  */
 const APPLICABLE_VERDICTS: ReadonlySet<SupersedeVerdict> = new Set(['confirmed', 'pending']);
 
@@ -58,7 +59,7 @@ function outsideQuoteWordCoverage(oldContent: string, oldQuote: string, newConte
 
 /** 사람이 승인하면 actor 가 필요하고, 자동 적용(`auto: true`)은 actor 와 사유가 정해져 있다. */
 export type SupersedeApplyInput =
-  | { candidateId: string; actor: string; reason?: string | null }
+  | { candidateId: string; actor: string; reason?: string | null; acceptLostFacts?: boolean }
   | { candidateId: string; auto: true };
 
 export type SupersedeApplyRejection =
@@ -108,6 +109,10 @@ function closesCycle(db: Database.Database, oldId: string, newId: string): boole
   return false;
 }
 
+function isAcceptedPartial(candidate: SupersedeCandidateRow, input: SupersedeApplyInput): boolean {
+  return candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true;
+}
+
 function applyInTransaction(
   db: Database.Database,
   repository: SupersedeCandidateRepository,
@@ -122,7 +127,8 @@ function applyInTransaction(
   if (candidate.dismissedAt) {
     return reject('candidate_dismissed');
   }
-  if (!APPLICABLE_VERDICTS.has(candidate.verdict) || (auto && candidate.verdict !== 'confirmed')) {
+  const acceptedPartial = isAcceptedPartial(candidate, input);
+  if (!(APPLICABLE_VERDICTS.has(candidate.verdict) || acceptedPartial) || (auto && candidate.verdict !== 'confirmed')) {
     return reject('verdict_not_applicable');
   }
   const old = findSupersedeApplyMemory(db, candidate.oldMemoryId);
@@ -167,8 +173,7 @@ function applyInTransaction(
   if (!compareAndSetSupersededBy(db, old.id, next.id)) {
     return reject('already_superseded');
   }
-  const eventId = repository.insertEvent({
-    action: 'applied',
+  const event = {
     oldMemoryId: old.id,
     newMemoryId: next.id,
     candidateId: candidate.id,
@@ -176,7 +181,12 @@ function applyInTransaction(
     reason: auto ? AUTO_APPLY_REASON : (input.reason ?? null),
     oldContentSha256: candidate.oldContentSha256,
     newContentSha256: candidate.newContentSha256,
-  });
+  };
+  const eventId = repository.insertEvent({ action: 'applied', ...event });
+  if (acceptedPartial) {
+    // 남기지 않으면 포인터가 산 partial 이라 곧바로 복원 검토에 뜬다.
+    repository.insertEvent({ action: 'kept', ...event });
+  }
   return { kind: 'applied', eventId };
 }
 

@@ -161,6 +161,13 @@ describe('judgeSupersedePair (#1548)', () => {
     expect(outcome).toMatchObject({ judgment: { verdict: 'pending', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간은 90일이다] 계획만 있다' } });
   });
 
+  it('모델이 고른 partial 에도 옛 기억에만 남는 사실을 근거 앞에 남긴다 (#1983)', async () => {
+    const port = fakeChatPort(() => judgeReply('partial', '일부만 바뀜', '4층으로 옮겼다', '3층이다', ['보존 기간은 90일이다']));
+    const outcome = await judgeSupersedePair(port, 'model-x', old, next);
+
+    expect(outcome).toMatchObject({ judgment: { verdict: 'partial', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간은 90일이다] 일부만 바뀜' } });
+  });
+
   it('내린 partial 에 두 인용이 같은 문장이면 인용을 남기지 않는다 (#1977)', async () => {
     const outcome = await judgeSupersedePair(
       fakeChatPort(() => judgeReply('confirmed', '근거', '회의실', '회의실', ['예외는 담당이 직접 배포한다'])),

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findSupersededMemoryIds } from '../../repositories/memory-item-repository.js';
 import { applySupersedeCandidate, restoreSupersededMemory } from '../supersede-apply-service.js';
+import { querySupersedeCandidates } from '../supersede-candidate-list-service.js';
 import { SupersedeCandidateService } from '../supersede-candidate-service.js';
 import {
   closeSupersedeTestDb,
@@ -324,5 +325,33 @@ describe('direct supersede apply and restore (#1551)', () => {
       .prepare("SELECT old_memory_id || '>' || new_memory_id AS pair FROM memory_supersede_candidate WHERE input_hash <> id")
       .all() as Array<{ pair: string }>;
     expect(pairs.map((p) => p.pair).sort()).toEqual(['B>C']);
+  });
+
+  it('사람이 잃을 사실을 확인한 partial 은 통째 대체로 적용하고 복원 검토에 다시 띄우지 않는다 (#1983)', () => {
+    memory('A', 30);
+    memory('B', 20);
+    const id = candidate('A', 'B', 'partial');
+    const accept = () => applySupersedeCandidate(db, { candidateId: id, actor: 'operator', acceptLostFacts: true });
+
+    expect(approve(id)).toEqual({ kind: 'rejected', reason: 'verdict_not_applicable' });
+    expect(applySupersedeCandidate(db, { candidateId: id, auto: true })).toEqual({ kind: 'rejected', reason: 'verdict_not_applicable' });
+    expect(accept()).toMatchObject({ kind: 'applied' });
+
+    expect(pointer('A')).toBe('B');
+    expect(events().map((e) => [e.action, e.actor])).toEqual([['applied', 'operator'], ['kept', 'operator']]);
+    expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
+    expect(accept()).toEqual({ kind: 'already_applied' });
+  });
+
+  it('확인 값이 있어도 compatible 은 적용하지 않는다 (#1983)', () => {
+    memory('A', 30);
+    memory('B', 20);
+    const id = candidate('A', 'B', 'compatible');
+
+    expect(applySupersedeCandidate(db, { candidateId: id, actor: 'operator', acceptLostFacts: true })).toEqual({
+      kind: 'rejected',
+      reason: 'verdict_not_applicable',
+    });
+    expect(pointer('A')).toBeNull();
   });
 });

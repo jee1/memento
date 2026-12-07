@@ -215,10 +215,12 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
     };
   }
   const quoteMissing = verdict === 'confirmed' && (!evidenceQuote || !oldEvidenceQuote || sameSentence);
+  // 모델이 스스로 고른 partial 도 사람이 적용할 때 볼 잃을 사실을 남긴다 (#1983).
+  const partialFacts = verdict === 'partial' && oldOnlyFacts.length > 0 ? `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개: ${oldOnlyFacts.join(' / ')}] ` : '';
   return {
     // 양쪽 인용을 본문에서 찾지 못한 대체 판정은 같은 대상을 가리킨다고 볼 수 없어 사람 검토로 보낸다.
     verdict: quoteMissing ? 'pending' : (verdict as SupersedeVerdict),
-    rationale: `${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+    rationale: `${partialFacts}${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
     evidenceQuote,
     oldEvidenceQuote,
   };

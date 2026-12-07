@@ -18,7 +18,7 @@
   }
 
   function isVerdictApplicable(verdict) {
-    return verdict === 'confirmed' || verdict === 'pending';
+    return verdict === 'confirmed' || verdict === 'pending' || verdict === 'partial';
   }
 
   function restoreExpectedNewId(row) {
@@ -41,7 +41,7 @@
       hint.textContent = S.applyDisabled;
       hint.classList.remove('hidden');
     } else if (!verdictOk) {
-      hint.textContent = row.verdict === 'partial' ? S.partialNotApplicable : S.verdictNotApplicable;
+      hint.textContent = S.verdictNotApplicable;
       hint.classList.remove('hidden');
     } else if (supersededElsewhere) {
       hint.textContent = S.alreadySupersededBlocked;
@@ -51,6 +51,9 @@
       hint.classList.remove('hidden');
     } else if (row.lifecycle_status === 'target_deleted') {
       hint.textContent = S.targetDeletedApplyHint;
+      hint.classList.remove('hidden');
+    } else if (row.verdict === 'partial' && row.lifecycle_status !== 'applied') {
+      hint.textContent = S.partialApplyHint;
       hint.classList.remove('hidden');
     }
     const applyBtn = wrap.querySelector('.sc-btn-apply');
@@ -135,7 +138,11 @@
     setApplyRestoreDismissState(row, wrap);
     const applyBtn = wrap.querySelector('.sc-btn-apply');
     applyBtn.addEventListener('click', function () {
-      void postAction('apply', row.id);
+      if (row.verdict !== 'partial') {
+        void postAction('apply', row.id);
+      } else if (window.confirm(S.partialConfirm + row.rationale)) {
+        void postAction('apply', row.id, undefined, { accept_lost_facts: true });
+      }
     });
     wrap.querySelector('.sc-btn-restore').addEventListener('click', function () {
       const reason = window.prompt('되돌리는 사유를 입력하세요. 오판정이었는지 시험이었는지 적어 두면 판정 정확도를 볼 때 쓴다:');
@@ -259,7 +266,7 @@
     }
   }
 
-  async function postAction(action, id, reason) {
+  async function postAction(action, id, reason, extra) {
     if (state.inFlight) {
       return;
     }
@@ -268,7 +275,7 @@
       const response = await ns.apiFetch('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: reason || 'dashboard' }),
+        body: JSON.stringify(Object.assign({ reason: reason || 'dashboard' }, extra)),
       });
       const data = await response.json().catch(function () {
         return {};
