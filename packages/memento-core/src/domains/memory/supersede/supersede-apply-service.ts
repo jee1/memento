@@ -114,18 +114,6 @@ function isAcceptedPartial(candidate: SupersedeCandidateRow, input: SupersedeApp
   return candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true;
 }
 
-/**
- * 열어 둔 화면에는 다시 판정하기 전의 행이 남아 있을 수 있어 사람 승인은 쌍의 최신 판정만 받는다 (#1992).
- * 자동 적용은 후보 조회가 최신 행만 고른다.
- */
-function isStaleApproval(
-  repository: SupersedeCandidateRepository,
-  candidate: SupersedeCandidateRow,
-  input: SupersedeApplyInput,
-): boolean {
-  return !('auto' in input) && repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId);
-}
-
 function applyInTransaction(
   db: Database.Database,
   repository: SupersedeCandidateRepository,
@@ -155,7 +143,8 @@ function applyInTransaction(
   if (old.supersededBy === next.id) {
     return { kind: 'already_applied' };
   }
-  if (isStaleApproval(repository, candidate, input)) {
+  // 열어 둔 화면이나 자동 적용이 고른 뒤에 같은 쌍이 다시 판정되기도 해, 쓰기 잠금 안에서 최신 판정만 받는다 (#1992, #1994).
+  if (repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId)) {
     return reject('judged_again');
   }
   if (![old, next].every((memory) => sameScope(candidate, memory))) {
@@ -301,7 +290,7 @@ export function keepSupersededMemory(
 
 export type SupersedeDismissOutcome =
   | { kind: 'dismissed'; eventId: string }
-  | { kind: 'rejected'; reason: 'candidate_not_found' | 'already_dismissed' | 'already_applied' };
+  | { kind: 'rejected'; reason: 'candidate_not_found' | 'already_dismissed' | 'judged_again' | 'already_applied' };
 
 export function dismissSupersedeCandidate(
   db: Database.Database,
@@ -320,6 +309,10 @@ export function dismissSupersedeCandidate(
       const old = findSupersedeApplyMemory(db, candidate.oldMemoryId);
       if (old?.supersededBy === candidate.newMemoryId) {
         return { kind: 'rejected', reason: 'already_applied' };
+      }
+      // 낡은 행을 기각해도 최신 행은 목록에 남는다. 지금 판정을 다시 보게 한다 (#1994).
+      if (repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId)) {
+        return { kind: 'rejected', reason: 'judged_again' };
       }
       const dismissedAt = new Date().toISOString();
       if (!repository.markDismissed(input.candidateId, dismissedAt)) {

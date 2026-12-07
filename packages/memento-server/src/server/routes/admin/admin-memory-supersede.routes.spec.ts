@@ -212,6 +212,10 @@ describe('admin supersede approval routes (#1551)', () => {
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: 'judged_again' });
     expect(pointer()).toBeNull();
+
+    const dismiss = await post(`/memory/supersede-candidates/${candidateId}/dismiss`, { reason: '다름' });
+    expect(dismiss.status).toBe(409);
+    expect(await dismiss.json()).toMatchObject({ code: 'judged_again' });
   });
 
   it('validates input before touching the database', async () => {

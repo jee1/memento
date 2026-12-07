@@ -377,6 +377,33 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.elements.get('sc-status-line')!.textContent).toContain(message);
   });
 
+  it('#1994: 승인한 뒤에는 아무 행도 고르지 않고, 새로고침하면 다시 첫 행을 고른다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, OTHER]);
+    await page.init();
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+
+    expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+    expect(page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected'))).toEqual([]);
+    expect(page.elements.get('sc-status-line')!.textContent).toContain('승인했습니다');
+
+    page.elements.get('sc-refresh-btn')!.listeners.click![0]!();
+    await flushPromises();
+    expect(page.detail.querySelector('.sc-btn-apply')).not.toBeNull();
+  });
+
+  it('#1994: judged_again 뒤 목록을 못 읽으면 불러오기 실패를 남긴다', async () => {
+    const page = createHarness();
+    await page.init();
+    page.fetchMock
+      .mockImplementationOnce(async () => judgedAgain)
+      .mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+
+    expect(page.elements.get('sc-status-line')!.textContent).toContain('불러오지 못했습니다');
+  });
+
   it('#1645 I1: blocks apply for compatible verdict after bodies load', async () => {
     const page = createHarness(undefined, [{ ...CANDIDATE, verdict: 'compatible' }]);
     await page.init();

@@ -79,6 +79,22 @@ describe('확정 대체 후보 자동 적용 (#1940)', () => {
     return candidate('old', 'new');
   }
 
+  it('고른 뒤 같은 쌍에 새 판정이 들어오면 낡은 확정을 적용하지 않는다 (#1994)', () => {
+    seedPair();
+    memory('old2', 12, OLD_TEXT);
+    memory('new2', 2, NEW_TEXT);
+    candidate('old2', 'new2', { createdAt: '2026-01-01T00:00:00.000Z' });
+    // 첫 쌍을 적용하는 순간 다른 프로세스의 스캔이 둘째 쌍을 다시 판정한 것을 흉내 낸다.
+    db.exec(`CREATE TEMP TRIGGER rejudge_second AFTER INSERT ON memory_supersede_event WHEN NEW.old_memory_id = 'old' BEGIN
+      INSERT INTO memory_supersede_candidate (id, old_memory_id, new_memory_id, privacy_scope, memory_type, verdict, rationale,
+        old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash, created_at)
+      VALUES ('rejudged', 'old2', 'new2', 'private', 'semantic', 'compatible', 'r', 'a', 'b', 'p', 'm', 'v', 'rejudged', '2026-02-01T00:00:00.000Z');
+    END`);
+
+    expect(autoApplyConfirmedCandidates(db)).toEqual({ considered: 2, applied: 1, rejected: { judged_again: 1 } });
+    expect(pointer('old2')).toBeNull();
+  });
+
   it('옛 프롬프트 판이 낸 확정은 다시 판정하기 전에는 적용하지 않는다 (#1982)', () => {
     memory('old', 10, OLD_TEXT);
     memory('new', 1, NEW_TEXT);

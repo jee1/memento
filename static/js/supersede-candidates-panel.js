@@ -258,7 +258,11 @@
     } else if (state.pagination) {
       setStatus('총 ' + state.pagination.total_count + '건');
     }
-    if (state.selectedId !== '' && !selectedCandidate() && state.candidates[0]) {
+    if (state.selectedId === '') {
+      // 한 번만 비운다. 다음 새로고침은 다시 첫 행을 고른다.
+      state.selectedId = null;
+      renderDetail(undefined);
+    } else if (!selectedCandidate() && state.candidates[0]) {
       state.selectedId = state.candidates[0].id;
       renderDetail(state.candidates[0]);
     } else {
@@ -288,10 +292,19 @@
         setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
       }
-      await loadList();
+      if (action !== 'apply') {
+        await loadList();
+      } else if (await loadList(selectNone)) {
+        // 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
+        setStatus(S.applied);
+      }
     } finally {
       state.inFlight = false;
     }
+  }
+
+  function selectNone() {
+    return '';
   }
 
   async function postRestore(row, reason) {
@@ -330,14 +343,16 @@
       return c.id === staleId;
     });
     let found = false;
-    await loadList(function (candidates) {
+    const loaded = await loadList(function (candidates) {
       const same = candidates.find(function (c) {
         return stale && c.old_memory_id === stale.old_memory_id && c.new_memory_id === stale.new_memory_id;
       });
       found = Boolean(same);
       return same ? same.id : '';
     });
-    setStatus(found ? S.judgedAgain : S.judgedAgainGone);
+    if (loaded) {
+      setStatus(found ? S.judgedAgain : S.judgedAgainGone);
+    }
   }
 
   /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
@@ -346,7 +361,7 @@
     const response = await ns.apiFetch(ns.buildListUrl());
     if (!response.ok) {
       setStatus(S.loadFailed);
-      return;
+      return false;
     }
     const data = await response.json();
     state.candidates = data.candidates || [];
@@ -355,6 +370,7 @@
       state.selectedId = pickSelected(state.candidates);
     }
     renderList();
+    return true;
   }
 
   function initSupersedeCandidatesPanel() {
