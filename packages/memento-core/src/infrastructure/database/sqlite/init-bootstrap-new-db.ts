@@ -1,9 +1,8 @@
 import type Database from 'better-sqlite3';
-import { applySchema } from './apply-schema.js';
 import { populateVecTables } from './init-legacy-schema.js';
 import { DOCTOR_REPORT_HINT } from '../../../domains/telemetry/usage/usage-report.js';
 import { log } from './init-log.js';
-import { recordBundledSchemaSqlMigrationBaseline } from './init-migration-baseline.js';
+import { applySchemaWithMigrationBaseline } from './init-migration-baseline.js';
 import { MigrationDetector } from './migration/migration-detector.js';
 import { runPendingMigrationsOrThrow } from './init-migrate-existing.js';
 
@@ -77,10 +76,6 @@ export async function bootstrapNewDatabaseSchema(db: Database.Database): Promise
 
   if (!hasPendingMigrations) {
     log('[INFO] schema.sql 실행 (최신 스키마 적용)');
-    applySchema(db);
-
-    populateVecTables(db, []);
-
-    await recordBundledSchemaSqlMigrationBaseline(db);
+    await applySchemaWithMigrationBaseline(db);
   }
 }
