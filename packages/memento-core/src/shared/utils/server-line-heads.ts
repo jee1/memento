@@ -1,3 +1,6 @@
+/** 그대로 둬도 되는 기억 id 모양. 가져오기(JSONL)는 id 를 검사하지 않아 이 모양이 아니면 JSON 따옴표 안에 둔다 */
+const PLAIN_MEMORY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+
 /** 서버 표시 경계의 두 줄(첨부 조회, 부분 대체)이 같이 쓰는 막는 모양 */
 const SERVER_NOTE_GUARD = /^[\p{P}\p{S}]*\p{Nd}+번기억(?:첨부\p{Nd}+|은일부값이바뀜)/u;
 
@@ -34,7 +37,8 @@ export const SERVER_LINE_HEADS = {
     guard: SERVER_NOTE_GUARD,
   },
   partialSupersedeItem: {
-    render: (position: number, memoryId: string) => `${position}번 기억은 일부 값이 바뀜: ${memoryId}`,
+    render: (position: number, memoryId: string) =>
+      `${position}번 기억은 일부 값이 바뀜: ${PLAIN_MEMORY_ID.test(memoryId) ? memoryId : JSON.stringify(memoryId)}`,
     guard: SERVER_NOTE_GUARD,
   },
 } as const;
