@@ -977,7 +977,7 @@ Content-Type: application/json
 
 `memory_supersede_candidate` 의 `confirmed` 또는 `pending` 후보(`partial` 은 아래 조건) 하나를 `memory_item.superseded_by` 포인터로 적용하고 `memory_supersede_event` 에 `applied` 사건을 남깁니다. 두 쓰기는 한 트랜잭션입니다. 사건의 `actor` 는 요청 본문이 아니라 인증된 대시보드 세션 id 의 해시(`session:<16 hex>`)입니다. 성공하면 `{ "ok": true, "outcome": { "kind": "applied", "eventId": "..." } }`, 같은 후보를 다시 승인하면 `kind: "already_applied"` 입니다.
 
-`partial` 은 옛 기억에 아직 참인 사실이 남는다는 판정입니다. 본문에 `"accept_lost_facts": true`(불리언만, 다른 값은 거절)를 함께 보내고 그 행이 같은 쌍의 최신 판정일 때만 적용합니다(#1983). 같은 트랜잭션에 `kept` 사건이 남아, 두 본문이 바뀌기 전까지는 그 쌍을 다시 판정해도 복원 검토에 뜨지 않습니다. 자동 적용은 `partial` 을 적용하지 않습니다. 판정기가 적은 잃을 사실은 `rationale` 앞에 있고, 없으면 두 본문을 직접 대조합니다.
+`partial` 은 옛 기억에 아직 참인 사실이 남는다는 판정입니다. 본문에 `"accept_lost_facts": true`(불리언만, 다른 값은 거절)를 함께 보낼 때만 적용합니다(#1983). 같은 트랜잭션에 `kept` 사건이 남아, 두 본문이 바뀌기 전까지는 그 쌍을 다시 판정해도 복원 검토에 뜨지 않습니다. 자동 적용은 `partial` 을 적용하지 않습니다. 판정기가 적은 잃을 사실은 `rationale` 앞에 있고, 없으면 두 본문을 직접 대조합니다.
 
 ```http
 POST /admin/memory/items/:memory_id/supersede/restore
@@ -993,7 +993,7 @@ Content-Type: application/json
 - `400`: 잘못된 후보 id 나 기억 id, 문자열이 아닌 `reason`
 - `401`: 대시보드 세션 없음(`SESSION_REQUIRED`)
 - `404`: `candidate_not_found`, `memory_not_found`
-- `409`: `already_superseded`(다른 승인이 먼저 포인터를 걸었다), `dangling_pointer`(포인터의 target 이 지워졌다. restore 로 먼저 정리한다), `cycle`, `input_changed`(판정 뒤 본문이 바뀌었다), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable`(`compatible`, 또는 `accept_lost_facts: true` 없이 보냈거나 다시 판정된 `partial`), `pointer_changed`, `not_superseded`
+- `409`: `already_superseded`(다른 승인이 먼저 포인터를 걸었다), `dangling_pointer`(포인터의 target 이 지워졌다. restore 로 먼저 정리한다), `cycle`, `input_changed`(판정 뒤 본문이 바뀌었다), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable`(`compatible`, 또는 `accept_lost_facts: true` 없이 보낸 `partial`), `judged_again`(이 행 뒤에 같은 쌍을 다시 판정했다. 판정과 상관없이 거절하니 목록을 새로 읽고 최신 행으로 정한다, #1992), `pointer_changed`, `not_superseded`
 
 옛 기억은 포인터가 가리키는 기억이 살아 있을 때만 대체된 상태입니다. 그 기억이 지워지면 쓰기 없이 다시 현재가 됩니다. `memory_relation` 이나 `memory_link` 편집은 이 상태를 바꾸지 않습니다.
 

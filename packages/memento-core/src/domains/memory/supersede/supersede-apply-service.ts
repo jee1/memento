@@ -65,6 +65,7 @@ export type SupersedeApplyInput =
 export type SupersedeApplyRejection =
   | 'candidate_not_found'
   | 'candidate_dismissed'
+  | 'judged_again'
   | 'verdict_not_applicable'
   | 'memory_not_found'
   | 'memory_deleted'
@@ -109,16 +110,20 @@ function closesCycle(db: Database.Database, oldId: string, newId: string): boole
   return false;
 }
 
-/** 다시 판정한 쌍의 낡은 partial 행은 받지 않는다. 열어 둔 화면에는 옛 판정이 남아 있을 수 있다. */
-function isAcceptedPartial(
+function isAcceptedPartial(candidate: SupersedeCandidateRow, input: SupersedeApplyInput): boolean {
+  return candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true;
+}
+
+/**
+ * 열어 둔 화면에는 다시 판정하기 전의 행이 남아 있을 수 있어 사람 승인은 쌍의 최신 판정만 받는다 (#1992).
+ * 자동 적용은 후보 조회가 최신 행만 고른다.
+ */
+function isStaleApproval(
   repository: SupersedeCandidateRepository,
   candidate: SupersedeCandidateRow,
   input: SupersedeApplyInput,
 ): boolean {
-  return (
-    candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true &&
-    !repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId)
-  );
+  return !('auto' in input) && repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId);
 }
 
 function applyInTransaction(
@@ -135,7 +140,7 @@ function applyInTransaction(
   if (candidate.dismissedAt) {
     return reject('candidate_dismissed');
   }
-  const acceptedPartial = isAcceptedPartial(repository, candidate, input);
+  const acceptedPartial = isAcceptedPartial(candidate, input);
   if (!(APPLICABLE_VERDICTS.has(candidate.verdict) || acceptedPartial) || (auto && candidate.verdict !== 'confirmed')) {
     return reject('verdict_not_applicable');
   }
@@ -150,7 +155,10 @@ function applyInTransaction(
   if (old.supersededBy === next.id) {
     return { kind: 'already_applied' };
   }
-  if (!sameScope(candidate, old) || !sameScope(candidate, next)) {
+  if (isStaleApproval(repository, candidate, input)) {
+    return reject('judged_again');
+  }
+  if (![old, next].every((memory) => sameScope(candidate, memory))) {
     return reject('scope_mismatch');
   }
   if (sha256Hex(old.content) !== candidate.oldContentSha256 || sha256Hex(next.content) !== candidate.newContentSha256) {

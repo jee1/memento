@@ -345,18 +345,19 @@ describe('direct supersede apply and restore (#1551)', () => {
     expect(db.prepare('SELECT rejudge_requested_at AS at FROM memory_supersede_candidate WHERE id = ?').get(id)).toEqual({ at: null });
   });
 
-  it('다시 판정된 쌍의 낡은 partial 행은 확인 값이 있어도 적용하지 않는다 (#1983)', () => {
+  it.each(['confirmed', 'pending', 'partial'])('다시 판정된 쌍의 낡은 %s 행은 사람 승인도 거절한다 (#1983, #1992)', (verdict) => {
     memory('A', 30);
     memory('B', 20);
-    const stale = candidate('A', 'B', 'partial');
+    const stale = candidate('A', 'B', verdict);
     db.prepare("UPDATE memory_supersede_candidate SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(stale);
-    candidate('A', 'B', 'compatible');
+    candidate('A', 'B', verdict);
 
     expect(applySupersedeCandidate(db, { candidateId: stale, actor: 'operator', acceptLostFacts: true })).toEqual({
       kind: 'rejected',
-      reason: 'verdict_not_applicable',
+      reason: 'judged_again',
     });
     expect(pointer('A')).toBeNull();
+    expect(events()).toEqual([]);
   });
 
   it('확인 값이 있어도 compatible 은 적용하지 않는다 (#1983)', () => {

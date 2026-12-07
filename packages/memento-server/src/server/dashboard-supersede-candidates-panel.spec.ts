@@ -118,6 +118,7 @@ async function flushPromises() {
 function createHarness(
   loadMemory = async (id: string): Promise<MemoryResponse> => memoryResponse(id === 'mem_old' ? OLD_CONTENT : NEW_CONTENT),
   candidates = [CANDIDATE],
+  applyResponse: MemoryResponse = { ok: true, status: 200, json: async () => ({}) },
 ) {
   const elements = new Map<string, FakeEl>();
   for (const id of ['sc-detail', 'sc-table-body', 'sc-status-line', 'sc-refresh-btn', 'sc-filter-apply', 'sc-filter-project', 'sc-filter-lifecycle']) {
@@ -139,7 +140,7 @@ function createHarness(
     }
     if (url.includes('/supersede-candidates/') && url.endsWith('/apply')) {
       applyBodies.push(init?.body ?? '');
-      return { ok: true, status: 200, json: async () => ({}) };
+      return applyResponse;
     }
     if (url.startsWith('/admin/memory/items/') && !url.includes('/supersede')) {
       return loadMemory(decodeURIComponent(url.split('/').at(-1)!));
@@ -355,6 +356,18 @@ describe('supersede candidates dashboard panel (#1618)', () => {
       '다른 후보 전체 본문', '다른 후보 전체 본문',
     ]);
     expect(page.detail.querySelector('.sc-btn-apply')!.disabled).toBe(false);
+  });
+
+  it('#1992: reloads the list and says why when the row was judged again', async () => {
+    const page = createHarness(undefined, [CANDIDATE], { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) });
+    await page.init();
+    const listLoads = () => page.fetchMock.mock.calls.filter(([url]) => url.includes('page_size')).length;
+    const before = listLoads();
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+
+    expect(listLoads()).toBe(before + 1);
+    expect(page.elements.get('sc-status-line')!.textContent).toContain('다시 판정');
   });
 
   it('#1645 I1: blocks apply for compatible verdict after bodies load', async () => {

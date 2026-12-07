@@ -280,6 +280,11 @@
       const data = await response.json().catch(function () {
         return {};
       });
+      if (data.code === 'judged_again') {
+        await loadList();
+        setStatus(S.judgedAgain);
+        return;
+      }
       if (!response.ok) {
         setStatus(S.actionFailed(data.code || data.error || String(response.status)));
         return;
