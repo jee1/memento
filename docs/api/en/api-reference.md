@@ -860,7 +860,7 @@ Content-Type: application/json
 
 Applies one `confirmed` or `pending` row (or a `partial` row, see below) of `memory_supersede_candidate` as the `memory_item.superseded_by` pointer and records an `applied` event in `memory_supersede_event`, in one transaction. The event `actor` comes from the authenticated dashboard session (`session:<16 hex>` hash of its id), not from the request body. Success returns `{ "ok": true, "outcome": { "kind": "applied", "eventId": "..." } }`; approving the same candidate again returns `kind: "already_applied"`.
 
-A `partial` row says the old memory still holds true facts. It is applied only when the body also carries `"accept_lost_facts": true` (the boolean; any other value is refused) and the row is the latest judgment for the pair (#1983). In the same transaction a `kept` event is recorded, so the pair does not show up as restore review, even after it is judged again, until either body changes. Auto-apply never applies a `partial` row. The facts that would be lost are listed at the start of `rationale` when the judge reported them; otherwise compare the two bodies.
+A `partial` row says the old memory still holds true facts. It is applied only when the body also carries `"accept_lost_facts": true` (the boolean; any other value is refused) (#1983). In the same transaction a `kept` event is recorded, so the pair does not show up as restore review, even after it is judged again, until either body changes. Auto-apply never applies a `partial` row. The facts that would be lost are listed at the start of `rationale` when the judge reported them; otherwise compare the two bodies.
 
 ```http
 POST /admin/memory/items/:memory_id/supersede/restore
@@ -876,7 +876,7 @@ Clears the pointer only when it still equals `expected_new_memory_id` and record
 - `400`: invalid candidate or memory id, non-string `reason`
 - `401`: no dashboard session (`SESSION_REQUIRED`)
 - `404`: `candidate_not_found`, `memory_not_found`
-- `409`: `already_superseded` (another approval set the pointer first), `dangling_pointer` (the pointer target was deleted; restore it first), `cycle`, `input_changed` (content changed after judgment), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable` (`compatible`; `partial` without `accept_lost_facts: true` or already judged again), `pointer_changed`, `not_superseded`
+- `409`: `already_superseded` (another approval set the pointer first), `dangling_pointer` (the pointer target was deleted; restore it first), `cycle`, `input_changed` (content changed after judgment), `scope_mismatch`, `memory_deleted`, `verdict_not_applicable` (`compatible`; `partial` without `accept_lost_facts: true`), `judged_again` (the pair was judged again after this row, whatever its verdict; reload the list and decide on the latest row, #1992), `pointer_changed`, `not_superseded`
 
 An old memory counts as superseded only while the memory its pointer names is alive. Deleting that memory makes the old one current again without a write. Editing `memory_relation` or `memory_link` never changes this state.
 

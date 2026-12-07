@@ -118,6 +118,7 @@ async function flushPromises() {
 function createHarness(
   loadMemory = async (id: string): Promise<MemoryResponse> => memoryResponse(id === 'mem_old' ? OLD_CONTENT : NEW_CONTENT),
   candidates = [CANDIDATE],
+  applyResponse: MemoryResponse = { ok: true, status: 200, json: async () => ({}) },
 ) {
   const elements = new Map<string, FakeEl>();
   for (const id of ['sc-detail', 'sc-table-body', 'sc-status-line', 'sc-refresh-btn', 'sc-filter-apply', 'sc-filter-project', 'sc-filter-lifecycle']) {
@@ -139,7 +140,7 @@ function createHarness(
     }
     if (url.includes('/supersede-candidates/') && url.endsWith('/apply')) {
       applyBodies.push(init?.body ?? '');
-      return { ok: true, status: 200, json: async () => ({}) };
+      return applyResponse;
     }
     if (url.startsWith('/admin/memory/items/') && !url.includes('/supersede')) {
       return loadMemory(decodeURIComponent(url.split('/').at(-1)!));
@@ -147,7 +148,7 @@ function createHarness(
     return {
       ok: true,
       status: 200,
-      json: async () => ({ candidates, pagination: { total_count: candidates.length, page: 1, page_size: 25 } }),
+      json: async () => ({ candidates: [...candidates], pagination: { total_count: candidates.length, page: 1, page_size: 25 } }),
     };
   });
 
@@ -355,6 +356,25 @@ describe('supersede candidates dashboard panel (#1618)', () => {
       '다른 후보 전체 본문', '다른 후보 전체 본문',
     ]);
     expect(page.detail.querySelector('.sc-btn-apply')!.disabled).toBe(false);
+  });
+
+  const judgedAgain = { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) };
+  const OTHER = { ...CANDIDATE, id: 'c-other', old_memory_id: 'mem_other_old', new_memory_id: 'mem_other_new' };
+  it.each([
+    { name: 'selects the new row of the same pair', after: [OTHER, { ...CANDIDATE, id: 'c-new' }], selected: 'c-new', message: '지금 판정을 확인' },
+    { name: 'selects nothing when the pair left the list', after: [OTHER], selected: undefined, message: '목록에 없습니다' },
+  ])('#1992: after judged_again the panel $name', async ({ after, selected, message }) => {
+    const rows = [CANDIDATE];
+    const page = createHarness(undefined, rows, judgedAgain);
+    await page.init();
+    rows.splice(0, rows.length, ...after);
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+
+    const marked = page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected')).map((tr) => tr.dataset.id);
+    expect(marked).toEqual(selected ? [selected] : []);
+    expect(page.detail.querySelector('.sc-btn-apply') !== null).toBe(Boolean(selected));
+    expect(page.elements.get('sc-status-line')!.textContent).toContain(message);
   });
 
   it('#1645 I1: blocks apply for compatible verdict after bodies load', async () => {

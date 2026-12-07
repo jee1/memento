@@ -198,6 +198,22 @@ describe('admin supersede approval routes (#1551)', () => {
     expect(pointer()).toBe('mem_B');
   });
 
+  it('#1992: 다시 판정된 쌍의 낡은 행은 409 judged_again 이다', async () => {
+    mementoConfig.supersedeApplyEnabled = true;
+    db.prepare(
+      `INSERT INTO memory_supersede_candidate (
+         id, old_memory_id, new_memory_id, privacy_scope, memory_type, verdict, rationale,
+         old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash, created_at
+       ) VALUES ('later', 'mem_A', 'mem_B', 'private', 'semantic', 'confirmed', '근거', 'a', 'b', 'p', 'm', 'v', 'later', '2026-11-02T00:00:00.000Z')`,
+    ).run();
+
+    const refused = await post(`/memory/supersede-candidates/${candidateId}/apply`, {});
+
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'judged_again' });
+    expect(pointer()).toBeNull();
+  });
+
   it('validates input before touching the database', async () => {
     mementoConfig.supersedeApplyEnabled = true;
 
