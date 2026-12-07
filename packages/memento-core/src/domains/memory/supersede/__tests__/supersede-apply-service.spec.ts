@@ -343,6 +343,20 @@ describe('direct supersede apply and restore (#1551)', () => {
     expect(accept()).toEqual({ kind: 'already_applied' });
   });
 
+  it('다시 판정된 쌍의 낡은 partial 행은 확인 값이 있어도 적용하지 않는다 (#1983)', () => {
+    memory('A', 30);
+    memory('B', 20);
+    const stale = candidate('A', 'B', 'partial');
+    db.prepare("UPDATE memory_supersede_candidate SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(stale);
+    candidate('A', 'B', 'compatible');
+
+    expect(applySupersedeCandidate(db, { candidateId: stale, actor: 'operator', acceptLostFacts: true })).toEqual({
+      kind: 'rejected',
+      reason: 'verdict_not_applicable',
+    });
+    expect(pointer('A')).toBeNull();
+  });
+
   it('확인 값이 있어도 compatible 은 적용하지 않는다 (#1983)', () => {
     memory('A', 30);
     memory('B', 20);

@@ -109,8 +109,16 @@ function closesCycle(db: Database.Database, oldId: string, newId: string): boole
   return false;
 }
 
-function isAcceptedPartial(candidate: SupersedeCandidateRow, input: SupersedeApplyInput): boolean {
-  return candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true;
+/** 다시 판정한 쌍의 낡은 partial 행은 받지 않는다. 열어 둔 화면에는 옛 판정이 남아 있을 수 있다. */
+function isAcceptedPartial(
+  repository: SupersedeCandidateRepository,
+  candidate: SupersedeCandidateRow,
+  input: SupersedeApplyInput,
+): boolean {
+  return (
+    candidate.verdict === 'partial' && !('auto' in input) && input.acceptLostFacts === true &&
+    !repository.hasLaterJudgment(candidate.id, candidate.oldMemoryId, candidate.newMemoryId)
+  );
 }
 
 function applyInTransaction(
@@ -127,7 +135,7 @@ function applyInTransaction(
   if (candidate.dismissedAt) {
     return reject('candidate_dismissed');
   }
-  const acceptedPartial = isAcceptedPartial(candidate, input);
+  const acceptedPartial = isAcceptedPartial(repository, candidate, input);
   if (!(APPLICABLE_VERDICTS.has(candidate.verdict) || acceptedPartial) || (auto && candidate.verdict !== 'confirmed')) {
     return reject('verdict_not_applicable');
   }
