@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { DOCTOR_REPORT_HINT } from '../../../domains/telemetry/usage/usage-report.js';
 import { applySchema } from './apply-schema.js';
 import { log } from './init-log.js';
+import { dropAllSchemaObjects } from './init-bootstrap-new-db.js';
 import { configureSqliteSession } from './init-sqlite-session.js';
+
+interface Seed {
+  rows: number;
+  keys: Set<string> | null;
+}
 
 type Judgement = 'not-half-initialized' | 'gone' | 'empty' | 'has-rows' | 'partial-baseline';
 
@@ -20,19 +26,26 @@ const LEAVE_IT =
  * 어느 판의 schema.sql 로 만들었는지 몰라도 되게 기준선을 찍지 않고 다시 만든다. 자료가 있거나 기록이 일부만 있으면 손대지 않고 할 일을 알리는 오류를 던진다.
  */
 export async function clearHalfInitializedDatabase(db: Database.Database): Promise<boolean> {
-  if (!lacksBaseline(db)) return false;
+  // init.ts 가 표를 본 뒤 다른 프로세스가 지웠으면 기록도 표도 없다. 그 DB 는 새 DB 경로로 보낸다
+  if (!lacksBaseline(db)) return !db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('memory_item', 'core_memory', 'knowledge_vault')`).get();
 
   const seedRows = await seedRowCounts();
   // VACUUM INTO 는 트랜잭션 안에서 돌지 않아 백업은 잠금 밖에서 한다. 잠금 안에서 다시 판정해 그사이 다른 프로세스가 지웠거나
   // 새로 만들었으면 그 상태를 따른다. 잠금 안에서도 비었으면 백업 뒤 자료가 생기지 않았다는 뜻이다.
-  const backupError: unknown = judge(db, seedRows) === 'empty' ? backUp(db) : new Error('backup-not-taken');
+  const backedUp = judge(db, seedRows) === 'empty';
+  const backupError = backedUp ? backUp(db) : undefined;
   db.exec('BEGIN IMMEDIATE');
   try {
     const state = judge(db, seedRows);
     if (state === 'has-rows' || state === 'partial-baseline') throw halfInitializedError();
+    if (state === 'empty' && !backedUp) {
+      // 잠금 밖에서는 비지 않았던 DB 가 그사이 비었다. 백업부터 다시 한다
+      db.exec('COMMIT');
+      return clearHalfInitializedDatabase(db);
+    }
     if (state === 'empty') {
       if (backupError) throw backupFailedError(backupError);
-      dropAllObjects(db);
+      dropAllSchemaObjects(db);
     }
     db.exec('COMMIT');
     if (state === 'empty') log('[OK] 표만 있고 마이그레이션 기록이 없던 빈 DB 를 백업한 뒤 비웠습니다. 새 DB 로 다시 만듭니다 (#1986)');
@@ -87,19 +100,23 @@ function versionRows(db: Database.Database): string[] {
   return db.prepare(`SELECT version FROM memento_schema_version`).pluck().all() as string[];
 }
 
-function judge(db: Database.Database, seedRows: Map<string, number>): Judgement {
+function judge(db: Database.Database, seedRows: Map<string, Seed>): Judgement {
   if (!db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_item'`).get()) return 'gone';
   if (!lacksBaseline(db)) return 'not-half-initialized';
   if (versionRows(db).length > 0) return 'partial-baseline';
   return hasRowsBeyondSeeds(db, seedRows) ? 'has-rows' : 'empty';
 }
 
-/** 새 DB 의 같은 표보다 행이 많으면 자료로 본다. 셀 수 없는 표는 자료가 있다고 본다. */
-function hasRowsBeyondSeeds(db: Database.Database, seedRows: Map<string, number>): boolean {
+/**
+ * 새 DB 의 같은 표보다 행이 많거나, 기본 키가 있는 표에 새 DB 에 없는 키의 행이 있으면 자료로 본다.
+ * 셀 수 없는 표는 자료가 있다고 본다.
+ */
+function hasRowsBeyondSeeds(db: Database.Database, seeds: Map<string, Seed>): boolean {
   for (const name of userTables(db)) {
     try {
-      const rows = db.prepare(`SELECT COUNT(*) FROM "${name.replaceAll('"', '""')}"`).pluck().get() as number;
-      if (rows > (seedRows.get(name) ?? 0)) return true;
+      const seed = seeds.get(name);
+      if (count(db, name) > (seed?.rows ?? 0)) return true;
+      if (seed?.keys && keysOf(db, name).some(key => !seed.keys?.has(key))) return true;
     } catch {
       return true;
     }
@@ -121,35 +138,39 @@ function userTables(db: Database.Database): string[] {
  * schema.sql 이 처음부터 넣는 행. relation_type_registry 의 기본 관계와 FTS5, vec0 부속 표의 설정 행이다.
  * 부속 표는 연결에 따라 pragma_table_list 가 shadow 로 표시하지 않기도 해서 표시로 빼지 않고 이 수와 비교한다.
  */
-async function seedRowCounts(): Promise<Map<string, number>> {
+async function seedRowCounts(): Promise<Map<string, Seed>> {
   const fresh = new Database(':memory:');
   try {
     await configureSqliteSession(fresh);
     applySchema(fresh);
-    const counts = new Map<string, number>();
+    const seeds = new Map<string, Seed>();
     for (const name of userTables(fresh)) {
-      const rows = fresh.prepare(`SELECT COUNT(*) FROM "${name.replaceAll('"', '""')}"`).pluck().get() as number;
-      if (rows > 0) counts.set(name, rows);
+      const rows = count(fresh, name);
+      if (rows > 0) seeds.set(name, { rows, keys: primaryKey(fresh, name).length > 0 ? new Set(keysOf(fresh, name)) : null });
     }
-    return counts;
+    return seeds;
   } finally {
     fresh.close();
   }
 }
 
-/**
- * 트리거를 먼저 지운다. 지운 표를 가리키는 트리거가 남으면 다음 DROP 이 no such table 로 실패한다.
- * 가상 표를 부속 표보다 먼저 지워 부속 표가 함께 지워지게 한다. 인덱스는 표와 함께 지워진다.
- */
-function dropAllObjects(db: Database.Database): void {
-  for (const { type, name } of db
-    .prepare(`SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view') ORDER BY type = 'view'`)
-    .all() as Array<{ type: string; name: string }>) {
-    db.exec(`DROP ${type.toUpperCase()} IF EXISTS "${name.replaceAll('"', '""')}"`);
-  }
-  for (const name of [...userTables(db), 'memento_schema_version']) {
-    db.exec(`DROP TABLE IF EXISTS "${name.replaceAll('"', '""')}"`);
-  }
+function quote(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+function count(db: Database.Database, table: string): number {
+  return db.prepare(`SELECT COUNT(*) FROM ${quote(table)}`).pluck().get() as number;
+}
+
+function primaryKey(db: Database.Database, table: string): string[] {
+  return db.prepare(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`).pluck().all(table) as string[];
+}
+
+/** 기본 키 값을 JSON 배열 글로. 기본 키가 없는 표는 빈 목록. */
+function keysOf(db: Database.Database, table: string): string[] {
+  const columns = primaryKey(db, table);
+  if (columns.length === 0) return [];
+  return db.prepare(`SELECT json_array(${columns.map(quote).join(', ')}) FROM ${quote(table)}`).pluck().all() as string[];
 }
 
 function halfInitializedError(): Error {

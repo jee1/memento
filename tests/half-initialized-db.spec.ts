@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applySchema } from '../packages/memento-core/src/infrastructure/database/sqlite/apply-schema.js';
 import { configureSqliteSession } from '../packages/memento-core/src/infrastructure/database/sqlite/init-sqlite-session.js';
+import { clearHalfInitializedDatabase } from '../packages/memento-core/src/infrastructure/database/sqlite/init-half-initialized.js';
 import { closeDatabase, initializeDatabase } from '../packages/memento-core/src/infrastructure/database/sqlite/init.js';
 import { MigrationDetector } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migration-detector.js';
 
@@ -83,6 +84,13 @@ describe('a DB an old release left with tables but no migration baseline (#1986)
       `SELECT category FROM relation_type_registry WHERE type_name = 'mine'`,
       'custom',
     ],
+    [
+      'relation_type_registry with a seed row swapped for a row of its own',
+      `DELETE FROM relation_type_registry WHERE rowid = (SELECT MIN(rowid) FROM relation_type_registry);
+       INSERT INTO relation_type_registry (type_name, category) VALUES ('mine', 'custom')`,
+      `SELECT category FROM relation_type_registry WHERE type_name = 'mine'`,
+      'custom',
+    ],
   ])('leaves a DB with rows in %s untouched and says what to do', async (_table, insert, read, value) => {
     await halfInitialized(path, db => db.exec(insert));
     const before = objects(path);
@@ -103,6 +111,17 @@ describe('a DB an old release left with tables but no migration baseline (#1986)
     await expect(initializeDatabase(path)).rejects.toThrow(/자동으로 고치지 않았습니다/);
 
     expect(objects(path)).toEqual(before);
+  });
+
+  it('sends a DB another process emptied after the table check to the fresh DB path', async () => {
+    const db = new Database(path);
+    try {
+      await configureSqliteSession(db);
+      // init.ts 가 memory_item 을 본 뒤 다른 프로세스가 모두 지운 상태
+      await expect(clearHalfInitializedDatabase(db)).resolves.toBe(true);
+    } finally {
+      db.close();
+    }
   });
 
   it('drops nothing when the backup cannot be written', async () => {
