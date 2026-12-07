@@ -182,6 +182,22 @@ describe('admin supersede approval routes (#1551)', () => {
     expect(eventActors()).toEqual([]);
   });
 
+  it('#1983: partial 은 accept_lost_facts 가 불리언 true 일 때만 적용한다', async () => {
+    mementoConfig.supersedeApplyEnabled = true;
+    db.prepare("UPDATE memory_supersede_candidate SET verdict = 'partial' WHERE id = ?").run(candidateId);
+    const apply = (body: unknown) => post(`/memory/supersede-candidates/${candidateId}/apply`, body);
+
+    for (const body of [{}, { accept_lost_facts: 'true' }, { accept_lost_facts: 1 }]) {
+      const refused = await apply(body);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'verdict_not_applicable' });
+    }
+    expect(pointer()).toBeNull();
+
+    expect((await apply({ accept_lost_facts: true })).status).toBe(200);
+    expect(pointer()).toBe('mem_B');
+  });
+
   it('validates input before touching the database', async () => {
     mementoConfig.supersedeApplyEnabled = true;
 

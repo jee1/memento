@@ -129,6 +129,7 @@ function createHarness(
   const tbody = elements.get('sc-table-body')!;
   const detail = elements.get('sc-detail')!;
   const restoreBodies: string[] = [];
+  const applyBodies: string[] = [];
   const fetchMock = vi.fn(async (url: string, init?: { body?: string }) => {
     if (url.includes('/supersede/restore')) {
       if (init?.body) {
@@ -137,6 +138,7 @@ function createHarness(
       return { ok: true, status: 200, json: async () => ({}) };
     }
     if (url.includes('/supersede-candidates/') && url.endsWith('/apply')) {
+      applyBodies.push(init?.body ?? '');
       return { ok: true, status: 200, json: async () => ({}) };
     }
     if (url.startsWith('/admin/memory/items/') && !url.includes('/supersede')) {
@@ -172,6 +174,7 @@ function createHarness(
     elements,
     fetchMock,
     restoreBodies,
+    applyBodies,
     sandbox,
     init: async () => {
       (sandbox.initSupersedeCandidatesPanel as () => void)();
@@ -411,5 +414,32 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.detail.querySelector('.sc-btn-apply')!.disabled).toBe(true);
     const hint = page.detail.descendants().find((el) => el.classes.has('sc-apply-hint'));
     expect(hint?.textContent).toContain('이미 다른 대상');
+  });
+
+  it('#1983: partial 은 확인 창에서 동의한 때만 확인 값을 실어 승인한다', async () => {
+    const page = createHarness(undefined, [{ ...CANDIDATE, verdict: 'partial', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간] 일부' }]);
+    const confirm = vi.fn(() => false);
+    page.sandbox.confirm = confirm;
+    await page.init();
+    const applyBtn = page.detail.querySelector('.sc-btn-apply')!;
+    expect(applyBtn.disabled).toBe(false);
+
+    applyBtn.listeners.click![0]!();
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('보존 기간'));
+    expect(page.applyBodies).toEqual([]);
+
+    confirm.mockReturnValue(true);
+    applyBtn.listeners.click![0]!();
+    await flushPromises();
+    expect(page.applyBodies.map((body) => JSON.parse(body))).toEqual([{ reason: 'dashboard', accept_lost_facts: true }]);
+  });
+
+  it('#1983: confirmed 승인은 확인 창 없이 확인 값도 보내지 않는다', async () => {
+    const page = createHarness();
+    await page.init();
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(page.applyBodies.map((body) => JSON.parse(body))).toEqual([{ reason: 'dashboard' }]);
   });
 });

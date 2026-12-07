@@ -341,7 +341,8 @@ export function registerAdminMemorySupersedeRoutes(router: Router, db: Database.
       if ('error' in body) {
         return res.status(400).json(body);
       }
-      return sendOutcome(res, applySupersedeCandidate(database, { candidateId, actor, ...body }));
+      const acceptLostFacts = (req.body as Record<string, unknown> | undefined)?.accept_lost_facts === true;
+      return sendOutcome(res, applySupersedeCandidate(database, { candidateId, actor, acceptLostFacts, ...body }));
     }),
   );
 

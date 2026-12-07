@@ -56,6 +56,7 @@ const JUDGMENT_SCHEMA: Record<string, unknown> = {
 /** #1840: Claude 는 thinking 토큰이 이 상한에 들어간다. 400 이면 답이 잘린다. */
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_RATIONALE_CHARS = 1000;
+const CLIPPED_MARK = '…(잘림)';
 
 const SYSTEM_PROMPT = `너는 기억 저장소의 검수 보조자다. 옛 기억과 새 기억 한 쌍을 읽고, 새 기억 때문에 옛 기억을 지금 상태 검색에서 숨겨도 되는지 네 가지 상태 중 하나로 판정한다.
 
@@ -68,7 +69,7 @@ const SYSTEM_PROMPT = `너는 기억 저장소의 검수 보조자다. 옛 기�
 
 작업 기록(episodic)은 기록 하나가 사건 하나다. 같은 일의 나중 세션, 다음 단계, 다음 회차(조사 뒤 구현, PR 열림 뒤 머지, 리뷰 2회차 뒤 3회차, 1차 뒤 2차 측정)를 새로 적은 것은 진행 기록이라 compatible 이다. 옛 기록은 그 시점의 사건으로 여전히 참이다. 앞 기록의 남은 일이 나중 기록에서 끝났어도 그렇다. 작업 기록에서 confirmed 는 같은 사건을 다시 저장하며 값을 바로잡은 경우와 나중 결정이 앞 결정을 명시적으로 뒤집은 경우뿐이다. 진행이나 상태 갱신, 더 최근이라는 사실만으로는 대체가 아니다.
 
-판정하기 전에 옛 기억의 사실을 하나씩 새 기억 본문과 대조한다. 아직 참이고 사소하지 않은데 새 기억 본문만 읽어서는 내용을 알 수 없는 사실을 old_only_facts 에 한 줄씩 적는다. 「기존 예외는 그대로」「앞서 정한 대로」「위와 같음」처럼 새 기억이 그 사실을 가리키기만 하고 내용(누가, 무엇을, 어떤 값인지)을 적지 않았으면 새 기억에 있는 것이 아니다. 새 기억 본문에 내용이 적혀 있는 사실, 바뀐 값 자체, 이제 틀린 사실은 old_only_facts 에 적지 않는다. old_only_facts 가 하나라도 있으면 confirmed 가 아니라 partial 이다. 없으면 빈 배열이다.
+판정하기 전에 옛 기억의 사실을 하나씩 새 기억 본문과 대조한다. 아직 참이고 사소하지 않은데 새 기억 본문만 읽어서는 내용을 알 수 없는 사실을 old_only_facts 에 한 줄씩 적는다. 「기존 예외는 그대로」「앞서 정한 대로」「위와 같음」처럼 새 기억이 그 사실을 가리키기만 하고 내용(누가, 무엇을, 어떤 값인지)을 적지 않았으면 새 기억에 있는 것이 아니다. 반대로 새 기억이 같은 내용을 다른 낱말이나 다른 문장 구조로 다시 적었으면 새 기억에 있는 것이다. 예: 옛 기억의 「점검 담당은 설비팀이다」는 새 기억의 「설비팀이 매주 점검한다」에 적혀 있으니 old_only_facts 에 적지 않는다. 새 기억 본문에 내용이 적혀 있는 사실, 바뀐 값 자체, 이제 틀린 사실은 old_only_facts 에 적지 않는다. old_only_facts 가 하나라도 있으면 confirmed 가 아니라 partial 이다. 없으면 빈 배열이다.
 
 confirmed 와 partial 에는 근거 인용 둘이 필요하다. old_quote 는 옛 기억 본문에서 바뀌기 전 값을 말하는 문장이고 new_quote 는 새 기억 본문에서 바뀐 값을 말하는 문장이다. 둘은 같은 대상을 가리켜야 하고 본문을 글자 그대로 옮긴다. 둘 중 하나라도 댈 수 없으면 pending 을 고른다.
 
@@ -94,7 +95,7 @@ const USER_TEMPLATE = `기억 종류: {{type}}
 새 기억이 옛 기억을 대체하는지 판정하라.`;
 
 /** 프롬프트 문구가 바뀌면 자동으로 바뀌어 입력 해시와 후보 행에 반영된다. */
-export const SUPERSEDE_PROMPT_VERSION = `supersede-v4-${createHash('sha256')
+export const SUPERSEDE_PROMPT_VERSION = `supersede-v5-${createHash('sha256')
   .update(SYSTEM_PROMPT)
   .update(USER_TEMPLATE)
   .digest('hex')
@@ -185,6 +186,11 @@ function readOldOnlyFacts(value: unknown): string[] {
   return (value as string[]).map((fact) => fact.trim()).filter((fact) => fact !== '' && !NO_FACT_PLACEHOLDER.test(fact));
 }
 
+/** 긴 사실 목록은 확인 창에 그대로 뜨므로 잘렸으면 표시한다. */
+function clipRationale(text: string): string {
+  return text.length <= MAX_RATIONALE_CHARS ? text : `${text.slice(0, MAX_RATIONALE_CHARS - CLIPPED_MARK.length)}${CLIPPED_MARK}`;
+}
+
 function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): SupersedeJudgment | null {
   const parsed = parseJsonObject(content);
   if (!parsed) {
@@ -208,17 +214,19 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
     const lowered = verdict === 'confirmed';
     return {
       verdict: lowered ? 'partial' : 'pending',
-      rationale: `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개${lowered ? ', confirmed 에서 내림' : ''}: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+      rationale: clipRationale(`[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개${lowered ? ', confirmed 에서 내림' : ''}: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`),
       // 같은 문장 둘은 바뀐 값을 보여 주지 못해 부분 대체 표시의 근거로 남기지 않는다.
       evidenceQuote: sameSentence ? null : evidenceQuote,
       oldEvidenceQuote: sameSentence ? null : oldEvidenceQuote,
     };
   }
   const quoteMissing = verdict === 'confirmed' && (!evidenceQuote || !oldEvidenceQuote || sameSentence);
+  // 모델이 스스로 고른 partial 도 사람이 적용할 때 볼 잃을 사실을 남긴다 (#1983).
+  const partialFacts = verdict === 'partial' && oldOnlyFacts.length > 0 ? `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개: ${oldOnlyFacts.join(' / ')}] ` : '';
   return {
     // 양쪽 인용을 본문에서 찾지 못한 대체 판정은 같은 대상을 가리킨다고 볼 수 없어 사람 검토로 보낸다.
     verdict: quoteMissing ? 'pending' : (verdict as SupersedeVerdict),
-    rationale: `${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+    rationale: clipRationale(`${partialFacts}${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`),
     evidenceQuote,
     oldEvidenceQuote,
   };

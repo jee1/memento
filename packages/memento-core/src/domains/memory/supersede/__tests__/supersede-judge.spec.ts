@@ -83,7 +83,7 @@ describe('judgeSupersedePair (#1548)', () => {
   });
 
   it('프롬프트 버전은 프롬프트 해시를 담는다', () => {
-    expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v4-[0-9a-f]{12}$/);
+    expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v5-[0-9a-f]{12}$/);
   });
 
   it.each([
@@ -159,6 +159,30 @@ describe('judgeSupersedePair (#1548)', () => {
       next,
     );
     expect(outcome).toMatchObject({ judgment: { verdict: 'pending', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간은 90일이다] 계획만 있다' } });
+  });
+
+  it('다른 말로 다시 적은 사실은 새 기억에 있는 것이라고 지시하고 판을 올린다 (#1983)', async () => {
+    const port = fakeChatPort(() => judgeReply('compatible'));
+    await judgeSupersedePair(port, 'model-x', old, next);
+
+    expect(port.calls[0]!.messages[0]!.content).toContain('다른 낱말이나 다른 문장 구조로 다시 적었으면 새 기억에 있는 것이다');
+    expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v5-/);
+  });
+
+  it('판정 이유가 상한을 넘으면 잘렸다는 표시를 붙인다 (#1983)', async () => {
+    const port = fakeChatPort(() => judgeReply('partial', '이유', '4층으로 옮겼다', '3층이다', ['가'.repeat(2000)]));
+    const outcome = await judgeSupersedePair(port, 'model-x', old, next);
+    const rationale = outcome.kind === 'judged' ? outcome.judgment.rationale : '';
+
+    expect(rationale).toHaveLength(1000);
+    expect(rationale.endsWith('…(잘림)')).toBe(true);
+  });
+
+  it('모델이 고른 partial 에도 옛 기억에만 남는 사실을 근거 앞에 남긴다 (#1983)', async () => {
+    const port = fakeChatPort(() => judgeReply('partial', '일부만 바뀜', '4층으로 옮겼다', '3층이다', ['보존 기간은 90일이다']));
+    const outcome = await judgeSupersedePair(port, 'model-x', old, next);
+
+    expect(outcome).toMatchObject({ judgment: { verdict: 'partial', rationale: '[옛 기억에만 남는 사실 1개: 보존 기간은 90일이다] 일부만 바뀜' } });
   });
 
   it('내린 partial 에 두 인용이 같은 문장이면 인용을 남기지 않는다 (#1977)', async () => {
