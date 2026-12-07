@@ -169,6 +169,15 @@ describe('judgeSupersedePair (#1548)', () => {
     expect(SUPERSEDE_PROMPT_VERSION).toMatch(/^supersede-v5-/);
   });
 
+  it('판정 이유가 상한을 넘으면 잘렸다는 표시를 붙인다 (#1983)', async () => {
+    const port = fakeChatPort(() => judgeReply('partial', '이유', '4층으로 옮겼다', '3층이다', ['가'.repeat(2000)]));
+    const outcome = await judgeSupersedePair(port, 'model-x', old, next);
+    const rationale = outcome.kind === 'judged' ? outcome.judgment.rationale : '';
+
+    expect(rationale).toHaveLength(1000);
+    expect(rationale.endsWith('…(잘림)')).toBe(true);
+  });
+
   it('모델이 고른 partial 에도 옛 기억에만 남는 사실을 근거 앞에 남긴다 (#1983)', async () => {
     const port = fakeChatPort(() => judgeReply('partial', '일부만 바뀜', '4층으로 옮겼다', '3층이다', ['보존 기간은 90일이다']));
     const outcome = await judgeSupersedePair(port, 'model-x', old, next);

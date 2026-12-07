@@ -331,6 +331,7 @@ describe('direct supersede apply and restore (#1551)', () => {
     memory('A', 30);
     memory('B', 20);
     const id = candidate('A', 'B', 'partial');
+    db.prepare("UPDATE memory_supersede_candidate SET rejudge_requested_at = 'x' WHERE id = ?").run(id);
     const accept = () => applySupersedeCandidate(db, { candidateId: id, actor: 'operator', acceptLostFacts: true });
 
     expect(approve(id)).toEqual({ kind: 'rejected', reason: 'verdict_not_applicable' });
@@ -341,6 +342,7 @@ describe('direct supersede apply and restore (#1551)', () => {
     expect(events().map((e) => [e.action, e.actor])).toEqual([['applied', 'operator'], ['kept', 'operator']]);
     expect(querySupersedeCandidates(db, { restore_review: true }).candidates).toEqual([]);
     expect(accept()).toEqual({ kind: 'already_applied' });
+    expect(db.prepare('SELECT rejudge_requested_at AS at FROM memory_supersede_candidate WHERE id = ?').get(id)).toEqual({ at: null });
   });
 
   it('다시 판정된 쌍의 낡은 partial 행은 확인 값이 있어도 적용하지 않는다 (#1983)', () => {

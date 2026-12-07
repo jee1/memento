@@ -194,6 +194,8 @@ function applyInTransaction(
   if (acceptedPartial) {
     // 남기지 않으면 포인터가 산 partial 이라 곧바로 복원 검토에 뜬다.
     repository.insertEvent({ action: 'kept', ...event });
+    // 사람이 이미 정한 쌍은 재판정 예산을 쓰지 않는다.
+    repository.clearRejudgeRequest(candidate.id);
   }
   return { kind: 'applied', eventId };
 }

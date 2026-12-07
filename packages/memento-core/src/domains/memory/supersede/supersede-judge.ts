@@ -56,6 +56,7 @@ const JUDGMENT_SCHEMA: Record<string, unknown> = {
 /** #1840: Claude 는 thinking 토큰이 이 상한에 들어간다. 400 이면 답이 잘린다. */
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_RATIONALE_CHARS = 1000;
+const CLIPPED_MARK = '…(잘림)';
 
 const SYSTEM_PROMPT = `너는 기억 저장소의 검수 보조자다. 옛 기억과 새 기억 한 쌍을 읽고, 새 기억 때문에 옛 기억을 지금 상태 검색에서 숨겨도 되는지 네 가지 상태 중 하나로 판정한다.
 
@@ -185,6 +186,11 @@ function readOldOnlyFacts(value: unknown): string[] {
   return (value as string[]).map((fact) => fact.trim()).filter((fact) => fact !== '' && !NO_FACT_PLACEHOLDER.test(fact));
 }
 
+/** 긴 사실 목록은 확인 창에 그대로 뜨므로 잘렸으면 표시한다. */
+function clipRationale(text: string): string {
+  return text.length <= MAX_RATIONALE_CHARS ? text : `${text.slice(0, MAX_RATIONALE_CHARS - CLIPPED_MARK.length)}${CLIPPED_MARK}`;
+}
+
 function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): SupersedeJudgment | null {
   const parsed = parseJsonObject(content);
   if (!parsed) {
@@ -208,7 +214,7 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
     const lowered = verdict === 'confirmed';
     return {
       verdict: lowered ? 'partial' : 'pending',
-      rationale: `[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개${lowered ? ', confirmed 에서 내림' : ''}: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+      rationale: clipRationale(`[옛 기억에만 남는 사실 ${oldOnlyFacts.length}개${lowered ? ', confirmed 에서 내림' : ''}: ${oldOnlyFacts.join(' / ')}] ${rationale.trim()}`),
       // 같은 문장 둘은 바뀐 값을 보여 주지 못해 부분 대체 표시의 근거로 남기지 않는다.
       evidenceQuote: sameSentence ? null : evidenceQuote,
       oldEvidenceQuote: sameSentence ? null : oldEvidenceQuote,
@@ -220,7 +226,7 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
   return {
     // 양쪽 인용을 본문에서 찾지 못한 대체 판정은 같은 대상을 가리킨다고 볼 수 없어 사람 검토로 보낸다.
     verdict: quoteMissing ? 'pending' : (verdict as SupersedeVerdict),
-    rationale: `${partialFacts}${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`.slice(0, MAX_RATIONALE_CHARS),
+    rationale: clipRationale(`${partialFacts}${quoteMissing ? `[인용 확인 실패, ${verdict} 에서 내림] ` : ''}${rationale.trim()}`),
     evidenceQuote,
     oldEvidenceQuote,
   };
