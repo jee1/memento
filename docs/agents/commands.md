@@ -431,3 +431,7 @@ curl -b /tmp/memento-admin.cookie -X POST http://localhost:9001/admin/introspect
 soft-delete는 기존 `ForgettingPolicyService`와 동일한 가역적 메커니즘을 재사용합니다
 (`SOFT_DELETE_GRACE_PERIOD_DAYS` 유예 기간 후 물리 삭제). pinned 메모리는 자동 조치 대상에서
 완전히 제외되고 review로 분류됩니다.
+
+망각 정리(`cleanup` 잡, `cleanup_memory`, 관리자 정리 라우트)는 한 번에 `FORGETTING_MAX_SOFT_DELETES_PER_RUN`(기본 100)건까지만
+소프트 삭제합니다(working TTL 삭제 제외). 남은 후보 수는 결과 `summary.remainingCandidates` 와 `job_run` 상세에 남습니다.
+`cleanup` 잡은 서버 기동 때도 돌므로 하루 삭제 수는 상한보다 클 수 있습니다.

@@ -87,7 +87,7 @@ describe('admin settings routes (#1582)', () => {
     };
 
     expect(response.status).toBe(200);
-    expect(body.settings).toHaveLength(17);
+    expect(body.settings).toHaveLength(18);
     expect(body.read_only).toHaveLength(20);
     expect(body.read_only.find((entry) => entry.key === 'OPENAI_API_KEY')).toEqual({
       key: 'OPENAI_API_KEY',

@@ -60,7 +60,8 @@ export async function runMemoryCleanup(ctx: BatchSchedulerRunContext): Promise<B
     ctx.log('Memory cleanup completed', {
       processed: cleanupResult.totalProcessed,
       softDeleted: cleanupResult.softDeleted.length,
-      hardDeleted: cleanupResult.hardDeleted.length
+      hardDeleted: cleanupResult.hardDeleted.length,
+      remainingCandidates: cleanupResult.summary.remainingCandidates
     });
   } catch (error) {
     result.errors.push(error instanceof Error ? error.message : String(error));

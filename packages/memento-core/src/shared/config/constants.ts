@@ -194,5 +194,7 @@ export const DEFAULT_GEMINI_LLM_MODEL = 'gemini-flash-latest';
 export const DEFAULT_ANTHROPIC_LLM_MODEL = 'claude-haiku-5-5';
 /** #1840: 대체 후보 스캔 한 번의 판정 시도 수. 주인 결정으로 5 에서 20. 비용 상한(#1957)을 켜면 단가를 모르는 모델의 24시간 상한이 된다. */
 export const SUPERSEDE_DEFAULT_MAX_PAIRS = 20;
+/** #2000: 망각 정리 한 번에 소프트 삭제하는 기억 수의 기본 상한(working TTL 삭제는 세지 않는다). */
+export const FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN = 100;
 /** #1957: 스캔 실행 하나의 쌍 수. 잡 제한 5분(`jobTimeout`) 안에 끝나게 쌍당 90번째 5.4초(#1840 측정)로 243초. */
 export const SUPERSEDE_PAIRS_PER_RUN = 45;

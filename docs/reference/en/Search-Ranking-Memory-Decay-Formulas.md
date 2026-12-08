@@ -113,7 +113,7 @@ $\text{dup\_ratio}$: a fixed value per type. episodic 0.57, semantic 0.39, proce
 
 ### Deletion Policy (Example)
 
-- **Soft deletion candidates**: working memory is deleted once $\text{age\_days} \geq \text{TTL}_{\text{soft}}$, whatever its score (#1743). Other types need $\text{idle\_days} \geq \text{TTL}_{\text{soft}}(\text{type})$ AND $\text{ForgetScore} \geq \theta_{\text{soft}}$, where $\text{idle\_days}$ is the number of days since the memory was last used (#1751). Pinned memories and memories tagged `user-directive` are never candidates (#1749).
+- **Soft deletion candidates**: working memory is deleted once $\text{age\_days} \geq \text{TTL}_{\text{soft}}$, whatever its score (#1743). Other types need $\text{idle\_days} \geq \text{TTL}_{\text{soft}}(\text{type})$ AND $\text{ForgetScore} \geq \theta_{\text{soft}}$, where $\text{idle\_days}$ is the number of days since the memory was last used (#1751). Pinned memories and memories tagged `user-directive` are never candidates (#1749). One cleanup run soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) non-working memories, highest forget score first, and reports the rest in `summary.remainingCandidates`. Later runs delete them (#2000).
 - **Hard deletion**: not score-based. Only rows soft-deleted longer than `SOFT_DELETE_GRACE_PERIOD_DAYS` (default 30 days) are permanently deleted (#1389).
 
 **Current values**:
