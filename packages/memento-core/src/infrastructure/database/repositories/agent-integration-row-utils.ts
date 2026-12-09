@@ -151,6 +151,4 @@ export function mapPromotionCandidate(row: PromotionCandidateRow): AgentMemoryPr
   };
 }
 
-export function normalizePromotionContent(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
-}
+export { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';

@@ -11,6 +11,7 @@ import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
+import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { MemoryItemRepository } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
@@ -164,6 +165,41 @@ export class WipeMemoryTool extends BaseTool {
     }
   }
 
+  /**
+   * 지울 기억의 본문 사본을 든 승격 후보의 본문을 비우고, pending 이면 rejected 로 닫는다. 대상은 그 기억이 된 후보,
+   * 그 기억을 병합 대상으로 가리키는 후보, 같은 owner 세션의 pending 후보 중 정규화한 본문이 같은 후보다.
+   * 행과 fingerprint 는 남긴다(지우면 다음 요약이 같은 후보를 다시 만든다). 다른 기억이 된 approved 후보는 그 기억의
+   * 사본이라 건드리지 않는다
+   */
+  private blankPromotionCopies(context: ToolContext, memId: string, now: string): void {
+    const wiped = context.db
+      .prepare('SELECT content, owner_id FROM memory_item WHERE id = ?')
+      .get(memId) as { content: string; owner_id: string | null } | undefined;
+    const text = wiped ? normalizePromotionContent(wiped.content) : '';
+    const sameText = text
+      ? (context.db
+          .prepare(
+            `SELECT c.id, c.content FROM agent_memory_promotion_candidate c
+               JOIN agent_session s ON s.id = c.session_id
+              WHERE c.status = 'pending' AND s.owner_id IS ?`,
+          )
+          .all(wiped!.owner_id) as Array<{ id: string; content: string }>)
+          .filter((c) => normalizePromotionContent(c.content) === text)
+          .map((c) => c.id)
+      : [];
+    context.db
+      .prepare(
+        `UPDATE agent_memory_promotion_candidate
+            SET content = '',
+                rejection_reason = CASE WHEN status = 'pending' THEN 'memory_wiped' ELSE rejection_reason END,
+                reviewed_at = CASE WHEN status = 'pending' THEN ? ELSE reviewed_at END,
+                status = CASE WHEN status = 'pending' THEN 'rejected' ELSE status END,
+                updated_at = ?
+          WHERE memory_id = ? OR merge_target_memory_id = ? OR id IN (SELECT value FROM json_each(?))`,
+      )
+      .run(now, now, memId, memId, JSON.stringify(sameText));
+  }
+
   private wipeInTransaction(
     context: ToolContext,
     selectCandidates: () => string[],
@@ -177,25 +213,12 @@ export class WipeMemoryTool extends BaseTool {
       if (candidateIds.length === 0) return { eradicated: [] as string[], auditHash: null };
       // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
       const hash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
-      // 기억이 된 승격 후보와 본문이 같아 그 기억을 병합 대상으로 가리키는 후보는 본문 사본을 들고 있다.
-      // 두 FK 가 SET NULL 이라 cascade 로 지워지지 않는다. 행을 지우면 fingerprint 가 사라져 다음 요약이 같은 후보를
-      // 다시 만들므로, 본문만 비우고 남은 pending 은 rejected 로 닫는다
       const now = new Date().toISOString();
-      const blankPromotionCopy = context.db
-        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_memory_promotion_candidate'`)
-        .get()
-        ? context.db.prepare(
-            `UPDATE agent_memory_promotion_candidate
-                SET content = '',
-                    rejection_reason = CASE WHEN status = 'pending' THEN 'memory_wiped' ELSE rejection_reason END,
-                    reviewed_at = CASE WHEN status = 'pending' THEN ? ELSE reviewed_at END,
-                    status = CASE WHEN status = 'pending' THEN 'rejected' ELSE status END,
-                    updated_at = ?
-              WHERE memory_id = ? OR merge_target_memory_id = ?`,
-          )
-        : null;
+      const hasPromotionTable = Boolean(
+        context.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_memory_promotion_candidate'`).get(),
+      );
       for (const memId of candidateIds) {
-        blankPromotionCopy?.run(now, now, memId, memId);
+        if (hasPromotionTable) this.blankPromotionCopies(context, memId, now);
         if (zero_fill) {
           context.db
             .prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?')
