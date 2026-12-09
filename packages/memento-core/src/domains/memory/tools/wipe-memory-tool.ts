@@ -1,9 +1,9 @@
 /**
  * Wipe Memory Tool (#1094)
- * 규정 준수 보존 정책 및 암호학적 영구 삭제(Zero-Fill Wipe) 도구
+ * 보존 기간 정책과 영구 삭제(벡터 0 채움) 도구
  */
 
-import { createHmac } from 'crypto';
+import { createHash } from 'crypto';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import { callerMemoryScope } from '../../../tools/caller-scope.js';
@@ -108,53 +108,19 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
-    const hmac = createHmac('sha256', 'memento-wipe-key');
-    hmac.update(candidateIds.slice().sort().join(','));
-    const auditHash = hmac.digest('hex');
+    // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
+    const auditHash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
 
-    const eradicated: string[] = [];
-    await DatabaseUtils.runTransaction(context.db, async () => {
+    // 딸린 행(임베딩과 벡터 색인, 관계, 링크, 태그, 피드백, FTS 등)은 memory_item 의 FK cascade 와 트리거가 지운다.
+    // 어느 단계든 실패하면 감사 기록까지 함께 되돌리고 오류로 답한다
+    const eradicated = await DatabaseUtils.runTransaction(context.db, () => {
+      const removedIds: string[] = [];
       for (const memId of candidateIds) {
         if (zero_fill) {
-          try {
-            context.db
-              .prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?')
-              .run(memId);
-          } catch {
-            // 무시
-          }
+          context.db
+            .prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?')
+            .run(memId);
         }
-
-        try {
-          context.db.prepare('DELETE FROM memory_embedding WHERE memory_id = ?').run(memId);
-        } catch {
-          // ignore
-        }
-
-        try {
-          context.db.prepare('DELETE FROM memory_relation WHERE source_id = ? OR target_id = ?').run(memId, memId);
-        } catch {
-          // ignore
-        }
-
-        try {
-          context.db.prepare('DELETE FROM memory_link WHERE source_id = ? OR target_id = ?').run(memId, memId);
-        } catch {
-          // ignore
-        }
-
-        try {
-          context.db.prepare('DELETE FROM memory_item_tag WHERE memory_id = ?').run(memId);
-        } catch {
-          // ignore
-        }
-
-        try {
-          context.db.prepare('DELETE FROM feedback_event WHERE memory_id = ?').run(memId);
-        } catch {
-          // ignore
-        }
-
         // #1752: 테이블 CHECK 가 받는 action 은 soft, hard, review, undelete 뿐이라 wipe 도 hard 로 남긴다
         const removed = hardDeleteMemoryItem(
           context.db,
@@ -162,25 +128,21 @@ export class WipeMemoryTool extends BaseTool {
           { reason: 'retention_wipe', policy: 'compliant-retention-wipe', metadata: { audit_hash: auditHash, zero_fill } },
           { force: true },
         );
-        if (removed) eradicated.push(memId);
+        if (removed) removedIds.push(memId);
       }
-    });
-
-    try {
       new AuditHashChainService(context.db).append({
         actorId: context.agentId ?? 'admin',
         transport: 'http_admin',
         toolOrEndpoint: 'wipe_memory',
         action: 'delete',
-        targetUri: `memento://wipe?count=${candidateIds.length}&hash=${auditHash}`,
+        targetUri: `memento://wipe?count=${removedIds.length}&hash=${auditHash}`,
         resultStatus: 'success',
         evidenceMode: 'metadata_only',
         requestSeen: true,
         responseSeen: true,
       });
-    } catch {
-      // ignore
-    }
+      return removedIds;
+    });
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
     if (vacuum && Object.keys(scope).length === 0) {
@@ -197,7 +159,7 @@ export class WipeMemoryTool extends BaseTool {
       purged_count: eradicated.length,
       audit_hash: auditHash,
       eradicated_ids: eradicated,
-      message: `Successfully wiped ${eradicated.length} memories with zero-fill verification`,
+      message: `Successfully wiped ${eradicated.length} memories`,
     });
   }
 }

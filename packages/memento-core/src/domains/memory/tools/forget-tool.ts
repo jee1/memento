@@ -284,26 +284,8 @@ export class ForgetTool extends BaseTool {
     if (!deleted) {
       throw memoryNotFoundError(id);
     }
-    
-    // 관련 테이블에서도 삭제
-    await DatabaseUtils.run(
-      context.db, 
-      'DELETE FROM memory_item_tag WHERE memory_id = ?', 
-      [id]
-    );
-    
-    await DatabaseUtils.run(
-      context.db, 
-      'DELETE FROM memory_link WHERE source_id = ? OR target_id = ?', 
-      [id, id]
-    );
-    
-    await DatabaseUtils.run(
-      context.db, 
-      'DELETE FROM feedback_event WHERE memory_id = ?', 
-      [id]
-    );
-    
+
+    // 딸린 행(태그, 링크, 피드백, 임베딩 등)은 memory_item 의 FK cascade 가 같은 트랜잭션에서 지운다
     return { type: 'hard', changes: 1 };
   }
 
