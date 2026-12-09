@@ -120,6 +120,46 @@ describe('WipeMemoryTool atomic wipe', () => {
     expect(rowsReferencing(db, memId)).toEqual(before);
   });
 
+  it('answers with an error and keeps everything when a related row cannot be deleted', async () => {
+    const memId = createTestMemory(db, { content: 'relation failure target', type: 'episodic' });
+    const otherId = createTestMemory(db, { content: 'neighbour memory', type: 'episodic' });
+    seedRelated(db, memId, otherId);
+    const before = rowsReferencing(db, memId);
+    db.exec(`CREATE TRIGGER fail_relation_delete BEFORE DELETE ON memory_relation BEGIN SELECT RAISE(ABORT, 'relation delete blocked'); END;`);
+
+    await expect(tool.handle({ id: memId, zero_fill: false }, context)).rejects.toThrow('relation delete blocked');
+
+    expect(rowsReferencing(db, memId)).toEqual(before);
+  });
+
+  it('blanks the promotion candidates that hold a copy of the wiped memory text and keeps their fingerprints', async () => {
+    const memId = createTestMemory(db, { content: 'promoted copy wipe target', type: 'semantic' });
+    const summaryId = createTestMemory(db, { content: 'session summary', type: 'episodic' });
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, status, started_at, last_event_at)
+       VALUES ('sess-1', 'test', '1', 1, 'COMPLETED', ?, ?)`,
+    ).run(now, now);
+    const insertCandidate = db.prepare(
+      `INSERT INTO agent_memory_promotion_candidate
+         (id, fingerprint, session_id, summary_memory_id, target_type, category, content, confidence,
+          evidence_observation_ids_json, status, memory_id, merge_target_memory_id, created_at, updated_at)
+       VALUES (?, ?, 'sess-1', ?, 'semantic', 'decision', ?, 0.9, '[]', ?, ?, ?, ?, ?)`,
+    );
+    insertCandidate.run('cand-approved', 'fp-approved', summaryId, 'promoted copy wipe target', 'approved', memId, null, now, now);
+    insertCandidate.run('cand-merge', 'fp-merge', summaryId, 'promoted copy wipe target', 'pending', null, memId, now, now);
+    insertCandidate.run('cand-other', 'fp-other', summaryId, 'unrelated candidate', 'pending', null, null, now, now);
+
+    await tool.handle({ id: memId, zero_fill: false }, context);
+
+    // fingerprint 가 남아야 같은 세션을 다시 요약해도 지운 글로 후보를 다시 만들지 않는다
+    expect(db.prepare('SELECT id, fingerprint, content, status FROM agent_memory_promotion_candidate ORDER BY id').all()).toEqual([
+      { id: 'cand-approved', fingerprint: 'fp-approved', content: '', status: 'approved' },
+      { id: 'cand-merge', fingerprint: 'fp-merge', content: '', status: 'rejected' },
+      { id: 'cand-other', fingerprint: 'fp-other', content: 'unrelated candidate', status: 'pending' },
+    ]);
+  });
+
   it('answers with an error and keeps the memory when the audit record cannot be written', async () => {
     const memId = createTestMemory(db, { content: 'audit failure target', type: 'episodic' });
     db.exec(`CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit blocked'); END;`);
