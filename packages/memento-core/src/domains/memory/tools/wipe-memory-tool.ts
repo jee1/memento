@@ -8,7 +8,6 @@ import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
@@ -75,46 +74,36 @@ export class WipeMemoryTool extends BaseTool {
     const parsed = WipeMemorySchema.parse(params ?? {});
     const { id, dry_run, retention_purge, retention_days, zero_fill, vacuum } = parsed;
 
-    const candidateIds: string[] = [];
     const scope = callerMemoryScope(context);
-
-    if (id) {
-      const memory = this.memoryRepo.findById(context.db, id, scope);
-      if (!memory) {
-        throw new Error(`Memory with ID ${id} not found`);
+    const selectCandidates = (): string[] => {
+      if (id) {
+        if (!this.memoryRepo.findById(context.db, id, scope)) {
+          throw new Error(`Memory with ID ${id} not found`);
+        }
+        return [id];
       }
-      candidateIds.push(id);
-    } else if (retention_purge) {
-      const expired = this.memoryRepo.findExpiredSoftDeleted(context.db, retention_days, scope);
-      candidateIds.push(...expired);
-    }
+      return retention_purge ? this.memoryRepo.findExpiredSoftDeleted(context.db, retention_days, scope) : [];
+    };
 
     if (dry_run) {
+      const candidates = selectCandidates();
       return this.createSuccessResult({
         dry_run: true,
-        candidate_count: candidateIds.length,
-        candidates: candidateIds,
+        candidate_count: candidates.length,
+        candidates,
         purged_count: 0,
-        message: `Dry run completed: ${candidateIds.length} memories identified for wipe`,
+        message: `Dry run completed: ${candidates.length} memories identified for wipe`,
       });
     }
 
-    if (candidateIds.length === 0) {
-      return this.createSuccessResult({
-        dry_run: false,
-        candidate_count: 0,
-        purged_count: 0,
-        message: 'No memories matched for wipe',
-      });
-    }
-
-    // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
-    const auditHash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
-
+    // 후보 고르기부터 감사 기록까지 한 트랜잭션이다. 고른 뒤 되살린 기억을 지우지 않고,
     // 딸린 행(임베딩과 벡터 색인, 관계, 링크, 태그, 피드백, FTS 등)은 memory_item 의 FK cascade 와 트리거가 지운다.
-    // 어느 단계든 실패하면 감사 기록까지 함께 되돌리고 오류로 답한다
-    const eradicated = await DatabaseUtils.runTransaction(context.db, () => {
-      const removedIds: string[] = [];
+    // 어느 단계든 실패하면 모두 되돌리고 오류로 답한다. 다른 트랜잭션 안에서 불리면 SAVEPOINT 로 묶인다
+    const { eradicated, auditHash } = context.db.transaction(() => {
+      const candidateIds = selectCandidates();
+      if (candidateIds.length === 0) return { eradicated: [] as string[], auditHash: null };
+      // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
+      const hash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
       for (const memId of candidateIds) {
         if (zero_fill) {
           context.db
@@ -125,24 +114,33 @@ export class WipeMemoryTool extends BaseTool {
         const removed = hardDeleteMemoryItem(
           context.db,
           memId,
-          { reason: 'retention_wipe', policy: 'compliant-retention-wipe', metadata: { audit_hash: auditHash, zero_fill } },
+          { reason: 'retention_wipe', policy: 'compliant-retention-wipe', metadata: { audit_hash: hash, zero_fill } },
           { force: true },
         );
-        if (removed) removedIds.push(memId);
+        if (!removed) throw new Error(`Memory with ID ${memId} could not be wiped`);
       }
       new AuditHashChainService(context.db).append({
         actorId: context.agentId ?? 'admin',
         transport: 'http_admin',
         toolOrEndpoint: 'wipe_memory',
         action: 'delete',
-        targetUri: `memento://wipe?count=${removedIds.length}&hash=${auditHash}`,
+        targetUri: `memento://wipe?count=${candidateIds.length}&hash=${hash}`,
         resultStatus: 'success',
         evidenceMode: 'metadata_only',
         requestSeen: true,
         responseSeen: true,
       });
-      return removedIds;
-    });
+      return { eradicated: candidateIds, auditHash: hash };
+    }).immediate();
+
+    if (eradicated.length === 0) {
+      return this.createSuccessResult({
+        dry_run: false,
+        candidate_count: 0,
+        purged_count: 0,
+        message: 'No memories matched for wipe',
+      });
+    }
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
     if (vacuum && Object.keys(scope).length === 0) {

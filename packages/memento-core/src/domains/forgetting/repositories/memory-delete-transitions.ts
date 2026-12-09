@@ -126,6 +126,10 @@ export function hardDeleteMemoryItem(
   event: MemoryDeleteEvent,
   options: { includeLive?: boolean; force?: boolean; scope?: MemoryDeleteScope } = {},
 ): boolean {
+  // 딸린 행은 FK cascade 가 지운다. FK 가 꺼진 연결이면 고아 행이 남으니 지우지 않는다
+  if (db.pragma('foreign_keys', { simple: true }) !== 1) {
+    throw new Error('hard delete requires PRAGMA foreign_keys = ON');
+  }
   const scope = options.scope ?? { sql: '', params: [] };
   const guards = [
     options.force || options.includeLive ? '' : ' AND COALESCE(is_deleted, 0) = 1',

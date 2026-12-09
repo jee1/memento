@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
-import { getVectorTableName as getValidatedVectorTableName } from '../../../shared/utils/sql-security-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext,ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
@@ -207,9 +206,6 @@ export class ForgetTool extends BaseTool {
       if (hard && context.services.embeddingService?.isAvailable()) {
         await this.deleteEmbedding(id, context);
       }
-      
-      // 관련 데이터 정리
-      await this.cleanupRelatedData(id, hard, context);
 
       return this.createSuccessResult({
         memory_id: id,
@@ -374,52 +370,6 @@ export class ForgetTool extends BaseTool {
       await context.services.embeddingService.deleteEmbedding(context.db, id);
     } catch (error) {
       logger.warn('임베딩 삭제 실패', {
-        id,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
-
-  /**
-   * 관련 데이터 정리
-   */
-  private async cleanupRelatedData(id: string, hard: boolean, context: ToolContext): Promise<void> {
-    if (!hard) return; // 소프트 삭제는 관련 데이터 유지
-    
-    try {
-      // FTS 테이블에서 삭제
-      await DatabaseUtils.run(
-        context.db,
-        'DELETE FROM memory_item_fts WHERE rowid = (SELECT rowid FROM memory_item WHERE id = ?)',
-        [id]
-      );
-      
-      // 제공자별 vec0 테이블에서 삭제
-      const embeddingInfo = DatabaseUtils.get(
-        context.db,
-        'SELECT embedding_provider FROM memory_embedding WHERE memory_id = ?',
-        [id]
-      ) as { embedding_provider?: string } | undefined;
-
-      if (embeddingInfo) {
-        const provider = embeddingInfo.embedding_provider || 'tfidf';
-        const tableName = getValidatedVectorTableName(provider);
-        
-        await DatabaseUtils.run(
-          context.db,
-          `DELETE FROM ${tableName} WHERE rowid = ?`,
-          [id]
-        );
-      }
-      
-      // 임베딩 테이블에서 삭제
-      await DatabaseUtils.run(
-        context.db,
-        'DELETE FROM memory_embedding WHERE memory_id = ?',
-        [id]
-      );
-    } catch (error) {
-      logger.warn('관련 데이터 정리 실패', {
         id,
         error: error instanceof Error ? error.message : String(error)
       });

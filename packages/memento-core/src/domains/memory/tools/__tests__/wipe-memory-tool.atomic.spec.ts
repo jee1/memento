@@ -141,6 +141,18 @@ describe('WipeMemoryTool atomic wipe', () => {
     expect(db.prepare('SELECT id FROM memory_item WHERE id = ?').get(memId)).toBeDefined();
   });
 
+  it('refuses to wipe on a connection without foreign keys, leaving every row in place', async () => {
+    const memId = createTestMemory(db, { content: 'foreign keys off target', type: 'episodic' });
+    const otherId = createTestMemory(db, { content: 'neighbour memory', type: 'episodic' });
+    seedRelated(db, memId, otherId);
+    const before = rowsReferencing(db, memId);
+    db.pragma('foreign_keys = OFF');
+
+    await expect(tool.handle({ id: memId }, context)).rejects.toThrow('foreign_keys');
+
+    expect(rowsReferencing(db, memId)).toEqual(before);
+  });
+
   it('reports audit_hash as the plain SHA-256 digest of the sorted wiped ids', async () => {
     const a = createTestMemory(db, { id: 'mem_wipe_b', content: 'expired b', type: 'episodic' });
     const b = createTestMemory(db, { id: 'mem_wipe_a', content: 'expired a', type: 'episodic' });
