@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Node 24.22.1 is the 2026-10 security release.
- * A floating `node:24` tag satisfies a stale local cache of 24.22.0, so the
- * build must name the patched tag.
+ * Node 24.24.0 is the pinned security-patched release.
+ * A floating `node:24` tag satisfies a stale local cache of an older patch, so
+ * the build must name the pinned tag.
  */
-const PATCHED = '24.22.1';
+const PATCHED = '24.24.0';
 
 function nodeFromImages(path: string): string[] {
   return readFileSync(path, 'utf8')
@@ -16,15 +16,15 @@ function nodeFromImages(path: string): string[] {
     .map((line) => line.split(/\s+/)[1] ?? '');
 }
 
-describe('Docker Node base is the 2026-10 patched release', () => {
-  it('builder and production name 24.22.1', () => {
+describe('Docker Node base is the pinned patched release', () => {
+  it('builder and production name 24.24.0', () => {
     expect(nodeFromImages('Dockerfile')).toEqual([
       `node:${PATCHED}-alpine`,
       `node:${PATCHED}-slim`,
     ]);
   });
 
-  it('log-issue-monitor names 24.22.1-alpine', () => {
+  it('log-issue-monitor names 24.24.0-alpine', () => {
     expect(nodeFromImages('docker/log-issue-monitor/Dockerfile')).toEqual([
       `node:${PATCHED}-alpine`,
     ]);
