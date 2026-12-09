@@ -10,6 +10,7 @@ import { softDeleteMemoryItem } from '../../repositories/memory-delete-transitio
 import { setupTestDatabase, createTestMemory, cleanupTestDatabase, startRecallStatsAt } from '../../../../test/helpers/test-database.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
 import { DAY_MS } from '../../../../shared/utils/date.js';
+import { logger } from '../../../../shared/utils/logger.js';
 import { jobRunSummaryFieldsFromBatchJobResult } from '../../../../infrastructure/scheduler/batch-scheduler/batch-job-result-job-run-summary.js';
 
 describe('ForgettingPolicyService', () => {
@@ -849,6 +850,19 @@ describe('ForgettingPolicyService', () => {
       expect(runs[1]!.summary.remainingCandidates).toBe(1);
       expect(runs[2]!.softDeleted).toEqual([byScore[4]]);
       expect(runs[2]!.summary.remainingCandidates).toBe(0);
+    });
+
+    it('잘못된 값만 경고를 남긴다', async () => {
+      const warn = vi.spyOn(logger, 'warn');
+      for (const value of ['', '5']) {
+        vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', value);
+        await service.executeMemoryCleanup(db);
+      }
+      expect(warn).not.toHaveBeenCalled();
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '0');
+      await service.executeMemoryCleanup(db);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     });
 
     it.each(['', '0', '-5', 'abc', '1.9', '20abc'])('설정 값 %j 은 기본값 100 이다', async (value) => {

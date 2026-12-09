@@ -6,6 +6,7 @@
  * 기본은 일수마다 새 사본에 정리를 한 번 돌린다.
  * --step 을 주면 사본 하나에서 step 일씩 당기며 매번 정리하고, 지정한 일수 시점의 누적 삭제 수를 낸다.
  * 정리를 한 번만 돌리면 한 유형이 지워져 다른 유형 점수가 바뀌는 효과를 못 본다.
+ * 실행당 삭제 상한(#2000)은 기본으로 끈다(999999). FORGETTING_MAX_SOFT_DELETES_PER_RUN 을 주면 그 값으로 돈다.
  * 원본은 읽기 전용으로 열어 SQLite backup 으로 임시 사본을 만든다(WAL 내용 포함).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
