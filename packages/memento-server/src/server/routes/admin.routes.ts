@@ -52,7 +52,7 @@ export function createAdminRouter(
   registerAdminGraphRoute(router, db);
   registerAdminEmbeddingHealthRoute(router, db);
   registerAdminExportRoutes(router, db, serverServices);
-  registerAdminForgettingRoutes(router, db);
+  registerAdminForgettingRoutes(router, db, serverServices);
 
   return router;
 }

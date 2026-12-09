@@ -156,6 +156,13 @@ export function resolveForgettingMaxSoftDeletesPerRun(): number {
   return raw && FORGETTING_MAX_SOFT_DELETES_PATTERN.test(raw) ? Number(raw) : FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN;
 }
 
+/** 소프트 삭제 뒤 영구 삭제까지의 유예 일수. 망각 정리와 소프트 삭제 목록(#2004)의 만료일이 같은 값을 쓴다 */
+export function resolveSoftDeleteGracePeriodDays(): number {
+  const raw = process.env.SOFT_DELETE_GRACE_PERIOD_DAYS;
+  const n = raw ? parseInt(raw, 10) : 30;
+  return Number.isFinite(n) && n > 0 ? n : 30;
+}
+
 /** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2', '100.5') 기본값. */
 const SUPERSEDE_DAILY_BUDGET_PATTERN = /^(?:\d{1,2}(?:\.\d{1,4})?|100(?:\.0{1,4})?)$/;
 /** 설정 탭이 받는 모양. 빈 값은 상한을 끄는 값이다. 해석 함수와 같은 범위여야 저장한 값이 조용히 꺼짐으로 바뀌지 않는다. */
