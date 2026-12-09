@@ -13,7 +13,7 @@ import { replaceMemoryEmbedding } from '../../../../shared/utils/memory-embeddin
 import { expectedDimensions, normalizeProvider } from '../../../embedding/index.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem } from '../../../forgetting/index.js';
 import { ForgettingPolicyService } from '../../../forgetting/services/forgetting-policy-service.js';
-import { listSoftDeletedMemories } from '../../../forgetting/repositories/soft-deleted-memory-query.js';
+import { listSoftDeletedMemories } from '../../../forgetting/repositories/memory-delete-transitions.js';
 import { SearchEngine } from '../../../search/algorithms/search-engine.js';
 import { executeKnnQuery } from '../../../search/repositories/vector-search/vector-search-knn-query.js';
 import { resolveRuntimeVectorContext } from '../../../search/repositories/vector-search/vector-search-runtime-context.js';

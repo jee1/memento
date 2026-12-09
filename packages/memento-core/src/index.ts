@@ -440,8 +440,8 @@ export type {
 export {
   listForgettingEvents,
 } from './domains/forgetting/repositories/forgetting-event-repository.js';
-export { listSoftDeletedMemories } from './domains/forgetting/repositories/soft-deleted-memory-query.js';
-export type { SoftDeletedMemoryPage, SoftDeletedMemoryRow } from './domains/forgetting/repositories/soft-deleted-memory-query.js';
+export { listSoftDeletedMemories } from './domains/forgetting/repositories/memory-delete-transitions.js';
+export type { SoftDeletedMemoryPage, SoftDeletedMemoryRow } from './domains/forgetting/repositories/memory-delete-transitions.js';
 export { undeleteMemory } from './domains/memory/services/memory-undelete-service.js';
 export type { MemoryUndeleteResult } from './domains/memory/services/memory-undelete-service.js';
 export type {

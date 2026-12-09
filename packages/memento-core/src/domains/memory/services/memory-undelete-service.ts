@@ -8,7 +8,6 @@
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { logger } from '../../../shared/utils/logger.js';
-import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { EmbeddingReindexService } from '../../embedding/index.js';
 import { undeleteMemoryItem } from '../../forgetting/index.js';
 
@@ -36,12 +35,6 @@ export async function undeleteMemory(
 ): Promise<MemoryUndeleteResult> {
   const outcome = undeleteMemoryItem(db, memoryId, { actor: options.actor ?? null });
   if (outcome.kind === 'rejected') return outcome;
-  // 재색인을 기다리는 동안 행이 영구 삭제되어도 응답이 깨지지 않게 먼저 읽는다
-  const row = db
-    .prepare(
-      `SELECT m.type, m.superseded_by, ${supersedeByActiveTargetSql('m')} AS hidden FROM memory_item m WHERE m.id = ?`,
-    )
-    .get(memoryId) as { type: string; superseded_by: string | null; hidden: number };
 
   let reindex: { stored: number; failed: number } | null = null;
   const embeddingService = options.embeddingService;
@@ -63,10 +56,10 @@ export async function undeleteMemory(
   return {
     kind: 'undeleted',
     memory_id: memoryId,
-    type: row.type,
-    superseded_by: row.superseded_by,
-    hidden_by_supersede: row.hidden === 1,
-    expires_by_age: row.type === 'working',
+    type: outcome.type,
+    superseded_by: outcome.superseded_by,
+    hidden_by_supersede: outcome.hidden_by_supersede,
+    expires_by_age: outcome.type === 'working',
     reindex,
   };
 }
