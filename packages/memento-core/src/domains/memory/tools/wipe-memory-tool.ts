@@ -11,7 +11,8 @@ import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
-import { MemoryItemRepository } from '../repositories/memory-item-repository.js';
+import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
+import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
   '지운 기억의 지금 본문, 태그, FTS 색인 용어, 벡터 바이트를 0 으로 덮는다. 응답 wal_checkpoint 가 complete 가 아니면 WAL 정리는 다음 TRUNCATE 체크포인트까지 남는다';
@@ -164,6 +165,57 @@ export class WipeMemoryTool extends BaseTool {
     }
   }
 
+  /**
+   * 지울 기억의 본문 사본을 든 승격 후보의 본문을 비우고, pending 이면 rejected 로 닫는 함수를 돌려준다. 대상은
+   * - 그 기억이 된 후보(memory_id)와 그 기억을 병합 대상으로 가리키는 후보(merge_target_memory_id)
+   * - 그 기억과 범위(종류, owner, project, process)가 같은 세션의 후보 중 정규화한 본문이 그 기억의 지금 본문이나
+   *   위 후보의 본문과 같은 후보. 단 다른 기억이 된 approved 후보는 그 기억의 사본이라 건드리지 않는다
+   * 행과 fingerprint 는 남긴다(지우면 다음 요약이 같은 후보를 다시 만든다). 범위마다 후보를 한 번만 읽는다
+   */
+  private promotionCopyBlanker(context: ToolContext, now: string): (memId: string) => void {
+    const db = context.db;
+    const readLinked = db.prepare(
+      `SELECT content FROM agent_memory_promotion_candidate WHERE (memory_id = ? OR merge_target_memory_id = ?) AND content != ''`,
+    );
+    const readScoped = db.prepare(
+      `SELECT c.id, c.content FROM agent_memory_promotion_candidate c
+         JOIN agent_session s ON s.id = c.session_id
+        WHERE c.content != '' AND c.target_type = ?
+          AND s.owner_id IS ? AND s.project_id IS ? AND s.process_id IS ?
+          AND NOT (c.status = 'approved' AND c.memory_id IS NOT NULL)`,
+    );
+    const blank = db.prepare(
+      `UPDATE agent_memory_promotion_candidate
+          SET content = '',
+              rejection_reason = CASE WHEN status = 'pending' THEN 'memory_wiped' ELSE rejection_reason END,
+              reviewed_at = CASE WHEN status = 'pending' THEN ? ELSE reviewed_at END,
+              status = CASE WHEN status = 'pending' THEN 'rejected' ELSE status END,
+              updated_at = ?
+        WHERE memory_id = ? OR merge_target_memory_id = ? OR id IN (SELECT value FROM json_each(?))`,
+    );
+    const scopedByKey = new Map<string, Array<{ id: string; text: string }>>();
+    return (memId) => {
+      // findById 는 행 전체를 돌려준다. process_id 는 엔티티 타입에 없는 열이다
+      const memory = this.memoryRepo.findById(db, memId) as (MemoryItemEntity & { process_id?: string | null }) | null;
+      let sameText: string[] = [];
+      if (memory) {
+        const texts = new Set([memory.content, ...(readLinked.all(memId, memId) as Array<{ content: string }>).map((r) => r.content)]
+          .map(normalizePromotionContent));
+        texts.delete('');
+        const scope = [memory.type, memory.owner_id ?? null, memory.project_id ?? null, memory.process_id ?? null] as const;
+        const key = JSON.stringify(scope);
+        let scoped = scopedByKey.get(key);
+        if (!scoped) {
+          scoped = (readScoped.all(...scope) as Array<{ id: string; content: string }>)
+            .map((c) => ({ id: c.id, text: normalizePromotionContent(c.content) }));
+          scopedByKey.set(key, scoped);
+        }
+        sameText = scoped.filter((c) => texts.has(c.text)).map((c) => c.id);
+      }
+      blank.run(now, now, memId, memId, JSON.stringify(sameText));
+    };
+  }
+
   private wipeInTransaction(
     context: ToolContext,
     selectCandidates: () => string[],
@@ -177,30 +229,16 @@ export class WipeMemoryTool extends BaseTool {
       if (candidateIds.length === 0) return { eradicated: [] as string[], auditHash: null };
       // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
       const hash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
-      // 기억이 된 승격 후보와 본문이 같아 그 기억을 병합 대상으로 가리키는 후보는 본문 사본을 들고 있다.
-      // 두 FK 가 SET NULL 이라 cascade 로 지워지지 않는다. 행을 지우면 fingerprint 가 사라져 다음 요약이 같은 후보를
-      // 다시 만들므로, 본문만 비우고 남은 pending 은 rejected 로 닫는다
       const now = new Date().toISOString();
-      const blankPromotionCopy = context.db
+      const blankPromotionCopies = context.db
         .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_memory_promotion_candidate'`)
         .get()
-        ? context.db.prepare(
-            `UPDATE agent_memory_promotion_candidate
-                SET content = '',
-                    rejection_reason = CASE WHEN status = 'pending' THEN 'memory_wiped' ELSE rejection_reason END,
-                    reviewed_at = CASE WHEN status = 'pending' THEN ? ELSE reviewed_at END,
-                    status = CASE WHEN status = 'pending' THEN 'rejected' ELSE status END,
-                    updated_at = ?
-              WHERE memory_id = ? OR merge_target_memory_id = ?`,
-          )
+        ? this.promotionCopyBlanker(context, now)
         : null;
+      const zeroEmbedding = context.db.prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?');
       for (const memId of candidateIds) {
-        blankPromotionCopy?.run(now, now, memId, memId);
-        if (zero_fill) {
-          context.db
-            .prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?')
-            .run(memId);
-        }
+        blankPromotionCopies?.(memId);
+        if (zero_fill) zeroEmbedding.run(memId);
         // #1752: 테이블 CHECK 가 받는 action 은 soft, hard, review, undelete 뿐이라 wipe 도 hard 로 남긴다
         const removed = hardDeleteMemoryItem(
           context.db,

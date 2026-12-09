@@ -6,6 +6,7 @@ import type {
   AgentMemoryPromotionTargetType,
   AgentObservation,
 } from '../types.js';
+import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 
 interface ExtractedPromotion {
   targetType: AgentMemoryPromotionTargetType;
@@ -50,10 +51,6 @@ export interface AgentMemoryPromotionServiceOptions {
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
-function normalizeContent(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function extractFromPayload(
@@ -127,7 +124,7 @@ function fingerprintPromotion(
     summaryMemoryId,
     promotion.targetType,
     promotion.category,
-    normalizeContent(promotion.content),
+    normalizePromotionContent(promotion.content),
   ])).digest('hex');
 }
 
@@ -137,7 +134,7 @@ function aggregatePromotions(promotions: ExtractedPromotion[]): AggregatedPromot
     const key = JSON.stringify([
       promotion.targetType,
       promotion.category,
-      normalizeContent(promotion.content),
+      normalizePromotionContent(promotion.content),
     ]);
     const existing = aggregated.get(key);
     if (existing) {
