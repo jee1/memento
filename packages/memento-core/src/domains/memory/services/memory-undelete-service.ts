@@ -7,6 +7,7 @@
 
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { logger } from '../../../shared/utils/logger.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { EmbeddingReindexService } from '../../embedding/index.js';
 import { undeleteMemoryItem } from '../../forgetting/index.js';
@@ -31,28 +32,34 @@ export type MemoryUndeleteResult =
 export async function undeleteMemory(
   db: Database.Database,
   memoryId: string,
-  embeddingService?: ReindexEmbeddingService | null,
+  options: { embeddingService?: ReindexEmbeddingService | null; actor?: string | null } = {},
 ): Promise<MemoryUndeleteResult> {
-  const outcome = undeleteMemoryItem(db, memoryId);
+  const outcome = undeleteMemoryItem(db, memoryId, { actor: options.actor ?? null });
   if (outcome.kind === 'rejected') return outcome;
+  // 재색인을 기다리는 동안 행이 영구 삭제되어도 응답이 깨지지 않게 먼저 읽는다
+  const row = db
+    .prepare(
+      `SELECT m.type, m.superseded_by, ${supersedeByActiveTargetSql('m')} AS hidden FROM memory_item m WHERE m.id = ?`,
+    )
+    .get(memoryId) as { type: string; superseded_by: string | null; hidden: number };
 
   let reindex: { stored: number; failed: number } | null = null;
+  const embeddingService = options.embeddingService;
   if (embeddingService?.isAvailable()) {
     try {
       const result = await new EmbeddingReindexService(db, embeddingService).reindexByIds([memoryId], {
         provider: mementoConfig.embeddingProvider,
       });
       reindex = { stored: result.storedCount, failed: result.failedCount };
-    } catch {
+    } catch (error) {
+      logger.warn('되살린 기억 재색인 실패', {
+        memory_id: memoryId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       reindex = { stored: 0, failed: 1 };
     }
   }
 
-  const row = db
-    .prepare(
-      `SELECT m.type, m.superseded_by, ${supersedeByActiveTargetSql('m')} AS hidden FROM memory_item m WHERE m.id = ?`,
-    )
-    .get(memoryId) as { type: string; superseded_by: string | null; hidden: number };
   return {
     kind: 'undeleted',
     memory_id: memoryId,

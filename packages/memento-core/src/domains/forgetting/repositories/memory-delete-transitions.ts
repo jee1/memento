@@ -67,15 +67,19 @@ export type MemoryUndeleteOutcome =
   | { kind: 'rejected'; reason: 'not_deleted' | 'purged' | 'not_found' };
 
 /**
- * 소프트 삭제 되살리기 (#2004). 유예 안의 행만 살아 있는 행으로 돌린다.
+ * 소프트 삭제 되살리기 (#2004). 아직 영구 삭제되지 않은 소프트 삭제 행을 살아 있는 행으로 돌린다.
  *
  * 소프트 삭제는 `is_deleted`, `deleted_at` 만 바꾸고(핀은 이미 0 인 행만 고르므로 그대로) FTS, 임베딩, 관계,
  * `superseded_by` 를 두므로 두 칸만 되돌린다. `trg_memory_content_history_purge` 가 지운 옛 본문 이력은 돌아오지 않는다.
  * 되살린 시각을 쓰임(`meta_memory_stats.last_recalled_at`)으로 남겨 다음 망각 정리가 곧바로 다시 고르지 않게 한다.
- * 횟수와 성공, 실패는 건드리지 않는다(MetaMemoryService.recordUse 와 같은 쓰기).
+ * 횟수와 성공, 실패는 건드리지 않는다(MetaMemoryService.recordUse 와 같은 쓰기). 망각 이벤트 `undelete` 를 남긴다.
  * 행이 없으면 영구 삭제 이벤트로 「영구 삭제됨」과 「없는 id」를 가른다.
  */
-export function undeleteMemoryItem(db: Database.Database, memoryId: string): MemoryUndeleteOutcome {
+export function undeleteMemoryItem(
+  db: Database.Database,
+  memoryId: string,
+  event: { actor: string | null },
+): MemoryUndeleteOutcome {
   return db.transaction((): MemoryUndeleteOutcome => {
     const { changes } = db
       .prepare(`UPDATE memory_item SET is_deleted = 0, deleted_at = NULL WHERE id = ? AND COALESCE(is_deleted, 0) = 1`)
@@ -85,6 +89,13 @@ export function undeleteMemoryItem(db: Database.Database, memoryId: string): Mem
         `INSERT INTO meta_memory_stats (memory_id, last_recalled_at) VALUES (?, ?)
          ON CONFLICT(memory_id) DO UPDATE SET last_recalled_at = excluded.last_recalled_at, updated_at = CURRENT_TIMESTAMP`,
       ).run(memoryId, new Date().toISOString());
+      forgettingEvents.insert(db, {
+        memory_id: memoryId,
+        action: 'undelete',
+        reason: 'admin_undelete',
+        policy: 'admin',
+        metadata_json: JSON.stringify({ actor: event.actor }),
+      });
       return { kind: 'undeleted' };
     }
     if (db.prepare('SELECT 1 FROM memory_item WHERE id = ?').get(memoryId)) {

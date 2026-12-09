@@ -4,16 +4,18 @@
 
 import type Database from 'better-sqlite3';
 import { resolveSoftDeleteGracePeriodDays } from '../../../shared/config/index.js';
-import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
+import { supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 
 const CONTENT_PREVIEW_CHARS = 200;
+/** 망각 정리(sweepExpiredSoftDeletes)가 영구 삭제하지 않는 태그 */
+const USER_DIRECTIVE_TAG = 'user-directive';
 
 export interface SoftDeletedMemoryRow {
   id: string;
   type: string;
-  deleted_at: string;
-  /** 이 시각이 지난 뒤 다음 망각 정리가 영구 삭제한다 */
-  grace_expires_at: string;
+  deleted_at: string | null;
+  /** 이 시각이 지난 뒤 다음 망각 정리가 영구 삭제한다. null: 정리가 지우지 않는 행(user-directive 태그, 삭제 시각 없음) */
+  grace_expires_at: string | null;
   content_preview: string;
   /** 되살려도 이 값이 살아 있는 기억을 가리키면 recall 에 나오지 않는다 */
   superseded_by: string | null;
@@ -41,7 +43,8 @@ export function listSoftDeletedMemories(
   const rows = db
     .prepare(
       `SELECT m.id, m.type, m.deleted_at,
-              strftime('%Y-%m-%dT%H:%M:%fZ', m.deleted_at, '+' || ? || ' days') AS grace_expires_at,
+              CASE WHEN ${tagMatchSql('m.tags')} THEN NULL
+                   ELSE strftime('%Y-%m-%dT%H:%M:%fZ', m.deleted_at, '+' || ? || ' days') END AS grace_expires_at,
               substr(m.content, 1, ?) AS content_preview,
               m.superseded_by,
               ${supersedeByActiveTargetSql('m')} AS hidden_by_supersede,
@@ -56,7 +59,7 @@ export function listSoftDeletedMemories(
        ORDER BY m.deleted_at DESC, m.id
        LIMIT ? OFFSET ?`,
     )
-    .all(graceDays, CONTENT_PREVIEW_CHARS, options.limit, options.offset) as Array<
+    .all(USER_DIRECTIVE_TAG, graceDays, CONTENT_PREVIEW_CHARS, options.limit, options.offset) as Array<
     Omit<SoftDeletedMemoryRow, 'hidden_by_supersede'> & { hidden_by_supersede: number }
   >;
   return {

@@ -55,7 +55,7 @@ _Avoid_: link, edge
 _Avoid_: last accessed, 접근 시각
 
 **Undelete (되살리기)**:
-유예(`SOFT_DELETE_GRACE_PERIOD_DAYS`, 기본 30일) 안의 소프트 삭제 기억을 살아 있는 기억으로 돌리는 관리자 동작(#2004). `is_deleted`, `deleted_at` 만 되돌리고, 지금 임베딩 제공자로 다시 임베딩하고, 되살린 시각을 마지막 쓰임으로 남긴다. 유예가 지나 영구 삭제된 기억은 되살릴 수 없다. 대체 포인터(`superseded_by`)를 지우는 대체 「복원」과 다르다.
+아직 영구 삭제되지 않은 소프트 삭제 기억(유예 `SOFT_DELETE_GRACE_PERIOD_DAYS`, 기본 30일)을 살아 있는 기억으로 돌리는 관리자 동작(#2004). `is_deleted`, `deleted_at` 만 되돌리고, 지금 임베딩 제공자로 다시 임베딩하고, 되살린 시각을 마지막 쓰임으로 남기고, 망각 이벤트 `undelete` 를 남긴다. 유예가 지나 영구 삭제된 기억은 되살릴 수 없다. 대체 포인터(`superseded_by`)를 지우는 대체 「복원」과 다르다.
 _Avoid_: restore, 복원
 
 **Stored material fence (저장 자료 경계)**:

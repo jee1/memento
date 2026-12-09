@@ -17,7 +17,7 @@ import {
 import type { ServerServices } from '../../bootstrap.js';
 import { dashboardSessionIdentity } from '../../middleware/session-auth.middleware.js';
 
-const FORGETTING_ACTIONS: ForgettingEventAction[] = ['soft', 'hard', 'review', 'wipe'];
+const FORGETTING_ACTIONS: ForgettingEventAction[] = ['soft', 'hard', 'review', 'wipe', 'undelete'];
 const SOFT_DELETED_MAX_LIMIT = 200;
 const UNDELETE_REJECTION_STATUS = { not_deleted: 409, purged: 410, not_found: 404 } as const;
 
@@ -61,7 +61,8 @@ export function registerAdminForgettingRoutes(
       return res.status(parsedId.status).json({ error: parsedId.error });
     }
     try {
-      const result = await undeleteMemory(db, parsedId.memoryId, serverServices?.embeddingService);
+      const actor = dashboardSessionIdentity(res);
+      const result = await undeleteMemory(db, parsedId.memoryId, { embeddingService: serverServices?.embeddingService, actor });
       if (result.kind === 'rejected') {
         return res
           .status(UNDELETE_REJECTION_STATUS[result.reason])
@@ -69,7 +70,7 @@ export function registerAdminForgettingRoutes(
       }
       logger.info('soft-deleted memory undeleted', {
         memory_id: result.memory_id,
-        actor: dashboardSessionIdentity(res),
+        actor,
         reindex: result.reindex,
       });
       return res.json({ ok: true, ...result });

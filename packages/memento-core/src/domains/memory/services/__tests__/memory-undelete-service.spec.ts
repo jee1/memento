@@ -92,8 +92,14 @@ describe('undeleteMemory (#2004)', () => {
     expect((await policy.executeMemoryCleanup(db)).softDeleted).toContain(memoryId);
     expect(await textRecallIds(db, marker)).not.toContain(memoryId);
 
-    const result = await undeleteMemory(db, memoryId, null);
+    const result = await undeleteMemory(db, memoryId, { actor: 'session:abc' });
     expect(result).toMatchObject({ kind: 'undeleted', memory_id: memoryId, type: 'episodic', expires_by_age: false, reindex: null });
+    expect(
+      db.prepare('SELECT action, reason, policy, metadata_json FROM memory_forgetting_event WHERE memory_id = ? ORDER BY created_at').all(memoryId),
+    ).toEqual([
+      expect.objectContaining({ action: 'soft' }),
+      { action: 'undelete', reason: 'admin_undelete', policy: 'admin', metadata_json: '{"actor":"session:abc"}' },
+    ]);
     expect(db.prepare('SELECT is_deleted, deleted_at FROM memory_item WHERE id = ?').get(memoryId)).toEqual({ is_deleted: 0, deleted_at: null });
     expect(await textRecallIds(db, marker)).toContain(memoryId);
 
@@ -108,7 +114,7 @@ describe('undeleteMemory (#2004)', () => {
     expect(knnIds(db, vector)).not.toContain(memoryId);
 
     const embeddingService = stubEmbeddingService(vector);
-    const result = await undeleteMemory(db, memoryId, embeddingService);
+    const result = await undeleteMemory(db, memoryId, { embeddingService });
 
     expect(result).toMatchObject({ kind: 'undeleted', reindex: { stored: 1, failed: 0 } });
     expect(embeddingService.createAndStoreEmbedding).toHaveBeenCalledTimes(1);
@@ -119,7 +125,7 @@ describe('undeleteMemory (#2004)', () => {
     const memoryId = createTestMemory(db, { content: 'no embedding service', type: 'semantic' });
     softDeleteMemoryItem(db, memoryId, { reason: 'test', policy: 'test' });
 
-    expect(await undeleteMemory(db, memoryId, null)).toMatchObject({ kind: 'undeleted', reindex: null });
+    expect(await undeleteMemory(db, memoryId)).toMatchObject({ kind: 'undeleted', reindex: null });
     expect(knnIds(db, axisVector(3))).not.toContain(memoryId);
   });
 
@@ -129,16 +135,16 @@ describe('undeleteMemory (#2004)', () => {
     softDeleteMemoryItem(db, purged, { reason: 'test', policy: 'test' });
     hardDeleteMemoryItem(db, purged, { reason: 'soft_delete_grace_period_expired', policy: 'test' });
 
-    expect(await undeleteMemory(db, live, null)).toEqual({ kind: 'rejected', reason: 'not_deleted' });
-    expect(await undeleteMemory(db, purged, null)).toEqual({ kind: 'rejected', reason: 'purged' });
-    expect(await undeleteMemory(db, 'mem_missing_2004', null)).toEqual({ kind: 'rejected', reason: 'not_found' });
+    expect(await undeleteMemory(db, live)).toEqual({ kind: 'rejected', reason: 'not_deleted' });
+    expect(await undeleteMemory(db, purged)).toEqual({ kind: 'rejected', reason: 'purged' });
+    expect(await undeleteMemory(db, 'mem_missing_2004')).toEqual({ kind: 'rejected', reason: 'not_found' });
   });
 
   it('working 은 만료가 created_at 기준이라고 응답에 알린다', async () => {
     const memoryId = createTestMemory(db, { content: 'working scratch', type: 'working' });
     softDeleteMemoryItem(db, memoryId, { reason: 'working TTL 만료', policy: 'test' });
 
-    expect(await undeleteMemory(db, memoryId, null)).toMatchObject({ kind: 'undeleted', expires_by_age: true });
+    expect(await undeleteMemory(db, memoryId)).toMatchObject({ kind: 'undeleted', expires_by_age: true });
   });
 
   it('살아 있는 기억으로 대체된 기억은 되살려도 가려진다고 알린다', async () => {
@@ -152,7 +158,7 @@ describe('undeleteMemory (#2004)', () => {
       superseded_by: newer,
       hidden_by_supersede: true,
     });
-    expect(await undeleteMemory(db, older, null)).toMatchObject({
+    expect(await undeleteMemory(db, older)).toMatchObject({
       kind: 'undeleted',
       superseded_by: newer,
       hidden_by_supersede: true,
@@ -197,5 +203,12 @@ describe('listSoftDeletedMemories (#2004)', () => {
         forget_score: 0.91,
       },
     ]);
+  });
+
+  it('망각 정리가 영구 삭제하지 않는 user-directive 기억은 만료일이 null 이다', () => {
+    const memoryId = createTestMemory(db, { content: 'directive', type: 'semantic', tags: ['user-directive'] });
+    softDeleteMemoryItem(db, memoryId, { reason: 'manual', policy: 'manual-forget' });
+
+    expect(listSoftDeletedMemories(db, { limit: 10, offset: 0 }).items[0]).toMatchObject({ id: memoryId, grace_expires_at: null });
   });
 });

@@ -609,9 +609,9 @@ Retrieves forgetting statistics.
 GET  /admin/forgetting/soft-deleted?limit=50&offset=0
 POST /admin/forgetting/soft-deleted/{memory_id}/undelete
 ```
-Memories soft-deleted by the forgetting cleanup, `forget`, or project cleanup stay for the grace period (`SOFT_DELETE_GRACE_PERIOD_DAYS`, default 30 days) and are permanently deleted by the first forgetting cleanup after it. The list is newest deletion first; `limit` is 1-200 (default 50). Each item carries `deleted_at`, `grace_expires_at` (when permanent deletion becomes possible), `content_preview` (first 200 characters), and the latest soft-delete event's `delete_reason`, `delete_policy`, `forget_score` (null once the event has aged out).
+Memories soft-deleted by the forgetting cleanup, `forget`, or project cleanup stay for the grace period (`SOFT_DELETE_GRACE_PERIOD_DAYS`, default 30 days) and are permanently deleted by the first forgetting cleanup after it. The list is newest deletion first; `limit` is 1-200 (default 50). Each item carries `deleted_at`, `grace_expires_at` (when permanent deletion becomes possible; null for `user-directive` memories, which the cleanup never purges), `content_preview` (first 200 characters), and the latest soft-delete event's `delete_reason`, `delete_policy`, `forget_score` (null once the event has aged out).
 
-Undelete reverts only `is_deleted` and `deleted_at`, because soft delete leaves the full-text index, embeddings, relations and `superseded_by` in place. Reindexing skips deleted memories during the grace period, so undelete embeds the memory once with the current embedding provider (`reindex`). The undelete time is recorded as the last use, so the next forgetting cleanup does not pick the memory again right away. Two cases are not covered. `expires_by_age: true` (working) expires by `created_at` and is soft-deleted again by the next cleanup. `hidden_by_supersede: true` means a live memory supersedes it, so it stays out of recall until the supersede is restored from the supersede candidate screen. Old content history overwritten by auto-merge (`memory_content_history`) is purged at soft delete and does not come back.
+Undelete reverts only `is_deleted` and `deleted_at`, because soft delete leaves the full-text index, embeddings, relations and `superseded_by` in place. Reindexing skips deleted memories during the grace period, so every undelete embeds the memory once with the current embedding provider (`reindex`; one call on a paid provider). Each undelete is recorded as a forgetting event `undelete` (`GET /admin/forgetting/events?action=undelete`). The undelete time is recorded as the last use, so the next forgetting cleanup does not pick the memory again right away. Two cases are not covered. `expires_by_age: true` (working) expires by `created_at` and is soft-deleted again by the next cleanup. Memories removed by introspection heal or project cleanup still meet the same condition and are removed again when that action runs again. `hidden_by_supersede: true` means a live memory supersedes it, so it stays out of recall until the supersede is restored from the supersede candidate screen. Old content history overwritten by auto-merge (`memory_content_history`) is purged at soft delete and does not come back.
 
 Call it with a session cookie. Writes count against the admin write rate limit (30 per 15 minutes).
 
@@ -638,8 +638,8 @@ curl -s -b /tmp/memento-admin.cookie -X POST http://localhost:9001/admin/forgett
 
 **Rejections:** `{ "error": "Undelete rejected", "code": ... }`
 - `409` `not_deleted`: the memory is not deleted
-- `410` `purged`: permanently deleted after the grace period, cannot be undeleted
-- `404` `not_found`: unknown id (no permanent-delete event either)
+- `410` `purged`: permanently deleted (grace period expired, `forget` hard, wipe), cannot be undeleted
+- `404` `not_found`: unknown id, including ids whose permanent-delete event has aged out
 - `400`: invalid id
 
 #### Memory review candidates (MVP)
