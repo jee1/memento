@@ -141,4 +141,17 @@ describe('restore-memory-db-from-corrupt FTS refill', () => {
     expect(indexDrift(db)).toBe(0);
     db.close();
   }, 120_000);
+
+  it('reports an FTS refill error when the target has no insert trigger to take the indexed columns from', () => {
+    const { source, target } = caseFiles();
+    seedMemories(source, 'src');
+    const live = open(target);
+    live.exec('DROP TRIGGER memory_item_fts_insert');
+    live.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_item');
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('memory_item_fts_insert trigger is missing');
+  }, 120_000);
 });
