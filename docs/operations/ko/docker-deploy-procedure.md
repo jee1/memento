@@ -157,6 +157,8 @@ sqlite3 ~/.memento/data/memory.db "PRAGMA quick_check; SELECT count(*) FROM memo
 
 `health` 응답에 `"database":"connected"`가 포함되고, `quick_check`가 `ok`이면 정상입니다.
 
+FTS 색인 점검에 `INSERT INTO memory_item_fts(memory_item_fts, rank) VALUES('integrity-check', 1)` 은 쓰지 않습니다. 트리거가 `reflection_notes` 를 `normalize_reflection_notes()` 로 바꾼 글을 색인하는데, 이 검사는 `memory_item` 의 원래 JSON 과 비교하므로 노트가 있는 기억이 하나라도 있으면 늘 `database disk image is malformed` 로 실패합니다. 대신 rank 없는 검사로 색인 구조를 봅니다: `sqlite3 ~/.memento/data/memory.db "INSERT INTO memory_item_fts(memory_item_fts) VALUES('integrity-check');"`(호스트 CLI 3.45, 서버의 better-sqlite3 3.53 에서 확인). 같은 이유로 `'rebuild'` 와 `DELETE FROM memory_item_fts` 도 쓰지 않습니다. 색인을 다시 채울 때는 `'delete-all'` 뒤 정규화 값으로 다시 넣습니다. `normalize_reflection_notes` 함수가 등록된 연결이 필요해 `sqlite3` CLI 로는 못 하고, `scripts/restore-memory-db-from-corrupt.mjs` 의 마지막 단계와 같은 방식으로 합니다.
+
 ---
 
 ## 한 줄 요약 (체크리스트)
