@@ -308,7 +308,7 @@ docker compose -f docker/docker-compose.dev.yml ps
 
 **Are memories automatically deleted?**
 
-It depends on the type. Working memory is soft-deleted after 48 hours. Episodic memory unused by recall or injection for 30 days, procedural for 90 days, and semantic for 180 days are soft-deleted when their forget score (age, no use, low importance) reaches 0.6. In practice this is mostly low-importance episodic memory. Cleanup runs once a day and at server start, and each run soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) memories, not counting working memory. Later runs delete the rest. Soft-deleted memories are permanently deleted after 30 days (`SOFT_DELETE_GRACE_PERIOD_DAYS`). Pinned memories are never deleted automatically, whatever their type.
+It depends on the type. Working memory is soft-deleted after 48 hours. Episodic memory unused by recall or injection for 30 days, procedural for 90 days, and semantic for 180 days are soft-deleted when their forget score (age, no use, low importance) reaches 0.6. In practice this is mostly low-importance episodic memory. Cleanup runs once a day after the last successful run (a restart alone does not trigger it; with no success on record it runs at startup), and each run soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) memories, not counting working memory. Later runs delete the rest. Soft-deleted memories are permanently deleted after 30 days (`SOFT_DELETE_GRACE_PERIOD_DAYS`). Pinned memories are never deleted automatically, whatever their type.
 
 **How do I keep a memory permanently?**
 

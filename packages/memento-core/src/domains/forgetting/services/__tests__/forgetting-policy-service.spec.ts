@@ -852,6 +852,19 @@ describe('ForgettingPolicyService', () => {
       expect(runs[2]!.summary.remainingCandidates).toBe(0);
     });
 
+    it('working 이 점수 앞순위여도 상한 칸을 쓰지 않는다', async () => {
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '1');
+      const working = aged('working', 0);
+      // 점수: working 0.6020 > e1 0.6015 > e2 0.6007 (400일, 임계 0.6). working 이 먼저 와도 칸을 쓰지 않는다
+      const [e1, e2] = [aged('episodic', 0.75), aged('episodic', 0.755)];
+
+      const result = await service.executeMemoryCleanup(db);
+
+      expect(result.softDeleted).toEqual(expect.arrayContaining([working, e1]));
+      expect(result.softDeleted).not.toContain(e2);
+      expect(result.summary.remainingCandidates).toBe(1);
+    });
+
     it('잘못된 값만 경고를 남긴다', async () => {
       const warn = vi.spyOn(logger, 'warn');
       for (const value of ['', '5']) {

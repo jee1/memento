@@ -109,11 +109,11 @@ export class ForgettingAlgorithm {
     importance: number;
     pinned: boolean;
     type: string;
-  }): ForgettingFeatures {
+  }, now: Date = new Date()): ForgettingFeatures {
     // 시간에 따른 기억의 자연스러운 감쇠를 반영하여 오래된 기억을 식별합니다.
-    const recency = this.calculateRecency(new Date(memory.created_at), memory.type);
+    const recency = this.calculateRecency(new Date(memory.created_at), memory.type, now);
     
-    const usage = this.calculateUsage(new Date(memory.last_used_at ?? memory.created_at), memory.recall_count ?? 0);
+    const usage = this.calculateUsage(new Date(memory.last_used_at ?? memory.created_at), memory.recall_count ?? 0, now);
     
     const duplication_ratio = TYPE_DUPLICATION_RATIO[memory.type] ?? 0;
     
@@ -133,8 +133,8 @@ export class ForgettingAlgorithm {
    * 시간에 따른 기억의 자연스러운 감쇠를 반영하여 오래된 기억을 식별합니다.
    * 반감기 기반 지수 감쇠를 사용하여 시간이 지날수록 망각 가능성이 증가하도록 설계합니다.
    */
-  private calculateRecency(createdAt: Date, type: string): number {
-    const ageDays = daysBetween(new Date(), createdAt);
+  private calculateRecency(createdAt: Date, type: string, now: Date): number {
+    const ageDays = daysBetween(now, createdAt);
     const halfLife = this.getHalfLife(type);
     
     return Math.exp(-Math.log(2) * ageDays / halfLife);
@@ -143,8 +143,8 @@ export class ForgettingAlgorithm {
   /**
    * 마지막 쓰임(recall, 주입)에서 지난 시간과 쓰인 횟수(meta_memory_stats, #1751)로 사용성을 0~1 로 낸다.
    */
-  private calculateUsage(lastUsed: Date, recallCount: number): number {
-    const accessScore = this.calculateAccessScore(lastUsed);
+  private calculateUsage(lastUsed: Date, recallCount: number, now: Date): number {
+    const accessScore = this.calculateAccessScore(lastUsed, now);
     const countScore = Math.min(1, Math.log(1 + recallCount) / 10);
     return Math.max(accessScore, countScore);
   }
@@ -153,8 +153,8 @@ export class ForgettingAlgorithm {
    * 마지막 접근 시간을 기반으로 최근성 점수를 계산하여 사용 빈도와 함께 평가합니다.
    * 30일 반감기를 사용하여 시간에 따른 감쇠를 반영합니다.
    */
-  private calculateAccessScore(lastAccessed: Date): number {
-    const daysSinceAccess = daysBetween(new Date(), lastAccessed);
+  private calculateAccessScore(lastAccessed: Date, now: Date): number {
+    const daysSinceAccess = daysBetween(now, lastAccessed);
     
     // 30일 반감기를 사용하여 시간에 따른 자연스러운 감쇠를 반영합니다.
     return Math.exp(-daysSinceAccess / 30);
@@ -187,9 +187,11 @@ export class ForgettingAlgorithm {
     pinned: boolean;
     type: string;
   }>): ForgettingResult[] {
+    // 한 번에 하나의 시각으로 매겨 같은 입력은 점수가 정확히 같다(동점은 memory_id 순, #2000)
+    const now = new Date();
     return memories
       .map((memory) => {
-        const features = this.calculateFeatures(memory);
+        const features = this.calculateFeatures(memory, now);
         const forgetScore = this.calculateForgetScore(features);
         return {
           memory_id: memory.id,
@@ -198,6 +200,6 @@ export class ForgettingAlgorithm {
           features,
         };
       })
-      .sort((a, b) => b.forget_score - a.forget_score);
+      .sort((a, b) => b.forget_score - a.forget_score || (a.memory_id < b.memory_id ? -1 : a.memory_id > b.memory_id ? 1 : 0));
   }
 }
