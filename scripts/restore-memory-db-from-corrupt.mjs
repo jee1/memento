@@ -217,8 +217,11 @@ function dropVecTriggers(db, table) {
 // normalize_reflection_notes). Refill with the target's own trigger so the two cannot drift apart.
 function ftsRefillSql(db) {
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'memory_item_fts_insert'").get();
-  const match = row?.sql.match(/INSERT INTO memory_item_fts\s*\(([^)]*)\)\s*VALUES\s*\(([\s\S]*)\)\s*;\s*END\s*$/i);
-  if (!match) throw new Error('memory_item_fts_insert trigger is missing or not a single INSERT ... VALUES');
+  // Only the plain form is accepted: no WHEN clause, one INSERT ... VALUES statement. Anything else is refused.
+  const match = row?.sql.match(
+    /\bAFTER\s+INSERT\s+ON\s+memory_item\s+(?:FOR\s+EACH\s+ROW\s+)?BEGIN\s+INSERT\s+INTO\s+memory_item_fts\s*\(([^)]*)\)\s*VALUES\s*\(([^;]*)\)\s*;\s*END\s*$/i,
+  );
+  if (!match) throw new Error('memory_item_fts_insert trigger is missing or not a single INSERT ... VALUES without WHEN');
   return `INSERT INTO memory_item_fts(${match[1]}) SELECT ${match[2].replace(/\bnew\./gi, '')} FROM memory_item`;
 }
 
