@@ -37,6 +37,7 @@ export interface BatchRecurringScheduleContext {
 
 export function scheduleCleanupJob(ctx: BatchRecurringScheduleContext): void {
   // 재기동마다 돌면 실행당 소프트 삭제 상한(#2000)이 배포 횟수만큼 곱해진다. 마지막 성공 + 간격까지 첫 실행을 미룬다.
+  // 시계가 뒤로 가 마지막 성공이 미래로 찍히면 지연은 간격으로 잘린다. 그 시각 전에 재기동이 반복되면 어긋난 만큼 더 밀린다(공용 firstRunDelayMs, #1944).
   const interval = ctx.config.cleanupInterval;
   ctx.scheduleJob('cleanup', interval, () => ctx.runMemoryCleanup(), 1, {
     firstRunDelayMs: firstRunDelayMs(ctx, 'cleanup', interval),

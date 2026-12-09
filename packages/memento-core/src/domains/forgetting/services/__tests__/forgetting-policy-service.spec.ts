@@ -865,19 +865,6 @@ describe('ForgettingPolicyService', () => {
       expect(result.summary.remainingCandidates).toBe(1);
     });
 
-    it('점수가 같으면 memory_id 순으로 지운다', async () => {
-      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '1');
-      const at = new Date(Date.now() - 400 * DAY_MS).toISOString();
-      const ids = [0, 1, 2].map(() => createTestMemory(db, { content: `tie ${Math.random()}`, type: 'episodic', importance: 0.01 }));
-      for (const id of ids) {
-        DatabaseUtils.run(db, 'UPDATE memory_item SET created_at = ?, last_accessed = ? WHERE id = ?', [at, at, id]);
-      }
-
-      const result = await service.executeMemoryCleanup(db);
-
-      expect(result.softDeleted).toEqual([[...ids].sort()[0]]);
-    });
-
     it('잘못된 값만 경고를 남긴다', async () => {
       const warn = vi.spyOn(logger, 'warn');
       for (const value of ['', '5']) {

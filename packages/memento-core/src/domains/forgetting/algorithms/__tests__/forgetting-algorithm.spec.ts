@@ -226,6 +226,16 @@ describe('ForgettingAlgorithm', () => {
   });
 
   describe('analyzeForgetCandidates', () => {
+    it('점수가 같으면 입력 순서와 상관없이 memory_id 순으로 정렬한다 (#2000)', () => {
+      const created_at = new Date(Date.now() - 400 * DAY_MS).toISOString();
+      const mem = (id: string) => ({ id, created_at, importance: 0.01, pinned: false, type: 'episodic' });
+      // 정렬 역순으로 넣어, 보조 키가 없으면 입력 순서 그대로 나와 실패한다
+      const results = algorithm.analyzeForgetCandidates([mem('m_c'), mem('m_b'), mem('m_a')]);
+
+      expect(new Set(results.map((r) => r.forget_score)).size).toBe(1);
+      expect(results.map((r) => r.memory_id)).toEqual(['m_a', 'm_b', 'm_c']);
+    });
+
     it('정상적인 망각 후보 분석', () => {
       const memories = [
         {
