@@ -92,6 +92,17 @@ describe('WipeMemoryTool leaves no bytes of the wiped memory', () => {
     expect(db.pragma('busy_timeout', { simple: true })).toBe(60000);
   });
 
+  it('restores secure_delete when the wipe fails and rolls back', async () => {
+    const memId = createTestMemory(db, { content: 'failing wipe target', type: 'episodic' });
+    db.exec(`CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit blocked'); END;`);
+    const before = db.pragma('secure_delete', { simple: true });
+
+    await expect(tool().handle({ id: memId, zero_fill: true }, context)).rejects.toThrow('audit blocked');
+
+    expect(db.pragma('secure_delete', { simple: true })).toBe(before);
+    expect(db.prepare('SELECT id FROM memory_item WHERE id = ?').get(memId)).toBeDefined();
+  });
+
   it('restores secure_delete FAST by name', async () => {
     const memId = createTestMemory(db, { content: 'fast setting target', type: 'episodic' });
     db.pragma('secure_delete = FAST');

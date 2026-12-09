@@ -177,7 +177,15 @@ export class WipeMemoryTool extends BaseTool {
       if (candidateIds.length === 0) return { eradicated: [] as string[], auditHash: null };
       // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
       const hash = createHash('sha256').update(candidateIds.slice().sort().join(',')).digest('hex');
+      // 기억이 된 승격 후보와 본문이 같아 그 기억을 병합 대상으로 가리키는 후보는 본문 사본을 들고 있다.
+      // 두 FK 가 SET NULL 이라 cascade 로 지워지지 않는다
+      const deletePromotionCopy = context.db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_memory_promotion_candidate'`)
+        .get()
+        ? context.db.prepare('DELETE FROM agent_memory_promotion_candidate WHERE memory_id = ? OR merge_target_memory_id = ?')
+        : null;
       for (const memId of candidateIds) {
+        deletePromotionCopy?.run(memId, memId);
         if (zero_fill) {
           context.db
             .prepare('UPDATE memory_embedding SET embedding = zeroblob(length(embedding)) WHERE memory_id = ?')
@@ -192,7 +200,7 @@ export class WipeMemoryTool extends BaseTool {
         );
         if (!removed) throw new Error(`Memory with ID ${memId} could not be wiped`);
       }
-      // FTS5 삭제는 삭제 표시만 붙여 옛 용어가 색인 조각에 남는다. 조각을 합쳐 지운 기억의 용어를 없앤다
+      // 색인 조각을 합쳐 지운 기억의 용어를 색인에서 없앤다
       if (zero_fill) context.db.prepare(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('optimize')`).run();
       new AuditHashChainService(context.db).append({
         actorId: context.agentId ?? 'admin',
