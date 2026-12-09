@@ -13,13 +13,17 @@ import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { MemoryItemRepository } from '../repositories/memory-item-repository.js';
 
+const ZERO_FILL_DESCRIPTION =
+  '지운 기억의 지금 본문, 태그, FTS 색인 용어, 벡터 바이트를 0 으로 덮는다. 응답 wal_checkpoint 가 complete 가 아니면 WAL 정리는 다음 TRUNCATE 체크포인트까지 남는다';
+const VACUUM_DESCRIPTION = 'auto_vacuum=INCREMENTAL 인 DB 에서 빈 페이지를 파일에서 돌려준다. 그 밖의 DB 에서는 하는 일이 없다';
+
 const WipeMemorySchema = z.object({
   id: z.string().optional().describe('완전 삭제할 단일 기억 ID'),
   dry_run: z.boolean().optional().default(false).describe('시뮬레이션 모드 (데이터 변경 없음)'),
   retention_purge: z.boolean().optional().default(false).describe('보존 기간이 지난 삭제 표시 기억 일괄 제거'),
   retention_days: z.number().optional().default(30).describe('보존 기간 (일)'),
-  zero_fill: z.boolean().optional().default(true).describe('벡터 데이터 0 채움(zero-fill) 완전 삭제'),
-  vacuum: z.boolean().optional().default(false).describe('삭제 후 데이터베이스 진공(vacuum) 실행'),
+  zero_fill: z.boolean().optional().default(true).describe(ZERO_FILL_DESCRIPTION),
+  vacuum: z.boolean().optional().default(false).describe(VACUUM_DESCRIPTION),
 });
 
 export class WipeMemoryTool extends BaseTool {
@@ -53,12 +57,12 @@ export class WipeMemoryTool extends BaseTool {
           },
           zero_fill: {
             type: 'boolean',
-            description: '벡터 테이블 0 채움 완전 파기',
+            description: ZERO_FILL_DESCRIPTION,
             default: true,
           },
           vacuum: {
             type: 'boolean',
-            description: '데이터베이스 vacuum 수행',
+            description: VACUUM_DESCRIPTION,
             default: false,
           },
         },
@@ -96,10 +100,79 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
+    // zero_fill: 이 호출 동안만 secure_delete 를 켜 지운 행이 있던 바이트를 0 으로 쓴다(연결 설정은 끝나면 되돌린다)
+    const previousSecureDelete = Number(context.db.pragma('secure_delete', { simple: true }));
+    if (zero_fill) context.db.pragma('secure_delete = ON');
+    let wiped: { eradicated: string[]; auditHash: string | null };
+    try {
+      wiped = this.wipeInTransaction(context, selectCandidates, zero_fill);
+    } finally {
+      // 2 는 FAST 다. 숫자 2 를 주면 ON 으로 읽혀 이름으로 되돌린다
+      if (zero_fill) context.db.pragma(`secure_delete = ${previousSecureDelete === 2 ? 'FAST' : previousSecureDelete}`);
+    }
+    const { eradicated, auditHash } = wiped;
+
+    if (eradicated.length === 0) {
+      return this.createSuccessResult({
+        dry_run: false,
+        candidate_count: 0,
+        purged_count: 0,
+        message: 'No memories matched for wipe',
+      });
+    }
+
+    const walCheckpoint = zero_fill ? this.checkpointWal(context) : 'skipped';
+
+    // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
+    if (vacuum && Object.keys(scope).length === 0) {
+      try {
+        context.db.pragma('incremental_vacuum');
+      } catch {
+        // ignore
+      }
+    }
+
+    return this.createSuccessResult({
+      success: true,
+      dry_run: false,
+      purged_count: eradicated.length,
+      audit_hash: auditHash,
+      eradicated_ids: eradicated,
+      wal_checkpoint: walCheckpoint,
+      message: `Successfully wiped ${eradicated.length} memories`,
+    });
+  }
+
+  /**
+   * 옛 바이트가 남은 WAL 쪽을 DB 파일로 옮기고 WAL 을 비운다.
+   * busy: 읽는 연결이 있어 못 비웠다. failed: 체크포인트가 오류를 냈다(지우기는 이미 커밋됐다).
+   * skipped: 바깥 트랜잭션 안이거나 WAL 모드가 아니다
+   */
+  private checkpointWal(context: ToolContext): 'complete' | 'busy' | 'failed' | 'skipped' {
+    if (context.db.inTransaction) return 'skipped';
+    // TRUNCATE 는 읽는 연결을 busy_timeout 만큼 기다려 이벤트 루프를 막는다. 기다리지 않고 busy 로 답한다
+    const previousBusyTimeout = Number(context.db.pragma('busy_timeout', { simple: true }));
+    context.db.pragma('busy_timeout = 0');
+    try {
+      const [result] = context.db.pragma('wal_checkpoint(TRUNCATE)') as Array<{ busy: number; log: number }>;
+      if (!result || result.log === -1) return 'skipped';
+      return result.busy === 0 ? 'complete' : 'busy';
+    } catch {
+      return 'failed';
+    } finally {
+      context.db.pragma(`busy_timeout = ${previousBusyTimeout}`);
+    }
+  }
+
+  private wipeInTransaction(
+    context: ToolContext,
+    selectCandidates: () => string[],
+    zero_fill: boolean,
+  ): { eradicated: string[]; auditHash: string | null } {
     // 후보 고르기부터 감사 기록까지 한 트랜잭션이다. 고른 뒤 되살린 기억을 지우지 않고,
     // 딸린 행(임베딩과 벡터 색인, 관계, 링크, 태그, 피드백, FTS 등)은 memory_item 의 FK cascade 와 트리거가 지운다.
     // 어느 단계든 실패하면 모두 되돌리고 오류로 답한다. 다른 트랜잭션 안에서 불리면 SAVEPOINT 로 묶인다
-    const { eradicated, auditHash } = context.db.transaction(() => {
+    return context.db.transaction(() => {
       const candidateIds = selectCandidates();
       if (candidateIds.length === 0) return { eradicated: [] as string[], auditHash: null };
       // 지운 id 묶음의 요약값. 키가 없는 해시라 변조 방지는 audit_log 해시 체인이 맡는다
@@ -119,6 +192,8 @@ export class WipeMemoryTool extends BaseTool {
         );
         if (!removed) throw new Error(`Memory with ID ${memId} could not be wiped`);
       }
+      // FTS5 삭제는 삭제 표시만 붙여 옛 용어가 색인 조각에 남는다. 조각을 합쳐 지운 기억의 용어를 없앤다
+      if (zero_fill) context.db.prepare(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('optimize')`).run();
       new AuditHashChainService(context.db).append({
         actorId: context.agentId ?? 'admin',
         transport: 'http_admin',
@@ -132,32 +207,5 @@ export class WipeMemoryTool extends BaseTool {
       });
       return { eradicated: candidateIds, auditHash: hash };
     }).immediate();
-
-    if (eradicated.length === 0) {
-      return this.createSuccessResult({
-        dry_run: false,
-        candidate_count: 0,
-        purged_count: 0,
-        message: 'No memories matched for wipe',
-      });
-    }
-
-    // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
-    if (vacuum && Object.keys(scope).length === 0) {
-      try {
-        context.db.pragma('incremental_vacuum');
-      } catch {
-        // ignore
-      }
-    }
-
-    return this.createSuccessResult({
-      success: true,
-      dry_run: false,
-      purged_count: eradicated.length,
-      audit_hash: auditHash,
-      eradicated_ids: eradicated,
-      message: `Successfully wiped ${eradicated.length} memories`,
-    });
   }
 }

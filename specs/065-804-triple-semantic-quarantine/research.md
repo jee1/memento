@@ -35,9 +35,9 @@ const result = await executeTool(
 - `ToolContext`는 `db`와 `services`가 필수지만 `services`의 **모든 항목이 optional**이므로
   `{ db, services: {} }`로 충분하다(`tools/types.ts:41-61`).
   `createToolContext`는 완전한 `ServerServices`를 요구하므로 쓰지 않는다.
-- `forget`의 하드 삭제 경로에서 서비스를 쓰는 곳은 `cleanupRelatedData` 하나이고, 거기서도
+- `forget`의 하드 삭제 경로에서 서비스를 쓰는 곳은 임베딩 삭제 하나이고,
   `context.services.embeddingService?.isAvailable()`로 optional chaining을 쓴다 — 없으면 건너뛴다.
-- 그 경로는 어차피 실효가 없다. vec 삭제가 `rowid`에 TEXT memory id를 넘겨 0행을 지운다.
+- 딸린 행 정리는 FK cascade와 트리거가 한다.
   실제 연쇄 정리는 FK `ON DELETE CASCADE`와 `memory_embedding_vec_delete`·
   `memory_item_fts_delete` 트리거가 수행하며, 세 트리거 모두 라이브 DB에 실재함을 확인했다.
 - MCP 서버·transport를 띄우지 않으므로 FR-008a("러너 외 쓰기 프로세스 없음")를 자연히 만족한다.
