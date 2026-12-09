@@ -65,6 +65,7 @@ function restore(source: string, target: string, ...extra: string[]) {
 /** 원래 색인과, 지금 본문을 정규화해 새로 만든 색인의 (문서, 열, 위치, 용어) 목록 차이 문서 수 */
 function indexDrift(db: Database.Database): number {
   db.exec(`
+    DROP TABLE IF EXISTS v_actual; DROP TABLE IF EXISTS v_expected; DROP TABLE IF EXISTS fts_expected;
     CREATE VIRTUAL TABLE fts_expected USING fts5(content, tags, source, reflection_notes);
     INSERT INTO fts_expected(rowid, content, tags, source, reflection_notes)
       SELECT rowid, content, tags, source, normalize_reflection_notes(reflection_notes) FROM memory_item;
@@ -119,5 +120,25 @@ describe('restore-memory-db-from-corrupt FTS refill', () => {
 
     expect(result.status, result.output).toBe(0);
     assertIndexMatchesContent(target, 'src-notes');
+  }, 120_000);
+
+  it('merges into a target whose index was built from the stored notes, and the FTS triggers work afterwards', () => {
+    const { source, target } = caseFiles();
+    seedMemories(target, 'live');
+    const live = open(target);
+    live.exec(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('rebuild')`); // indexes the stored JSON, not the normalized text
+    live.close();
+    seedMemories(source, 'src');
+
+    const result = restore(source, target, '--only-tables', 'memory_item');
+
+    expect(result.status, result.output).toBe(0);
+    assertIndexMatchesContent(target, 'src-notes');
+    const db = open(target);
+    db.prepare(`UPDATE memory_item SET reflection_notes = ? WHERE id = 'src-plain'`)
+      .run(JSON.stringify([{ lesson: 'zqxafterword' }]));
+    expect(db.prepare(`SELECT count(*) AS n FROM memory_item_fts WHERE memory_item_fts MATCH 'zqxafterword'`).get()).toEqual({ n: 1 });
+    expect(indexDrift(db)).toBe(0);
+    db.close();
   }, 120_000);
 });

@@ -214,6 +214,7 @@ function dropVecTriggers(db, table) {
   }
 }
 
+
 const results = [];
 const tablesToCopy = tableNames(tgt).filter((table) => {
   if (shouldSkipTable(table) || !srcTables.has(table)) return false;
@@ -309,10 +310,10 @@ try {
       FROM memory_item
     `);
   })();
-  results.push({ table: 'memory_item_fts(rebuild)', status: 'ok' });
+  results.push({ table: 'memory_item_fts(refill)', status: 'ok' });
 } catch (error) {
   results.push({
-    table: 'memory_item_fts(rebuild)',
+    table: 'memory_item_fts(refill)',
     status: 'error',
     error: error instanceof Error ? error.message : String(error),
   });
