@@ -141,4 +141,55 @@ describe('restore-memory-db-from-corrupt FTS refill', () => {
     expect(indexDrift(db)).toBe(0);
     db.close();
   }, 120_000);
+
+  it('refills with the expressions of the target insert trigger', () => {
+    const { source, target } = caseFiles();
+    seedMemories(source, 'src');
+    const live = open(target);
+    live.exec(`
+      DROP TRIGGER memory_item_fts_insert;
+      CREATE TRIGGER memory_item_fts_insert AFTER INSERT ON memory_item BEGIN
+        INSERT INTO memory_item_fts(rowid, content, tags, source, reflection_notes)
+        VALUES (new.rowid, 'zqxtriggerword ' || new.content, new.tags, new.source, normalize_reflection_notes(new.reflection_notes));
+      END;`);
+    live.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_item');
+
+    expect(result.status, result.output).toBe(0);
+    const db = open(target);
+    expect(db.prepare(`SELECT count(*) AS n FROM memory_item_fts WHERE memory_item_fts MATCH 'zqxtriggerword'`).get()).toEqual({ n: 2 });
+    db.close();
+  }, 120_000);
+
+  it('reports an FTS refill error when the insert trigger has a WHEN clause', () => {
+    const { source, target } = caseFiles();
+    seedMemories(source, 'src');
+    const live = open(target);
+    live.exec(`
+      DROP TRIGGER memory_item_fts_insert;
+      CREATE TRIGGER memory_item_fts_insert AFTER INSERT ON memory_item WHEN new.is_deleted = 0 BEGIN
+        INSERT INTO memory_item_fts(rowid, content, tags, source, reflection_notes)
+        VALUES (new.rowid, new.content, new.tags, new.source, normalize_reflection_notes(new.reflection_notes));
+      END;`);
+    live.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_item');
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('memory_item_fts_insert trigger is missing or not a single INSERT');
+  }, 120_000);
+
+  it('reports an FTS refill error when the target has no insert trigger to take the indexed columns from', () => {
+    const { source, target } = caseFiles();
+    seedMemories(source, 'src');
+    const live = open(target);
+    live.exec('DROP TRIGGER memory_item_fts_insert');
+    live.close();
+
+    const result = restore(source, target, '--only-tables', 'memory_item');
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('memory_item_fts_insert trigger is missing');
+  }, 120_000);
 });

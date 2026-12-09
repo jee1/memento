@@ -202,7 +202,6 @@ const srcTables = new Set(
   }
 }
 
-
 function dropVecTriggers(db, table) {
   if (table !== 'memory_embedding') return;
   for (const name of [
@@ -214,6 +213,17 @@ function dropVecTriggers(db, table) {
   }
 }
 
+// The insert trigger is the one definition of what memory_item_fts indexes (columns and expressions such as
+// normalize_reflection_notes). Refill with the target's own trigger so the two cannot drift apart.
+function ftsRefillSql(db) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'memory_item_fts_insert'").get();
+  // Only the plain form is accepted: no WHEN clause, one INSERT ... VALUES statement. Anything else is refused.
+  const match = row?.sql.match(
+    /\bAFTER\s+INSERT\s+ON\s+memory_item\s+(?:FOR\s+EACH\s+ROW\s+)?BEGIN\s+INSERT\s+INTO\s+memory_item_fts\s*\(([^)]*)\)\s*VALUES\s*\(([^;]*)\)\s*;\s*END\s*$/i,
+  );
+  if (!match) throw new Error('memory_item_fts_insert trigger is missing or not a single INSERT ... VALUES without WHEN');
+  return `INSERT INTO memory_item_fts(${match[1]}) SELECT ${match[2].replace(/\bnew\./gi, '')} FROM memory_item`;
+}
 
 const results = [];
 const tablesToCopy = tableNames(tgt).filter((table) => {
@@ -302,13 +312,10 @@ if (!onlyTableSet || onlyTableSet.has('memory_item')) {
 try {
   // memory_item_fts is external-content and its triggers index normalize_reflection_notes(reflection_notes), not the
   // stored column. `DELETE FROM memory_item_fts` and 'rebuild' read the stored column, so empty it with 'delete-all'.
+  const refill = ftsRefillSql(tgt);
   tgt.transaction(() => {
     tgt.exec(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('delete-all')`);
-    tgt.exec(`
-      INSERT INTO memory_item_fts(rowid, content, tags, source, reflection_notes)
-      SELECT rowid, content, tags, source, normalize_reflection_notes(reflection_notes)
-      FROM memory_item
-    `);
+    tgt.exec(refill);
   })();
   results.push({ table: 'memory_item_fts(refill)', status: 'ok' });
 } catch (error) {
