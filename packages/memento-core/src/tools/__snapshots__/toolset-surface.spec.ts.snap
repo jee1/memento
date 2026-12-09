@@ -1147,12 +1147,12 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "vacuum": {
             "default": false,
-            "description": "데이터베이스 vacuum 수행",
+            "description": "auto_vacuum=INCREMENTAL 인 DB 에서 빈 페이지를 파일에서 돌려준다. 그 밖의 DB 에서는 하는 일이 없다",
             "type": "boolean",
           },
           "zero_fill": {
             "default": true,
-            "description": "벡터 테이블 0 채움 완전 파기",
+            "description": "지운 기억의 지금 본문, 태그, FTS 색인 용어, 벡터 바이트를 0 으로 덮는다. 응답 wal_checkpoint 가 complete 가 아니면 WAL 정리는 다음 TRUNCATE 체크포인트까지 남는다",
             "type": "boolean",
           },
         },

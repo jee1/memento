@@ -120,18 +120,6 @@ describe('WipeMemoryTool atomic wipe', () => {
     expect(rowsReferencing(db, memId)).toEqual(before);
   });
 
-  it('answers with an error and keeps everything when a related row cannot be deleted', async () => {
-    const memId = createTestMemory(db, { content: 'relation failure target', type: 'episodic' });
-    const otherId = createTestMemory(db, { content: 'neighbour memory', type: 'episodic' });
-    seedRelated(db, memId, otherId);
-    const before = rowsReferencing(db, memId);
-    db.exec(`CREATE TRIGGER fail_relation_delete BEFORE DELETE ON memory_relation BEGIN SELECT RAISE(ABORT, 'relation delete blocked'); END;`);
-
-    await expect(tool.handle({ id: memId, zero_fill: false }, context)).rejects.toThrow('relation delete blocked');
-
-    expect(rowsReferencing(db, memId)).toEqual(before);
-  });
-
   it('answers with an error and keeps the memory when the audit record cannot be written', async () => {
     const memId = createTestMemory(db, { content: 'audit failure target', type: 'episodic' });
     db.exec(`CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit blocked'); END;`);

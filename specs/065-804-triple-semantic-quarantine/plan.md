@@ -71,9 +71,8 @@ scripts/quarantine-pipeline-semantic.ts          # 러너 (신규, 유일한 코
 수행한다"는 제약은 그대로다.
 
 `ToolContext`는 `services`의 모든 항목이 optional이라 `{ db, services: {} }`로 충분하다.
-`createToolContext`는 완전한 `ServerServices`를 요구하므로 쓰지 않는다. `cleanupRelatedData`가
-`embeddingService?.isAvailable()`로 optional chaining을 쓰고, 그 경로는 어차피 `rowid`에 TEXT를
-넘겨 0행을 지우는 no-op이다 — 실제 연쇄 정리는 FK cascade와 트리거가 수행한다(spec 24회차 실측).
+`createToolContext`는 완전한 `ServerServices`를 요구하므로 쓰지 않는다. `forget` 하드 삭제의
+`embeddingService?.isAvailable()`는 optional chaining이고, 연쇄 정리는 FK cascade와 트리거가 수행한다(spec 24회차 실측).
 
 **DB는 `initializeDatabase`로 열지 않는다.** 그 함수는 마이그레이션과 스키마 보정을 실행하므로
 호출만으로 라이브에 쓴다. 읽기 전용 명령은 `readonly: true`로, 쓰기 명령은 일반 연결 +

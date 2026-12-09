@@ -158,8 +158,7 @@
 - **연쇄 정리 트리거가 라이브에 실재한다.** `memory_embedding_vec_delete`와
   `memory_item_fts_delete`를 포함해 6개 트리거를 직접 확인했다. 특히 vec delete 트리거는
   provider 분기 없이 `memory_item_vec`·`_tfidf`·`_minilm`·`_openai`·`_gemini`를 모두 지우고
-  `rowid = OLD.id`(= `memory_embedding.id`)를 올바르게 쓴다 — `forget-tool.ts`의
-  `cleanupRelatedData`가 같은 자리에 TEXT memory id를 넘기는 것과 대비된다.
+  `rowid = OLD.id`(= `memory_embedding.id`)를 올바르게 쓴다.
 - **vec·FTS 잔재는 일반 CLI로 확인할 수 없다.** `sqlite3`에 `vec0`·`fts5` 모듈이 없어 해당
   테이블을 열지 못한다. SC-005의 검증은 확장을 로드한 경로(사본에 붙인 서버 인스턴스 등)로
   해야 한다.
@@ -513,7 +512,7 @@ FR-006d) → `VACUUM`(FR-010) → 재기동. 백업·사본 복제·프로브·�
 - 대상 판별식(FR-001)은 triple 컬럼의 존재로 대상을 정한다. `memory_item.subject`에 값을 쓰는 경로는 `semantic-memory-crud.ts`의 `createSemanticMemory` 하나뿐임을 코드로 확인했다 — `remember`와 agent promotion 경로의 INSERT 컬럼 목록에 subject가 없다.
 - 판별식은 "자동 추출"이 아니라 "이 파이프라인을 거쳤음"을 판정한다. 스펙은 대상을 부를 때 "파이프라인 산출물"을 쓰고, "자동 추출"은 그중 배치 추출로 만들어진 대다수를 가리킬 때만 쓴다. `convert_episodic_to_semantic`이 사람의 호출로 같은 파이프라인에 진입하므로 그 산출물도 대상에 포함된다. 산출물의 생성 경로와 정보량이 자동 추출물과 동일하다는 점을 근거로 이를 수용하되, FR-002b의 시기 분리 보고로 규모를 드러낸다.
 - 본 작업은 데이터 조작이며 프로덕션 코드 변경을 수반하지 않는다. 반복 실행 러너는 `scripts/` 수준의 운영 도구이며 `packages/` 아래 동작을 바꾸지 않는다. 헌법 v1.2.0의 graphify 게이트는 프로덕션 코드가 실제로 바뀌는 경우에만 적용된다.
-- `forget`의 `cleanupRelatedData`가 수행하는 vec 삭제는 `rowid`에 memory id(TEXT)를 넘겨 실질적으로 0행을 지운다. 실제 연쇄 정리는 FK cascade와 트리거가 담당하므로 이 결함은 본 작업의 결과에 영향을 주지 않는다. 별도 수정은 이 스펙 범위 밖이다.
+- `forget` 하드 삭제의 연쇄 정리는 FK cascade와 트리거가 담당한다.
 - 격리 실행은 운영자가 수동으로 승인·개시한다. 자동 스케줄이나 CI 트리거는 범위 밖이다.
 
 ## Brainstorm Log
@@ -540,8 +539,7 @@ FR-006d) → `VACUUM`(FR-010) → 재기동. 백업·사본 복제·프로브·�
   이번 실행분은 `VACUUM` 전에 치우고 일반 보존 정책은 #810에 남긴다. → FR-009a, FR-010 순서 고정.
 - **pinned 대상**: `forget`이 예외를 던져 재개 루프가 같은 지점에서 반복 실패한다. 판별식에서
   제외하고 수동 검토로 넘긴다. → FR-001a.
-- **연쇄 정리의 실제 주체**: `cleanupRelatedData`의 vec 삭제는 `rowid`에 memory id(TEXT)를 넘겨
-  0행을 지운다. 실제로는 FK cascade와 트리거가 정리하므로 `PRAGMA foreign_keys = ON` 확인이
+- **연쇄 정리의 실제 주체**: FK cascade와 트리거가 정리하므로 `PRAGMA foreign_keys = ON` 확인이
   진짜 요구사항이다. → FR-006 보강.
 - **SC-001이 동어반복이었다.** 대상을 지우면 "triple 0건"은 자동으로 참이다. dry-run 단계에서
   질의 10개를 고정하고 격리 전 결과를 기록해 전/후를 대조하기로 했다. → FR-003a, SC-001a.
@@ -1089,8 +1087,7 @@ SC-001a가 통과했을 것이고, 그 통과가 무엇을 뜻하는지는 아�
 - **vec delete 트리거는 provider 분기가 없다.** `memory_item_vec`·`_tfidf`·`_minilm`·
   `_openai`·`_gemini`를 무조건 지운다. minilm 임베딩이 기본 384차원 테이블과 provider
   테이블에 **이중 적재**되는데 양쪽 다 정리된다. `rowid = OLD.id`(= `memory_embedding.id`)를
-  올바르게 쓰는 점도 확인했다 — 4회차에 지적한 `forget-tool.ts`의
-  `cleanupRelatedData`(같은 자리에 TEXT memory id를 넘겨 0행을 지움)와 대비된다.
+  올바르게 쓰는 점도 확인했다.
 - **`memory_item_vec_mock`은 라이브에 없다.** `schema.sql`에는 있지만 벤치마크 전용이고,
   트리거에도 없어 일치한다. FR-006이 `memory_item_vec_*`로 와일드카드를 쓰므로 영향 없다.
 - **검증 수단에 공백이 있었다.** `sqlite3` CLI에 `vec0`·`fts5` 모듈이 없어 해당 테이블을 열
