@@ -951,29 +951,24 @@ export function findMemoryResourceRowById(
 
 
 export class MemoryItemRepository {
-  findById(db: Database.Database, id: string): MemoryItemEntity | null {
+  /** Soft-deleted rows included. `scope` limits the lookup to a token-bound caller's owner and project. */
+  findById(db: Database.Database, id: string, scope: CallerMemoryScope = {}): MemoryItemEntity | null {
+    const caller = callerMemoryScopeSql(scope);
     const row = db
-      .prepare('SELECT * FROM memory_item WHERE id = ?')
-      .get(id) as MemoryItemEntity | undefined;
+      .prepare(`SELECT * FROM memory_item WHERE id = ?${caller.sql}`)
+      .get(id, ...caller.params) as MemoryItemEntity | undefined;
     return row ?? null;
   }
 
-  findExpiredSoftDeleted(db: Database.Database, retentionDays: number): string[] {
-    if (retentionDays <= 0) {
-      const rows = db
-        .prepare('SELECT id FROM memory_item WHERE is_deleted = 1')
-        .all() as Array<{ id: string }>;
-      return rows.map((r) => r.id);
-    }
-
+  findExpiredSoftDeleted(db: Database.Database, retentionDays: number, scope: CallerMemoryScope = {}): string[] {
+    const caller = callerMemoryScopeSql(scope);
     const rows = db
       .prepare(
-        `SELECT id FROM memory_item 
-          WHERE is_deleted = 1 
-            AND deleted_at IS NOT NULL 
-            AND julianday('now') - julianday(deleted_at) >= ?`,
+        `SELECT id FROM memory_item
+          WHERE is_deleted = 1
+            AND (? <= 0 OR (deleted_at IS NOT NULL AND julianday('now') - julianday(deleted_at) >= ?))${caller.sql}`,
       )
-      .all(retentionDays) as Array<{ id: string }>;
+      .all(retentionDays, retentionDays, ...caller.params) as Array<{ id: string }>;
     return rows.map((r) => r.id);
   }
 

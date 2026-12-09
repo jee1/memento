@@ -47,11 +47,11 @@ HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰*
   ```
   `tools:invoke`만 있는 토큰은 quality API에 **403 Forbidden** 됩니다.
 - **토큰별 agent 신원 (`agent_id`, #1258)**: 토큰 항목에 `"agent_id": "codex"` 를 두면 그 토큰의 요청은 항상 agent `codex` 로 처리되고, 다른 `X-Memento-Agent-Id`·`X-Agent-Id` 는 403 입니다. 없으면 헤더 값을 그대로 믿습니다(사칭 가능). 에이전트마다 토큰을 나눌 때 함께 설정하세요. 자세한 내용은 [다중 에이전트 가이드](../../guides/ko/multi-agent-usage.md)를 참고하세요.
-- **묶인 토큰의 전역 도구 제한**: `agent_id` 가 묶인 토큰은 DB 전체에 작용하는 `introspection_heal`·`cleanup_memory`·`migrate_embeddings` 를 호출할 수 없고(403), WebSocket `anchor_map_updates` 구독도 자기 agent 로 고정됩니다. 이 작업은 agent 가 묶이지 않은 운영자 토큰으로 실행하세요.
+- **묶인 토큰의 전역 도구 제한**: `agent_id` 가 묶인 토큰은 DB 전체에 작용하는 `introspection_heal`·`cleanup_memory`·`migrate_embeddings` 를 호출할 수 없고(403), WebSocket `anchor_map_updates` 구독도 자기 agent 로 고정됩니다. `admin:destructive` 스코프가 있어도 묶인 토큰은 `/api/v1/quality/*`, `/api/v1/maintenance/*`, `/api/v1/audit/*` 에서 403 이고, `wipe_memory` 는 자기 owner(묶인 project 가 있으면 그 project) 안의 기억만 지웁니다. 범위 밖 id 는 없는 id 와 같은 응답입니다. 이 작업은 agent 가 묶이지 않은 운영자 토큰으로 실행하세요.
 - 같은 제한이 `get_introspection_summary`·`forgetting_stats`·`performance_stats` 에도 적용됩니다. 이 도구들은 owner 를 가리지 않고 전체 기억의 통계와 id 를 돌려줍니다.
 - **절차 기억 갱신·비교**: workflow·skill로 찾는 갱신 대상은 요청의 owner·project 안에서 선택합니다. 묶인 호출자의 recall 버전 비교·목록은 자기 소유의 활성 기억만 포함하며, 소유자 바인딩이 없는 운영자·stdio의 비교 범위는 유지합니다.
 - 같은 제한이 국소 검색과 관계 추출에도 적용됩니다. 바인딩된 토큰은 `search_local` 의 중첩 `predecessor_ids` 와 `extract_relations` 에서 다른 agent 소유의 기억 식별자에 접근하거나 관계를 맺지 못합니다.
-- `project_id` 만 묶인 토큰(`MEMENTO_PROJECT_SCOPE_ENABLED`, #1094)도 같은 전역 도구와 `/api/v1/agent` 운영 경로(집계, retention, promotion 승인 등)에서 403 입니다. `/api/v1/agent` 의 `project_id` 는 묶인 project 로 고정되고, 다른 project 의 세션은 404 로 응답합니다.
+- `project_id` 만 묶인 토큰(`MEMENTO_PROJECT_SCOPE_ENABLED`, #1094)도 같은 전역 도구, `/api/v1/quality/*`, `/api/v1/maintenance/*`, `/api/v1/audit/*`, `/api/v1/agent` 운영 경로(집계, retention, promotion 승인 등)에서 403 입니다. `/api/v1/agent` 의 `project_id` 는 묶인 project 로 고정되고, 다른 project 의 세션은 404 로 응답합니다.
 - **`ADMIN_API_KEY`**: 브라우저 대시보드 `/auth/session` 로그인 키입니다. v2.0.0(#1241)부터 programmatic 표면에는 쓰이지 않습니다. `MEMENTO_API_TOKENS` 없이 이 키만 두면 programmatic 표면은 401 이고 기동 로그에 오류가 남습니다. 32자 이상 임의 값을 씁니다(`openssl rand -hex 32`). 32자 미만이거나 환경 변수 이름 모양(대문자로 시작하는 SCREAMING_SNAKE_CASE, 예: `FOO_BAR`)이면 루프백 바인드는 경고만 하고, 루프백이 아닌 바인드(`0.0.0.0`, `::`, LAN 주소)는 `MEMENTO_API_TOKENS` 나 `MEMENTO_ALLOW_INSECURE_HTTP_ADMIN` 이 있어도 기동하지 않습니다. 도커 배포는 호스트에 127.0.0.1 로만 게시해도 컨테이너 안에서 `0.0.0.0` 으로 바인드하므로 기동하지 않습니다.
 - **권장 사용**: 특별한 이유가 없다면 HTTP 서버는 **루프백 또는 내부망**에만 두세요. 브라우저 대시보드/그래프는 서버와 동일 출처에서 열어 세션 쿠키가 다른 오리진으로 퍼지지 않게 유지하세요.
 - **운영 환경**: programmatic 접근에는 스코프드 토큰을 사용하고, 의도적으로 노출하는 경우가 아니면 `MEMENTO_HTTP_BIND_HOST`를 루프백으로 유지하세요.

@@ -25,6 +25,8 @@ type ProgrammaticAuthMiddlewareConfig = {
   requiredScope?: ApiScope | ApiScope[];
   anyOfScopes?: readonly ApiScope[];
   errorFormat?: 'legacy' | 'agent';
+  /** 모든 owner 의 데이터를 다루는 운영 경로. agent 나 project 에 묶인 토큰은 403 */
+  operatorOnly?: boolean;
 };
 
 function writeDisabledResponse(
@@ -232,6 +234,14 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
     }
 
     const boundProjectId = mementoConfig.projectScopeEnabled ? resolved.projectId : undefined;
+    if (config.operatorOnly && (resolved.agentId || boundProjectId)) {
+      res.status(403).json({
+        error: 'Forbidden',
+        message: 'This endpoint spans all agents and projects and is not available to a bound API token.',
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
     req.programmaticAuth = {
       keyId: resolved.id,
       scopes: [...resolved.scopes],
