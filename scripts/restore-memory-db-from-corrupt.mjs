@@ -299,12 +299,16 @@ if (tablesToCopy.includes('memory_embedding')) {
 // Rebuild FTS shadow index from memory_item rows.
 if (!onlyTableSet || onlyTableSet.has('memory_item')) {
 try {
-  tgt.exec('DELETE FROM memory_item_fts');
-  tgt.exec(`
-    INSERT INTO memory_item_fts(rowid, content, tags, source, reflection_notes)
-    SELECT rowid, content, tags, source, normalize_reflection_notes(reflection_notes)
-    FROM memory_item
-  `);
+  // memory_item_fts is external-content and its triggers index normalize_reflection_notes(reflection_notes), not the
+  // stored column. `DELETE FROM memory_item_fts` and 'rebuild' read the stored column, so empty it with 'delete-all'.
+  tgt.transaction(() => {
+    tgt.exec(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('delete-all')`);
+    tgt.exec(`
+      INSERT INTO memory_item_fts(rowid, content, tags, source, reflection_notes)
+      SELECT rowid, content, tags, source, normalize_reflection_notes(reflection_notes)
+      FROM memory_item
+    `);
+  })();
   results.push({ table: 'memory_item_fts(rebuild)', status: 'ok' });
 } catch (error) {
   results.push({
