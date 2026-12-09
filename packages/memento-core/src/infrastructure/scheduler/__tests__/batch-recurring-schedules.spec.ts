@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scheduleBatchJob } from '../batch-scheduler/batch-scheduler-interval.js';
 import type { BatchJobConfig, BatchJobResult } from '../batch-scheduler/batch-scheduler-types.js';
 import type { BatchRecurringScheduleContext } from '../batch-scheduler/batch-recurring-schedules.js';
@@ -87,6 +87,8 @@ function createFakeContext(
 }
 
 describe('batch-recurring-schedules wrappers (#1264)', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('cleanup wrapper returns what runMemoryCleanup resolves', async () => {
     const failedResult: BatchJobResult = { success: false, processed: 0, errors: ['cleanup failed'], warnings: [] };
     const runMemoryCleanup = vi.fn().mockResolvedValue(failedResult);
@@ -118,11 +120,12 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
       restart();
       vi.advanceTimersByTime(hour);
     }
+    // 마지막 성공 + 간격(= 첫 기동 기준 23시간)의 직전까지는 한 번도 돌지 않는다
+    vi.advanceTimersByTime(interval - hour - 3 * hour - 1);
     expect(addJobToQueue).not.toHaveBeenCalled();
 
-    vi.advanceTimersByTime(interval);
-    expect(addJobToQueue).toHaveBeenCalled();
-    vi.useRealTimers();
+    vi.advanceTimersByTime(1);
+    expect(addJobToQueue).toHaveBeenCalledWith('cleanup', expect.any(Function), 1, 0);
   });
 
   it('정리는 마지막 성공이 없거나 간격 이상 지났으면 기동 직후 바로 돈다 (#2000)', () => {
@@ -136,7 +139,6 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     expect(delayFor(null)).toBe(0);
     expect(delayFor(new Date(Date.now() - 86_400_000))).toBe(0);
     expect(delayFor(new Date(Date.now() - 3_600_000))).toBe(82_800_000);
-    vi.useRealTimers();
   });
 
   it('registers embedding reconciliation on its configured recurring interval', async () => {

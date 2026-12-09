@@ -855,12 +855,14 @@ describe('ForgettingPolicyService', () => {
     it('working 이 점수 앞순위여도 상한 칸을 쓰지 않는다', async () => {
       vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '1');
       const working = aged('working', 0);
-      const [e1, e2] = [aged('episodic', 0.75), aged('episodic', 0.77)];
+      // 점수: working 0.6020 > e1 0.6015 > e2 0.6007 (400일, 임계 0.6). working 이 먼저 와도 칸을 쓰지 않는다
+      const [e1, e2] = [aged('episodic', 0.75), aged('episodic', 0.755)];
 
       const result = await service.executeMemoryCleanup(db);
 
       expect(result.softDeleted).toEqual(expect.arrayContaining([working, e1]));
       expect(result.softDeleted).not.toContain(e2);
+      expect(result.summary.remainingCandidates).toBe(1);
     });
 
     it('점수가 같으면 memory_id 순으로 지운다', async () => {
