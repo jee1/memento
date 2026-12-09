@@ -36,7 +36,11 @@ export interface BatchRecurringScheduleContext {
 }
 
 export function scheduleCleanupJob(ctx: BatchRecurringScheduleContext): void {
-  ctx.scheduleJob('cleanup', ctx.config.cleanupInterval, () => ctx.runMemoryCleanup(), 1);
+  // 재기동마다 돌면 실행당 소프트 삭제 상한(#2000)이 배포 횟수만큼 곱해진다. 마지막 성공 + 간격까지 첫 실행을 미룬다.
+  const interval = ctx.config.cleanupInterval;
+  ctx.scheduleJob('cleanup', interval, () => ctx.runMemoryCleanup(), 1, {
+    firstRunDelayMs: firstRunDelayMs(ctx, 'cleanup', interval),
+  });
 }
 
 export function scheduleMonitoringJob(ctx: BatchRecurringScheduleContext): void {

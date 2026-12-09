@@ -198,6 +198,6 @@ export class ForgettingAlgorithm {
           features,
         };
       })
-      .sort((a, b) => b.forget_score - a.forget_score);
+      .sort((a, b) => b.forget_score - a.forget_score || (a.memory_id < b.memory_id ? -1 : a.memory_id > b.memory_id ? 1 : 0));
   }
 }

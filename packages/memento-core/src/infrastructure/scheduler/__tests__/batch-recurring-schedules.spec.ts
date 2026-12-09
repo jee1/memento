@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { scheduleBatchJob } from '../batch-scheduler/batch-scheduler-interval.js';
 import type { BatchJobConfig, BatchJobResult } from '../batch-scheduler/batch-scheduler-types.js';
 import type { BatchRecurringScheduleContext } from '../batch-scheduler/batch-recurring-schedules.js';
 import {
@@ -95,6 +96,47 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
 
     await expect(cleanupJob()).resolves.toEqual(failedResult);
     expect(runMemoryCleanup).toHaveBeenCalledOnce();
+  });
+
+  it('정리는 재기동을 여러 번 해도 마지막 성공 + 간격 전에는 돌지 않고, 간격이 지나면 돈다 (#2000)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T00:00:00Z') });
+    const interval = 86_400_000;
+    const hour = 3_600_000;
+    const lastSuccess = new Date(Date.now() - hour);
+    const addJobToQueue = vi.fn();
+    const intervals = new Map<string, ReturnType<typeof setInterval>>();
+    const restart = () => {
+      const { ctx } = createFakeContext({
+        lastCompletedRunAt: () => lastSuccess,
+        scheduleJob: (name, ms, job, priority, options) =>
+          scheduleBatchJob({ jobExecutionCoordinator: { addJobToQueue }, intervals } as never, name, ms, job, priority, options),
+      });
+      scheduleCleanupJob({ ...ctx, config: { ...ctx.config, cleanupInterval: interval } });
+    };
+
+    for (let i = 0; i < 3; i++) {
+      restart();
+      vi.advanceTimersByTime(hour);
+    }
+    expect(addJobToQueue).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(interval);
+    expect(addJobToQueue).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('정리는 마지막 성공이 없거나 간격 이상 지났으면 기동 직후 바로 돈다 (#2000)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T00:00:00Z') });
+    const delayFor = (last: Date | null) => {
+      const scheduleJob = vi.fn();
+      const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => last });
+      scheduleCleanupJob({ ...ctx, config: { ...ctx.config, cleanupInterval: 86_400_000 } });
+      return (scheduleJob.mock.calls[0]![4] as { firstRunDelayMs: number }).firstRunDelayMs;
+    };
+    expect(delayFor(null)).toBe(0);
+    expect(delayFor(new Date(Date.now() - 86_400_000))).toBe(0);
+    expect(delayFor(new Date(Date.now() - 3_600_000))).toBe(82_800_000);
+    vi.useRealTimers();
   });
 
   it('registers embedding reconciliation on its configured recurring interval', async () => {

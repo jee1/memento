@@ -852,6 +852,30 @@ describe('ForgettingPolicyService', () => {
       expect(runs[2]!.summary.remainingCandidates).toBe(0);
     });
 
+    it('working 이 점수 앞순위여도 상한 칸을 쓰지 않는다', async () => {
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '1');
+      const working = aged('working', 0);
+      const [e1, e2] = [aged('episodic', 0.75), aged('episodic', 0.77)];
+
+      const result = await service.executeMemoryCleanup(db);
+
+      expect(result.softDeleted).toEqual(expect.arrayContaining([working, e1]));
+      expect(result.softDeleted).not.toContain(e2);
+    });
+
+    it('점수가 같으면 memory_id 순으로 지운다', async () => {
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '1');
+      const at = new Date(Date.now() - 400 * DAY_MS).toISOString();
+      const ids = [0, 1, 2].map(() => createTestMemory(db, { content: `tie ${Math.random()}`, type: 'episodic', importance: 0.01 }));
+      for (const id of ids) {
+        DatabaseUtils.run(db, 'UPDATE memory_item SET created_at = ?, last_accessed = ? WHERE id = ?', [at, at, id]);
+      }
+
+      const result = await service.executeMemoryCleanup(db);
+
+      expect(result.softDeleted).toEqual([[...ids].sort()[0]]);
+    });
+
     it('잘못된 값만 경고를 남긴다', async () => {
       const warn = vi.spyOn(logger, 'warn');
       for (const value of ['', '5']) {
