@@ -9,7 +9,11 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
-import { FORGETTING_MAX_SOFT_DELETES_PATTERN, resolveForgettingMaxSoftDeletesPerRun } from '../../../shared/config/index.js';
+import {
+  FORGETTING_MAX_SOFT_DELETES_PATTERN,
+  resolveForgettingMaxSoftDeletesPerRun,
+  resolveSoftDeleteGracePeriodDays,
+} from '../../../shared/config/index.js';
 import { DEFAULT_FORGETTING_POLICY_NAME } from '../repositories/forgetting-event-repository.js';
 import { ForgettingAlgorithm, type ForgettingResult } from '../algorithms/forgetting-algorithm.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem } from '../repositories/memory-delete-transitions.js';
@@ -234,19 +238,10 @@ export class ForgettingPolicyService {
   }
 
   /**
-   * 소프트 삭제 뒤 영구 삭제까지의 유예 일수
-   */
-  private getSoftDeleteGracePeriodDays(): number {
-    const raw = process.env.SOFT_DELETE_GRACE_PERIOD_DAYS;
-    const n = raw ? parseInt(raw, 10) : 30;
-    return Number.isFinite(n) && n > 0 ? n : 30;
-  }
-
-  /**
    * 유예 기간이 지난 소프트 삭제 행을 물리 삭제
    */
   private async sweepExpiredSoftDeletes(db: Database.Database): Promise<string[]> {
-    const days = this.getSoftDeleteGracePeriodDays();
+    const days = resolveSoftDeleteGracePeriodDays();
     const rows = (await DatabaseUtils.all(db, `
       SELECT id FROM memory_item
       WHERE COALESCE(is_deleted, 0) = 1

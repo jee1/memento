@@ -57,7 +57,7 @@ Usage:
 
 Options:
   --memory-id <id>   Filter by memory ID
-  --action <soft|hard|review>
+  --action <soft|hard|review|undelete>
   --limit <n>        Max rows (default 50)
   --help, -h
 `);

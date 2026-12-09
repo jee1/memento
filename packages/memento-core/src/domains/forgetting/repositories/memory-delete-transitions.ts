@@ -4,10 +4,13 @@
  * 기억을 지우는 모든 경로(망각 정리, forget, wipe, 자가 치유, 프로젝트 정리)가 이 두 함수만 쓴다.
  * 규칙: 살아 있는 행만 소프트 삭제, 소프트 삭제된 행만 영구 삭제(옵션으로 넓힌다), 바뀐 행에만 이벤트,
  * `deleted_at` 은 늘 채우고 `last_accessed` 는 건드리지 않는다.
+ * 소프트 삭제를 되돌리는 undeleteMemoryItem 과 소프트 삭제 목록(#2004)도 여기 둔다(memory_item SQL 동결, #1531).
  * memory 도메인이 forgetting 을 부르는 방향이라 여기(forgetting)에 둔다.
  */
 
 import type Database from 'better-sqlite3';
+import { resolveSoftDeleteGracePeriodDays } from '../../../shared/config/index.js';
+import { supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 import { ForgettingEventRepository } from './forgetting-event-repository.js';
 
 /** 삭제 전이가 남기는 망각 이벤트 (memory_forgetting_event) */
@@ -61,6 +64,55 @@ export function softDeleteMemoryItem(
   })();
 }
 
+export type MemoryUndeleteOutcome =
+  | { kind: 'undeleted'; type: string; superseded_by: string | null; hidden_by_supersede: boolean }
+  | { kind: 'rejected'; reason: 'not_deleted' | 'purged' | 'not_found' };
+
+/**
+ * 소프트 삭제 되살리기 (#2004). 아직 영구 삭제되지 않은 소프트 삭제 행을 살아 있는 행으로 돌린다.
+ *
+ * 소프트 삭제는 `is_deleted`, `deleted_at` 만 바꾸고(핀은 이미 0 인 행만 고르므로 그대로) FTS, 임베딩, 관계,
+ * `superseded_by` 를 두므로 두 칸만 되돌린다. `trg_memory_content_history_purge` 가 지운 옛 본문 이력은 돌아오지 않는다.
+ * 되살린 시각을 쓰임(`meta_memory_stats.last_recalled_at`)으로 남겨 다음 망각 정리가 곧바로 다시 고르지 않게 한다.
+ * 횟수와 성공, 실패는 건드리지 않는다(MetaMemoryService.recordUse 와 같은 쓰기). 망각 이벤트 `undelete` 를 남긴다.
+ * 행이 없으면 영구 삭제 이벤트로 「영구 삭제됨」과 「없는 id」를 가른다.
+ */
+export function undeleteMemoryItem(
+  db: Database.Database,
+  memoryId: string,
+  event: { actor: string | null },
+): MemoryUndeleteOutcome {
+  return db.transaction((): MemoryUndeleteOutcome => {
+    const { changes } = db
+      .prepare(`UPDATE memory_item SET is_deleted = 0, deleted_at = NULL WHERE id = ? AND COALESCE(is_deleted, 0) = 1`)
+      .run(memoryId);
+    if (changes > 0) {
+      db.prepare(
+        `INSERT INTO meta_memory_stats (memory_id, last_recalled_at) VALUES (?, ?)
+         ON CONFLICT(memory_id) DO UPDATE SET last_recalled_at = excluded.last_recalled_at, updated_at = CURRENT_TIMESTAMP`,
+      ).run(memoryId, new Date().toISOString());
+      forgettingEvents.insert(db, {
+        memory_id: memoryId,
+        action: 'undelete',
+        reason: 'admin_undelete',
+        policy: 'admin',
+        metadata_json: JSON.stringify({ actor: event.actor }),
+      });
+      const row = db
+        .prepare(`SELECT m.type, m.superseded_by, ${supersedeByActiveTargetSql('m')} AS hidden FROM memory_item m WHERE m.id = ?`)
+        .get(memoryId) as { type: string; superseded_by: string | null; hidden: number };
+      return { kind: 'undeleted', type: row.type, superseded_by: row.superseded_by, hidden_by_supersede: row.hidden === 1 };
+    }
+    if (db.prepare('SELECT 1 FROM memory_item WHERE id = ?').get(memoryId)) {
+      return { kind: 'rejected', reason: 'not_deleted' };
+    }
+    const purged = db
+      .prepare(`SELECT 1 FROM memory_forgetting_event WHERE memory_id = ? AND action = 'hard' LIMIT 1`)
+      .get(memoryId);
+    return { kind: 'rejected', reason: purged ? 'purged' : 'not_found' };
+  }).immediate();
+}
+
 /**
  * 기억 영구 삭제 (#1752). 기본은 소프트 삭제된 행만 지운다.
  *
@@ -95,4 +147,68 @@ export function hardDeleteMemoryItem(
     });
     return true;
   })();
+}
+
+const CONTENT_PREVIEW_CHARS = 200;
+/** 망각 정리(sweepExpiredSoftDeletes)가 영구 삭제하지 않는 태그 */
+const USER_DIRECTIVE_TAG = 'user-directive';
+
+export interface SoftDeletedMemoryRow {
+  id: string;
+  type: string;
+  deleted_at: string | null;
+  /** 이 시각이 지난 뒤 다음 망각 정리가 영구 삭제한다. null: 정리가 지우지 않는 행(user-directive 태그, 삭제 시각 없음) */
+  grace_expires_at: string | null;
+  content_preview: string;
+  /** 되살려도 이 값이 살아 있는 기억을 가리키면 recall 에 나오지 않는다 */
+  superseded_by: string | null;
+  hidden_by_supersede: boolean;
+  /** 가장 최근 소프트 삭제 이벤트. 이벤트 보존 기간이 지나면 null */
+  delete_reason: string | null;
+  delete_policy: string | null;
+  forget_score: number | null;
+}
+
+export interface SoftDeletedMemoryPage {
+  total: number;
+  grace_period_days: number;
+  items: SoftDeletedMemoryRow[];
+}
+
+/** 유예 중인 소프트 삭제 기억 목록 (#2004). 관리자가 되살릴 기억을 고를 때 본다 */
+export function listSoftDeletedMemories(
+  db: Database.Database,
+  options: { limit: number; offset: number },
+): SoftDeletedMemoryPage {
+  const graceDays = resolveSoftDeleteGracePeriodDays();
+  const { total } = db
+    .prepare(`SELECT COUNT(*) AS total FROM memory_item WHERE COALESCE(is_deleted, 0) = 1`)
+    .get() as { total: number };
+  const rows = db
+    .prepare(
+      `SELECT m.id, m.type, m.deleted_at,
+              CASE WHEN ${tagMatchSql('m.tags')} THEN NULL
+                   ELSE strftime('%Y-%m-%dT%H:%M:%fZ', m.deleted_at, '+' || ? || ' days') END AS grace_expires_at,
+              substr(m.content, 1, ?) AS content_preview,
+              m.superseded_by,
+              ${supersedeByActiveTargetSql('m')} AS hidden_by_supersede,
+              e.reason AS delete_reason, e.policy AS delete_policy, e.forget_score
+       FROM memory_item m
+       LEFT JOIN memory_forgetting_event e ON e.id = (
+         SELECT id FROM memory_forgetting_event
+         WHERE memory_id = m.id AND action = 'soft'
+         ORDER BY created_at DESC LIMIT 1
+       )
+       WHERE COALESCE(m.is_deleted, 0) = 1
+       ORDER BY m.deleted_at DESC, m.id
+       LIMIT ? OFFSET ?`,
+    )
+    .all(USER_DIRECTIVE_TAG, graceDays, CONTENT_PREVIEW_CHARS, options.limit, options.offset) as Array<
+    Omit<SoftDeletedMemoryRow, 'hidden_by_supersede'> & { hidden_by_supersede: number }
+  >;
+  return {
+    total,
+    grace_period_days: graceDays,
+    items: rows.map((row) => ({ ...row, hidden_by_supersede: row.hidden_by_supersede === 1 })),
+  };
 }

@@ -766,7 +766,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_memory_promotion_session
 CREATE TABLE IF NOT EXISTS memory_forgetting_event (
   id TEXT PRIMARY KEY,
   memory_id TEXT NOT NULL,
-  action TEXT NOT NULL CHECK (action IN ('soft', 'hard', 'review')),
+  action TEXT NOT NULL CHECK (action IN ('soft', 'hard', 'review', 'undelete')),
   reason TEXT NOT NULL,
   policy TEXT NOT NULL,
   forget_score REAL,

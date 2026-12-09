@@ -153,7 +153,7 @@ export class WipeMemoryTool extends BaseTool {
           // ignore
         }
 
-        // #1752: 테이블 CHECK 가 받는 action 은 soft, hard, review 뿐이라 wipe 도 hard 로 남긴다
+        // #1752: 테이블 CHECK 가 받는 action 은 soft, hard, review, undelete 뿐이라 wipe 도 hard 로 남긴다
         const removed = hardDeleteMemoryItem(
           context.db,
           memId,

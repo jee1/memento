@@ -719,6 +719,68 @@ GET /admin/stats/forgetting
 }
 ```
 
+#### 소프트 삭제된 기억 되살리기
+```http
+GET  /admin/forgetting/soft-deleted?limit=50&offset=0
+POST /admin/forgetting/soft-deleted/{memory_id}/undelete
+```
+망각 정리, `forget`, 프로젝트 정리가 소프트 삭제한 기억은 유예(`SOFT_DELETE_GRACE_PERIOD_DAYS`, 기본 30일) 동안 남아 있다가 그 뒤 첫 망각 정리에서 영구 삭제됩니다. 목록은 삭제 시각이 늦은 순이고, `limit` 은 1~200(기본 50)입니다. 항목마다 `deleted_at`, 영구 삭제가 가능해지는 `grace_expires_at`(망각 정리가 지우지 않는 `user-directive` 기억은 null), 본문 앞 200자 `content_preview`, 가장 최근 소프트 삭제의 `delete_reason`, `delete_policy`, `forget_score`(이벤트 보존 기간이 지나면 null)가 붙습니다.
+
+되살리기는 `is_deleted`, `deleted_at` 만 되돌립니다. 소프트 삭제는 전문 색인, 임베딩, 관계, `superseded_by` 를 지우지 않기 때문입니다. 유예 중에는 재색인이 삭제된 기억을 건너뛰므로 되살릴 때마다 지금 임베딩 제공자로 한 번 다시 임베딩합니다(`reindex`, 유료 제공자면 한 건 호출). 되살린 일은 망각 이벤트 `undelete`(`GET /admin/forgetting/events?action=undelete`)로 남습니다. 되살린 시각을 마지막 쓰임으로 남겨 다음 망각 정리가 곧바로 다시 고르지 않습니다. 이 보호가 닿지 않는 경우가 둘 있습니다. `expires_by_age: true`(working)는 만료가 `created_at` 기준이라 다음 정리에서 다시 소프트 삭제됩니다. 자가 치유(`introspection_heal`)나 프로젝트 정리가 지운 기억은 같은 조건이 그대로라 그 동작을 다시 돌리면 다시 지워집니다. `hidden_by_supersede: true` 는 살아 있는 기억으로 대체된 상태라 되살려도 recall 에 나오지 않고, 대체 후보 화면에서 복원해야 나옵니다. 자동 병합이 덮어쓴 옛 본문 이력(`memory_content_history`)은 소프트 삭제 때 지워져 돌아오지 않습니다.
+
+세션 쿠키로 호출합니다. 쓰기 호출은 관리자 쓰기 rate limit(15분 30회)에 듭니다.
+
+```bash
+curl -s -c /tmp/memento-admin.cookie -X POST -H "X-API-Key: $ADMIN_API_KEY" http://localhost:9001/auth/session
+curl -s -b /tmp/memento-admin.cookie 'http://localhost:9001/admin/forgetting/soft-deleted?limit=20'
+curl -s -b /tmp/memento-admin.cookie -X POST http://localhost:9001/admin/forgetting/soft-deleted/mem_abc123/undelete
+```
+
+**목록 응답:**
+```json
+{
+  "limit": 20,
+  "offset": 0,
+  "total": 1,
+  "grace_period_days": 30,
+  "items": [
+    {
+      "id": "mem_abc123",
+      "type": "episodic",
+      "deleted_at": "2026-12-17T07:17:00.000Z",
+      "grace_expires_at": "2027-01-16T07:17:00.000Z",
+      "content_preview": "배포 절차를 정리했다 ...",
+      "superseded_by": null,
+      "hidden_by_supersede": false,
+      "delete_reason": "사용되지 않음",
+      "delete_policy": "forgetting-policy-default",
+      "forget_score": 0.91
+    }
+  ]
+}
+```
+
+**되살리기 응답 (200):**
+```json
+{
+  "ok": true,
+  "kind": "undeleted",
+  "memory_id": "mem_abc123",
+  "type": "episodic",
+  "superseded_by": null,
+  "hidden_by_supersede": false,
+  "expires_by_age": false,
+  "reindex": { "stored": 1, "failed": 0 }
+}
+```
+`reindex` 가 null 이면 임베딩 서비스를 쓸 수 없어 다시 임베딩하지 않았습니다(전문 검색에는 나옵니다).
+
+**거절:** `{ "error": "Undelete rejected", "code": ... }`
+- `409` `not_deleted`: 삭제되지 않은 기억
+- `410` `purged`: 영구 삭제되어 되살릴 수 없음(유예 만료, `forget` hard, wipe)
+- `404` `not_found`: 없는 id. 영구 삭제 이벤트가 보존 기간을 지나 지워진 경우도 여기에 든다
+- `400`: 잘못된 id 형식
+
 #### 기억 리뷰 후보 (MVP)
 
 에이전트/운영자가 **리뷰 큐**(`memory_review_candidate`)를 HTTP Admin으로 조회하고, `review` 또는 `dismiss`로 처리합니다. 후보 행은 배치 작업 `memory_review_candidates`가 주기적으로 선정·갱신합니다. 모든 경로는 **`/admin` 마운트**와 기존과 동일한 **브라우저 세션** 인증 하에서만 동작합니다.
