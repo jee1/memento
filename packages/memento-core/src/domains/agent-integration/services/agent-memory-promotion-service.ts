@@ -53,7 +53,6 @@ function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-
 function extractFromPayload(
   payload: Record<string, unknown>,
   observationId: string,

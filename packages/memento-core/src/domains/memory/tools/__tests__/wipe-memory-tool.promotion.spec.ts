@@ -46,20 +46,23 @@ describe('WipeMemoryTool and agent promotion candidates', () => {
       .run(id, type, content, owner, project, NOW);
   }
 
-  function session(id: string, owner: string | null, summaryId: string, project: string | null = null) {
+  function session(id: string, owner: string | null, summaryId: string, project: string | null = null, processId: string | null = null) {
     db.prepare(
-      `INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, project_id, status, started_at, last_event_at, summary_memory_id)
-       VALUES (?, 'test', '1', 1, ?, ?, 'COMPLETED', ?, ?, ?)`,
-    ).run(id, owner, project, NOW, NOW, summaryId);
+      `INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, project_id, process_id, status, started_at, last_event_at, summary_memory_id)
+       VALUES (?, 'test', '1', 1, ?, ?, ?, 'COMPLETED', ?, ?, ?)`,
+    ).run(id, owner, project, processId, NOW, NOW, summaryId);
   }
 
-  function candidate(id: string, sessionId: string, summaryId: string, content: string, status: string, memoryId: string | null = null) {
+  function candidate(
+    id: string, sessionId: string, summaryId: string, content: string, status: string,
+    memoryId: string | null = null, targetType: 'semantic' | 'procedural' = 'semantic',
+  ) {
     db.prepare(
       `INSERT INTO agent_memory_promotion_candidate
          (id, fingerprint, session_id, summary_memory_id, target_type, category, content, confidence,
           evidence_observation_ids_json, status, memory_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'semantic', 'decision', ?, 0.9, '[]', ?, ?, ?, ?)`,
-    ).run(id, `fp-${id}`, sessionId, summaryId, content, status, memoryId, NOW, NOW);
+       VALUES (?, ?, ?, ?, ?, 'decision', ?, 0.9, '[]', ?, ?, ?, ?)`,
+    ).run(id, `fp-${id}`, sessionId, summaryId, targetType, content, status, memoryId, NOW, NOW);
   }
 
   function candidates() {
@@ -74,18 +77,23 @@ describe('WipeMemoryTool and agent promotion candidates', () => {
     session('s-o1', 'o1', 'summary-o1');
     session('s-o2', 'o2', 'summary-o2');
     session('s-p2', 'o1', 'summary-p2', 'p2');
+    session('s-process2', 'o1', 'summary-o1', null, 'process-2');
     candidate('c-same-scope', 's-o1', 'summary-o1', '  run the wipe TESTS   on a file db ', 'pending');
     candidate('c-same-scope-rejected', 's-o1', 'summary-o1', 'Run the wipe tests on a file DB', 'rejected');
     candidate('c-other-owner', 's-o2', 'summary-o2', 'Run the wipe tests on a file DB', 'pending');
     candidate('c-other-project', 's-p2', 'summary-p2', 'Run the wipe tests on a file DB', 'pending');
+    candidate('c-other-process', 's-process2', 'summary-o1', 'Run the wipe tests on a file DB', 'pending');
     candidate('c-other-text', 's-o1', 'summary-o1', 'Keep the audit rows', 'pending');
+    candidate('c-other-type', 's-o1', 'summary-o1', 'Run the wipe tests on a file DB', 'pending', null, 'procedural');
 
     await new WipeMemoryTool().handle({ id: 'wiped', zero_fill: false }, context);
 
     expect(candidates()).toEqual([
       { id: 'c-other-owner', content: 'Run the wipe tests on a file DB', status: 'pending' },
+      { id: 'c-other-process', content: 'Run the wipe tests on a file DB', status: 'pending' },
       { id: 'c-other-project', content: 'Run the wipe tests on a file DB', status: 'pending' },
       { id: 'c-other-text', content: 'Keep the audit rows', status: 'pending' },
+      { id: 'c-other-type', content: 'Run the wipe tests on a file DB', status: 'pending' },
       { id: 'c-same-scope', content: '', status: 'rejected' },
       { id: 'c-same-scope-rejected', content: '', status: 'rejected' },
     ]);
