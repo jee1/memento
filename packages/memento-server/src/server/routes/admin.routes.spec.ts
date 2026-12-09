@@ -196,7 +196,7 @@ describe('admin.routes live stats and maintenance', () => {
       const cleanup = await postAdminJson(port, '/admin/memory/cleanup', {});
 
       expect(cleanup.statusCode).toBe(200);
-      expect(JSON.parse(cleanup.body)).toMatchObject({ message: '메모리 정리 완료', deleted_count: 1 });
+      expect(JSON.parse(cleanup.body)).toMatchObject({ message: '메모리 정리 완료', deleted_count: 1, remaining_candidates: 0 });
       expect(ctx.db.prepare('SELECT is_deleted FROM memory_item WHERE id = ?').get('working-old')).toEqual({ is_deleted: 1 });
     } finally {
       await new Promise<void>((resolve, reject) => {

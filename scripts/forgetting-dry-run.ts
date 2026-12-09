@@ -57,6 +57,9 @@ const readAccess = (db: Database.Database) =>
       .map((r) => [r.id, r.last_accessed]),
   );
 
+// 후보 전부를 세려고 실행당 삭제 상한(#2000)을 최댓값으로 둔다. 상한 효과를 보려면 환경 변수로 넘긴다
+process.env.FORGETTING_MAX_SOFT_DELETES_PER_RUN ??= '999999';
+
 const dir = mkdtempSync(join(tmpdir(), 'forgetting-dry-run-'));
 async function openCopy(name: string): Promise<Database.Database> {
   const copy = join(dir, `${name}.db`);

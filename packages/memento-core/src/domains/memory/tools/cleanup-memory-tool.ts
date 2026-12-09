@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
+import { resolveForgettingMaxSoftDeletesPerRun } from '../../../shared/config/index.js';
 
 const CleanupMemorySchema = z.object({
   dry_run: CommonSchemas.DryRun,
@@ -51,7 +52,7 @@ export class CleanupMemoryTool extends BaseTool {
             averageForgetScore: stats.averageForgetScore,
             memoryDistribution: stats.memoryDistribution
           },
-          message: '망각 후보 분석 완료 (실제 삭제 없음)'
+          message: `망각 후보 분석 완료 (실제 삭제 없음). 실제 실행은 working 을 빼고 한 번에 ${resolveForgettingMaxSoftDeletesPerRun()}개까지 소프트 삭제합니다`
         });
       } else {
         // 실제 정리 실행
@@ -65,7 +66,7 @@ export class CleanupMemoryTool extends BaseTool {
             totalProcessed: result.totalProcessed,
             summary: result.summary
           },
-          message: `메모리 정리 완료: 소프트 삭제 ${result.summary.actualSoftDeletes}개, 하드 삭제 ${result.summary.actualHardDeletes}개`
+          message: `메모리 정리 완료: 소프트 삭제 ${result.summary.actualSoftDeletes}개, 하드 삭제 ${result.summary.actualHardDeletes}개, 상한에 걸려 남은 후보 ${result.summary.remainingCandidates}개`
         });
       }
     } catch (error) {

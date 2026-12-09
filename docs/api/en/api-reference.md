@@ -579,14 +579,15 @@ Retrieves neighbor memories similar to a specific memory.
 ```http
 POST /admin/memory/cleanup
 ```
-Runs the daily forgetting cleanup once now. It soft-deletes candidates and permanently deletes rows past the 30-day grace period. `deleted_count` is the number soft-deleted in this run, `hard_deleted_count` the number permanently deleted.
+Runs the daily forgetting cleanup once now. It soft-deletes candidates and permanently deletes rows past the 30-day grace period. `deleted_count` is the number soft-deleted in this run, `hard_deleted_count` the number permanently deleted. One call soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) non-working memories, highest forget score first. `remaining_candidates` is the number left over by that cap; the next call or cleanup run continues with them.
 
 **Response:**
 ```json
 {
   "message": "메모리 정리 완료",
   "deleted_count": 81,
-  "hard_deleted_count": 0
+  "hard_deleted_count": 0,
+  "remaining_candidates": 0
 }
 ```
 
