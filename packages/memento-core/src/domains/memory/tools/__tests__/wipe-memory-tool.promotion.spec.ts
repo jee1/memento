@@ -1,7 +1,7 @@
 /**
  * wipe_memory 와 에이전트 승격 후보.
- * 지운 기억과 정규화한 본문이 같은 같은 owner 의 pending 후보는 본문이 비고 닫힌다. 다른 owner 의 후보와,
- * 다른 기억이 된 approved 후보는 그대로다. 같은 세션을 다시 요약해도 지운 글로 pending 후보가 생기지 않는다.
+ * 지운 기억과 범위(종류, owner, project, process)가 같고 정규화한 본문이 같은 후보는 본문이 비고, pending 이면 닫힌다.
+ * 범위가 다른 후보와 다른 기억이 된 approved 후보는 그대로다. 같은 세션을 다시 요약해도 지운 글로 pending 후보가 생기지 않는다.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
@@ -19,7 +19,7 @@ import { SqliteAgentIntegrationRepository } from '../../../../infrastructure/dat
 import { AgentMemoryPromotionService } from '../../../agent-integration/services/agent-memory-promotion-service.js';
 
 const MARK = 'ZQXPROMOTIONCOPY5521';
-const NOW = '2026-12-10T00:00:00.000Z';
+const NOW = new Date().toISOString();
 
 describe('WipeMemoryTool and agent promotion candidates', () => {
   let dir: string;
@@ -41,15 +41,16 @@ describe('WipeMemoryTool and agent promotion candidates', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function memory(id: string, content: string, owner: string | null, type = 'semantic') {
-    db.prepare(`INSERT INTO memory_item (id, type, content, owner_id, created_at) VALUES (?, ?, ?, ?, ?)`).run(id, type, content, owner, NOW);
+  function memory(id: string, content: string, owner: string | null, type = 'semantic', project: string | null = null) {
+    db.prepare(`INSERT INTO memory_item (id, type, content, owner_id, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(id, type, content, owner, project, NOW);
   }
 
-  function session(id: string, owner: string | null, summaryId: string) {
+  function session(id: string, owner: string | null, summaryId: string, project: string | null = null) {
     db.prepare(
-      `INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, status, started_at, last_event_at, summary_memory_id)
-       VALUES (?, 'test', '1', 1, ?, 'COMPLETED', ?, ?, ?)`,
-    ).run(id, owner, NOW, NOW, summaryId);
+      `INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, project_id, status, started_at, last_event_at, summary_memory_id)
+       VALUES (?, 'test', '1', 1, ?, ?, 'COMPLETED', ?, ?, ?)`,
+    ).run(id, owner, project, NOW, NOW, summaryId);
   }
 
   function candidate(id: string, sessionId: string, summaryId: string, content: string, status: string, memoryId: string | null = null) {
@@ -65,22 +66,44 @@ describe('WipeMemoryTool and agent promotion candidates', () => {
     return db.prepare('SELECT id, content, status FROM agent_memory_promotion_candidate ORDER BY id').all();
   }
 
-  it('closes a same-owner pending candidate whose text equals the wiped memory, even when it does not point at it', async () => {
+  it('blanks same-scope candidates whose text equals the wiped memory, even when they do not point at it', async () => {
     memory('summary-o1', 'summary o1', 'o1', 'episodic');
     memory('summary-o2', 'summary o2', 'o2', 'episodic');
+    memory('summary-p2', 'summary p2', 'o1', 'episodic', 'p2');
     memory('wiped', 'Run the wipe tests on a file DB', 'o1');
     session('s-o1', 'o1', 'summary-o1');
     session('s-o2', 'o2', 'summary-o2');
-    candidate('c-same-owner', 's-o1', 'summary-o1', '  run the wipe TESTS   on a file db ', 'pending');
+    session('s-p2', 'o1', 'summary-p2', 'p2');
+    candidate('c-same-scope', 's-o1', 'summary-o1', '  run the wipe TESTS   on a file db ', 'pending');
+    candidate('c-same-scope-rejected', 's-o1', 'summary-o1', 'Run the wipe tests on a file DB', 'rejected');
     candidate('c-other-owner', 's-o2', 'summary-o2', 'Run the wipe tests on a file DB', 'pending');
+    candidate('c-other-project', 's-p2', 'summary-p2', 'Run the wipe tests on a file DB', 'pending');
     candidate('c-other-text', 's-o1', 'summary-o1', 'Keep the audit rows', 'pending');
 
     await new WipeMemoryTool().handle({ id: 'wiped', zero_fill: false }, context);
 
     expect(candidates()).toEqual([
       { id: 'c-other-owner', content: 'Run the wipe tests on a file DB', status: 'pending' },
+      { id: 'c-other-project', content: 'Run the wipe tests on a file DB', status: 'pending' },
       { id: 'c-other-text', content: 'Keep the audit rows', status: 'pending' },
-      { id: 'c-same-owner', content: '', status: 'rejected' },
+      { id: 'c-same-scope', content: '', status: 'rejected' },
+      { id: 'c-same-scope-rejected', content: '', status: 'rejected' },
+    ]);
+  });
+
+  it('blanks a pending candidate that holds the text the memory had when it was approved', async () => {
+    memory('summary-o1', 'summary o1', 'o1', 'episodic');
+    memory('wiped', 'Run the wipe tests on a file DB', 'o1');
+    session('s-o1', 'o1', 'summary-o1');
+    candidate('c-approved', 's-o1', 'summary-o1', 'Run the wipe tests on a file DB', 'approved', 'wiped');
+    candidate('c-duplicate', 's-o1', 'summary-o1', 'Run the wipe tests on a file DB', 'pending');
+    db.prepare(`UPDATE memory_item SET content = 'Run the wipe tests on a temporary file DB' WHERE id = 'wiped'`).run();
+
+    await new WipeMemoryTool().handle({ id: 'wiped', zero_fill: false }, context);
+
+    expect(candidates()).toEqual([
+      { id: 'c-approved', content: '', status: 'approved' },
+      { id: 'c-duplicate', content: '', status: 'rejected' },
     ]);
   });
 
