@@ -132,7 +132,7 @@ describe('WipeMemoryTool atomic wipe', () => {
     expect(rowsReferencing(db, memId)).toEqual(before);
   });
 
-  it('removes the promotion candidates that hold a copy of the wiped memory text', async () => {
+  it('blanks the promotion candidates that hold a copy of the wiped memory text and keeps their fingerprints', async () => {
     const memId = createTestMemory(db, { content: 'promoted copy wipe target', type: 'semantic' });
     const summaryId = createTestMemory(db, { content: 'session summary', type: 'episodic' });
     const now = new Date().toISOString();
@@ -152,8 +152,12 @@ describe('WipeMemoryTool atomic wipe', () => {
 
     await tool.handle({ id: memId, zero_fill: false }, context);
 
-    const left = db.prepare('SELECT id FROM agent_memory_promotion_candidate ORDER BY id').all() as Array<{ id: string }>;
-    expect(left.map((r) => r.id)).toEqual(['cand-other']);
+    // fingerprint 가 남아야 같은 세션을 다시 요약해도 지운 글로 후보를 다시 만들지 않는다
+    expect(db.prepare('SELECT id, fingerprint, content, status FROM agent_memory_promotion_candidate ORDER BY id').all()).toEqual([
+      { id: 'cand-approved', fingerprint: 'fp-approved', content: '', status: 'approved' },
+      { id: 'cand-merge', fingerprint: 'fp-merge', content: '', status: 'rejected' },
+      { id: 'cand-other', fingerprint: 'fp-other', content: 'unrelated candidate', status: 'pending' },
+    ]);
   });
 
   it('answers with an error and keeps the memory when the audit record cannot be written', async () => {
