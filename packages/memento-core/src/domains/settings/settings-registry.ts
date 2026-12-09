@@ -8,10 +8,13 @@ import type { MementoConfig } from '../../shared/types/memory.types.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
+  FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from '../../shared/config/constants.js';
 import {
+  FORGETTING_MAX_SOFT_DELETES_PATTERN,
   mementoConfig,
+  resolveForgettingMaxSoftDeletesPerRun,
   resolveMemoryInjectionItemScoreMin,
   resolveProceduralExtractionStrategy,
   resolveRejectionGateOnError,
@@ -215,6 +218,18 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
       mementoConfig.relationExtractionOverride.kind === 'typesafe'
         ? '적용 안 됨: 제공자가 typesafe 라 모델은 TYPESAFE_MODEL(기본 jev-latest)을 쓴다'
         : null,
+  },
+  {
+    key: 'FORGETTING_MAX_SOFT_DELETES_PER_RUN',
+    description: '망각 정리 한 번에 소프트 삭제하는 기억의 최대 수. 망각 점수가 높은 순으로 지우고 남은 후보는 다음 정리가 이어서 지운다. 48시간이 지난 작업 기억 삭제는 세지 않는다. 정리는 하루 한 번과 서버 기동 때, 수동 실행 때 돈다.',
+    kind: 'number',
+    pattern: FORGETTING_MAX_SOFT_DELETES_PATTERN,
+    defaultValue: String(FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN),
+    defaultSource: 'shared/config/constants.ts FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN',
+    apply: 'immediate',
+    risk: 'medium',
+    refresh: readsEnvDirectly,
+    current: () => String(resolveForgettingMaxSoftDeletesPerRun()),
   },
   {
     key: 'SUPERSEDE_CANDIDATE_SCAN_ENABLED',

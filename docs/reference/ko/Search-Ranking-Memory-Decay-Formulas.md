@@ -113,7 +113,7 @@ $\text{dup\_ratio}$: 유형별 고정값. episodic 0.57, semantic 0.39, procedur
 
 ### 삭제 정책(예시)
 
-- **소프트 삭제 후보**: working 은 $\text{age\_days} \geq \text{TTL}_{\text{soft}}$ 이면 점수와 관계없이 지운다(#1743). 나머지 유형은 $\text{idle\_days} \geq \text{TTL}_{\text{soft}}(\text{type})$ AND $\text{ForgetScore} \geq \theta_{\text{soft}}$. $\text{idle\_days}$ 는 마지막으로 쓰인 뒤 지난 날수다(#1751). 핀 고정과 `user-directive` 태그 기억은 후보에서 뺀다(#1749).
+- **소프트 삭제 후보**: working 은 $\text{age\_days} \geq \text{TTL}_{\text{soft}}$ 이면 점수와 관계없이 지운다(#1743). 나머지 유형은 $\text{idle\_days} \geq \text{TTL}_{\text{soft}}(\text{type})$ AND $\text{ForgetScore} \geq \theta_{\text{soft}}$. $\text{idle\_days}$ 는 마지막으로 쓰인 뒤 지난 날수다(#1751). 핀 고정과 `user-directive` 태그 기억은 후보에서 뺀다(#1749). 한 번의 정리는 working 을 빼고 `FORGETTING_MAX_SOFT_DELETES_PER_RUN`(기본 100)건까지만 망각 점수가 높은 순으로 지우고, 남은 후보 수를 결과의 `summary.remainingCandidates` 에 적는다. 남은 후보는 다음 정리가 지운다(#2000).
 - **하드 삭제**: 점수로 하지 않는다. 소프트 삭제 뒤 `SOFT_DELETE_GRACE_PERIOD_DAYS`(기본 30일)가 지난 행만 영구 삭제한다(#1389).
 
 **현재 값**:

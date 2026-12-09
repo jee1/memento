@@ -694,14 +694,15 @@ GET /memories/:id/neighbors?limit=5&similarity_threshold=0.8
 ```http
 POST /admin/memory/cleanup
 ```
-매일 도는 망각 정리를 지금 한 번 돌립니다. 대상은 소프트 삭제하고, 30일 유예가 지난 행은 영구 삭제합니다. `deleted_count` 는 이번에 소프트 삭제한 수, `hard_deleted_count` 는 영구 삭제한 수입니다.
+매일 도는 망각 정리를 지금 한 번 돌립니다. 대상은 소프트 삭제하고, 30일 유예가 지난 행은 영구 삭제합니다. `deleted_count` 는 이번에 소프트 삭제한 수, `hard_deleted_count` 는 영구 삭제한 수입니다. 한 번 호출은 working 을 빼고 `FORGETTING_MAX_SOFT_DELETES_PER_RUN`(기본 100)건까지만 망각 점수가 높은 순으로 소프트 삭제합니다. `remaining_candidates` 는 상한에 걸려 남은 후보 수이고, 다음 호출이나 다음 정리가 이어서 지웁니다.
 
 **응답:**
 ```json
 {
   "message": "메모리 정리 완료",
   "deleted_count": 81,
-  "hard_deleted_count": 0
+  "hard_deleted_count": 0,
+  "remaining_candidates": 0
 }
 ```
 

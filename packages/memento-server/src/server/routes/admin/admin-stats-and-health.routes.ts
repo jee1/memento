@@ -28,6 +28,7 @@ function postMemoryCleanup(db: Database.Database | null, serverServices: ServerS
         message: '메모리 정리 완료',
         deleted_count: result.softDeleted.length,
         hard_deleted_count: result.hardDeleted.length,
+        remaining_candidates: result.summary.remainingCandidates,
         timestamp: new Date().toISOString()
       });
     } catch (error) {

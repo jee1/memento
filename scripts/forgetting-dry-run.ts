@@ -6,6 +6,7 @@
  * 기본은 일수마다 새 사본에 정리를 한 번 돌린다.
  * --step 을 주면 사본 하나에서 step 일씩 당기며 매번 정리하고, 지정한 일수 시점의 누적 삭제 수를 낸다.
  * 정리를 한 번만 돌리면 한 유형이 지워져 다른 유형 점수가 바뀌는 효과를 못 본다.
+ * 실행당 삭제 상한(#2000)은 기본으로 끈다(999999). FORGETTING_MAX_SOFT_DELETES_PER_RUN 을 주면 그 값으로 돈다.
  * 원본은 읽기 전용으로 열어 SQLite backup 으로 임시 사본을 만든다(WAL 내용 포함).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -56,6 +57,9 @@ const readAccess = (db: Database.Database) =>
     (db.prepare('SELECT id, last_accessed FROM memory_item').all() as { id: string; last_accessed: string | null }[])
       .map((r) => [r.id, r.last_accessed]),
   );
+
+// 후보 전부를 세려고 실행당 삭제 상한(#2000)을 최댓값으로 둔다. 상한 효과를 보려면 환경 변수로 넘긴다
+process.env.FORGETTING_MAX_SOFT_DELETES_PER_RUN ??= '999999';
 
 const dir = mkdtempSync(join(tmpdir(), 'forgetting-dry-run-'));
 async function openCopy(name: string): Promise<Database.Database> {

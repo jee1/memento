@@ -30,6 +30,7 @@ import { resolveAttachmentConfig } from './attachment-config.js';
 import {
   DEFAULT_MEMORY_INJECTION_ITEM_SCORE_MIN,
   DEFAULT_RELEVANCE_GATE_THRESHOLD,
+  FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN,
   SUPERSEDE_DEFAULT_MAX_PAIRS,
 } from './constants.js';
 import {
@@ -145,6 +146,14 @@ export const SUPERSEDE_MAX_PAIRS_PATTERN = /^(?:[1-9]\d?|1\d\d|200)$/;
 export function resolveSupersedeMaxPairs(): number {
   const raw = getRawEnvValue('SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS')?.trim();
   return raw && SUPERSEDE_MAX_PAIRS_PATTERN.test(raw) ? Number(raw) : SUPERSEDE_DEFAULT_MAX_PAIRS;
+}
+
+export const FORGETTING_MAX_SOFT_DELETES_PATTERN = /^[1-9]\d{0,5}$/;
+
+/** #2000: 대시보드 설정이 바로 적용되도록 정리마다 부른다. 1~999999 정수 글자가 아니면 기본값. */
+export function resolveForgettingMaxSoftDeletesPerRun(): number {
+  const raw = getRawEnvValue('FORGETTING_MAX_SOFT_DELETES_PER_RUN')?.trim();
+  return raw && FORGETTING_MAX_SOFT_DELETES_PATTERN.test(raw) ? Number(raw) : FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN;
 }
 
 /** 0 이상 100 이하, 소수점 넷째 자리까지. 이 모양이 아니면('abc', '-1', '1e2', '100.5') 기본값. */

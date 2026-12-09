@@ -9,6 +9,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
+import { FORGETTING_MAX_SOFT_DELETES_PATTERN, resolveForgettingMaxSoftDeletesPerRun } from '../../../shared/config/index.js';
 import { DEFAULT_FORGETTING_POLICY_NAME } from '../repositories/forgetting-event-repository.js';
 import { ForgettingAlgorithm, type ForgettingResult } from '../algorithms/forgetting-algorithm.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem } from '../repositories/memory-delete-transitions.js';
@@ -64,6 +65,8 @@ export interface MemoryCleanupResult {
     forgetCandidates: number;
     actualSoftDeletes: number;
     actualHardDeletes: number;
+    /** 실행당 상한(#2000)에 걸려 다음 정리로 넘어간 후보 수 */
+    remainingCandidates: number;
   };
 }
 
@@ -97,7 +100,8 @@ export class ForgettingPolicyService {
       summary: {
         forgetCandidates: 0,
         actualSoftDeletes: 0,
-        actualHardDeletes: 0
+        actualHardDeletes: 0,
+        remainingCandidates: 0
       }
     };
 
@@ -111,8 +115,20 @@ export class ForgettingPolicyService {
       const candidates = this.selectSoftDeleteCandidates(memories, forgetResults);
       result.summary.forgetCandidates = candidates.length;
 
-      // 3. 소프트 삭제 실행
+      // 3. 소프트 삭제 실행. 후보는 망각 점수가 높은 순이다
+      const maxSoftDeletes = resolveForgettingMaxSoftDeletesPerRun();
+      const rawMax = process.env.FORGETTING_MAX_SOFT_DELETES_PER_RUN?.trim();
+      if (rawMax && !FORGETTING_MAX_SOFT_DELETES_PATTERN.test(rawMax)) {
+        logger.warn('FORGETTING_MAX_SOFT_DELETES_PER_RUN 이 1~999999 정수가 아니라 기본값을 씁니다', { applied: maxSoftDeletes });
+      }
+      let cappedDeletes = 0;
       for (const { candidate, memory } of candidates) {
+        // working TTL 삭제(#1743)는 상한에 넣지 않는다
+        const capped = memory.type !== 'working';
+        if (capped && cappedDeletes >= maxSoftDeletes) {
+          result.summary.remainingCandidates++;
+          continue;
+        }
         const ttlDays = this.config.ttlSoft[memory.type as keyof typeof this.config.ttlSoft];
         const deleted = softDeleteMemoryItem(db, candidate.memory_id, {
           reason: memory.type === 'working' ? WORKING_TTL_REASON : candidate.reason,
@@ -121,6 +137,7 @@ export class ForgettingPolicyService {
           ttlDays,
         });
         if (!deleted) continue;
+        if (capped) cappedDeletes++;
         result.softDeleted.push(candidate.memory_id);
         result.summary.actualSoftDeletes++;
       }

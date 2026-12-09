@@ -10,6 +10,8 @@ import { softDeleteMemoryItem } from '../../repositories/memory-delete-transitio
 import { setupTestDatabase, createTestMemory, cleanupTestDatabase, startRecallStatsAt } from '../../../../test/helpers/test-database.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
 import { DAY_MS } from '../../../../shared/utils/date.js';
+import { logger } from '../../../../shared/utils/logger.js';
+import { jobRunSummaryFieldsFromBatchJobResult } from '../../../../infrastructure/scheduler/batch-scheduler/batch-job-result-job-run-summary.js';
 
 describe('ForgettingPolicyService', () => {
   let service: ForgettingPolicyService;
@@ -817,6 +819,65 @@ describe('ForgettingPolicyService', () => {
       const result = await service.executeMemoryCleanup(db);
 
       expect(result.softDeleted).toContain(id);
+    });
+  });
+
+  describe('#2000 실행당 소프트 삭제 상한', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    const aged = (type: 'working' | 'episodic', importance: number): string => {
+      const id = createTestMemory(db, { content: `${type} ${importance} ${Math.random()}`, type, importance });
+      DatabaseUtils.run(db, `UPDATE memory_item SET created_at = ? WHERE id = ?`, [
+        new Date(Date.now() - 400 * DAY_MS).toISOString(),
+        id,
+      ]);
+      return id;
+    };
+
+    it('상한만큼만 점수 높은 순으로 지우고, 다음 실행이 이어서 지운다. working 은 세지 않는다', async () => {
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '2');
+      const working = [aged('working', 0.5), aged('working', 0.5), aged('working', 0.5)];
+      // 중요도가 낮을수록 망각 점수가 높다
+      const [e5, e1, e3, e2, e4] = [0.05, 0.01, 0.03, 0.02, 0.04].map((i) => aged('episodic', i));
+      const byScore = [e1, e2, e3, e4, e5];
+
+      const runs: MemoryCleanupResult[] = [];
+      for (let i = 0; i < 3; i++) runs.push(await service.executeMemoryCleanup(db));
+
+      expect(new Set(runs[0]!.softDeleted)).toEqual(new Set([...working, byScore[0], byScore[1]]));
+      expect(runs[0]!.summary).toMatchObject({ forgetCandidates: 8, actualSoftDeletes: 5, remainingCandidates: 3 });
+      expect(new Set(runs[1]!.softDeleted)).toEqual(new Set([byScore[2], byScore[3]]));
+      expect(runs[1]!.summary.remainingCandidates).toBe(1);
+      expect(runs[2]!.softDeleted).toEqual([byScore[4]]);
+      expect(runs[2]!.summary.remainingCandidates).toBe(0);
+    });
+
+    it('잘못된 값만 경고를 남긴다', async () => {
+      const warn = vi.spyOn(logger, 'warn');
+      for (const value of ['', '5']) {
+        vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', value);
+        await service.executeMemoryCleanup(db);
+      }
+      expect(warn).not.toHaveBeenCalled();
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', '0');
+      await service.executeMemoryCleanup(db);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
+    it.each(['', '0', '-5', 'abc', '1.9', '20abc'])('설정 값 %j 은 기본값 100 이다', async (value) => {
+      vi.stubEnv('FORGETTING_MAX_SOFT_DELETES_PER_RUN', value);
+      for (let i = 0; i < 101; i++) aged('episodic', 0.01);
+
+      const result = await service.executeMemoryCleanup(db);
+
+      expect(result.summary).toMatchObject({ actualSoftDeletes: 100, remainingCandidates: 1 });
+      // job_run.details_json 은 배열과 길이를 자른다. 남은 수는 살아야 한다
+      const { details_json } = jobRunSummaryFieldsFromBatchJobResult({
+        jobType: 'memory_cleanup', startTime: new Date(), endTime: new Date(), duration: 0,
+        success: true, processed: result.totalProcessed, errors: [], warnings: [], details: result,
+      });
+      expect(JSON.parse(details_json!).summary.remainingCandidates).toBe(1);
     });
   });
 
