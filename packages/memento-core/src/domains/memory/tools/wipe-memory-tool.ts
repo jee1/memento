@@ -6,6 +6,7 @@
 import { createHmac } from 'crypto';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
+import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { mementoConfig } from '../../../shared/config/index.js';
@@ -75,15 +76,16 @@ export class WipeMemoryTool extends BaseTool {
     const { id, dry_run, retention_purge, retention_days, zero_fill, vacuum } = parsed;
 
     const candidateIds: string[] = [];
+    const scope = callerMemoryScope(context);
 
     if (id) {
-      const memory = this.memoryRepo.findById(context.db, id);
+      const memory = this.memoryRepo.findById(context.db, id, scope);
       if (!memory) {
         throw new Error(`Memory with ID ${id} not found`);
       }
       candidateIds.push(id);
     } else if (retention_purge) {
-      const expired = this.memoryRepo.findExpiredSoftDeleted(context.db, retention_days);
+      const expired = this.memoryRepo.findExpiredSoftDeleted(context.db, retention_days, scope);
       candidateIds.push(...expired);
     }
 
@@ -180,7 +182,8 @@ export class WipeMemoryTool extends BaseTool {
       // ignore
     }
 
-    if (vacuum) {
+    // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
+    if (vacuum && Object.keys(scope).length === 0) {
       try {
         context.db.pragma('incremental_vacuum');
       } catch {

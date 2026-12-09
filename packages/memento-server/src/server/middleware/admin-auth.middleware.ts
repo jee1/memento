@@ -18,5 +18,6 @@ export function createAdminAuthMiddleware(registry?: ApiTokenRegistry) {
   return createProgrammaticAuthMiddleware({
     registry: tokenRegistry,
     requiredScope: 'admin:destructive',
+    operatorOnly: true,
   });
 }
