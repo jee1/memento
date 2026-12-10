@@ -7,7 +7,7 @@
  */
 import type Database from 'better-sqlite3';
 import type { OriginAudioAttachment } from './attachment-body.js';
-import { withSecureDelete } from '../../../infrastructure/database/sqlite/secure-delete-section.js';
+import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { AttachmentError, type TranscriptionErrorCode } from './attachment-errors.js';
 

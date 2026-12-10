@@ -13,7 +13,7 @@ import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { logger } from '../../../shared/utils/logger.js';
-import { withSecureDelete } from '../../../infrastructure/database/sqlite/secure-delete-section.js';
+import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
