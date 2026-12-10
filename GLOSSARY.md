@@ -74,7 +74,7 @@ _Avoid_: cleanup, audit
 _Avoid_: blob, binary memory, 파일 기억
 
 **Attachment converter (변환기)**:
-첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 받아쓰기(STT)와 서버 쪽 그림 설명(vision, 외부 API 라 기본 꺼짐, 그림을 못 보는 호출자를 위한 선택지)은 뒤 단계다.
+첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 서버 쪽 그림 설명(vision, 외부 API 라 기본 꺼짐, 그림을 못 보는 호출자를 위한 선택지)은 뒤 단계다. 소리 받아쓰기(STT)는 서버 안 변환기가 아니라 운영자가 정한 받아쓰기 명령이 맡는다.
 _Avoid_: parser, extractor(단독)
 
 **Caller description (호출자 설명)**:
@@ -88,6 +88,22 @@ _Avoid_: upload dir
 **Attachment inbox (첨부 받는 폴더)**:
 호출자가 첨부할 파일을 넣어 두는 폴더 하나. `remember` 의 첨부 경로는 이 폴더 안만 가리킨다. 서버는 읽기만 하고 지우지 않아, 기억을 지워도 원본 파일은 여기 남는다.
 _Avoid_: upload dir, drop folder
+
+**Transcription command (받아쓰기 명령)**:
+운영자가 `MEMENTO_STT_COMMAND` 로 정한 서버 밖 프로그램. 받아쓰기 사본의 경로 하나를 맨 끝 인자로 받아 받아쓴 글을 표준 출력으로 낸다. 셸 없이 띄우고 env 는 허용 목록만 넘긴다. Memento 가 싣는 부품이 아니라 변환기와 따로 부른다(#1937 단계 4).
+_Avoid_: STT 엔진, converter(단독)
+
+**Transcription job (받아쓰기 작업)**:
+소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`)와 진행(`running`)만 담는다. 끝나거나 실패하면 행을 지우고 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
+_Avoid_: queue item, task
+
+**Transcription spool (받아쓰기 사본)**:
+`remember` 가 받는 폴더의 소리 파일을 경로 가드로 열어 sha256 을 세며 `<DB 폴더>/tmp/stt-spool/` 에 뜬 사본. 받아쓰기 명령은 받는 폴더 파일이 아니라 이것을 읽어, 그 사이 파일을 바꿔치기해도 저장된 sha256 의 바이트를 받아쓴다. 작업이 끝나면 지운다.
+_Avoid_: temp file(단독), 캐시
+
+**Transcription worker (받아쓰기 일꾼)**:
+받아쓰기 작업 행을 하나씩 점유해 받아쓰기 명령을 돌리는 서버 프로세스 안 루프. 프로세스마다 한 번에 하나, 변환 뮤텍스와 따로 돈다. 배치 스케줄러에 등록하지 않는다.
+_Avoid_: scheduler job, batch job
 
 **Supersede candidate**:
 같은 owner, project, privacy scope, type, 임베딩 모델 안에서 새 기억이 옛 기억을 대체하는지 LLM 이 분류해 `memory_supersede_candidate`에 남긴 판정 기록. 상태는 `confirmed`(확정 대체, 옛 기억을 숨겨도 아직 참인 사실을 잃지 않음), `partial`(부분 대체, 같은 대상의 값 일부만 바뀌고 옛 기억에 아직 참인 사실이 남음, #1943), `pending`(확인 대기), `compatible`(양립, 다른 대상이나 작업 기록의 진행 단계)이며 사람이 검토할 업무 상태일 뿐 안전 보장이 아니다. 스캔은 저장 때 근접 중복과 같은 조건(cosine `MEMENTO_REMEMBER_DEDUP_THRESHOLD` 이상, 어휘 겹침 `MEMENTO_REMEMBER_DEDUP_LEXICAL_FLOOR` 이상)에 들면서 사실 단위 병합 판정이 덮어쓰기를 거절하는 쌍(같은 대상 후보)을 다시 계산해, 새 기억마다 유사도 상위 8개 안이면 상위 3개 밖이어도 쌍으로 만들고 먼저 판정한다(#1939). 같은 대상 후보는 한 번 실행 판정 상한(`SUPERSEDE_CANDIDATE_SCAN_MAX_PAIRS`)의 절반(올림)까지만 쓰고, 상한 자체는 그대로라 판정 수는 늘지 않는다. 모델 응답을 못 읽은 쌍은 `memory_supersede_judge_failure` 에 같은 입력(판정 이력의 input_hash: 프롬프트 판, 제공자, 모델, 두 본문) 단위로 세어 두 번 실패하면 건너뛴다. 판정과 스캔은 기억을 비활성화하거나 바꾸지 않는다. 기억을 바꾸는 것은 사람의 적용이나 자동 적용(Supersede auto-apply)이다. Sleep consolidation 이 만든 요약(`origin_source.tool = 'sleep-consolidation'`)은 사용자가 남긴 기억(`origin_source.caller = 'user'`)과 짝짓지 않는다. 반대 방향과 요약끼리는 짝짓는다. `confirmed` 는 옛 본문과 새 본문 양쪽에 같은 대상을 가리키는 서로 다른 인용이 있어야 하고, 없으면 `pending` 으로 내린다. `partial` 은 옛 기억을 숨기지 않아 인용이 없어도 `partial` 로 둔다. 판정이 틀리기도 해서 사람은 잃을 사실을 보고 확인한 뒤 통째 대체로 적용하고, 그때 「숨김 유지」(`kept`) 사건도 함께 남는다. 자동 적용은 `partial` 을 적용하지 않는다. 두 인용이 지금 본문에 있는 미기각 `partial` 은 recall 결과의 옛 항목에 `partially_superseded_by`(새 기억 id)로 표시한다. 포인터가 살아 있는데 최신 판정이 `compatible` 이나 `partial` 인 쌍은 「복원 검토」(`restore_review`)로 뜨고, 사람이 되돌리거나 사유와 함께 「숨김 유지」(`kept` 사건, 두 본문 해시에 묶여 본문이 바뀌면 다시 뜸)로 처리한다. 부분 대체 표시는 `memory_injection` 결과 끝에도 「일부 값이 바뀜」 줄로 붙는다.
