@@ -94,15 +94,15 @@ _Avoid_: upload dir, drop folder
 _Avoid_: STT 엔진, converter(단독)
 
 **Transcription job (받아쓰기 작업)**:
-소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`)와 진행(`running`)만 담는다. 끝나거나 실패하면 행을 지우고 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
+소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`), 진행(`running`), 기억이 지워져 멈춤(`cancelled`)만 담는다. 끝나거나 실패하면 행을 지우고 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
 _Avoid_: queue item, task
 
 **Transcription spool (받아쓰기 사본)**:
-`remember` 가 받는 폴더의 소리 파일을 경로 가드로 열어 sha256 을 세며 `<DB 폴더>/tmp/stt-spool/` 에 뜬 사본. 받아쓰기 명령은 받는 폴더 파일이 아니라 이것을 읽어, 그 사이 파일을 바꿔치기해도 저장된 sha256 의 바이트를 받아쓴다. 작업이 끝나면 지운다.
+`remember` 가 받는 폴더의 소리 파일을 경로 가드로 열어 sha256 을 세며 `<DB 폴더>/tmp/stt-spool/<작업 id>.<확장자>` 로 뜬 사본. 받아쓰기 명령은 받는 폴더 파일이 아니라 이것을 읽어, 그 사이 파일을 바꿔치기해도 저장된 sha256 의 바이트를 받아쓴다. 작업이 끝나면 지운다.
 _Avoid_: temp file(단독), 캐시
 
 **Transcription worker (받아쓰기 일꾼)**:
-받아쓰기 작업 행을 하나씩 점유해 받아쓰기 명령을 돌리는 서버 프로세스 안 루프. 프로세스마다 한 번에 하나, 변환 뮤텍스와 따로 돈다. 배치 스케줄러에 등록하지 않는다.
+받아쓰기 작업 행을 하나씩 점유해 받아쓰기 명령을 돌리는 서버 프로세스 안 루프. 같은 DB 를 연 프로세스가 여럿이어도 한 번에 하나만 돌고, 변환 뮤텍스와 따로 돈다. 배치 스케줄러에 등록하지 않는다.
 _Avoid_: scheduler job, batch job
 
 **Supersede candidate**:
