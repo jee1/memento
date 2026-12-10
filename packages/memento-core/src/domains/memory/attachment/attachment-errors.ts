@@ -13,6 +13,25 @@ export type AttachmentErrorCode =
   | 'attachment_conversion_timeout'
   | 'attachment_busy';
 
+/**
+ * 받아쓰기가 끝나지 못한 까닭(19.3). origin_source 와 조회에만 나온다. attachment_transcription_interrupted 는
+ * remember 오류로 나가지 않는 새 코드다(받아쓰는 중 서버가 세 번 멈춤, 점유했는데 사본이 없음).
+ */
+export type TranscriptionErrorCode =
+  | 'attachment_conversion_failed'
+  | 'attachment_conversion_timeout'
+  | 'attachment_conversion_empty'
+  | 'attachment_transcription_interrupted';
+
+/** attachment_too_large 가 어느 상한인지. audio_seconds 는 소리 길이, audio_per_call 은 한 호출의 소리 하나(19.4) */
+export type AttachmentLimit = 'bytes' | 'pixels' | 'pages' | 'audio_seconds' | 'audio_per_call';
+
+/** 소리 첨부의 attachment_type_unsupported 뒤에 붙는 안내(19.4, 19.5, 19.8). 경로를 넣지 않는다 */
+export const TRANSCRIPTION_DETAIL = {
+  commandMissing: '받아쓰기 명령이 없거나 틀렸습니다. 운영자가 MEMENTO_STT_COMMAND 를 설정해야 소리를 받습니다.',
+  durationUnreadable: '소리 길이를 읽지 못했습니다.',
+} as const;
+
 /** 변환 패키지를 첨부 모듈 폴더에 설치하는 명령. 변환기 PR 이 type_unsupported 안내에 붙인다. */
 export const ATTACHMENT_MODULES_INSTALL_COMMAND =
   'npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6';
@@ -40,8 +59,8 @@ const ATTACHMENT_ERROR_MESSAGES: Record<AttachmentErrorCode, string> = {
 };
 
 export interface AttachmentErrorOptions {
-  /** attachment_too_large 가 어느 상한인지: 'bytes', 이후 'pixels', 'pages' */
-  limit?: string;
+  /** attachment_too_large 가 어느 상한인지 */
+  limit?: AttachmentLimit;
   /** 첫 실패한 첨부의 순번(응답 attachments[].index 와 같은 기준은 호출 측이 정한다) */
   attachmentIndex?: number;
   /** 고정 문구 뒤에 붙는 안내(설치 명령 등). 경로나 자식 stderr 를 넣지 않는다. */
@@ -50,7 +69,7 @@ export interface AttachmentErrorOptions {
 
 export class AttachmentError extends Error {
   readonly code: AttachmentErrorCode;
-  readonly limit?: string;
+  readonly limit?: AttachmentLimit;
   readonly attachmentIndex?: number;
   readonly detail?: string;
 

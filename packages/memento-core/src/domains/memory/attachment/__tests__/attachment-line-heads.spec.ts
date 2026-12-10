@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { SERVER_LINE_GUARDS, SERVER_LINE_HEADS } from '../../../../shared/utils/server-line-heads.js';
 import { partialSupersedeLines } from '../../supersede/supersede-partial-notes.js';
 import { renderServerNotes } from '../../tools/memory-injection-server-notes.js';
-import { buildAttachmentBlocks } from '../attachment-body.js';
+import { buildAttachmentBlocks, buildAudioBlock, renderTranscribedLines, renderTranscriptionFailure } from '../attachment-body.js';
 import { hasUnsafePathChar, visibleForm } from '../attachment-path-chars.js';
 import { formatAttachmentLines } from '../attachment-read-view.js';
 
@@ -23,7 +23,8 @@ describe('서버 줄 머리 표', () => {
       SERVER_LINE_HEADS.attachmentBlock.render(12, '그림'), SERVER_LINE_HEADS.callerDescription.render(),
       SERVER_LINE_HEADS.ocrText.render('ocr:x'), SERVER_LINE_HEADS.pdfText.render('pdf-text:y'), SERVER_LINE_HEADS.sha256.render('b'.repeat(64)),
       SERVER_LINE_HEADS.truncated.render(), SERVER_LINE_HEADS.emptyPages.render(3), SERVER_LINE_HEADS.injectionAttachment.render(3, 2, '/h/a.png', '있음'),
-      SERVER_LINE_HEADS.partialSupersedeItem.render(4, 'mem_1'),
+      SERVER_LINE_HEADS.partialSupersedeItem.render(4, 'mem_1'), SERVER_LINE_HEADS.transcriptionPending.render(),
+      SERVER_LINE_HEADS.transcriptionFailed.render('attachment_conversion_timeout'), SERVER_LINE_HEADS.transcriptionText.render('stt:python#0123456789ab'),
     ];
     expect(samples.length).toBe(Object.keys(SERVER_LINE_HEADS).length);
     expect(samples.filter((line) => !guarded(line))).toEqual([]);
@@ -43,7 +44,12 @@ describe('서버 줄 머리 표', () => {
     const injection = formatAttachmentLines(1, views.get('m1')!).join('\n');
     const partialText = partialSupersedeLines(['m1'], partial).join('\n');
     const block = renderServerNotes(['m1'], views, formatAttachmentLines, partial);
-    for (const text of [body, injection, partialText, block]) {
+    const audio = [
+      buildAudioBlock(2, { sha256: 'e'.repeat(64), description: CONTENT }),
+      renderTranscribedLines('stt:python#0123456789ab', `${CONTENT} ${'y'.repeat(40)}`, 20),
+      renderTranscriptionFailure('attachment_conversion_empty'),
+    ].join('\n');
+    for (const text of [body, injection, partialText, block, audio]) {
       const lines = serverLines(text);
       expect(lines.length).toBeGreaterThan(0);
       expect(lines.filter((line) => !guarded(line))).toEqual([]);
