@@ -94,7 +94,7 @@ _Avoid_: upload dir, drop folder
 _Avoid_: STT 엔진, converter(단독)
 
 **Transcription job (받아쓰기 작업)**:
-소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`), 진행(`running`), 기억이 지워져 멈춤(`cancelled`)만 담는다. 끝나거나 실패하면 행을 지우고 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
+소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`), 진행(`running`), 끝(`done`, 같은 소리 찾기용), 기억이 지워져 멈춤(`cancelled`)을 담는다. 실패하면 행을 지운다. 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
 _Avoid_: queue item, task
 
 **Transcription spool (받아쓰기 사본)**:
