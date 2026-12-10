@@ -290,7 +290,7 @@ Memento 는 단계 2 에서 원본을 보관하지 않는다. 단계 4 의 받�
 | 대체 후보의 근거 인용, 수면 통합 요약, 관계 | 변환 글 일부가 옮겨 적혔으면 그 기록의 수명을 따른다 |
 | 받아쓰기 사본과 작업 폴더(단계 4) | 남지 않는다. 삭제 트리거(19.2)가 작업 행을 `cancelled` 로 바꾸고, 정리(19.5)가 60초 안에(꺼진 설치는 다음 기동 때) 자식을 끝내고 지운다. `wipe_memory` 는 커밋 직후 정리를 한 번 돌린다. DB 밖 파일이라 `unlink` 만 하고 `secure_delete` 와 0 채우기 범위 밖이다 |
 | 받아쓰기 작업 행(단계 4, 대기와 진행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 sha256, 기억 id, 크기, 길이를 빈 값으로 덮고 `cancelled` 로 둔다. 남은 행(작업 id, 자식 기록)은 정리가 지운다. `wipe_memory` 면 덮기가 `secure_delete` 구간 안이라 작업 행에 들었던 sha256 과 기억 id 가 0 으로 채워진다. 기억 id 는 지금 영구 삭제와 같이 `memory_forgetting_event` 에 남는다 |
-| 같은 소리 표지(단계 4, `done` 행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 지운다(`wipe_memory` 면 `secure_delete` 구간 안). 되살린 기억은 같은 소리 찾기에 걸리지 않는다 |
+| 같은 소리 표지(단계 4, `done` 행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 할 일 행과 같이 빈 값의 `cancelled` 로 바꾸고(`wipe_memory` 면 `secure_delete` 구간 안), 정리가 남은 사본과 행을 지운다. 되살린 기억은 같은 소리 찾기에 걸리지 않는다 |
 | 받아쓰는 중 자식(단계 4) | 일꾼이 30초 연장(19.2)에서 `cancelled` 를 보고 프로세스 묶음째 끝내고 출력을 버린다. 끝내는 트랜잭션은 행이 `running` 이고 `lease_owner` 가 자기일 때만 본문을 쓴다. 그래서 지운 기억에 받아쓴 글이 들어가지 않는다. 기억을 되살려도 작업은 되살리지 않는다(상태 `cancelled`, 본문의 「받아쓰는 중」 줄은 남음, 다시 받아쓰려면 같은 파일로 `remember`) |
 | JSONL 내보내기 결과, 배포 전 DB 백업(운영 10개), 마이그레이션 스냅숏 | 만든 때의 본문이 그대로 남는다. 보장 밖 |
 
@@ -639,7 +639,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 같은 소리: 같은 owner, 같은 프로젝트에서 같은 sha256 소리를 다시 보내면(대기, 진행, 끝 각각) 새 기억, 작업, 사본 없이 그 기억 id 와 `deduplicated`, 보낸 칸의 `unsaved`, 그 기억의 본문과 `version` 그대로. 걸리면 함께 보낸 그림의 변환이 돌지 않음. 같은 소리를 동시에 두 번 보내도 작업 하나. 실패한 소리, 지운 기억의 소리, 대체된(`superseded_by`) 기억의 소리, 다른 owner 나 다른 프로젝트의 같은 소리는 새로 받아씀. owner 와 프로젝트가 NULL 인 기억끼리는 걸림. `origin_source` 가 덮인 기억과 본문에서 받아쓰기 머리 줄이 빠진 기억의 표지는 지워지고 새로 받아씀. 대기열이 차 있으면 같은 소리여도 `attachment_busy`. `unsaved` 에 보낸 인자 전부(`type` 밖)와 `deduplicated.type`, `deduplicated.privacy_scope` 에 그 기억의 값. `origin_source` 가 깨진 JSON 인 후보가 있어도 조회가 오류 없이 그 후보를 건너뜀.
 - 중복 판정 건너뜀: 소리 sha256 이 다르고 `content` 가 같은 두 소리 호출이 다시 확인됨, 병합, strict 거절 없이 기억 둘이 됨.
 - 전부 아니면 없음: 소리와 그림을 함께 보내 그림 변환이 실패하면 기억, 작업, 사본이 없음.
-- 병합: 받아쓰는 중인 기억은 다른 호출의 다시 확인됨, 사실 단위 병합 대상이 아님. 첨부 배열 자리가 밀려도 받아쓴 글이 sha256 이 같은 소리 항목에 들어감. 항목이 없으면 본문을 쓰지 않음.
+- 병합: 받아쓰는 중인 기억은 다른 호출의 다시 확인됨, 사실 단위 병합 대상이 아님. 첨부 배열 자리가 밀려도 받아쓴 글이 sha256 이 같은 소리 항목에 들어감. 항목이 없으면 본문을 쓰지 않고, 작업 행이 `done` 표지 없이 지워지고 사본이 없어짐.
 - 바꿔치기: 사본을 뜬 뒤 받는 폴더의 파일을 바꿔도 받아쓴 글은 처음 바이트의 것이고 sha256 이 같음. 셸 특수 문자가 든 파일 이름도 사본 이름에는 없음.
 - 명령 실행: 셸 없음, 자식 env 에 허용 목록 밖 이름(API 키류, `MEMENTO_*`)이 없음, `oom_score_adj` 1000, 우선순위 10, 작업 폴더가 끝나면 없음. 표준 오류로 글을 내는 가짜 명령에서 로그에 그 글이 없음.
 - 길이 읽기: 다섯 형식의 길이 정답 표본, `moov` 가 끝에 있는 큰 M4A, 큰 앞 ID3 태그가 붙은 MP3, 깨진 머리, 넘치는 값, 무작위 바이트 퍼즈(멈추지 않고 읽는 양이 상한 안), 동영상 트랙이 든 M4A 거절.
@@ -707,7 +707,7 @@ A 의 규칙:
 1. 소리 첨부가 든 `remember` 는 다시 확인됨, 사실 단위 병합, 근접 중복 판정(경고, strict 거절)을 건너뛴다. 만들 때는 본문이 아직 다 오지 않아 판정 근거가 못 된다. 끝날 때도 병합하지 않는다. 받아쓰는 중인 기억(`queued`, `running` 작업 행이 있는 기억)은 다른 호출의 다시 확인됨과 사실 단위 병합 대상에서도 뺀다. 병합하면 본문과 첨부 기록이 그 사이에 바뀐다.
 2. 같은 소리는 한 번만 받아쓴다(2026-12-11 마름 결정). 이번 호출과 `owner_id`, `project_id` 가 같은(NULL 도 같게 보는 `IS` 비교) 살아 있는 기억(`is_deleted` 가 0 이고 `superseded_by` 가 NULL)에 원본 sha256 이 같은 소리가 있고, 그 기억이 그 소리를 아직 받아쓰는 중이거나 받아쓴 글을 품고 있으면, 새 기억과 작업을 만들지 않고 그 기억 id 를 돌려준다.
    - 후보 찾기: 작업 표의 `sha256` 색인으로 대기, 진행 행과 같은 소리 표지(`done` 행, 19.2)를 고른다. 기억 본문이나 `origin_source` 전체를 훑지 않는다.
-   - 돌려주기 전 확인(후보마다, 작업 행을 넣는 것과 같은 트랜잭션): 위 owner, 프로젝트, 살아 있음 조건. 그 기억의 `origin_source.attachments` 에 `kind: 'audio'` 이고 sha256 이 같은 항목이 있는지(`json_valid` 를 먼저 걸고 `json_each`. JSON 이 깨진 후보는 어긋난 후보처럼 건너뛴다), 그 `transcription` 이 행 상태와 맞는지(대기, 진행은 `queued`, 표지는 `done`). 표지면 본문에 서버 머리 「받아쓰기(stt:」 줄이 있는지(`instr`). 하나라도 어긋나면 그 후보를 쓰지 않고 새로 받아쓴다. 어긋난 표지(갱신으로 `origin_source` 가 덮였거나 `memory_id` 갱신으로 받아쓴 글이 빠진 기억)는 그 자리에서 지운다.
+   - 돌려주기 전 확인(후보마다, 작업 행을 넣는 것과 같은 트랜잭션): 위 owner, 프로젝트, 살아 있음 조건. 그 기억의 `origin_source.attachments` 에 `kind: 'audio'` 이고 sha256 이 같은 항목이 있는지(`json_each(CASE WHEN json_valid(origin_source) THEN origin_source ELSE '{}' END, '$.attachments')` 처럼 인자 안에서 거른다. SQLite 는 조건의 평가 순서를 보장하지 않아 앞에 `json_valid` 를 걸어서는 막지 못한다. JSON 이 깨진 후보는 어긋난 후보처럼 건너뛴다), 그 `transcription` 이 행 상태와 맞는지(대기, 진행은 `queued`, 표지는 `done`). 표지면 본문에 서버 머리 「받아쓰기(stt:」 줄이 있는지(`instr`). 하나라도 어긋나면 그 후보를 쓰지 않고 새로 받아쓴다. 어긋난 표지(갱신으로 `origin_source` 가 덮였거나 `memory_id` 갱신으로 받아쓴 글이 빠진 기억)는 그 자리에서 지운다.
    - 한계: 받아쓰기 머리 줄은 두고 그 아래 글만 고친 본문은 거르지 못한다. 그때 호출자는 받아쓴 글이 바뀐 기억의 id 를 받는다.
    - 순서: 대기열 상한(19.4)을 먼저 보고, 소리를 받고(경로 열기, 사본 뜨기, sha256, 길이) 그 sha256 으로 찾는다. 대기열이 차 있으면 같은 소리여도 `attachment_busy` 다. sha256 은 파일을 끝까지 읽어야 나와, 가득 찬 때 최대 200MB 를 읽고 쓰지 않으려는 순서다. 호출자가 잠시 뒤 다시 보내면 같은 소리로 걸린다. 걸리면 뜬 사본을 지우고 그림과 PDF 는 변환하지 않는다. 같은 소리를 동시에 두 번 보낸 경합은 작업 행을 넣는 트랜잭션 안에서 다시 찾아 막는다.
    - 응답: `memory_id` 에 그 기억 id, `deduplicated: { reason: 'same_audio', type, transcription, privacy_scope }`(`type`, `privacy_scope` 는 그 기억의 값. 호출자가 보낸 `type` 과 다르기도 하다), 이번 호출이 보낸 인자 이름 전부(`type` 밖)를 담은 `unsaved`. `content`, `record`, `attachments` 뿐 아니라 `tags`, `importance`, `privacy_scope` 같은 나머지 인자도 저장하지 않는다. 메시지에 「덧붙일 글은 이 memory_id 로 갱신하십시오」 를 적는다. 그 기억의 본문과 `version` 은 바꾸지 않는다.
@@ -781,25 +781,23 @@ CREATE TRIGGER trg_attachment_transcription_job_soft_delete
   AFTER UPDATE OF is_deleted ON memory_item
   WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
 BEGIN
-  DELETE FROM attachment_transcription_job WHERE memory_id = NEW.id AND state = 'done';
   UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
-    WHERE memory_id = NEW.id AND state IN ('queued', 'running');
+    WHERE memory_id = NEW.id AND state IN ('queued', 'running', 'done');
 END;
 CREATE TRIGGER trg_attachment_transcription_job_hard_delete
   AFTER DELETE ON memory_item
 BEGIN
-  DELETE FROM attachment_transcription_job WHERE memory_id = OLD.id AND state = 'done';
   UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
-    WHERE memory_id = OLD.id AND state IN ('queued', 'running');
+    WHERE memory_id = OLD.id AND state IN ('queued', 'running', 'done');
 END;
 ```
 
 - 행의 네 상태와 남기는 것:
   - `queued`, `running`: 할 일. 사본과 작업 폴더가 있는 행은 이 두 상태뿐이다.
   - `done`: 같은 소리 표지. 같은 소리 찾기(19.1 규칙 2)에 쓰는 기억 id 와 sha256 만 뜻이 있다. 성공한 끝내기 트랜잭션이 행을 `done` 으로 바꾸고 점유와 자식 칸을 비운다. 사본은 커밋 뒤 지우고, 그 사이 서버가 죽어 남은 사본은 정리(19.5)가 지운다. 받아쓴 글은 행에 없고 기억 본문에만 있다. 표지는 돌려주기 전 확인(19.1)을 거쳐야 쓰인다.
-  - `cancelled`: 정리할 자리. 삭제 트리거가 sha256, 기억 id, 크기, 길이를 빈 값으로 덮어 둔다. 남는 것은 작업 id 와 자식 기록뿐이다. 정리가 자식을 끝내고 사본을 지운 뒤 행을 지운다.
+  - `cancelled`: 정리할 자리. 삭제 트리거가 그 기억의 행(할 일과 `done` 표지)의 sha256, 기억 id, 크기, 길이를 빈 값으로 덮어 둔다. 남는 것은 작업 id 와 자식 기록뿐이다. 정리가 자식을 끝내고 사본을 지운 뒤 행을 지운다. `done` 표지를 바로 지우지 않는 까닭은, 끝내기 커밋 뒤 사본을 지우기 전에 서버가 죽었으면 행을 잃은 사본이 10분 나이 조건(19.5)에 걸려 남기 때문이다.
   - 실패하면 행을 지운다. 결과는 `origin_source.attachments[].transcription` 에 남는다. JSONL 내보내기에는 넣지 않는다.
-- 삭제는 두 트리거가 맡는다. 소프트 삭제 트리거는 `trg_memory_content_history_purge` 와 같은 자리라, 모든 삭제 길(`softDeleteMemoryItem`), 가져오기, 마이그레이션을 앱 코드 수정 없이 덮는다. 영구 삭제(`hardDeleteMemoryItem`, `wipe_memory`, 유예 뒤 정리)는 `AFTER DELETE` 트리거가 덮는다. 둘 다 기억을 지우는 그 트랜잭션 안에서 `done` 표지를 지우고, 할 일 행은 그 소리를 가리키는 값을 빈 값으로 덮어 `cancelled` 로 둔다. 그래서 `wipe_memory` 가 켠 `secure_delete` 구간 안에서 작업 행에 들었던 그 바이트가 0 으로 채워진다(기억 id 는 `memory_forgetting_event` 에 남는다, 7절). 할 일 행을 남기는 까닭은 정리가 자식 기록과 사본 이름(작업 id 에서 나옴)을 읽게 하려는 것이다. 외래키 `ON DELETE CASCADE` 를 쓰지 않는 까닭도 같다. 삭제 보장 전체는 7절 표다.
+- 삭제는 두 트리거가 맡는다. 소프트 삭제 트리거는 `trg_memory_content_history_purge` 와 같은 자리라, 모든 삭제 길(`softDeleteMemoryItem`), 가져오기, 마이그레이션을 앱 코드 수정 없이 덮는다. 영구 삭제(`hardDeleteMemoryItem`, `wipe_memory`, 유예 뒤 정리)는 `AFTER DELETE` 트리거가 덮는다. 둘 다 기억을 지우는 그 트랜잭션 안에서 그 기억의 행(할 일과 `done` 표지)을 그 소리를 가리키는 값을 빈 값으로 덮어 `cancelled` 로 둔다. 그래서 `wipe_memory` 가 켠 `secure_delete` 구간 안에서 작업 행에 들었던 그 바이트가 0 으로 채워진다(기억 id 는 `memory_forgetting_event` 에 남는다, 7절). 할 일 행을 남기는 까닭은 정리가 자식 기록과 사본 이름(작업 id 에서 나옴)을 읽게 하려는 것이다. 외래키 `ON DELETE CASCADE` 를 쓰지 않는 까닭도 같다. 삭제 보장 전체는 7절 표다.
 - 작업 행은 `remember` 가 기억 행을 쓰는 트랜잭션 안에서 넣는다. 대기열 상한(19.4)은 사본을 뜨기 전에 한 번 보고, 넣는 트랜잭션 안에서 다시 본다. 끝낼 때는 본문과 `origin_source` 를 쓰는 트랜잭션에서 행을 `done` 으로 바꾸거나 지운다. 그래서 「`queued` 인데 작업 행이 없음」(19.3 의 `cancelled`)은 작업이 정말 없어진 때만 보인다.
 - 실행 이력은 `job_run` 에 `job_name = 'attachment_transcription'` 으로 남긴다(성공 여부, 걸린 시간, `processed` 에 소리 초, 실패 코드). 받아쓴 글과 경로는 넣지 않는다. 배치 스케줄러에는 등록하지 않는다(수동 실행, 일시 정지 대상이 아니다).
 
@@ -815,15 +813,15 @@ END;
 - 자식 끝내기 규칙(되찾기, 정리, `wipe_memory` 가 함께 쓴다):
   - `child` 의 boot_id 와 pid 네임스페이스가 지금과 같을 때만 손댄다. 다른 boot_id 면 재부팅으로 이미 없다. 다른 네임스페이스(다른 컨테이너)면 볼 수 없어 손대지 않는다.
   - `/proc/<pid>` 가 있고 시작 표시가 `child` 와 다르면, 그 묶음은 이미 끝났고 pid 가 재사용된 것이다. 건드리지 않는다.
-  - `/proc/<pid>` 가 없거나 시작 표시가 같으면 `/proc` 에서 pgid 가 그 pid 인 프로세스를 모두 찾아 `SIGKILL` 한다. 우두머리가 이미 없어도 손자를 찾는다. 리눅스는 살아 있는 프로세스 묶음의 id 로 쓰이는 pid 를 새로 내주지 않아, 그 pgid 를 가진 프로세스는 옛 묶음의 것이다.
+  - `/proc/<pid>` 가 없거나 시작 표시가 같으면 그 pid 를 id 로 하는 프로세스 묶음 전체에 `SIGKILL` 을 보낸다(`process.kill(-pid)`). 우두머리가 이미 없어도 손자가 받는다. 묶음이 없으면(`ESRCH`) 이미 끝난 것이다. 리눅스는 살아 있는 프로세스 묶음의 id 로 쓰이는 pid 를 새로 내주지 않아, 그 pgid 를 가진 프로세스는 옛 묶음의 것이다.
   - 끝낸 뒤 `child` 를 비운다.
 - 되찾기(기동 때와 60초마다): `running` 이고 기한이 지난 행을 찾는다.
   - `lease_owner` 의 boot_id 가 지금과 다르면 주인은 죽었다(재부팅).
   - boot_id 와 네임스페이스가 같으면 그 pid 의 시작 표시를 본다. 같으면 주인이 살아 있다(노트북이 잠들었다 깬 때). 건드리지 않고 다음 연장을 기다린다. 다르거나 pid 가 없으면 죽었다.
   - boot_id 는 같고 네임스페이스가 다르면(컨테이너와 호스트가 같은 DB 를 엶) 주인이 살았는지 모른다. `started_at` + 시간 상한 + 60초가 지날 때까지 기다린다. 주인이 살아 있으면 그 전에 자기 시간 상한으로 자식을 끝낸다. 이 설정에서 주인이 죽으면 다른 네임스페이스의 남은 자식은 끝내지 못한다. 같은 DB 를 컨테이너와 호스트가 함께 여는 설정은 권하지 않는다고 사용 문서에 적는다.
   - 주인이 죽었으면 자식 끝내기 규칙으로 `child` 를 끝낸다. 서버가 죽어도 자식은 살아남아(부모가 죽는다고 자식이 끝나지 않는다), 그대로 두면 6GB 자식이 둘이 된다.
-  - 그다음 `attempts` 가 3 보다 작으면 `queued` 로 되돌리고, 3 이면 실패(`attachment_transcription_interrupted`)로 끝낸다. 명령이 메모리로 서버까지 함께 죽이는 소리를 끝없이 다시 돌지 않게 하려는 상한이다.
-- 정상 종료(SIGTERM, stdio 닫힘): 행을 먼저 `queued` 로 되돌려 커밋하고(`child` 는 남겨 다음 되찾기가 끝내게 한다), 자식 묶음에 `SIGTERM`, 3초 뒤 `SIGKILL` 을 보낸다. docker stop 의 기본 유예가 10초라 기다림을 짧게 둔다. 정상 종료도 시도 횟수에 든다.
+  - 그다음 `queued` 로 되돌린다(`attempts` 는 그대로). 시도 상한은 점유 때 본다: 점유로 `attempts` 가 3 을 넘은 행은 자식을 띄우지 않고 실패(`attachment_transcription_interrupted`)로 끝낸다. 그래서 세 번째 끊김 뒤의 실패는 다음 점유에서 나고, 꺼진 설치의 기동 되찾기는 끝내기(본문 쓰기) 없이 되돌리기만 한다. 명령이 메모리로 서버까지 함께 죽이는 소리를 끝없이 다시 돌지 않게 하려는 상한이다.
+- 정상 종료(SIGTERM, stdio 닫힘): 행을 먼저 `queued` 로 되돌려 커밋하고(`child` 는 남겨 다음 점유가 띄우기 전에 끝내게 한다), 자식 묶음에 `SIGTERM`, 3초 뒤 `SIGKILL` 을 보낸다. docker stop 의 기본 유예가 10초라 기다림을 짧게 둔다. 정상 종료도 시도 횟수에 든다.
 - stdio 세션처럼 짧게 떴다 지는 서버에서는 긴 소리가 세 번 끊겨 실패하기도 한다. 사용 문서에 「받아쓰기는 오래 떠 있는 서버(HTTP 서버, docker)에서 켜라」 를 적는다.
 - 점유했는데 사본이 없으면(사본 없이 DB 만 되살린 백업) 곧 실패(`attachment_transcription_interrupted`)로 끝낸다.
 - `/proc` 가 없는 macOS 는 주인이 살았는지를 `process.kill(pid, 0)` 로만 보고 남은 자식을 찾지 못한다. 서버가 죽고 다시 뜨면 받아쓰기가 한동안 둘 돌기도 한다고 사용 문서에 적는다.
@@ -898,9 +896,9 @@ END;
 
 받아쓰기 사본(Transcription spool):
 
-- 서버 전용 폴더 `<DB 폴더>/tmp/stt-spool/`(0700, 소유자 확인은 4.3 의 임시 폴더와 같다), 파일 0600, `O_CREAT | O_EXCL | O_NOFOLLOW`. 사본 이름은 `<작업 id>.<ext>`, 자식의 작업 폴더는 `work-<작업 id>`(0700)다. 이름이 작업 id 에서 나와 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
+- 서버 전용 폴더 `<DB 폴더>/tmp/stt-spool/`(0700, 소유자 확인은 4.3 의 임시 폴더와 같다), 파일 0600, `O_CREAT | O_EXCL | O_NOFOLLOW`. 사본 이름은 `<작업 id>.<ext>`, 자식의 작업 폴더는 `work-<작업 id>`(0700)다. 이름이 작업 id 에서 나와 정리와 삭제가 작업 행만 보고 지울 파일을 안다. 작업 id 는 `[A-Za-z0-9_-]` 1~128자(`randomUUID` 는 맞는다)만 받는다. 손으로 고친 행의 id 가 폴더 밖을 가리키지 못하게 하려는 것이다. 뿌리가 링크이거나 서버 사용자의 0700 폴더가 아니면 정리는 아무것도 지우지 않는다.
 - 단계 2 의 `tmp/attachments` 와 따로 둔다. 그쪽의 「1시간 지난 파일 정리」(4.3)가 몇 시간 기다린 사본을 지우면 안 되기 때문이다.
-- 정리(일꾼이 기동 때와 60초마다, 꺼진 설치는 기동 때 한 번, `wipe_memory` 는 커밋 직후 한 번): 사본과 작업 폴더는 `queued`, `running` 행의 것만 남긴다. `cancelled` 행마다 자식 끝내기 규칙(19.2)으로 `child` 를 끝내고, 사본과 작업 폴더를 지우고, 행을 지운다. `done` 행의 사본과 작업 폴더(끝내기 커밋 뒤 지우기 전에 서버가 죽은 것)는 지운다. 작업 행이 없는 이름의 사본과 작업 폴더(행을 넣지 못하고 끝난 `remember`)는 10분 넘게 지났을 때만 지운다. `remember` 는 사본을 다 쓴 뒤에 작업 행을 넣어서, 그 사이의 사본을 지우지 않으려는 나이 조건이다. `remember` 호출은 300초 안에 끝난다(4.3).
+- 정리(일꾼이 기동 때와 60초마다, 꺼진 설치는 기동 때 한 번, `wipe_memory` 는 커밋 직후 한 번): 사본과 작업 폴더는 `queued`, `running` 행의 것만 남긴다. `cancelled` 행마다 자식 끝내기 규칙(19.2)으로 `child` 를 끝내고, 사본과 작업 폴더를 지운 뒤 행을 지운다(행이 먼저 사라지면 사본 이름을 알 길이 나이 조건뿐이다). 자식이 다른 네임스페이스에 있어 끝낼 수 없으면 `lease_until` + 60초가 지나기 전에는 그 행을 남긴다(`lease_until` 이 비었으면 기다리지 않는다). 주인이 살아 있으면 30초 연장에서 취소를 보고 자기가 끝낸다. 그 뒤에는 끝내지 못한 채 기록만 비운다(19.2 의 다른 네임스페이스 한계). `done` 행의 사본과 작업 폴더(끝내기 커밋 뒤 지우기 전에 서버가 죽은 것)는 지운다. 작업 행이 없는 이름의 사본과 작업 폴더(행을 넣지 못하고 끝난 `remember`)는 10분 넘게 지났을 때만 지운다. `remember` 는 사본을 다 쓴 뒤에 작업 행을 넣어서, 그 사이의 사본을 지우지 않으려는 나이 조건이다. `remember` 호출은 300초 안에 끝난다(4.3).
 - 사본은 작업이 끝나거나 실패하거나 취소되면 지운다. 대기하는 동안 원본 바이트가 DB 폴더 아래 있다는 사실을 17절에 적는다.
 
 자식:
