@@ -38,6 +38,10 @@ import { RuntimeDiagnosticsLogger } from './domains/monitoring/services/runtime-
 import { logger } from './shared/utils/logger.js';
 import { resetBatchScheduler } from './infrastructure/scheduler/batch-scheduler.js';
 import type { LlmUsageRepository } from './shared/services/llm-usage/llm-usage-repository.js';
+import {
+  startAttachmentTranscription,
+  type AttachmentTranscriptionHandle
+} from './domains/memory/attachment/attachment-transcription-boot.js';
 
 export interface ServerServices {
   searchEngine: SearchEngine;
@@ -70,6 +74,8 @@ export interface ServerServices {
   runtimeDiagnosticsLogger?: RuntimeDiagnosticsLogger;
   /** diagnostics sampler cleanup hook */
   runtimeDiagnosticsSamplerCleanup?: () => Promise<void>;
+  /** #1937 받아쓰기 일꾼. 꺼졌거나 실행기가 없으면 없음 */
+  attachmentTranscription?: AttachmentTranscriptionHandle | null;
 }
 
 export async function initializeServices(db: Database.Database): Promise<ServerServices> {
@@ -123,6 +129,12 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
       batchScheduler,
       runtimeDiagnosticsLogger
     });
+    let attachmentTranscription: AttachmentTranscriptionHandle | null = null;
+    try {
+      attachmentTranscription = await startAttachmentTranscription(db);
+    } catch (error) {
+      logger.warn('받아쓰기 일꾼 시작 실패', { code: (error as { code?: unknown })?.code });
+    }
 
     return {
       searchEngine,
@@ -147,7 +159,8 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
       telemetryService,
       llmUsageRepository,
       runtimeDiagnosticsLogger,
-      runtimeDiagnosticsSamplerCleanup
+      runtimeDiagnosticsSamplerCleanup,
+      attachmentTranscription
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -167,6 +180,12 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
 export async function shutdownServices(services: ServerServices | null | undefined): Promise<void> {
   if (!services) {
     return;
+  }
+
+  try {
+    await services.attachmentTranscription?.stop();
+  } catch (error) {
+    logger.warn('받아쓰기 일꾼 중지 실패', { code: (error as { code?: unknown })?.code });
   }
 
   try {
