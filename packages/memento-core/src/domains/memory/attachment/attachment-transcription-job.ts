@@ -4,6 +4,7 @@
  * remember(PR 2)는 자기 쓰기 트랜잭션 안에서, 일꾼은 쓰기 규칙(attachment-transcription-worker.ts)의 트랜잭션 안에서 부른다.
  */
 import type Database from 'better-sqlite3';
+import type { OriginAudioAttachment } from './attachment-body.js';
 import { AttachmentError, type TranscriptionErrorCode } from './attachment-errors.js';
 
 export type TranscriptionJobState = 'queued' | 'running' | 'done' | 'cancelled';
@@ -65,7 +66,7 @@ export function parseProcessMark(text: string | null | undefined): ProcessMark |
 
 const JOB = 'attachment_transcription_job';
 
-export function countActiveJobs(db: Database.Database): number {
+function countActiveJobs(db: Database.Database): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${JOB} WHERE state IN ('queued', 'running')`).get() as { n: number }).n;
 }
 
@@ -250,10 +251,7 @@ export function transcriptionJobStatesFor(
 export type TranscriptionStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
 /** origin_source 소리 항목의 받아쓰기 기록 */
-export interface OriginTranscription {
-  transcription: 'queued' | 'done' | 'failed';
-  transcription_error?: TranscriptionErrorCode;
-}
+export type OriginTranscription = Pick<OriginAudioAttachment, 'transcription' | 'transcription_error'>;
 
 /**
  * 호출자에게 보일 받아쓰기 상태(19.3). 작업 행이 있으면 그 상태, 없으면 origin_source 값.

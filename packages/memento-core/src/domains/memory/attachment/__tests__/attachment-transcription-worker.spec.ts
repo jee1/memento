@@ -178,4 +178,16 @@ describe.skipIf(process.platform !== 'linux')('TranscriptionWorker (spec 19.2)',
     expect(fake.maxConcurrent()).toBe(1);
     expect([...fake.started].sort()).toEqual([...jobs].sort());
   });
+
+  it('연장 쓰기가 SQLite 오류를 던져도 서버를 내리지 않고, 표가 돌아오면 끝까지 간다', async () => {
+    const { jobId } = seedJob(db, root);
+    const fake = fakeRunner('sleep 0.6');
+    startWorker(db, fake.runner);
+    await waitFor(() => fake.started.length === 1, 5000, 'started');
+    // 연장 문장이 「no such table」 로 던지게 표 이름을 잠깐 바꾼다(타이머 안의 throw 는 vitest 가 처리 안 된 오류로 잡는다)
+    db.exec('ALTER TABLE attachment_transcription_job RENAME TO attachment_transcription_job_moved');
+    await new Promise((r) => setTimeout(r, 200));
+    db.exec('ALTER TABLE attachment_transcription_job_moved RENAME TO attachment_transcription_job');
+    await waitFor(() => readJob(db, jobId)?.state === 'done', 8000, 'done');
+  });
 });

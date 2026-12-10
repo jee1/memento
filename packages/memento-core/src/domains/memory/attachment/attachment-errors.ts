@@ -26,12 +26,6 @@ export type TranscriptionErrorCode =
 /** attachment_too_large 가 어느 상한인지. audio_seconds 는 소리 길이, audio_per_call 은 한 호출의 소리 하나(19.4) */
 export type AttachmentLimit = 'bytes' | 'pixels' | 'pages' | 'audio_seconds' | 'audio_per_call';
 
-/** 소리 첨부의 attachment_type_unsupported 뒤에 붙는 안내(19.4, 19.5, 19.8). 경로를 넣지 않는다 */
-export const TRANSCRIPTION_DETAIL = {
-  commandMissing: '받아쓰기 명령이 없거나 틀렸습니다. 운영자가 MEMENTO_STT_COMMAND 를 설정해야 소리를 받습니다.',
-  durationUnreadable: '소리 길이를 읽지 못했습니다.',
-} as const;
-
 /** 변환 패키지를 첨부 모듈 폴더에 설치하는 명령. 변환기 PR 이 type_unsupported 안내에 붙인다. */
 export const ATTACHMENT_MODULES_INSTALL_COMMAND =
   'npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6';

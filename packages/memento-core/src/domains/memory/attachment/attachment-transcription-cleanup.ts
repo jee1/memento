@@ -3,6 +3,7 @@
  * 남은 상태에서 다시 계산하므로 몇 번 불러도, 어디서 끊겨도 같은 끝으로 모인다. 모두 동기다.
  */
 import type Database from 'better-sqlite3';
+import { logger } from '../../../shared/utils/logger.js';
 import { hostMark, ownerLiveness, terminateRecordedGroup, type HostMark } from './attachment-proc.js';
 import { jobIdOfEntry, listSpoolEntries, removeJobFiles, removeSpoolEntry, resolveSpoolRoot } from './attachment-stt-spool.js';
 import {
@@ -49,6 +50,8 @@ export interface TranscriptionCleanupOptions {
   now?: number;
   here?: HostMark;
   timeLimitMs?: (job: TranscriptionJobRow) => number;
+  /** 이 프로세스 일꾼의 주인 표시. 일꾼이 쉬는 중에만 넘긴다: 그 주인의 기한 지난 running 행은 잃어버린 행이라 되찾는다 */
+  idleOwner?: string;
 }
 
 function hasJobTable(db: Database.Database): boolean {
@@ -56,13 +59,13 @@ function hasJobTable(db: Database.Database): boolean {
 }
 
 /** 기한이 지난 running 행 가운데 주인이 죽은 것: 자식 묶음을 끝내고 queued 로 되돌린다. 시도 상한은 다음 점유가 본다 */
-export function reclaimExpiredJobs(db: Database.Database, opts: TranscriptionCleanupOptions = {}): void {
+function reclaimExpiredJobs(db: Database.Database, opts: TranscriptionCleanupOptions = {}): void {
   const now = opts.now ?? Date.now();
   const here = opts.here ?? hostMark();
   const timeLimitMs = opts.timeLimitMs ?? defaultTimeLimitMs;
   for (const row of listExpiredRunning(db, now)) {
     const owner = parseProcessMark(row.lease_owner);
-    const liveness = owner ? ownerLiveness(owner, here) : 'dead';
+    const liveness = row.lease_owner !== null && row.lease_owner === opts.idleOwner ? 'dead' : owner ? ownerLiveness(owner, here) : 'dead';
     if (liveness === 'alive') continue;
     if (liveness === 'foreign' && now < Date.parse(row.started_at ?? '') + timeLimitMs(row) + FOREIGN_GRACE_MS) continue;
     const child = parseProcessMark(row.child);
@@ -76,8 +79,11 @@ function cleanCancelled(db: Database.Database, root: string | null, now: number,
   for (const row of listCancelled(db)) {
     const child = parseProcessMark(row.child);
     if (child && terminateRecordedGroup(child, here) === 'foreign' && now < (row.lease_until ?? 0) + FOREIGN_GRACE_MS) continue;
-    // 파일을 먼저 지운다. 행이 먼저 사라지면 사본 이름을 알 길이 나이 조건뿐이다
-    if (root) removeJobFiles(root, row.id);
+    // 파일을 먼저 지운다. 행이 먼저 사라지면 사본 이름을 알 길이 나이 조건뿐이다. 못 지웠으면 행을 남겨 다음 차례에 다시 본다
+    if (root && !removeJobFiles(root, row.id)) {
+      logger.warn('받아쓰기 사본을 지우지 못했습니다. <DB 폴더>/tmp/stt-spool 의 소유자와 권한(0700)을 확인하십시오', { code: 'spool_not_removable' });
+      continue;
+    }
     workerWrite(db, () => {
       if (readJob(db, row.id)?.state === 'cancelled') deleteJob(db, row.id);
     });

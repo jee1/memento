@@ -35,7 +35,6 @@ export interface OriginAudioAttachment {
   transcription_error?: TranscriptionErrorCode;
 }
 
-export type OriginAttachmentEntry = OriginAttachment | OriginAudioAttachment;
 
 export interface ConvertedAttachment {
   kind: AttachmentKind;

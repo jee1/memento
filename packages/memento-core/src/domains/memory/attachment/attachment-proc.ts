@@ -11,7 +11,7 @@ export interface HostMark {
   pidNs: string;
 }
 
-export const NO_PROC_BOOT_ID = 'noproc';
+const NO_PROC_BOOT_ID = 'noproc';
 
 let cachedHost: HostMark | null = null;
 
@@ -110,12 +110,16 @@ export type TerminateResult = 'killed' | 'gone' | 'reused' | 'foreign';
  * 기록된 자식 묶음을 끝낸다(spec 19.2 자식 끝내기 규칙). 'foreign' 밖의 결과는 부르는 쪽이 child 를 비워도 된다.
  * 우두머리가 이미 없어도 묶음에 SIGKILL 을 보내 손자를 끝낸다. 리눅스는 살아 있는 묶음 id 인 pid 를 새로 내주지 않는다
  */
-export function terminateRecordedGroup(mark: ProcessMark, here: HostMark = hostMark()): TerminateResult {
+export function terminateRecordedGroup(
+  mark: ProcessMark,
+  here: HostMark = hostMark(),
+  signal: NodeJS.Signals = 'SIGKILL',
+): TerminateResult {
   if (mark.bootId !== here.bootId) return 'gone';
   // /proc 가 없으면 남의 자식을 가려낼 수 없어 찾지 않는다
   if (here.bootId === NO_PROC_BOOT_ID) return 'gone';
   if (mark.pidNs !== here.pidNs) return 'foreign';
   const stat = readProcStat(mark.pid);
   if (stat && (mark.startTime === '' || stat.startTime !== mark.startTime)) return 'reused';
-  return signalGroup(mark.pid, 'SIGKILL') ? 'killed' : 'gone';
+  return signalGroup(mark.pid, signal) ? 'killed' : 'gone';
 }

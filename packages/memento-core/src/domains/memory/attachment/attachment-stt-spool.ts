@@ -21,7 +21,7 @@ export function resolveSpoolRoot(dbName: string): string | null {
   return path.join(path.dirname(path.resolve(dbName)), 'tmp', 'stt-spool');
 }
 
-export function isJobId(id: string): boolean {
+function isJobId(id: string): boolean {
   return JOB_ID.test(id);
 }
 
@@ -88,18 +88,34 @@ export function createWorkDir(root: string, id: string): string {
   return dir;
 }
 
-/** 작업 하나의 사본(어느 확장자든)과 작업 폴더를 지운다. 이미 없으면 넘어가고, 지우지 못한 것은 다음 정리가 다시 본다 */
-export function removeJobFiles(root: string, id: string): void {
+function rootMissing(root: string): boolean {
+  try {
+    lstatSync(root);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
+/**
+ * 작업 하나의 사본(어느 확장자든)과 작업 폴더를 지운다. 이미 없으면 넘어간다.
+ * 다 지웠거나 뿌리가 아예 없으면 true. 뿌리가 링크이거나 남의 폴더이거나 지우지 못한 것이 있으면 false: 부르는 쪽이 행을 남겨 다음 정리가 다시 본다
+ */
+export function removeJobFiles(root: string, id: string): boolean {
+  if (!isJobId(id)) return true;
+  if (rootMissing(root)) return true;
   // 뿌리가 링크이거나 남의 폴더면 그 밖의 같은 이름을 지우게 되어 건드리지 않는다
-  if (!isJobId(id) || !isOwnedPrivateDir(root)) return;
+  if (!isOwnedPrivateDir(root)) return false;
+  let removed = true;
   const targets = [...SPOOL_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
   for (const target of targets) {
     try {
       rmSync(target, { recursive: true, force: true });
     } catch {
-      // 권한 오류 같은 것은 다음 정리 차례에 다시 본다
+      removed = false;
     }
   }
+  return removed;
 }
 
 /** 사본 폴더 항목을 그 이름이 가리키는 작업 id 로. 모르는 모양이면 null */

@@ -14,6 +14,7 @@ import {
   formatProcessMark,
   markJobDone,
   parseProcessMark,
+  type ProcessMark,
   readJob,
   recordChild,
   renewLease,
@@ -61,8 +62,11 @@ const START_FAILED: TranscriptionOutcome = { ok: false, error: 'attachment_conve
 
 interface ActiveRun {
   job: TranscriptionJobRow;
-  pid: number;
+  /** 띄울 때 읽은 시작 표시. 신호 전에 대조해 재사용된 pid 의 묶음을 건드리지 않는다 */
+  child: ProcessMark;
   outcome: Promise<unknown>;
+  /** 우두머리가 끝났다(outcome 결정). 시작 표시가 없는 기계에서 끝난 pid 에 신호를 보내지 않으려는 것 */
+  exited: boolean;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -139,6 +143,8 @@ export class TranscriptionWorker {
           now: this.now(),
           here: this.host,
           timeLimitMs: this.deps.timeLimitMs ?? defaultTimeLimitMs,
+          // 돌리던 작업이 오류로 끊겨 running 으로 남은 행도 기한이 지나면 되찾는다
+          idleOwner: this.busy ? undefined : this.owner,
         });
       }
       if (this.busy) return;
@@ -150,7 +156,11 @@ export class TranscriptionWorker {
       if (!claimed) return;
       this.busy = true;
       void this.run(claimed)
-        .catch((error: unknown) => logger.warn('받아쓰기 작업을 돌리지 못했습니다', { code: errorCode(error) }))
+        .catch((error: unknown) => {
+          logger.warn('받아쓰기 작업을 돌리지 못했습니다', { code: errorCode(error) });
+          // 자식을 남기지 않는다. 행은 기한이 지나면 되찾기가 대기열로 되돌린다
+          if (this.active) this.signalChild(this.active, 'SIGKILL');
+        })
         .finally(() => {
           this.busy = false;
           this.active = null;
@@ -179,21 +189,31 @@ export class TranscriptionWorker {
       return;
     }
     const outcome = run.outcome.catch((): TranscriptionOutcome => START_FAILED);
-    this.active = { job, pid: run.pid, outcome };
-    const childJson = formatProcessMark(processMarkOf(run.pid, this.host));
+    const child = processMarkOf(run.pid, this.host);
+    const active: ActiveRun = { job, child, outcome, exited: false };
+    void outcome.then(() => {
+      active.exited = true;
+    });
+    this.active = active;
+    const childJson = formatProcessMark(child);
     const recorded = await this.writeSoon(() => recordChild(this.db, job.id, this.owner, childJson));
     if (this.stopped) return;
     if (recorded === 0) {
-      this.lose(job, run.pid);
+      this.lose(job, active);
       return;
     }
     let lost = false;
     const renew = setInterval(() => {
       if (this.stopped || lost) return;
-      const changed = workerWrite(this.db, () => renewLease(this.db, job.id, this.owner, this.now(), this.leaseMs));
-      if (changed === 0) {
-        lost = true;
-        this.lose(job, run.pid);
+      // 타이머 안의 throw 는 서버를 내린다. 오류는 코드만 남기고 다음 차례에 다시 해 본다
+      try {
+        const changed = workerWrite(this.db, () => renewLease(this.db, job.id, this.owner, this.now(), this.leaseMs));
+        if (changed === 0) {
+          lost = true;
+          this.lose(job, active);
+        }
+      } catch (error) {
+        logger.warn('받아쓰기 작업 기한을 늘리지 못했습니다', { code: errorCode(error) });
       }
     }, this.renewMs);
     renew.unref();
@@ -201,14 +221,14 @@ export class TranscriptionWorker {
       const result = await outcome;
       if (this.stopped || lost) return;
       // 끝내기가 미뤄지는 동안에도 연장은 계속 돈다
-      await this.finish(job, result, run.pid);
+      await this.finish(job, result, active);
     } finally {
       clearInterval(renew);
     }
   }
 
   /** 행이 아직 이 일꾼의 running 일 때만 결과 훅과 done(성공) 또는 행 지우기(실패). 커밋 뒤 사본과 작업 폴더를 지운다 */
-  private async finish(job: TranscriptionJobRow, outcome: TranscriptionOutcome, pid: number | null): Promise<void> {
+  private async finish(job: TranscriptionJobRow, outcome: TranscriptionOutcome, active: ActiveRun | null): Promise<void> {
     const apply = (withResult: boolean) => () => {
       const row = readJob(this.db, job.id);
       if (!row || row.state !== 'running' || row.lease_owner !== this.owner) return false;
@@ -227,9 +247,10 @@ export class TranscriptionWorker {
     }
     if (this.stopped || finished === 'deferred') return;
     if (finished) {
+      // 못 지운 사본은 done 행을 보고 사본 정리가 다시 지운다
       if (this.root) removeJobFiles(this.root, job.id);
     } else {
-      this.lose(job, pid);
+      this.lose(job, active);
     }
   }
 
@@ -237,11 +258,12 @@ export class TranscriptionWorker {
    * 행이 더는 이 일꾼의 것이 아니다. 자식 묶음을 끝내고 행을 다시 읽는다.
    * cancelled 면 사본, 작업 폴더, 행을 지우고, 없으면 사본과 작업 폴더만, 다른 주인이나 queued 면 사본을 둔다
    */
-  private lose(job: TranscriptionJobRow, pid: number | null): void {
-    if (pid !== null) signalGroup(pid, 'SIGKILL');
+  private lose(job: TranscriptionJobRow, active: ActiveRun | null): void {
+    if (active) this.signalChild(active, 'SIGKILL');
     const row = readJob(this.db, job.id);
     if (row && row.state !== 'cancelled') return;
-    if (this.root) removeJobFiles(this.root, job.id);
+    // 못 지웠으면 행을 남겨 정리가 다시 본다
+    if (this.root && !removeJobFiles(this.root, job.id)) return;
     if (row) {
       workerWrite(this.db, () => {
         if (readJob(this.db, job.id)?.state === 'cancelled') deleteJob(this.db, job.id);
@@ -272,9 +294,18 @@ export class TranscriptionWorker {
     } catch (error) {
       logger.warn('받아쓰기 작업을 대기열로 되돌리지 못했습니다', { code: errorCode(error) });
     }
-    signalGroup(active.pid, 'SIGTERM');
+    this.signalChild(active, 'SIGTERM');
     await Promise.race([active.outcome, sleep(this.killGraceMs)]);
     // 우두머리가 끝나도 손자가 남기도 해 묶음에 늘 SIGKILL
-    signalGroup(active.pid, 'SIGKILL');
+    this.signalChild(active, 'SIGKILL');
+  }
+
+  /**
+   * 돌리던 자식 묶음에 신호. 시작 표시가 있으면 대조해 재사용된 pid 의 묶음을 건드리지 않는다.
+   * 시작 표시가 없는 기계(/proc 없음)는 우두머리가 아직 끝나지 않았을 때만 보낸다(손자는 남기도 한다, spec 19.2 한계)
+   */
+  private signalChild(active: ActiveRun, signal: NodeJS.Signals): void {
+    if (active.child.startTime !== '') terminateRecordedGroup(active.child, this.host, signal);
+    else if (!active.exited) signalGroup(active.child.pid, signal);
   }
 }

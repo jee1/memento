@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -93,6 +93,14 @@ describe.skipIf(!linux)('되찾기 (spec 19.2)', () => {
     expect(readJob(db, nullOwner)?.state).toBe('queued');
   });
 
+  it('쉬는 이 프로세스 일꾼이 주인인 기한 지난 행(오류로 끊긴 작업)은 되찾는다', () => {
+    const { jobId } = seedJob(db, root);
+    const self = formatProcessMark(processMarkOf(process.pid));
+    makeRunning(jobId, self, null);
+    runTranscriptionCleanup(db, { idleOwner: self });
+    expect(readJob(db, jobId)?.state).toBe('queued');
+  });
+
   it('살아 있는 주인(기한만 지남)은 건드리지 않는다', () => {
     const { jobId } = seedJob(db, root);
     makeRunning(jobId, processMarkOf(process.pid), null);
@@ -168,6 +176,19 @@ describe.skipIf(!linux)('취소된 행과 자식 (spec 19.2, 7절)', () => {
 });
 
 describe('사본 정리 (spec 19.5)', () => {
+  it('사본 폴더가 서버 사용자의 0700 이 아니면 취소 행을 지우지 않고 남겨, 고친 뒤 사본과 행을 지운다', () => {
+    const { jobId } = seedJob(db, root);
+    db.prepare(`UPDATE attachment_transcription_job SET state = 'cancelled' WHERE id = ?`).run(jobId);
+    chmodSync(root, 0o755);
+    runTranscriptionCleanup(db);
+    expect(readJob(db, jobId)?.state).toBe('cancelled');
+    expect(hasSpoolFile(root, jobId, 'wav')).toBe(true);
+    chmodSync(root, 0o700);
+    runTranscriptionCleanup(db);
+    expect(readJob(db, jobId)).toBeNull();
+    expect(hasSpoolFile(root, jobId, 'wav')).toBe(false);
+  });
+
   it('행 없는 사본은 10분 지나야 지우고, 도는 작업 폴더는 남기고, done 행은 사본만 지운다', () => {
     ensureSpoolRoot(root);
     const young = path.join(root, 'young1.wav');
