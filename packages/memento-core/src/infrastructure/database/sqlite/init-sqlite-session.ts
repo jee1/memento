@@ -29,8 +29,8 @@ export async function configureSqliteSession(db: Database.Database): Promise<voi
   }
 
   db.pragma('busy_timeout = 60000');
-  // 고쳐 쓰거나 지운 행의 옛 칸을 같은 쪽 안에서 0 으로 채운다(I/O 추가 없음). 나중의 wipe_memory 가 닿지 못하는 빈 공간에
-  // 소리 sha256 같은 옛 값이 남지 않게 한다(#1937 spec 7절). 넘침 쪽까지 지우는 것은 wipe_memory 의 secure_delete = ON 구간이다
+  // 고쳐 쓰거나 지운 행의 옛 칸을 같은 쪽 안에서 0 으로 채운다(I/O 추가 없음, #1937 spec 19.2).
+  // freelist 로 간 쪽과 넘침 쪽은 다루지 않는다. 그쪽은 wipe_memory 의 secure_delete = ON 구간이다
   db.pragma('secure_delete = FAST');
   db.pragma('synchronous = NORMAL');
   db.pragma('cache_size = 20000');

@@ -117,7 +117,7 @@ describe.skipIf(process.platform === 'win32')('wipe_memory removes transcription
   }
 
   it('연결은 secure_delete = FAST 로 열린다: wipe 밖에서 고쳐 쓰거나 지운 칸도 0 으로 채운다', () => {
-    // 옛 칸이 남는지는 쪽 배치에 달려 아래 흐름 시험만으로는 늘 드러나지 않는다(맨 SQLite 실험에서 잊기 뒤 1건, FAST 면 0건)
+    // 옛 칸이 남는지는 쪽 배치에 달려 아래 흐름 시험만으로는 늘 드러나지 않아 설정 값을 직접 본다
     expect(db.pragma('secure_delete', { simple: true })).toBe(2);
   });
 

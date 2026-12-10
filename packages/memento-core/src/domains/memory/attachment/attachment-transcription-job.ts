@@ -5,6 +5,7 @@
  */
 import type Database from 'better-sqlite3';
 import type { OriginAudioAttachment } from './attachment-body.js';
+import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { AttachmentError, type TranscriptionErrorCode } from './attachment-errors.js';
 
 export type TranscriptionJobState = 'queued' | 'running' | 'done' | 'cancelled';
@@ -113,7 +114,7 @@ export function findSameAudio(db: Database.Database, key: SameAudioKey): SameAud
            instr(m.content, ?) > 0 AS has_text
       FROM memory_item m
      WHERE m.id = ? AND m.owner_id IS ? AND m.project_id IS ?
-       AND COALESCE(m.is_deleted, 0) = 0 AND m.superseded_by IS NULL`);
+       AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`);
   const dropMarker = db.prepare(`DELETE FROM ${JOB} WHERE id = ? AND state = 'done'`);
   for (const c of candidates) {
     const expected = c.state === 'done' ? 'done' : 'queued';
