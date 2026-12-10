@@ -1,6 +1,6 @@
 # 682: 그림, 소리, 문서를 글로 바꿔 기억하고 원본은 파일로 잇는다 (설계)
 
-- 상태: in-flight (1단계 측정 끝, 단계 2 구현 중. 2026-12-04 1단계 결과와 확정 값 반영)
+- 상태: in-flight (1단계 측정 끝, 단계 2 구현 끝. 2026-12-11 단계 4 받아쓰기 설계를 19절에 더함)
 - 이슈: [#1937](https://github.com/jee1/memento/issues/1937)
 - 결정 기록: [docs/adr/2026-12-04-issue-1937-attachment-text-and-file-store.md](../../docs/adr/2026-12-04-issue-1937-attachment-text-and-file-store.md)
 - 근거 연구: 2026-12-03 바이너리 기억 연구(ColPali, MIRIX, M3-Agent, SigLIP 2 전문, mem0, Graphiti, Cognee, Letta 코드). 요지는 이슈 본문에 있다.
@@ -28,7 +28,7 @@
 | 1 | 측정(12절) | 0단계 머지 |
 | 2 | 첫 조각: 받는 폴더의 파일, 경로와 sha256(9절), 그림 OCR, PDF 글 추출, 호출 LLM 이 쓴 그림 설명(4.1), 묶이지 않은 호출자만, 글만 저장 | 1단계로 OCR 엔진과 상한 확정 |
 | 3 | 원본 보관(10절) | 다시 뽑기 작업(변환기를 바꿔 지난 첨부를 다시 글로 바꾸는 일)이 쓸 사본이 필요할 때. 원본은 이미 받는 폴더에 남고 본문에 sha256 이 있어, 단계 3 의 값은 「Memento 가 가진 사본」이다. 12.3 의 보관 수치는 판단 자료로만 낸다 |
-| 4 | 소리 받아쓰기(주인 요청에 든 것) | 1단계의 CPU 받아쓰기 시간과 디코더 의존 결정 |
+| 4 | 소리 받아쓰기(주인 요청에 든 것). 비동기, 설계는 19절 | 풀림(2026-12-10 측정, 12.5). 2026-12-11 설계(19절) |
 | 5 | 스캔형 PDF 의 쪽 OCR | 1단계에서 쪽 OCR 시제품이 스캔형 묶음 적중을 OCR 없음보다 올리는 크기 확인(12.3), 렌더러 의존 결정 |
 | 6 | URL 첨부(11절) | 원격 서버 사용자의 요청(이슈) |
 | 7 | 묶인 토큰의 경로 첨부(owner 별 하위 폴더) | 여러 에이전트가 한 서버를 쓰는 사용자의 요청 |
@@ -44,10 +44,19 @@ GLOSSARY.md 에 아래 다섯을 더한다. 지금 GLOSSARY 에는 앞 넷만 �
 | 용어 | 뜻 |
 |---|---|
 | 첨부(Attachment) | `remember` 에 함께 넘긴 파일 하나(그림, PDF, 뒤 단계에서 소리). 단계 2 에서는 변환 글과 sha256 한 줄만 본문에 남는다. 단계 3 을 붙이면 `memory_attachment` 행과 보관 파일이 생긴다. |
-| 변환기(Attachment converter) | 첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR), PDF 글 추출이 먼저고, 받아쓰기(STT), 서버 쪽 그림 설명(vision)은 뒤 단계다. |
+| 변환기(Attachment converter) | 첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR), PDF 글 추출이 먼저고, 서버 쪽 그림 설명(vision)은 뒤 단계다. 소리 받아쓰기(STT)는 서버 안 변환기가 아니라 받아쓰기 명령이 맡는다(19.5). |
 | 호출자 설명(Caller description) | `remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글. 서버가 만든 글이 아니라 호출자가 쓴 글이라 본문과 변환 기록에서 변환 글과 따로 둔다. |
 | 첨부 받는 폴더(Attachment inbox) | 호출자가 첨부할 파일을 넣어 두는 폴더 하나. `remember` 의 경로는 이 폴더 안만 가리킨다. 서버는 읽기만 한다. |
 | 원본 보관 폴더(Attachment store) | 단계 3 에서 서버가 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. |
+
+단계 4 는 아래 넷을 더한다(이 설계 PR 이 GLOSSARY 에 함께 넣는다).
+
+| 용어 | 뜻 |
+|---|---|
+| 받아쓰기 명령(Transcription command) | 운영자가 `MEMENTO_STT_COMMAND` 로 정한 서버 밖 프로그램. 소리 파일 경로 하나를 받아 받아쓴 글을 표준 출력으로 낸다. 서버 안 변환기와 달리 Memento 가 싣지 않는다(19.5). |
+| 받아쓰기 작업(Transcription job) | 소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기, 진행, 같은 소리 표지(기억 id 와 sha256 만), 기억 삭제로 정리할 자리를 담는다. 결과는 기억 본문과 `origin_source` 에 남는다(19.2). |
+| 받아쓰기 사본(Transcription spool) | `remember` 가 받는 폴더의 소리 파일을 sha256 을 세며 서버 전용 폴더에 뜬 사본. 받아쓰기 명령은 이것을 읽는다. 작업이 끝나면 지운다(19.5). |
+| 받아쓰기 일꾼(Transcription worker) | 작업 행을 하나씩 점유해 받아쓰기 명령을 돌리는 서버 프로세스 안 루프. 같은 DB 에서 한 번에 하나만 돈다(19.2). |
 
 ## 3. 위협 모델
 
@@ -60,6 +69,8 @@ GLOSSARY.md 에 아래 다섯을 더한다. 지금 GLOSSARY 에는 앞 넷만 �
 | 악성 파일 | 해석기 취약점, 압축 폭탄, 멈춤 | 매직 바이트, 크기 상한, 자식 프로세스의 충돌과 멈춤 격리(6.3). 해석기 취약점으로 자식이 뚫리면 서버와 같은 사용자 권한이 남는다(6.3 의 남는 위험) |
 | 파일 속 글(클라이언트 쪽) | 프롬프트 주입 | 저장 자료 경계는 일부 출구에만(4.3) |
 | 파일 속 글(서버 쪽 모델 판정) | 병합 판정, 대체 판정, 관계 추출, 수면 통합 요약이 변환 글을 경계 없이 LLM 에 넣는다. 웹 캡처 속 숨은 지시가 대체 판정을 움직여 멀쩡한 기억을 숨기기도 한다 | 첨부 기억은 대체 자동 적용에서 뺀다(4.5). 후보는 만들어 사람이 본다. 나머지 판정은 지금 본문과 같은 수준으로만 보호된다 |
+
+단계 4 의 받아쓰기가 더하는 줄(받아쓴 글, 받아쓰기 명령, 받는 폴더 파일 바꿔치기, 악성 소리 파일)은 19.7 에 있다.
 
 ## 4. `remember` 의 `attachments` 인자 (단계 2)
 
@@ -91,7 +102,7 @@ attachments?: Array<{
 | `record`(episodic 작업 기록) | 본문은 지금의 `record` 렌더링(`work-record.ts`) 뒤에 첨부 덩어리 |
 | `working` 타입 | 받는다. 본문은 기억과 같이 48시간 뒤 망각 대상이다 |
 | 검증 조건 | 지금 core/vault 밖 타입은 `content` 나 `record` 중 하나가 필요하다(`remember-tool-schema.ts` 의 refine). `content`, `record`, `attachments` 중 하나로 넓힌다 |
-| 다시 확인됨, 사실 단위 병합, 근접 중복 경고(strict 거절 포함) | 바뀌지 않는다. 본문을 만든 뒤 지금 흐름을 그대로 탄다. 단계 2 는 서버에 남는 파일이 없어 거절 때 따로 치울 것이 없다 |
+| 다시 확인됨, 사실 단위 병합, 근접 중복 경고(strict 거절 포함) | 바뀌지 않는다. 본문을 만든 뒤 지금 흐름을 그대로 탄다. 단계 2 는 서버에 남는 파일이 없어 거절 때 따로 치울 것이 없다. 소리 첨부가 든 호출(단계 4)은 이 판정을 건너뛴다. 같은 owner, 같은 프로젝트에 같은 sha256 소리가 있으면 새 기억 없이 그 기억 id 를 돌려준다(19.1) |
 | 제자리 갱신(사실 단위 병합으로 옛 기억 행을 고침) | 지금은 `origin_source` 를 새 호출 값으로 통째로 덮는다(`remember-tool-memory-item.ts` 의 `UPDATE_MEMORY_ITEM_SQL`). 첨부 없는 호출이 첨부 기억 위에 병합되면 `origin_source.attachments` 가 사라져 4.5 의 제외가 풀린다. 그래서 그 한 곳의 갱신에서 옛 `origin_source.attachments` 를 새 값과 합친다. 같은 항목은 sha256 과 `path` 가 모두 같은 것이고 하나만 남긴다(새 값을 쓰고 `caller_description` 은 둘 중 하나라도 true 면 true). sha256 이 같아도 `path` 가 다르면 둘 다 남긴다(같은 파일을 다른 자리에 둔 것이라 경로가 둘이다) |
 
 ### 4.3 처리 순서와 본문
@@ -151,12 +162,12 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_
 | `attachment_path_not_allowed` | 받는 폴더 밖(파일이 있든 없든 같다. 「받는 폴더 기준 상대 경로로 보내십시오」 안내를 붙인다), 링크, 하드 링크, 일반 파일 아님 |
 | `attachment_not_found` | 받는 폴더 안에 그 파일이 없다 |
 | `attachment_unreadable` | 권한 오류(EACCES). docker 는 컨테이너 사용자(uid 1001)가 폴더를 지나가고 파일을 읽도록 권한을 맞추라는 안내(5.1)를 붙인다 |
-| `attachment_too_large` | 크기, 화소 수, 쪽수 상한 초과 |
+| `attachment_too_large` | 크기, 화소 수, 쪽수 상한 초과. 단계 4 는 소리 길이(`limit: 'audio_seconds'`)와 한 호출의 소리 수(`limit: 'audio_per_call'`)를 더한다(19.4) |
 | `attachment_type_unsupported` | 판별한 형식을 받지 않거나 그 변환기가 설치되지 않았다(설치 안내를 붙인다) |
 | `attachment_conversion_empty` | 뽑은 글이 없고 그 첨부의 `description` 도 없다. 「그림을 볼 수 있으면 description 에 무엇이 보이는지 적어 다시 보내십시오」 안내를 붙인다 |
 | `attachment_conversion_failed` | 변환기 오류 |
 | `attachment_conversion_timeout` | 변환 시간 상한이나 호출 전체 시간 상한 초과 |
-| `attachment_busy` | 변환 대기가 상한을 넘음 |
+| `attachment_busy` | 변환 대기가 상한을 넘음. 단계 4 는 받아쓰기 대기열이 찬 때도 같다(19.4) |
 
 `attachment_bound_token_unsupported` 의 문구는 시험으로 고정한다: 「토큰에 묶인 연결에서는 아직 파일 첨부를 받지 않습니다. 묶이지 않은 연결(로컬 stdio 나 운영자 토큰)에서 첨부하거나, 파일 내용을 글로 옮겨 content 에 넣으십시오.」
 
@@ -225,7 +236,7 @@ GIF, HEIC, SVG 는 받지 않는다. SVG 는 글 파일이라 스크립트와 �
 
 ```ts
 interface AttachmentConverter {
-  id: 'ocr' | 'pdf-text';          // 단계 4: 'stt', 단계 9: 'vision'
+  id: 'ocr' | 'pdf-text';          // 단계 9: 'vision'. 단계 4 의 받아쓰기는 변환기가 아니라 받아쓰기 명령(19.5)
   kinds: ReadonlyArray<'image' | 'pdf'>;
   available(): Promise<{ ok: true; version: string } | { ok: false; reason: string }>;
   convert(input: { filePath: string; mime: string }, signal: AbortSignal): Promise<{ text: string; version: string }>;
@@ -267,19 +278,23 @@ interface AttachmentConverter {
 
 얼굴과 이름 기본값은 13절. 변환기 등록 표는 단계 2 에서 `ocr`, `pdf-text` 만 받고, 다른 id 를 등록하면 시험이 깨진다.
 
-## 7. 삭제 보장 범위 (단계 2)
+## 7. 삭제 보장 범위 (단계 2, 4)
 
-Memento 는 단계 2 에서 원본을 보관하지 않는다. 지워지는 자리와 남는 자리는 이렇다.
+Memento 는 단계 2 에서 원본을 보관하지 않는다. 단계 4 의 받아쓰기 줄도 이 표에 둔다. 지워지는 자리와 남는 자리는 이렇다.
 
-| 자리 | 기억을 지우면(forget, 망각, 프로젝트 정리) |
+| 자리 | 기억을 지우면(forget, 망각, 프로젝트 정리, `wipe_memory`) |
 |---|---|
 | 받는 폴더의 원본 파일 | 남는다. 호출자의 파일이고 서버는 지우지 않는다. 도구 설명과 문서에 적는다 |
 | 서버 전용 임시 파일 | 변환이 끝나면 이미 지워졌다(호출마다 `finally`). 서버가 도중에 죽어 남은 파일은 기동 때와 첨부가 든 `remember` 마다 1시간 지난 것을 지운다(4.3) |
 | 기억 본문의 변환 글, FTS 색인, 임베딩 | 소프트 삭제 행으로 유예 기간(`SOFT_DELETE_GRACE_PERIOD_DAYS`, 기본 30일) 동안 남고 그 뒤 영구 삭제 때 지워진다. 지금 모든 기억과 같다. `user-directive` 태그 기억은 영구 삭제 대상에서 빠져 소프트 삭제 뒤에도 무기한 남는다(`forgetting-policy-service.ts` 의 `sweepExpiredSoftDeletes`) |
 | 대체 후보의 근거 인용, 수면 통합 요약, 관계 | 변환 글 일부가 옮겨 적혔으면 그 기록의 수명을 따른다 |
+| 받아쓰기 사본과 작업 폴더(단계 4) | 남지 않는다. 삭제 트리거(19.2)가 작업 행을 `cancelled` 로 바꾸고, 정리(19.5)가 60초 안에(꺼진 설치는 다음 기동 때) 자식을 끝내고 지운다. `wipe_memory` 는 커밋 직후 정리를 한 번 돌린다. DB 밖 파일이라 `unlink` 만 하고 `secure_delete` 와 0 채우기 범위 밖이다 |
+| 받아쓰기 작업 행(단계 4, 대기와 진행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 sha256, 기억 id, 크기, 길이를 빈 값으로 덮고 `cancelled` 로 둔다. 남은 행(작업 id, 자식 기록)은 정리가 지운다. `wipe_memory` 면 덮기가 `secure_delete` 구간 안이라 작업 행에 들었던 sha256 과 기억 id 가 0 으로 채워진다. 기억 id 는 지금 영구 삭제와 같이 `memory_forgetting_event` 에 남는다 |
+| 같은 소리 표지(단계 4, `done` 행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 지운다(`wipe_memory` 면 `secure_delete` 구간 안). 되살린 기억은 같은 소리 찾기에 걸리지 않는다 |
+| 받아쓰는 중 자식(단계 4) | 일꾼이 30초 연장(19.2)에서 `cancelled` 를 보고 프로세스 묶음째 끝내고 출력을 버린다. 끝내는 트랜잭션은 행이 `running` 이고 `lease_owner` 가 자기일 때만 본문을 쓴다. 그래서 지운 기억에 받아쓴 글이 들어가지 않는다. 기억을 되살려도 작업은 되살리지 않는다(상태 `cancelled`, 본문의 「받아쓰는 중」 줄은 남음, 다시 받아쓰려면 같은 파일로 `remember`) |
 | JSONL 내보내기 결과, 배포 전 DB 백업(운영 10개), 마이그레이션 스냅숏 | 만든 때의 본문이 그대로 남는다. 보장 밖 |
 
-시험: 기억을 지운 뒤 `recall` 이 돌려주지 않는다. 단계 2 의 `remember` 는 서버 전용 임시 폴더 밖에 파일을 만들지 않고, 호출이 끝나면 임시 폴더가 비었다(성공, 변환 실패, 시간 초과, strict 근접 중복 거절 각각).
+시험: 기억을 지운 뒤 `recall` 이 돌려주지 않는다. 단계 2 의 `remember` 는 서버 전용 임시 폴더 밖에 파일을 만들지 않고(단계 4 의 받아쓰기 사본은 `<DB 폴더>/tmp/stt-spool/` 에만, 19.5), 호출이 끝나면 임시 폴더가 비었다(성공, 변환 실패, 시간 초과, strict 근접 중복 거절 각각).
 
 ## 8. 변환 글이 밖으로 나가는 길
 
@@ -287,6 +302,8 @@ Memento 는 단계 2 에서 원본을 보관하지 않는다. 지워지는 자�
 
 - `remember` 뒤 관계 추출(`remember-tool-augmentation.ts`), 대체 후보 판정, 수면 통합 요약이 설정된 LLM 제공자로 본문을 보낸다.
 - 임베딩 제공자를 원격으로 설정했으면 본문이 그쪽으로 간다(기본은 로컬).
+
+단계 4 의 받아쓴 글도 기억 본문이라 같은 곳으로 간다. 소리 바이트를 어디로 보내는지는 운영자가 고른 받아쓰기 명령에 달렸다(19.7).
 
 이 사실을 이 문서, 운영 문서, `MEMENTO_ATTACHMENTS_ENABLED` 설정 설명에 적는다. 첨부 기억을 이 경로에서 빼는 선택지는 단계 10 후보다. 바이트(원본 파일)는 단계 9 의 그림 설명을 켜기 전에는 이 기계 밖으로 나가지 않는다.
 
@@ -309,6 +326,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_pa
                      sha256: string; state?: 'present' | 'missing' | 'changed' }>
 ```
 
+- 단계 4 는 소리 항목에 `kind: 'audio'` 와 받아쓰기 상태 `transcription: { state, error? }` 를 더하고, 주입 줄의 괄호에 받아쓰기 상태 낱말을 더한다(19.3).
 - `path`: 받는 폴더 기준 상대 경로.
 - `host_path`: 늘 싣는다(기능을 끈 뒤에도 저장된 경로가 있으면 지금 설정으로 만든다). 호출자가 그 기계에서 여는 절대 경로. `MEMENTO_ATTACHMENT_INBOX_HOST_DIR`(호스트 쪽 받는 폴더 위치)가 있으면 그것에, 없으면 `MEMENTO_ATTACHMENT_INBOX_DIR` 에 상대 경로를 붙인다. stdio 와 같은 PC 서버는 설정이 없어도 맞다. docker 는 컨테이너 경로(`/app/inbox`)가 호출자에게 쓸모없으니 override 예시 블록에 이 키를 호스트 폴더로 함께 적는다. 원격 HTTP 서버는 운영자가 정한 값이고, 호출자가 그 파일을 어떻게 여는지는 동기화 방식에 달렸다.
 - `state`: 조회할 때마다 서버가 그 경로를 경로 가드(5.2)의 열기 전 검사까지만(받는 폴더 안, 일반 파일, 링크 아님) 거쳐 `lstat` 한다. 없으면 `missing`, 크기가 저장된 `size_bytes` 와 다르면 `changed`, 같으면 `present`. sha256 은 다시 계산하지 않는다. 파일을 끝까지 읽어야 해서 조회 한 번에 최대 10MB 파일을 결과 수만큼 읽게 되기 때문이다. `present` 는 「같은 파일」의 보증이 아니라 「같은 자리에 같은 크기의 파일이 있다」이고, 같은지는 sha256 으로 사람이 확인한다. 기능이 꺼진 설치에서는 `lstat` 을 하지 않고 `state` 를 빼고 내보낸다.
@@ -523,7 +541,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 | 기본값 | 지키는 자리 | 시험 |
 |---|---|---|
-| 얼굴로 사람을 알아내지 않는다 | 얼굴 검출, 얼굴 임베딩, 사람 식별, 화자 분리 모델을 넣지 않는다 | 변환기 등록 표가 `ocr`, `pdf-text` 만(단계 2). `package.json` 의존 금지 목록 시험(얼굴, 화자 모델 패키지). 단계 4 받아쓰기는 화자 분리 끔 시험. 단계 9 그림 설명 프롬프트 스냅숏 |
+| 얼굴로 사람을 알아내지 않는다 | 얼굴 검출, 얼굴 임베딩, 사람 식별, 화자 분리 모델을 넣지 않는다 | 변환기 등록 표가 `ocr`, `pdf-text` 만(단계 2). `package.json` 의존 금지 목록 시험(얼굴, 화자 모델 패키지). 단계 4 는 Memento 가 화자 분리 인자를 넘기지 않고 예시 받아쓰기 명령에 화자 분리가 없음을 시험(19.7). 단계 9 그림 설명 프롬프트 스냅숏 |
 | 이름을 자동으로 넣지 않는다 | 서버가 만드는 글의 규칙이다. 머리 줄에는 순번, 종류, 변환기만. 원래 파일 이름을 넣지 않는다. OCR 이 그림 속 글자로 읽은 이름은 그림에 적힌 글자 그대로라 남는다. 호출자 설명에 호출자가 적은 이름은 지금 `remember` 본문과 같게 다루고, 도구 설명에 「얼굴로 사람을 특정해 적지 말라」를 넣는다(4.1) | 덩어리 머리 형식 시험(파일 이름이 이름처럼 생겨도 본문에 없음) |
 | 원본은 소유자만 | 단계 2 는 Memento 가 원본을 갖지 않는다. 단계 3 은 10.4, 10.5 | 단계 3 의 권한 시험(0600, 0700, umask 000), 메타 권한 행렬 |
 
@@ -539,7 +557,10 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 2 | 기억 하나의 첨부 글 합계(호출자 설명과 변환 글, 4.3). 하한 2,000 × `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5,000. 낮으면 `[CONFIG WARN]` 과 하한 |
 | `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules`(docker 빌드 인자를 켜면 이미지 안 폴더) | 2 | 변환 패키지를 설치하는 첨부 모듈 폴더(6.2) |
 | `MEMENTO_ATTACHMENT_STORE_DIR` | DB 옆 `attachments/` | 3 | 원본 보관 폴더 |
-| `MEMENTO_STT_COMMAND` | 없음 | 4 | 받아쓰기 명령. 받는 폴더의 파일 경로를 받아 표준 출력으로 글을 낸다. 소리 디코드는 명령이 맡는다(12.5) |
+| `MEMENTO_STT_COMMAND` | 없음 | 4 | 받아쓰기 명령(19.5). JSON 문자열 배열이나 실행 파일 절대 경로 하나. 서버가 뜬 받아쓰기 사본의 경로를 맨 끝 인자로 받아 표준 출력으로 글을 낸다. 소리 디코드는 명령이 맡는다(12.5). 없거나 틀리면 소리 첨부를 받지 않는다 |
+| `MEMENTO_STT_MAX_BYTES` | `209715200` | 4 | 소리 파일 크기 상한. 1~1,024MB 로 자른다(흘려 읽어 사본에 써서 서버 메모리와 무관, 19.4) |
+| `MEMENTO_STT_MAX_SECONDS` | `1800` | 4 | 소리 길이 상한(초). 60~14,400 으로 자른다. 올리면 받아쓴 글 뒤가 글자 예산에서 잘린다 |
+| `MEMENTO_STT_TIME_FACTOR` | `3` | 4 | 받아쓰기 시간 상한 = 소리 길이 × 이 값 + 120초. 1~20 으로 자른다 |
 | `MEMENTO_ATTACHMENT_URL_ENABLED` | `false` | 6 | URL 첨부 |
 | `MEMENTO_ATTACHMENT_VISION_ENABLED` | `false` | 9 | 서버 쪽 그림 설명(유료). 그림을 못 보는 호출자를 위한 선택지. 켜면 원본이 Anthropic 으로 간다 |
 
@@ -556,7 +577,13 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | 첨부 변환 패키지 설치 | 결정(2026-12-04 마름, #1957 원칙): 선택 의존으로도 넣지 않고, 켜려는 사용자가 첨부 모듈 폴더에 따로 설치한다(6.2). 언어 자료를 저장소에 넣지 않는다(git 이력에 바이너리가 남는다) |
 | 글자 없는 그림 | 결정(2026-12-04 주인): 서버가 그림 설명 모델을 부르지 않고, 호출 LLM 이 쓴 설명을 `description` 으로 받는다(4.1). 서버 쪽 그림 설명은 그림을 못 보는 호출자를 위한 단계 9 선택지 |
 | OCR 엔진, 전처리, 상한 | 결정(2026-12-04, 1단계 3차 통과): 6.1, 6.2, 12.5 |
-| 소리(단계 4) 동기, 비동기 | 결정(2026-12-10 측정, 12.3 기준): 비동기. 비동기 설계는 18절의 남은 것 |
+| 소리(단계 4) 동기, 비동기 | 결정(2026-12-10 측정, 12.3 기준): 비동기. 설계는 19절(2026-12-11) |
+| 소리 호출 모양 | 제안(2026-12-11, 설계 리뷰 대기): 기억을 바로 만들고 받아쓴 글은 끝나면 그 본문에 넣는다(19.1) |
+| 같은 녹음 두 번 | 결정(2026-12-11 마름): 소리 호출은 다시 확인됨, 병합, strict 거절을 건너뛰고, 같은 owner, 같은 프로젝트의 살아 있는 기억에 같은 sha256 소리가 받아쓰는 중이거나 받아쓴 글로 있으면 새 기억 없이 그 기억 id 를 돌려준다. 작업 표에는 기억 id 와 sha256 만 쓰는 표지를 남기고, 돌려주기 전에 그 기억을 확인한다(19.1 규칙 2, 19.2) |
+| 받아쓰기 작업 저장 | 제안(2026-12-11, 설계 리뷰 대기): 새 표 `attachment_transcription_job`(스키마 변경, 꺼진 설치에도 빈 표, 19.2) |
+| 받아쓰기 명령에 넘길 파일 | 결정(2026-12-11 마름): 받는 폴더 파일이 아니라 서버가 뜬 받아쓰기 사본. 14절 문구를 바꿈(19.5) |
+| docker 받아쓰기 | 제안(2026-12-11): 받아쓰기 컨테이너(사이드카)와 내장 HTTP 클라이언트를 받아쓰기 명령으로(19.6) |
+| 단계 4 일정 | 결정(2026-12-11 마름): 12-17 까지 PR 1~3 과 새 녹음 재측정, docker PR 4 는 평일 기준 12-22(화) 머지(19.9) |
 | 삭제 보장 범위 | 결정: 7절, 10.6 으로 좁혀 문서와 시험에 |
 | 변환 글의 클라우드 모델 전송 | 결정: 문서와 설정 설명에 적음(8절). 빼는 선택지는 단계 10 후보 |
 | 묶이지 않은 호출자와 묶인 토큰 | 결정: 묶이지 않은 호출자는 운영자, 묶인 토큰은 단계 7 전까지 고정 문구로 거절 |
@@ -573,6 +600,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 | 1 | 12.3 의 값과 단계 3, 5, 9 판정을 이 문서에 기록 |
 | 2 | 아래 시험 모두 |
 | 3 | 10절 시험 모두 |
+| 4 | 아래 단계 4 시험 모두와 새 녹음 재측정 기록. docker(19.9 의 PR 4)는 따로 |
 
 단계 2 시험:
 
@@ -598,6 +626,28 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 구조: `memory/attachment/` 의 `fs` 호출이 허용 파일(5.2)에만.
 - 꾸러미: `dependencies` 와 `optionalDependencies` 에 변환 패키지 없음, 꺼진 설치는 변환기 모듈을 불러오지 않음(기동 시간 비교는 PR 에), 도구 목록 크기 상한 통과(켠 때와 끈 때), base compose 에는 볼륨이 없고 override 예시에 `:ro` 주석 블록, 화이트리스트에 새 env 키, `Dockerfile` 빌드 인자 기본 꺼짐에서 이미지 크기 그대로.
 
+단계 4 시험(19절). 시간이 걸리는 시험(점유 기한, 연장, 정리)은 시계와 간격을 주입해 짧게 돌린다:
+
+- 꺼짐: 플래그나 받아쓰기 명령이 없으면 받아쓰기 모듈을 불러오지 않고 일꾼, 자식이 없음. 소리 파일은 `attachment_type_unsupported` 와 설정 안내. 꺼진 설치의 `remember` 설명과 스키마가 단계 2 스냅숏과 같음. 작업 표는 빈 채로 있음. 명령 기동 검사(상대 경로, 없는 파일, 실행 권한 없음, 디렉터리, 틀린 JSON)마다 `[CONFIG WARN]` 과 일꾼 없음. venv 의 심볼릭 링크 `python` 은 통과.
+- 비동기 완료: 5분 소리 표본(12.5 의 합성 표본)으로 `remember` 가 기억 id 와 `queued` 를 바로 돌려줌. 받아쓰는 동안 `recall` 이 그 기억을 호출자 글로 찾고 상태가 `queued`, `running`. 끝나면 본문에 받아쓴 글, 상태 `done`, 받아쓴 글의 낱말이 FTS 로 찾힘, 임베딩이 다시 만들어짐, `version` 이 하나 오름, `converter` 가 실제로 돌린 명령 값. CI 는 정해진 글을 내는 가짜 명령으로 하고, 기본 예시 명령으로 돌린 결과(걸린 시간, RSS)는 PR 에 적음.
+- 상한: 크기 초과, 길이 초과(`audio_seconds`), 한 호출에 소리 둘(`audio_per_call`), 대기열 11번째(`attachment_busy`)는 기억도 작업도 사본도 없음. `MEMENTO_ATTACHMENT_MAX_BYTES` 보다 큰 소리가 형식 판별 뒤 소리 상한으로 받아짐. 멈추는 가짜 명령과 손자 프로세스를 띄우는 가짜 명령이 시간 상한에서 프로세스 묶음째 끝나고 `attachment_conversion_timeout`, 기억은 남고 본문에 실패 줄. 0 아닌 종료, 빈 출력, 1MB 넘는 출력, 부모가 보내지 않은 SIGKILL 이 각각 19.3 의 코드.
+- 재시작: 받아쓰는 중 서버를 SIGKILL 로 죽이고 다시 띄우면 기한이 지난 뒤 남은 자식(손자 포함)이 끝나고 `queued` 로 되돌아가 끝까지 감. 세 번째 끊김(정상 종료 포함)은 `attachment_transcription_interrupted`. 주인 프로세스가 살아 있는데 기한만 지난 행(잠자기)은 되찾지 않음. 다른 boot_id 나 다른 pid 네임스페이스의 자식 기록은 죽이지 않음. stdio 서버 셋이 같은 DB 를 열어도 받아쓰기는 하나만 돎. 꺼졌다 다시 켜면 남은 작업이 이어짐. 사본 없는 작업 행은 `attachment_transcription_interrupted`.
+- 삭제 트리거: 작업 표에 쓰지 못하게 만든 시험 DB 에서 기억 삭제가 함께 되돌아가 기억이 남음. 소프트 삭제 뒤 영구 삭제로 두 트리거가 차례로 돌아도 오류 없이 끝나고 작업 행이 빈 값의 `cancelled` 하나로 남음(정리 전).
+- 쓰기 규칙: 같은 연결에 다른 요청의 async 트랜잭션이 열려 있으면 일꾼 쓰기가 미뤄지고, 그 트랜잭션이 되돌려져도 일꾼 쓰기는 남음.
+- 삭제 경합: 대기 중 `forget` 은 작업 행이 `cancelled` 가 되고 다음 정리에서 사본과 행이 없어짐(꺼진 설치는 다음 기동). 받아쓰는 중 `forget` 은 다음 연장에서 자식이 끝나고 본문이 바뀌지 않음. 끝내는 트랜잭션과 삭제의 순서를 시험용 훅으로 고정해 두 순서 모두 지운 기억 본문이 바뀌지 않음. `wipe_memory` 바로 뒤(꺼진 설치 포함) 사본과 작업 폴더 없음. `wipe_memory` 뒤 DB 파일과 WAL 에 그 소리의 sha256 바이트가 없음(대기, 진행, 끝 각각). `attachment_transcription_job` 에 그 기억 id 를 가진 행이 없음(SQL 로 확인. 기억 id 는 `memory_forgetting_event` 에 남아 바이트로는 보지 않는다). `done` 행에 사본이 남은 채 기동하면 정리가 지움. 되살린 기억은 `cancelled`. 영구 삭제(관리자 영구 삭제, `wipe_memory`, 유예 뒤 정리)도 트리거로 `cancelled` 가 되고 정리에서 자식, 사본, 행이 없어짐. 10분이 안 된 행 없는 사본(아직 `remember` 가 쓰는 중)은 정리가 지우지 않음. 돌고 있는 작업 폴더를 정리가 지우지 않음.
+- 취소와 자식: `running` 행이 취소된 직후 그 자식이 끝나기 전에는 다른 프로세스가 점유하지 않음. 주인이 죽은 `cancelled` 행의 자식이 정리에서 끝남. `/proc/<pid>` 의 시작 표시가 `child` 와 다른 pid 는 죽이지 않음. 우두머리가 없는 묶음의 손자를 끝냄. 다른 네임스페이스의 주인은 시간 상한 + 60초까지 기다림.
+- 같은 소리: 같은 owner, 같은 프로젝트에서 같은 sha256 소리를 다시 보내면(대기, 진행, 끝 각각) 새 기억, 작업, 사본 없이 그 기억 id 와 `deduplicated`, 보낸 칸의 `unsaved`, 그 기억의 본문과 `version` 그대로. 걸리면 함께 보낸 그림의 변환이 돌지 않음. 같은 소리를 동시에 두 번 보내도 작업 하나. 실패한 소리, 지운 기억의 소리, 대체된(`superseded_by`) 기억의 소리, 다른 owner 나 다른 프로젝트의 같은 소리는 새로 받아씀. owner 와 프로젝트가 NULL 인 기억끼리는 걸림. `origin_source` 가 덮인 기억과 본문에서 받아쓰기 머리 줄이 빠진 기억의 표지는 지워지고 새로 받아씀. 대기열이 차 있으면 같은 소리여도 `attachment_busy`. `unsaved` 에 보낸 인자 전부(`type` 밖)와 `deduplicated.type`, `deduplicated.privacy_scope` 에 그 기억의 값. `origin_source` 가 깨진 JSON 인 후보가 있어도 조회가 오류 없이 그 후보를 건너뜀.
+- 중복 판정 건너뜀: 소리 sha256 이 다르고 `content` 가 같은 두 소리 호출이 다시 확인됨, 병합, strict 거절 없이 기억 둘이 됨.
+- 전부 아니면 없음: 소리와 그림을 함께 보내 그림 변환이 실패하면 기억, 작업, 사본이 없음.
+- 병합: 받아쓰는 중인 기억은 다른 호출의 다시 확인됨, 사실 단위 병합 대상이 아님. 첨부 배열 자리가 밀려도 받아쓴 글이 sha256 이 같은 소리 항목에 들어감. 항목이 없으면 본문을 쓰지 않음.
+- 바꿔치기: 사본을 뜬 뒤 받는 폴더의 파일을 바꿔도 받아쓴 글은 처음 바이트의 것이고 sha256 이 같음. 셸 특수 문자가 든 파일 이름도 사본 이름에는 없음.
+- 명령 실행: 셸 없음, 자식 env 에 허용 목록 밖 이름(API 키류, `MEMENTO_*`)이 없음, `oom_score_adj` 1000, 우선순위 10, 작업 폴더가 끝나면 없음. 표준 오류로 글을 내는 가짜 명령에서 로그에 그 글이 없음.
+- 길이 읽기: 다섯 형식의 길이 정답 표본, `moov` 가 끝에 있는 큰 M4A, 큰 앞 ID3 태그가 붙은 MP3, 깨진 머리, 넘치는 값, 무작위 바이트 퍼즈(멈추지 않고 읽는 양이 상한 안), 동영상 트랙이 든 M4A 거절.
+- 본문: 「받아쓰는 중」, 끝난 뒤, 실패 덩어리 형식. 받아쓴 글과 호출자 설명 속 「받아쓰기:」, 「받아쓰기(」 줄에 「> 」, 「받아쓰기 연습」 같은 줄은 그대로. 호출자 `content` 가 같은 모양 줄을 품어도 서버 덩어리의 줄이 바뀜. 그 사이 `memory_id` 갱신으로 자리 줄이 없어지면 끝에 붙임. 작업 행의 `text_budget` 에서 「(이하 생략)」.
+- 조회: `recall` 의 `attachments` 칸 소리 항목(지금 읽기 보기는 image, pdf 밖 항목을 버린다)의 받아쓰기 상태 다섯, 주입 줄의 상태 낱말, 켠 설치의 도구 설명 스냅숏과 7,500자.
+- 개인정보: 예시 명령에 화자 분리 없음(13절), 로그와 `job_run` 에 받아쓴 글과 사본 경로 없음.
+- 새 녹음 재측정: 새 녹음 표본(기본 설정을 고를 때 쓰지 않은 것)으로 기본 설정을 다시 재서 12-17 결과에 적는다. 12.5 와 같은 녹음기 묶음에서 f1~f5 와 다른 날짜의 녹음 3~5개를 골라 앞 240초를 쓴다. 고르는 규칙과 통과 기준(프롬프트 문장 없음, 같은 문장 반복 2번 이하, 기존 전사와의 일치, 소리 길이 대비 시간, RSS)은 돌리기 전에 등록한다. 결과는 수와 비율만 12.5 에 적고 녹음 내용은 옮기지 않는다. 통과하지 못하면 기본 예시를 바꿀지는 따로 정한다(명령 계약과 코드 PR 은 그대로).
+
 단계 6 시험(SSRF): 주소 판정 함수(전역 유니캐스트만, IPv4 를 품은 IPv6 형식, 10진, 8진, 16진 표기, 끝 점 호스트), 리다이렉트마다 재검사, 검사한 주소로 연결(DNS 재바인딩), URL 자격 증명 거절, `https` 에서 `http` 로 가는 리다이렉트 거절, 압축 풀린 크기 상한과 흘려 읽기 상한, 시간 상한, 허용 호스트에도 주소 검사, 막힘과 DNS 실패가 같은 코드.
 
 단계 3 시험: 마이그레이션과 `schema.sql` 일치, 기억을 지운 뒤 정리 한 번에 파일과 행 없음, 같은 sha256 을 쓰는 살아 있는 기억이 있으면 파일 유지, JSONL 가져오기로 정리 전에 되살아나면 유지되고 정리 뒤면 메타 없음, 보관 블록과 정리 블록이 같은 sha256 에서 번갈아 불려도 행이 있는 파일이 지워지지 않음, 열린 async 트랜잭션 중에는 정리 블록이 건너뛰고 보관 블록이 미룸, `rename` 재시도 멱등, 고아 정리 시간 기준, 파일과 폴더 권한(umask 000 에서도), 메타 권한 행렬(`canReadMemories=false`, 묶이지 않은 호출자, `memory_injection` 과 연관 기억에 없음), 백업에 보관 폴더 포함.
@@ -614,6 +664,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 원격 서버 사용자는 단계 2 에서 파일을 서버 폴더에 올리는 길(동기화, scp)이 필요하다. URL 첨부는 단계 6, 묶인 토큰 첨부는 단계 7, Windows 는 단계 8 이고 각 시작 조건은 1.1 에 있다.
 - 훅이 없는 클라이언트는 도구 설명만 본다. 4.1 의 설명 문구가 곧 사용법이다.
 - 개인정보 기본값(13절)과 클라우드 전송 사실(8절)은 외부 사용자에게도 같다.
+- 단계 4: 받아쓰기를 켜지 않은 설치에도 마이그레이션이 빈 `attachment_transcription_job` 표를 만든다. 켜는 사용자는 받아쓰기 명령을 따로 설치하고(19.5 예시), 기본 예시는 자식 4.1~6.1GB 라 기계에 8GB 이상 여유가 든다(19.6). 받아쓰기를 기다리는 동안 원본 바이트 사본이 `<DB 폴더>/tmp/stt-spool/` 에 있어, DB 폴더째 복사하는 백업에 실리기도 한다. docker 예시는 2026-12-22 머지 예정이다(19.9).
 
 ## 18. 아직 모르는 것
 
@@ -621,10 +672,305 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 풀린 것(2026-12-10): 소리 받아쓰기의 CPU 시간, 한국어 품질, 동기/비동기 판정(12.5, 비동기), 소리 디코더 의존(12.5, 받아쓰기 명령 쪽 PyAV).
 
+풀린 것(2026-12-11): 단계 4 비동기 설계(19절). 작업 상태는 새 표에, 결과는 기억 본문과 조회 칸에, 시간 상한은 소리 길이에 비례, 받아쓰기는 4.3 의 300초 상한과 6.3 뮤텍스 밖.
+
 남은 것:
 
-- 단계 4 비동기 설계: 작업 상태를 어디에 두고 호출자가 결과를 어떻게 받는지, 받아쓰기 시간 상한. 5분 소리에 turbo 는 소리 길이의 약 0.35배, large-v3 KC 는 약 0.6배, 실제 녹음 240초 조각에서 최대 1.2배가 걸려 그림처럼 고정 상수보다 소리 길이에 비례한 상한이 맞다. 받아쓰기는 4.3 의 호출 전체 300초 상한과 6.3 의 변환 뮤텍스 밖에서 돈다. 기본 예시 large-v3 KC 는 합성 5분 소리에 171초였지만 실제 녹음 240초 조각에 287초가 걸려, 5분 실제 녹음이면 300초를 넘기도 한다, 뮤텍스를 쥐면 그동안 그림과 PDF 변환이 막힌다.
-- 실제 녹음(잡음, 여러 화자, 빠른 말)의 받아쓰기 품질. 측정은 화자 하나의 합성 음성뿐이다.
+- 실제 녹음(잡음, 여러 화자, 빠른 말)의 받아쓰기 품질. 실제 녹음은 5개 앞 240초를 합의 값으로만 확인했다(12.5). 새 녹음 재측정이 단계 4 끝 기준이다(16절).
 - 실제 화면(그림자, 아이콘, 겹친 창, 저해상도 스케일링)과 작은 글자의 OCR 품질. 표본이 깨끗한 렌더뿐이다.
 - 사진 속 글자를 지금 변환기(두 번 읽기)로 다시 잰 값. 1단계는 첫 변환기로만 쟀다(약 0.42).
 - 실제 docker 컨테이너(`mem_limit` 1g)에서의 같은 확인. 단계 2 는 같은 cgroup 기제(systemd scope `MemoryMax=1G`)로 확인했다(6.3). 단계 2 의 remember 연결 PR 은 끝 기준으로 이 확인을 다시 돌려 PR 에 적는다(1G 한도, 750MB 부모, 큰 그림에서 자식만 죽고 부모가 살아 메모리 부족 오류를 내며 기억 행이 없음).
+
+## 19. 소리 받아쓰기 (단계 4, 비동기)
+
+판정은 비동기다(12.3, 12.5). 받아쓰기는 서버 밖 명령(`MEMENTO_STT_COMMAND`)이 하고, 기본 예시 명령은 large-v3 에 `language="ko"`, `vad_filter=True`, `condition_on_previous_text=False` 를 준 설정이다(12.5 의 KC). 이 절이 단계 4 구현의 기준이다. 단계 2 의 받는 폴더(5.1), 경로 가드(5.2), 본문 머리 줄 막기(4.3), 조회 칸(9절), 묶인 토큰과 Windows 거절(4.4)은 그대로 쓴다.
+
+설계 전에 2026-12-11 main(2fb40af0)의 코드를 읽었다. 단계 2 는 모두 머지됐다(`domains/memory/attachment/`). 항목별로 남는 작업 대기열 표는 없다. `job_run`, `job_run_log` 는 배치 잡의 실행 이력이고, 임베딩은 「벡터가 없는 기억 = 할 일」 로 찾는 `embedding_reconciliation` 잡으로 이어지며, 관계 추출은 `remember` 뒤 한 번 돌고 남지 않는다. 외부 실행 파일을 비동기로 띄우는 공용 실행기도 없다(변환기 자식은 Node 전용이다).
+
+### 19.1 호출 모양과 본문
+
+| 안 | 바로 돌아오는 것 | 받아쓰는 동안 검색 | 받아쓰기가 실패하면 |
+|---|---|---|---|
+| A. 기억을 바로 만들고, 받아쓴 글은 끝나면 그 기억 본문에 넣는다(추천) | 기억 id, 첨부마다 받아쓰기 상태 `queued` | 호출자 `content`, `record`, 함께 보낸 그림과 PDF 의 글, 호출자 설명으로 찾힌다 | 기억은 남고 소리 덩어리에 실패 줄이 들어간다 |
+| B. 작업만 만들고 기억은 끝난 뒤 만든다 | 작업 id | 찾히지 않는다 | 기억이 없다. 호출자가 쓴 글도 함께 사라진다 |
+| C. 호출자 글이 있으면 A, 없으면 B | 경우마다 다름 | 경우마다 다름 | 두 갈래를 다 만든다 |
+
+A 를 고른다.
+
+- 호출자가 기억 id 를 바로 받는다. 그 id 로 다른 기억과 잇거나 나중에 지운다.
+- 호출자가 쓴 글이 받아쓰기 성패와 상관없이 남는다. B 는 명령이 실패하면 호출자 글까지 잃는다.
+- 상태를 그 기억의 첨부 칸(9.2)으로 보이므로 새 도구가 필요 없다. `remember` 는 기본 노출 도구라 도구 목록 크기 상한(4.1)이 빠듯하다.
+- B 는 끝날 때 중복 판정과 병합을 호출자 없이 해야 하고, strict 거절을 호출자에게 알릴 길이 없다.
+
+A 의 규칙:
+
+1. 소리 첨부가 든 `remember` 는 다시 확인됨, 사실 단위 병합, 근접 중복 판정(경고, strict 거절)을 건너뛴다. 만들 때는 본문이 아직 다 오지 않아 판정 근거가 못 된다. 끝날 때도 병합하지 않는다. 받아쓰는 중인 기억(`queued`, `running` 작업 행이 있는 기억)은 다른 호출의 다시 확인됨과 사실 단위 병합 대상에서도 뺀다. 병합하면 본문과 첨부 기록이 그 사이에 바뀐다.
+2. 같은 소리는 한 번만 받아쓴다(2026-12-11 마름 결정). 이번 호출과 `owner_id`, `project_id` 가 같은(NULL 도 같게 보는 `IS` 비교) 살아 있는 기억(`is_deleted` 가 0 이고 `superseded_by` 가 NULL)에 원본 sha256 이 같은 소리가 있고, 그 기억이 그 소리를 아직 받아쓰는 중이거나 받아쓴 글을 품고 있으면, 새 기억과 작업을 만들지 않고 그 기억 id 를 돌려준다.
+   - 후보 찾기: 작업 표의 `sha256` 색인으로 대기, 진행 행과 같은 소리 표지(`done` 행, 19.2)를 고른다. 기억 본문이나 `origin_source` 전체를 훑지 않는다.
+   - 돌려주기 전 확인(후보마다, 작업 행을 넣는 것과 같은 트랜잭션): 위 owner, 프로젝트, 살아 있음 조건. 그 기억의 `origin_source.attachments` 에 `kind: 'audio'` 이고 sha256 이 같은 항목이 있는지(`json_valid` 를 먼저 걸고 `json_each`. JSON 이 깨진 후보는 어긋난 후보처럼 건너뛴다), 그 `transcription` 이 행 상태와 맞는지(대기, 진행은 `queued`, 표지는 `done`). 표지면 본문에 서버 머리 「받아쓰기(stt:」 줄이 있는지(`instr`). 하나라도 어긋나면 그 후보를 쓰지 않고 새로 받아쓴다. 어긋난 표지(갱신으로 `origin_source` 가 덮였거나 `memory_id` 갱신으로 받아쓴 글이 빠진 기억)는 그 자리에서 지운다.
+   - 한계: 받아쓰기 머리 줄은 두고 그 아래 글만 고친 본문은 거르지 못한다. 그때 호출자는 받아쓴 글이 바뀐 기억의 id 를 받는다.
+   - 순서: 대기열 상한(19.4)을 먼저 보고, 소리를 받고(경로 열기, 사본 뜨기, sha256, 길이) 그 sha256 으로 찾는다. 대기열이 차 있으면 같은 소리여도 `attachment_busy` 다. sha256 은 파일을 끝까지 읽어야 나와, 가득 찬 때 최대 200MB 를 읽고 쓰지 않으려는 순서다. 호출자가 잠시 뒤 다시 보내면 같은 소리로 걸린다. 걸리면 뜬 사본을 지우고 그림과 PDF 는 변환하지 않는다. 같은 소리를 동시에 두 번 보낸 경합은 작업 행을 넣는 트랜잭션 안에서 다시 찾아 막는다.
+   - 응답: `memory_id` 에 그 기억 id, `deduplicated: { reason: 'same_audio', type, transcription, privacy_scope }`(`type`, `privacy_scope` 는 그 기억의 값. 호출자가 보낸 `type` 과 다르기도 하다), 이번 호출이 보낸 인자 이름 전부(`type` 밖)를 담은 `unsaved`. `content`, `record`, `attachments` 뿐 아니라 `tags`, `importance`, `privacy_scope` 같은 나머지 인자도 저장하지 않는다. 메시지에 「덧붙일 글은 이 memory_id 로 갱신하십시오」 를 적는다. 그 기억의 본문과 `version` 은 바꾸지 않는다.
+   - 실패한(`failed`) 소리와 지운 기억의 소리는 다시 받아쓴다. 다른 owner, 다른 프로젝트의 같은 소리도 따로 받아쓴다. 남의 기억 id 를 알려 주지 않으려는 것이다.
+   - JSONL 로 가져온 기억과 작업 표 없이 되살린 DB 의 소리는 표지가 없어 찾지 못한다. 그때는 기억이 둘 생긴다.
+3. 한 호출에 소리는 하나다(넘으면 `attachment_too_large`, `limit: 'audio_per_call'`). 그림, PDF 와 함께 보낼 수 있고 전체 개수는 `MEMENTO_ATTACHMENT_MAX_PER_CALL` 안이다. 그림과 PDF 는 지금처럼 그 호출 안에서 글로 바꾸고, 소리는 받는 일(경로 열기, 사본 뜨기, 길이 읽기, 19.4, 19.5)까지만 그 호출 안에서 한다. 어느 하나라도 실패하면 기억도 작업도 사본도 없다(4.3 의 전부 아니면 없음).
+4. 만들 때 소리 덩어리:
+
+   ```
+   [첨부 2: 소리, 원본은 받는 폴더에]
+   호출자 설명:
+   <description, 있을 때만>
+   받아쓰기: 받아쓰는 중
+   원본 sha256: <64자>
+   ```
+
+   끝나면 「받아쓰기: 받아쓰는 중」 한 줄을 「받아쓰기(stt:<명령 이름>#<12자>):」 와 받아쓴 글로 바꾼다. 실패하면 「받아쓰기: 실패(<코드>)」 로 바꾼다. 「받아쓰기:」 와 「받아쓰기(」 두 머리를 `shared/utils/server-line-heads.ts` 표에 더해, 호출자 설명과 받아쓴 글 안의 같은 모양 줄에 「> 」 를 붙인다(4.3). 막는 모양은 이 두 머리로 좁혀 「받아쓰기 연습」 같은 보통 줄은 그대로 둔다.
+   - 바꿀 자리는 본문에서 마지막 소리 덩어리 머리(「[첨부 」, 숫자, 「: 소리」. 숫자는 보지 않는다. 작업 행이 순번을 모르고, 소리는 한 호출에 하나이며 받아쓰는 중에는 병합되지 않는다) 아래의 마지막 「받아쓰기: 받아쓰는 중」 줄이다. 머리 줄 막기는 호출자 설명과 변환 글에만 걸리고 호출자 `content`, `record` 에는 걸리지 않는다. 호출자 글은 첨부 덩어리보다 앞에 놓여 마지막 덩어리를 고르면 그 흉내를 지나친다. 묶이지 않은 호출자는 운영자라(3절) 자기 기억 본문을 꾸미는 것은 위협이 아니다. 그 사이 `memory_id` 갱신으로 본문이 바뀌어 그 줄이 없으면 소리 덩어리를 본문 끝에 새로 붙인다.
+   - 글자 예산(4.3, 기본 15,000자)은 만들 때 쓴 몫(호출자 설명, 그림과 PDF 의 글)을 빼고 남은 만큼 받아쓴 글에 준다. 그 남은 몫은 만들 때 작업 행의 `text_budget` 에 적어 둔다(끝날 때는 본문이 바뀌었기도 해 다시 셀 근거가 없다). 넘치면 뒤를 자르고 「(이하 생략)」 을 붙인다. 기본 예시의 받아쓴 글은 합성 5분 표본에서 1분에 약 320자, 실제 녹음 240초 조각 5개에서 1분에 48~450자였다. 기본 길이 상한 30분이면 많아야 약 13,500자로, 설명 없이 소리만 붙인 기억은 예산 안에 든다. 설명(최대 2,000자), 그림, PDF 와 함께 보내거나 말이 빽빽하면 뒤가 잘리기도 한다.
+5. 끝날 때(성공과 실패 모두) 본문, 그 소리의 `origin_source.attachments[]` 항목(`kind: 'audio'` 이고 sha256 이 작업 행과 같은 항목)의 받아쓰기 상태와 `converter`(그때 실제로 돌린 명령의 값), 기억 `version` 을 한 쓰기 트랜잭션에서 바꾼다(19.2 의 쓰기 규칙과 19.7 의 확인 포함).
+   - `version` 은 `expected_version` 갱신(`UPDATE_MEMORY_ITEM_CAS_SQL`)과 같게 모든 타입에서 하나 올린다(`COALESCE(version, 1) + 1`). 「받아쓰는 중」 본문을 읽고 `expected_version` 으로 고치려던 호출자는 충돌을 받아, 받아쓴 글을 모르고 덮지 않는다. procedural 의 판 번호와 열을 함께 쓰는 것은 지금 CAS 갱신과 같다.
+   - 그 항목을 찾지 못하면(그 사이 갱신으로 첨부 기록이 바뀜) 본문을 쓰지 않고, 작업 행은 `done` 표지로 남기지 않고 지우고, 사본을 지우고, `job_run` 에 실패로 남긴다. 배열 자리로 찾지 않는다. 병합(`mergeOriginAttachments`)이 새 첨부를 앞에 두어 자리가 밀린다.
+   - 본문이 바뀌면 FTS 는 트리거가 고치고, 옛 임베딩은 내용 변경 트리거(`memory_item_embedding_content_update`)가 지운다. 커밋 뒤 `remember` 뒤처리(`launchBackgroundAugmentation`: 임베딩, 이웃, 관계 추출)를 한 번 더 부른다. 지금 이 함수는 `ToolContext.services` 와 `RememberToolHost` 를 받아 일꾼이 부를 수 없다. PR 3 이 서비스만 받는 함수로 나눈다. 놓치면 `embedding_reconciliation` 잡이 임베딩을 채운다.
+6. 받아쓰는 동안 그 기억은 다른 기억처럼 검색, 갱신, 삭제된다. `origin_source.attachments` 가 있어 대체 자동 적용에서는 빠진다(4.5).
+
+`origin_source.attachments[i]`(소리):
+
+```ts
+{ kind: 'audio'; sha256: string; size_bytes: number; path: string; duration_ms: number;
+  converter: string;            // 'stt:<명령 이름>#<12자>'. 넣을 때의 명령, 끝날 때 실제로 돌린 명령으로 다시 적는다
+  caller_description: boolean;
+  transcription: 'queued' | 'done' | 'failed';
+  transcription_error?: string } // failed 일 때 코드
+```
+
+- `<명령 이름>` 은 명령 첫 칸(실행 파일)의 파일 이름이고, `<12자>` 는 명령 배열 JSON 의 sha256 앞 12자다. 사용자 이름이 든 경로는 남기지 않는다. 명령이나 인자를 바꾸면 값이 달라져, 다시 받아쓸 기억을 고르는 기준이 된다(6.2 의 `converter` 와 같은 쓰임).
+- `remember` 응답(4.4)의 소리 항목은 `{ index, kind: 'audio', sha256, size_bytes, duration_ms, converter, transcription: 'queued', description_chars }` 다. 받아쓴 글은 응답에 없다(4.4 와 같은 까닭). 기억 id 는 지금처럼 `memory_id` 다. 같은 소리로 새 기억을 만들지 않은 때의 응답은 규칙 2 다.
+
+### 19.2 작업 저장 (스키마 변경)
+
+기존 틀을 먼저 봤다.
+
+- `job_run`, `job_run_log`(마이그레이션 044, 045)는 실행 이력이라 할 일을 담지 못한다.
+- 배치 스케줄러는 수 분 예산의 주기 잡 틀이다. 소리 하나에 길게는 90분 넘게 걸리는 받아쓰기와 맞지 않고, 새 잡 하나에 등록 자리 일곱 곳을 고쳐야 한다.
+- 임베딩처럼 「결과가 없는 기억 = 할 일」 로 찾는 방식은 받아쓰기에 모자란다. 사본 파일, 시도 횟수, 점유 기한을 담을 자리가 필요하다.
+- 상태를 `origin_source` 에만 두는 안은 버렸다. 갱신 길 몇 곳이 `origin_source` 를 통째로 덮고(4.2), 점유 기한과 시도 횟수를 기억 행 JSON 에서 원자적으로 잡기 어렵다.
+
+그래서 새 표 하나와 트리거 둘을 둔다(마이그레이션 079 와 `schema.sql`. 기능이 꺼진 설치에도 빈 표가 생긴다).
+
+```sql
+CREATE TABLE attachment_transcription_job (
+  id TEXT PRIMARY KEY,               -- 서버가 뽑은 무작위 id. 사본 이름(<id>.<ext>)과 작업 폴더 이름(work-<id>)이 여기서 나온다
+  memory_id TEXT NOT NULL,           -- 외래키를 두지 않는다. 영구 삭제가 행을 함께 지우면 자식 기록과 사본 이름이 사라진다(아래 트리거)
+  sha256 TEXT NOT NULL,              -- origin_source.attachments 에서 이 소리를 찾는 열쇠(kind 'audio' 와 함께), 같은 소리 찾기(19.1 규칙 2). 배열 자리는 병합으로 밀린다
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'cancelled')),
+  spool_ext TEXT NOT NULL CHECK (spool_ext IN ('wav', 'flac', 'ogg', 'mp3', 'm4a')),
+  size_bytes INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  text_budget INTEGER NOT NULL,      -- 만들 때 남은 글자 예산(19.1)
+  attempts INTEGER NOT NULL DEFAULT 0,
+  lease_owner TEXT,                  -- 점유한 프로세스: boot_id, pid 네임스페이스, pid, 시작 표시
+  lease_until INTEGER,               -- 점유 기한(epoch ms. 글자 시각과 섞지 않는다)
+  child TEXT,                        -- 받아쓰기 자식: boot_id, pid 네임스페이스, pid(프로세스 묶음 우두머리), 시작 표시
+  created_at TEXT NOT NULL,
+  started_at TEXT
+);
+CREATE INDEX idx_attachment_transcription_job_state ON attachment_transcription_job (state, created_at);
+CREATE INDEX idx_attachment_transcription_job_memory ON attachment_transcription_job (memory_id);
+CREATE INDEX idx_attachment_transcription_job_sha ON attachment_transcription_job (sha256);
+CREATE TRIGGER trg_attachment_transcription_job_soft_delete
+  AFTER UPDATE OF is_deleted ON memory_item
+  WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
+BEGIN
+  DELETE FROM attachment_transcription_job WHERE memory_id = NEW.id AND state = 'done';
+  UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
+    WHERE memory_id = NEW.id AND state IN ('queued', 'running');
+END;
+CREATE TRIGGER trg_attachment_transcription_job_hard_delete
+  AFTER DELETE ON memory_item
+BEGIN
+  DELETE FROM attachment_transcription_job WHERE memory_id = OLD.id AND state = 'done';
+  UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
+    WHERE memory_id = OLD.id AND state IN ('queued', 'running');
+END;
+```
+
+- 행의 네 상태와 남기는 것:
+  - `queued`, `running`: 할 일. 사본과 작업 폴더가 있는 행은 이 두 상태뿐이다.
+  - `done`: 같은 소리 표지. 같은 소리 찾기(19.1 규칙 2)에 쓰는 기억 id 와 sha256 만 뜻이 있다. 성공한 끝내기 트랜잭션이 행을 `done` 으로 바꾸고 점유와 자식 칸을 비운다. 사본은 커밋 뒤 지우고, 그 사이 서버가 죽어 남은 사본은 정리(19.5)가 지운다. 받아쓴 글은 행에 없고 기억 본문에만 있다. 표지는 돌려주기 전 확인(19.1)을 거쳐야 쓰인다.
+  - `cancelled`: 정리할 자리. 삭제 트리거가 sha256, 기억 id, 크기, 길이를 빈 값으로 덮어 둔다. 남는 것은 작업 id 와 자식 기록뿐이다. 정리가 자식을 끝내고 사본을 지운 뒤 행을 지운다.
+  - 실패하면 행을 지운다. 결과는 `origin_source.attachments[].transcription` 에 남는다. JSONL 내보내기에는 넣지 않는다.
+- 삭제는 두 트리거가 맡는다. 소프트 삭제 트리거는 `trg_memory_content_history_purge` 와 같은 자리라, 모든 삭제 길(`softDeleteMemoryItem`), 가져오기, 마이그레이션을 앱 코드 수정 없이 덮는다. 영구 삭제(`hardDeleteMemoryItem`, `wipe_memory`, 유예 뒤 정리)는 `AFTER DELETE` 트리거가 덮는다. 둘 다 기억을 지우는 그 트랜잭션 안에서 `done` 표지를 지우고, 할 일 행은 그 소리를 가리키는 값을 빈 값으로 덮어 `cancelled` 로 둔다. 그래서 `wipe_memory` 가 켠 `secure_delete` 구간 안에서 작업 행에 들었던 그 바이트가 0 으로 채워진다(기억 id 는 `memory_forgetting_event` 에 남는다, 7절). 할 일 행을 남기는 까닭은 정리가 자식 기록과 사본 이름(작업 id 에서 나옴)을 읽게 하려는 것이다. 외래키 `ON DELETE CASCADE` 를 쓰지 않는 까닭도 같다. 삭제 보장 전체는 7절 표다.
+- 작업 행은 `remember` 가 기억 행을 쓰는 트랜잭션 안에서 넣는다. 대기열 상한(19.4)은 사본을 뜨기 전에 한 번 보고, 넣는 트랜잭션 안에서 다시 본다. 끝낼 때는 본문과 `origin_source` 를 쓰는 트랜잭션에서 행을 `done` 으로 바꾸거나 지운다. 그래서 「`queued` 인데 작업 행이 없음」(19.3 의 `cancelled`)은 작업이 정말 없어진 때만 보인다.
+- 실행 이력은 `job_run` 에 `job_name = 'attachment_transcription'` 으로 남긴다(성공 여부, 걸린 시간, `processed` 에 소리 초, 실패 코드). 받아쓴 글과 경로는 넣지 않는다. 배치 스케줄러에는 등록하지 않는다(수동 실행, 일시 정지 대상이 아니다).
+
+받아쓰기 일꾼(Transcription worker):
+
+- 서버 프로세스 안의 루프 하나다. `createMementoCore` 로 DB 를 연 뒤 프로세스마다 한 번 시작한다. `initAttachmentsAtBoot` 는 DB 를 열기 전에 돌고 HTTP 서버에서도 한 번 더 불려(`http-server.ts`) 그 자리를 쓰지 않는다. 기능이 켜지고 명령이 유효할 때만 시작하고, 서버 종료(`shutdownServices`) 때 멈춘다.
+- 깨우는 때: 같은 프로세스가 작업을 넣은 직후, 그리고 60초마다(다른 프로세스가 넣은 작업, 재시작 뒤 남은 작업).
+- 쓰기 규칙: 일꾼의 쓰기(점유, 연장, 끝내기, 정리)는 모두 await 없는 동기 `immediate` 트랜잭션 하나씩이다. 같은 연결에 다른 요청의 async 트랜잭션이 열려 있으면(`db.inTransaction`) 짧게 미루고 다시 한다. 열린 트랜잭션 안의 `transaction()` 은 savepoint 로 들어가, 남의 트랜잭션이 되돌려지면 일꾼 쓰기도 함께 사라지기 때문이다(10.3 과 같은 까닭, `runTransaction` 은 열린 트랜잭션에 합류한다). 연장과 점유 문장은 `busy_timeout` 을 짧게 준다.
+- 점유는 DB 전체에서 하나만 돌게 한 문장으로 한다: `UPDATE attachment_transcription_job SET state='running', lease_owner=?, lease_until=?, attempts=attempts+1, started_at=? WHERE id=(SELECT id FROM attachment_transcription_job WHERE state='queued' ORDER BY created_at LIMIT 1) AND NOT EXISTS (SELECT 1 FROM attachment_transcription_job WHERE state='running' OR (state='cancelled' AND child IS NOT NULL))`. 바뀐 행이 1 일 때만 돌린다. stdio 서버는 클라이언트 세션마다 하나씩 뜨고 DB 전체의 단일 인스턴스 가드가 없다(6.3). 그래도 이 문장 덕에 6GB 자식은 기계 전체에 하나다. 취소된 행의 자식이 아직 끝나지 않았으면(`child` 가 남음) 다음 작업을 잡지 않는다. 삭제 트리거가 `running` 행을 `cancelled` 로 바꾼 뒤 그 자식이 끝나기 전에 다른 프로세스가 자식을 하나 더 띄우지 않게 하려는 것이다.
+- 점유 기한은 짧게 두고 늘린다: 지금 + 120초로 잡고, 돌리는 동안 30초마다 `WHERE id=? AND lease_owner=? AND state='running'` 으로 다시 지금 + 120초로 늘린다. 시간 상한(19.4)은 기한과 따로 일꾼이 잰다.
+- 연장이 0행이면 행을 다시 읽는다. `cancelled` 면 자식을 끝내고 `child` 를 비운 뒤 사본, 작업 폴더, 행을 지운다. 없으면(다른 프로세스의 정리가 먼저 지움) 자식을 끝내고 사본과 작업 폴더를 지운다. 다른 프로세스가 되찾았거나 `queued` 면 자식만 끝내고 사본은 둔다.
+- 자식을 띄우면 같은 행의 `child` 에 자식 기록을 적는다. 시작 표시는 `/proc/<pid>/stat` 의 starttime 이고, 프로세스 이름에 괄호가 들기도 해 마지막 `)` 뒤부터 읽는다. boot_id 는 `/proc/sys/kernel/random/boot_id`, pid 네임스페이스는 `/proc/self/ns/pid` 의 inode 다.
+- 자식 끝내기 규칙(되찾기, 정리, `wipe_memory` 가 함께 쓴다):
+  - `child` 의 boot_id 와 pid 네임스페이스가 지금과 같을 때만 손댄다. 다른 boot_id 면 재부팅으로 이미 없다. 다른 네임스페이스(다른 컨테이너)면 볼 수 없어 손대지 않는다.
+  - `/proc/<pid>` 가 있고 시작 표시가 `child` 와 다르면, 그 묶음은 이미 끝났고 pid 가 재사용된 것이다. 건드리지 않는다.
+  - `/proc/<pid>` 가 없거나 시작 표시가 같으면 `/proc` 에서 pgid 가 그 pid 인 프로세스를 모두 찾아 `SIGKILL` 한다. 우두머리가 이미 없어도 손자를 찾는다. 리눅스는 살아 있는 프로세스 묶음의 id 로 쓰이는 pid 를 새로 내주지 않아, 그 pgid 를 가진 프로세스는 옛 묶음의 것이다.
+  - 끝낸 뒤 `child` 를 비운다.
+- 되찾기(기동 때와 60초마다): `running` 이고 기한이 지난 행을 찾는다.
+  - `lease_owner` 의 boot_id 가 지금과 다르면 주인은 죽었다(재부팅).
+  - boot_id 와 네임스페이스가 같으면 그 pid 의 시작 표시를 본다. 같으면 주인이 살아 있다(노트북이 잠들었다 깬 때). 건드리지 않고 다음 연장을 기다린다. 다르거나 pid 가 없으면 죽었다.
+  - boot_id 는 같고 네임스페이스가 다르면(컨테이너와 호스트가 같은 DB 를 엶) 주인이 살았는지 모른다. `started_at` + 시간 상한 + 60초가 지날 때까지 기다린다. 주인이 살아 있으면 그 전에 자기 시간 상한으로 자식을 끝낸다. 이 설정에서 주인이 죽으면 다른 네임스페이스의 남은 자식은 끝내지 못한다. 같은 DB 를 컨테이너와 호스트가 함께 여는 설정은 권하지 않는다고 사용 문서에 적는다.
+  - 주인이 죽었으면 자식 끝내기 규칙으로 `child` 를 끝낸다. 서버가 죽어도 자식은 살아남아(부모가 죽는다고 자식이 끝나지 않는다), 그대로 두면 6GB 자식이 둘이 된다.
+  - 그다음 `attempts` 가 3 보다 작으면 `queued` 로 되돌리고, 3 이면 실패(`attachment_transcription_interrupted`)로 끝낸다. 명령이 메모리로 서버까지 함께 죽이는 소리를 끝없이 다시 돌지 않게 하려는 상한이다.
+- 정상 종료(SIGTERM, stdio 닫힘): 행을 먼저 `queued` 로 되돌려 커밋하고(`child` 는 남겨 다음 되찾기가 끝내게 한다), 자식 묶음에 `SIGTERM`, 3초 뒤 `SIGKILL` 을 보낸다. docker stop 의 기본 유예가 10초라 기다림을 짧게 둔다. 정상 종료도 시도 횟수에 든다.
+- stdio 세션처럼 짧게 떴다 지는 서버에서는 긴 소리가 세 번 끊겨 실패하기도 한다. 사용 문서에 「받아쓰기는 오래 떠 있는 서버(HTTP 서버, docker)에서 켜라」 를 적는다.
+- 점유했는데 사본이 없으면(사본 없이 DB 만 되살린 백업) 곧 실패(`attachment_transcription_interrupted`)로 끝낸다.
+- `/proc` 가 없는 macOS 는 주인이 살았는지를 `process.kill(pid, 0)` 로만 보고 남은 자식을 찾지 못한다. 서버가 죽고 다시 뜨면 받아쓰기가 한동안 둘 돌기도 한다고 사용 문서에 적는다.
+- 꺼진 채 기동하면(플래그나 명령이 없음) `queued` 행과 사본은 그대로 둔다. 다시 켜면 이어 간다. 그동안 조회의 받아쓰기 상태는 `queued` 그대로다. 남은 자식 끝내기와 `cancelled` 행, 행 없는 사본의 정리는 꺼져 있어도 기동 때 한 번 돈다. SQL, `/proc` 읽기, `unlink` 만이라 받아쓰기 모듈을 불러오지 않는다.
+- 6.3 의 변환 뮤텍스와 따로라 그림과 PDF 변환을 막지 않는다. 메모리는 함께 쓴다(19.6).
+
+### 19.3 상태와 실패
+
+| 상태 | 뜻 | 어디서 읽나 |
+|---|---|---|
+| `queued` | 대기 | 작업 행 |
+| `running` | 받아쓰는 중 | 작업 행 |
+| `done` | 끝 | 작업 행(`done`)과 `origin_source` |
+| `failed` | 실패. `transcription_error` 에 코드 | `origin_source` |
+| `cancelled` | 기억이 지워졌거나 작업이 없어져 받아쓰지 않음 | 작업 행, 또는 조회 때 계산 |
+
+- 조회는 작업 행이 있으면 그 상태를, 없으면 `origin_source` 값을 쓴다. `origin_source` 가 `queued` 인데 작업 행이 없으면 `cancelled` 로 보인다. 기억을 지웠다 되살린 때, JSONL 로 가져온 기억, 작업 행 없는 옛 백업에서 되살린 DB 가 그렇다.
+- 점유 때는 기억 행을 쓰지 않는다. 기억 행은 만들 때와 끝날 때 두 번만 쓴다. 삭제도 기억 행의 본문을 쓰지 않고 작업 행만 바꾼다(7절).
+- 지웠다 되살린 기억과 가져온 기억은 본문의 「받아쓰기: 받아쓰는 중」 줄이 그대로 남는다. 상태는 조회 칸의 `cancelled` 가 맞다고 사용 문서에 적는다.
+
+| 실패 코드 | 때 |
+|---|---|
+| `attachment_conversion_failed` | 명령을 띄우지 못함, 0 아닌 값으로 끝남, 출력 상한 초과, 부모가 죽이지 않은 SIGKILL(메모리 부족. 6.3 과 같은 안내 문구) |
+| `attachment_conversion_timeout` | 시간 상한(19.4) |
+| `attachment_conversion_empty` | 출력이 공백뿐(말소리 없음) |
+| `attachment_transcription_interrupted` | 받아쓰는 중 서버가 세 번 멈춤(정상 종료 포함), 점유했는데 사본이 없음. 새 코드이고 `origin_source` 와 조회에만 나온다(`remember` 오류로는 나가지 않는다) |
+
+- 실패해도 기억은 남고 본문에 실패 줄이 들어간다(19.1).
+- 다시 받아쓰는 도구는 두지 않는다. 호출자가 같은 파일로 `remember` 를 다시 부르면 새 기억이 생기고, 실패한 기억은 호출자가 `forget` 한다.
+- 자동 재시도는 서버가 멈추거나 끝나 받아쓰기가 끊긴 때만 한다. 명령 실패와 시간 초과는 다시 돌려도 결과가 같기 쉬워 다시 돌리지 않는다.
+
+호출자가 상태를 아는 길(새 도구 없음):
+
+- `remember` 응답의 `transcription: 'queued'`.
+- `recall` 결과의 `attachments` 칸(9.2): 소리 항목에 `kind: 'audio'` 와 `transcription: { state, error? }` 를 더한다. 파일 상태(`state`: 있음, 없음, 바뀜)는 그림과 같다.
+- `memory_injection` 첨부 줄: 「N번 기억 첨부 M (있음, 받아쓰는 중): "경로"」 처럼 괄호 안에 받아쓰기 상태 낱말을 더한다. 줄 머리 모양은 그대로다.
+- 도구 설명(4.1)에 한 줄: 소리는 기억을 먼저 만들고 받아쓴 글은 몇 분 뒤 본문에 들어가며, 상태는 `recall` 의 `attachments` 칸에 있다. 켠 설치의 7,500자 상한 안에서 맞추고 스냅숏으로 고정한다.
+
+### 19.4 상한
+
+| 상한 | 값 | 근거 |
+|---|---|---|
+| 형식(매직 바이트) | WAV(`RIFF`…`WAVE`), FLAC(`fLaC`), OGG(`OggS`, Vorbis 와 Opus), MP3(`ID3` 나 프레임 동기), M4A(`ftyp` 상자이고 소리 트랙만. 동영상 트랙이 있으면 거절) | 12.5 디코더 확인의 다섯 형식 |
+| 파일 크기 | `MEMENTO_STT_MAX_BYTES` 기본 200MB, 1~1,024MB 로 자름 | 30분 WAV(48kHz, 모노, 16비트)가 약 173MB. 그림의 10MB 는 서버가 파일을 한 벌 메모리로 읽어서인데, 소리는 흘려 읽어 사본에 쓰므로 서버 메모리와 무관하다. 지금 경로 가드는 열 때 `MEMENTO_ATTACHMENT_MAX_BYTES` 로 거절하고 읽기는 파일을 버퍼 하나에 담는다. 받아쓰기를 켜면 두 상한 중 큰 값으로 열고, 앞 바이트로 종류를 판별한 뒤 종류별 상한을 건다. 소리는 새 흘려 쓰기 읽기로 사본을 뜬다 |
+| 소리 길이 | `MEMENTO_STT_MAX_SECONDS` 기본 1,800초, 60~14,400 으로 자름. 넘으면 `attachment_too_large`, `limit: 'audio_seconds'` | 30분 받아쓴 글이 많아야 약 13,500자로 글자 예산 15,000자 안에 든다(19.1). 올리면 뒤가 잘린다고 설정 설명에 적는다 |
+| 시간 상한 | 소리 길이 × `MEMENTO_STT_TIME_FACTOR`(기본 3, 1~20) + 120초 | 기본 예시는 합성 5분에 소리 길이의 0.6배, 실제 녹음 240초 조각에 최대 1.2배(12.5). 3배는 느린 기계 몫의 여유다. 5분 소리 1,020초, 30분 5,520초 |
+| 동시에 도는 받아쓰기 | DB 하나에 1(상수, 점유 문장 19.2) | 기본 예시 자식이 4.1~6.1GB(12.5). stdio 서버는 세션마다 떠서 프로세스마다 1 이면 세션 수만큼 돈다 |
+| 대기열 | `queued` 와 `running` 합 10(상수). 넘으면 `attachment_busy`, 기억도 작업도 없음 | 사본 디스크 최대 10 × 200MB = 2GB |
+| 한 호출의 소리 | 1(상수). 넘으면 `attachment_too_large`, `limit: 'audio_per_call'` | 19.1 |
+| 받아쓴 글 출력 | 표준 출력 1MB(상수). 넘으면 자식을 끝내고 `attachment_conversion_failed` | 30분 받아쓴 글(약 30KB)의 30배 |
+
+- 소리 길이는 서버가 머리만 읽어 구한다. 소리를 풀지 않는다. WAV 는 `fmt` 와 `data` 크기, FLAC 은 STREAMINFO 의 표본 수, OGG 는 첫 쪽의 표본률과 끝 64KB 안 마지막 쪽의 granule, MP3 는 앞 ID3 태그를 그 크기 머리로 건너뛴 뒤 Xing, Info, VBRI 머리의 프레임 수(없으면 첫 프레임 비트율로 어림), M4A 는 `moov/mvhd` 의 길이와 단위로 구한다.
+- M4A 는 폰 녹음이면 `moov` 가 파일 끝에 오고 길면 64KB 를 넘는다. 그래서 앞뒤 고정 크기로 읽지 않고, 위치를 지정해 상자 머리를 따라가며 `moov` 안의 `mvhd` 와 트랙 종류만 읽는다.
+- 읽는 양은 상자와 덩어리 머리 256개, 합계 1MB 까지로 묶는다. 길이를 못 구하거나 0 이면 `attachment_type_unsupported`(「소리 길이를 읽지 못했습니다」)다. MP3 어림이 실제보다 짧으면 시간 상한에 걸려 실패할 뿐 서버에는 해가 없다.
+- 이 머리 읽기는 서버 프로세스 안에서 한다. 읽는 바이트 수가 정해진 해석이라 자식으로 떼지 않는다. 대신 깨진 머리, 넘치는 값, 무작위 바이트로 퍼즈 시험을 둔다(16절).
+- 4.3 의 호출 전체 300초 상한과 6.3 의 변환 뮤텍스는 `remember` 호출 안의 일에만 걸린다. 사본 뜨기와 길이 읽기는 뮤텍스를 잡지 않는다(200MB 사본이 1~2초). 받아쓰기는 둘 다의 밖에서 돈다.
+
+### 19.5 명령 계약
+
+`MEMENTO_STT_COMMAND`:
+
+- 값은 JSON 문자열 배열(`["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]`)이나 실행 파일 절대 경로 하나다. 공백으로 나누지 않고 셸을 거치지 않는다. 첫 칸은 절대 경로여야 한다(PATH 에서 찾지 않는다).
+- 서버는 맨 끝 인자로 받아쓰기 사본의 절대 경로 하나를 붙인다. 사본 이름은 서버가 만든 무작위 이름과 판별한 형식의 확장자(`.wav`, `.flac`, `.ogg`, `.mp3`, `.m4a`)뿐이라, 호출자가 고른 글자는 인자에 들지 않는다.
+- 명령은 받아쓴 글을 UTF-8 로 표준 출력에 쓰고 종료 코드 0 으로 끝난다. 표준 오류는 읽어 버리고 길이와 종료 코드만 디버그 로그에 남긴다. 6.3 의 변환 자식과 달리 받아쓰기 명령은 운영자가 고른 프로그램이라 표준 오류에 받아쓴 글을 내기도 한다(시험).
+- 기동 때 검사: JSON 모양, 첫 칸이 절대 경로이고, 링크를 따라간 끝(`fs.stat`)이 일반 파일이며 실행 권한(`fs.access` 의 `X_OK`)이 있는지 본다. venv 의 `python` 은 보통 심볼릭 링크라 `lstat` 으로 보면 예시 명령이 떨어진다. 틀리면 `[CONFIG WARN]` 을 한 번 내고 일꾼을 띄우지 않으며, 소리 첨부는 `attachment_type_unsupported`(「받아쓰기 명령이 없거나 틀렸습니다」)다.
+
+받는 폴더의 파일 대신 서버가 뜬 사본을 넘긴다. 측정 때 14절에 적은 「받는 폴더의 파일 경로를 받아」 를 이렇게 바꾼다.
+
+- 바꿔치기: 받아쓰기는 몇 분에서 몇 시간 뒤에 돈다. 그 사이 받는 폴더의 파일이 바뀌면 다른 소리의 글이 저장된 sha256 아래 들어간다. 사본은 `remember` 호출 안에서 경로 가드(5.2)로 연 핸들을 흘려 읽으며 sha256 을 세고 쓴 것이라, 명령이 읽는 바이트가 저장된 sha256 의 바이트다.
+- 이어짐: 호출자가 받는 폴더의 파일을 옮기거나 지워도 대기 중 작업이 끝까지 간다.
+- 끝까지 받아쓰지 않은 소리를 흘려 넘기는 방법(표준 입력)은 버렸다. 폰 녹음 M4A 는 `moov` 상자가 끝에 있어 앞으로 감을 수 없는 입력으로는 디코드하지 못한다.
+
+받아쓰기 사본(Transcription spool):
+
+- 서버 전용 폴더 `<DB 폴더>/tmp/stt-spool/`(0700, 소유자 확인은 4.3 의 임시 폴더와 같다), 파일 0600, `O_CREAT | O_EXCL | O_NOFOLLOW`. 사본 이름은 `<작업 id>.<ext>`, 자식의 작업 폴더는 `work-<작업 id>`(0700)다. 이름이 작업 id 에서 나와 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
+- 단계 2 의 `tmp/attachments` 와 따로 둔다. 그쪽의 「1시간 지난 파일 정리」(4.3)가 몇 시간 기다린 사본을 지우면 안 되기 때문이다.
+- 정리(일꾼이 기동 때와 60초마다, 꺼진 설치는 기동 때 한 번, `wipe_memory` 는 커밋 직후 한 번): 사본과 작업 폴더는 `queued`, `running` 행의 것만 남긴다. `cancelled` 행마다 자식 끝내기 규칙(19.2)으로 `child` 를 끝내고, 사본과 작업 폴더를 지우고, 행을 지운다. `done` 행의 사본과 작업 폴더(끝내기 커밋 뒤 지우기 전에 서버가 죽은 것)는 지운다. 작업 행이 없는 이름의 사본과 작업 폴더(행을 넣지 못하고 끝난 `remember`)는 10분 넘게 지났을 때만 지운다. `remember` 는 사본을 다 쓴 뒤에 작업 행을 넣어서, 그 사이의 사본을 지우지 않으려는 나이 조건이다. `remember` 호출은 300초 안에 끝난다(4.3).
+- 사본은 작업이 끝나거나 실패하거나 취소되면 지운다. 대기하는 동안 원본 바이트가 DB 폴더 아래 있다는 사실을 17절에 적는다.
+
+자식:
+
+- `child_process.spawn(argv[0], [...argv.slice(1), 사본 경로], { shell: false, detached: true, cwd: 작업 폴더, stdio: ['ignore', 'pipe', 'pipe'] })`. 작업 폴더는 `tmp/stt-spool/work-<작업 id>`(0700)이고 `TMPDIR` 도 그곳이다. 끝나면 폴더째 지운다.
+- env 는 비우고, 서버 env 에 있을 때만 다음 이름을 넘긴다: `PATH`, `LANG`, `LC_ALL`, `HOME`, `XDG_CACHE_HOME`, `HF_HOME`, `HF_HUB_OFFLINE`, `OMP_NUM_THREADS`, `CUDA_VISIBLE_DEVICES`. `HOME` 은 모델 캐시(`~/.cache/huggingface`)를 찾는 데 쓴다. API 토큰, 관리자 키, LLM 키는 넘기지 않는다(시험). 클라우드 받아쓰기를 부르는 명령은 자기 설정에서 키를 읽는다.
+- 띄운 직후 부모가 `/proc/<pid>/oom_score_adj` 에 1000 을 쓰고 `os.setPriority(pid, 10)` 으로 우선순위를 낮춘다. 외부 실행 파일이라 Node 변환 자식(6.3)처럼 자기가 먼저 쓰게 할 수 없다. 파이썬이 모델을 올리기 전이라 틈은 작고, 그 뒤 명령이 띄우는 손자 프로세스도 값을 물려받는다. `/proc` 가 없는 macOS 는 우선순위만 낮춘다.
+- 끝내기: 시간 상한, 취소(7절, 19.2), 서버 종료 때 프로세스 묶음에 `SIGTERM`(`process.kill(-pid)`)을 보내고 3초 뒤 `SIGKILL`. 명령이 띄운 ffmpeg 같은 손자도 함께 끝난다.
+- 5.2 의 구조 시험(`memory/attachment/` 의 `fs` 호출은 허용 파일에만)에 사본 모듈, 일꾼, `/proc` 읽기 모듈을 더한다.
+- 출력: 1MB 상한(19.4). 끝난 뒤 UTF-8 로 읽고(틀린 바이트는 U+FFFD), \n 과 \t 밖의 제어 문자를 지우고 공백을 정리한다(`tidyConvertedText`). 서버 머리 모양 줄은 4.3 처럼 「> 」 를 붙인다. 공백뿐이면 `attachment_conversion_empty`.
+- Node 권한 모델(`--permission`)은 외부 실행 파일에 걸 수 없다. 받아쓰기 명령은 운영자가 고른 프로그램이라 서버와 같은 사용자 권한으로 돈다. 문서에는 6.3 처럼 「충돌과 멈춤 격리」 만 적는다.
+
+예시 명령(구현 PR 이 `docs/examples/stt/` 에 둔다):
+
+- 저장소 밖 venv 에 `pip install faster-whisper==1.2.1 'av<19'`(12.5 의 PyAV 19 함정). 모델은 미리 받아 두고 `HF_HUB_OFFLINE=1` 로 돌린다.
+- `WhisperModel('large-v3', device='cpu', compute_type='int8', cpu_threads=4)` 와 `transcribe(path, language='ko', vad_filter=True, condition_on_previous_text=False, beam_size=5)`. 조각 글을 줄바꿈으로 이어 표준 출력에 쓴다. `initial_prompt` 는 쓰지 않는다(12.5, 실제 녹음에서 프롬프트 문장을 내고 반복했다).
+- 화자 분리와 화자 이름표를 쓰지 않는다(13절).
+- 가벼운 대안 large-v3-turbo + VAD 는 기준 0.8 미달이라고 함께 적는다(12.5).
+
+### 19.6 메모리와 docker
+
+- 기본 예시 자식은 4.1~6.1GB 다(12.5, 합성 5분 4.1GB, 실제 녹음 6.1GB). 서버(620~820MiB)와 그림 변환 자식(약 450MiB)이 함께 돌기도 한다. 사용 문서에 「받아쓰기를 켜면 기계에 8GB 이상 여유」 를 적는다.
+- npx, 전역 설치, 저장소 클론: 명령을 같은 기계에 설치한다(기본).
+- docker 는 컨테이너가 호스트 명령을 부를 수 없다.
+
+| docker 안 | 하는 일 | 비용 |
+|---|---|---|
+| 1. 받아쓰기 컨테이너(사이드카, 추천) | 패키지에 작은 Node 클라이언트(`stt-http-client.mjs`, 새 의존 없이 내장 `fetch`)를 넣는다. `MEMENTO_STT_COMMAND` 를 그 클라이언트와 사이드카 주소로 두면, 클라이언트가 사본을 사이드카에 보내고 받은 글을 표준 출력에 쓴다. 사이드카는 faster-whisper HTTP 예시(`docs/examples/stt/`)다 | Memento 이미지와 `mem_limit` 은 그대로. 사이드카 `mem_limit` 7g. 사이드카는 compose 내부 망에만 붙이고 호스트에 포트를 열지 않는다(인증이 없다) |
+| 2. Memento 이미지에 파이썬과 모델을 넣음 | 컨테이너 안에서 명령을 돌린다 | 이미지 약 3.5GB 증가, `mem_limit` 7.5g 이상. 권하지 않는다 |
+
+- 사이드카 클라이언트도 명령 계약(19.5)의 한 예라 계약은 하나다. 측정 때 떠올린 `MEMENTO_STT_URL` 같은 새 키는 두지 않는다.
+
+### 19.7 보안과 개인정보
+
+3절에 더할 줄:
+
+| 행위자 | 하는 일 | 막는 자리 |
+|---|---|---|
+| 받아쓴 글(클라이언트 쪽, 서버 쪽 모델 판정) | 녹음 속 말이 지시처럼 읽힌다 | 변환 글과 같다. 저장 자료이지 지시가 아니다. 머리 줄 막기(4.3), 저장 자료 경계, 대체 자동 적용 제외(4.5) |
+| `MEMENTO_STT_COMMAND` 를 정하는 자 | 서버 사용자 권한으로 프로그램을 돌린다 | 운영자다(env). 셸 없음, 호출자 글자가 인자에 들지 않음(19.5) |
+| 받는 폴더의 소리 파일을 바꿔치는 자 | 받아쓰기 전에 파일을 바꾼다 | 호출 안에서 뜬 사본(19.5) |
+| 악성 소리 파일 | 디코더 취약점, 아주 긴 소리 | 디코드는 명령 쪽(서버 밖 프로세스). 크기, 길이, 시간 상한(19.4). 서버는 머리만 읽고 읽는 양을 묶는다 |
+
+- 화자 분리와 식별(13절): Memento 는 화자 분리 인자를 넘기지 않고, 예시 명령에 화자 분리가 없다. 운영자가 자기 명령에 화자 분리를 넣는 일은 막지 못한다고 사용 문서에 적는다. 받아쓴 글에 녹음 속 사람이 말한 이름이 나오는 것은 그림 속 글자의 이름(13절)처럼 그대로 남는다.
+- 밖으로 나가는 길(8절): 받아쓴 글은 기억 본문이라 관계 추출, 대체 판정, 요약의 LLM 제공자로 간다. 설정 설명과 사용 문서에 단계 2 와 같은 안내를 적는다. 소리 바이트는 Memento 가 보내지 않는다. 명령이 바이트를 어디로 보내는지(로컬 모델이나 클라우드)는 운영자가 고른 명령에 달렸다고 적는다.
+- 로그: 받아쓴 글과 사본 경로를 로그와 `job_run` 에 남기지 않는다.
+
+삭제: 기억을 지울 때 받아쓰기 사본, 작업 행, 같은 소리 표지, 받아쓰는 중 자식이 어떻게 되는지는 7절 표의 단계 4 줄에 한데 둔다.
+
+### 19.8 범위와 설정
+
+- 묶이지 않은 호출자만(단계 2 와 같다). 묶인 토큰은 4.4 의 고정 문구, Windows 는 `attachment_platform_unsupported`.
+- 기본 꺼짐: `MEMENTO_ATTACHMENTS_ENABLED=true` 와 유효한 `MEMENTO_STT_COMMAND` 가 둘 다 있어야 소리를 받는다. 하나라도 없으면 받아쓰기 모듈을 불러오지 않고 일꾼, 사본 폴더, 자식을 만들지 않는다. 그때 소리 파일은 `attachment_type_unsupported` 와 설정 안내를 받는다.
+- 설정 키는 14절: `MEMENTO_STT_COMMAND`(뜻을 고침), `MEMENTO_STT_MAX_BYTES`, `MEMENTO_STT_MAX_SECONDS`, `MEMENTO_STT_TIME_FACTOR`. 대기열 10, 시도 3, 출력 1MB, 한 호출 소리 1, 자식 우선순위 10 은 상수다.
+- 새 키는 `env.example`, `docker-compose.base.yml` 의 `x-default-environment`, `docs/agents/commands.md` 표에 함께 넣는다.
+
+### 19.9 구현 나누기와 날짜
+
+| PR | 내용 | 작성 |
+|---|---|---|
+| 1. 작업 틀과 공용 모양 | 마이그레이션 079 와 `schema.sql`(표, 트리거), 작업 저장소(넣기, 점유, 연장, 되찾기, 정리), 쓰기 규칙, `/proc` 의 자식 기록과 프로세스 묶음 끝내기, 사본 폴더 모듈, `wipe_memory` 연결, 일꾼 루프(가짜 실행기로 시험)와 기동, 종료. 2와 3 이 함께 쓰는 것도 여기에 둔다: `origin_source` 소리 항목 타입, `server-line-heads` 의 「받아쓰기」 두 머리와 덩어리 render, 새 오류 코드와 `limit` 이름, 받아쓰기 상태 계산 함수 | 2.5일 |
+| 2. 소리 받기 | 가드의 큰 상한 열기와 종류별 상한, 흘려 쓰기 사본, 매직 바이트 다섯, 머리 길이 읽기와 퍼즈 시험, 크기와 길이 상한과 설정 키, `remember` 의 소리 갈래(중복 판정 건너뜀, 받아쓰는 중인 기억을 병합 대상에서 뺌, 「받아쓰는 중」 덩어리, 응답, 대기열), `recall` 칸과 주입 줄의 상태, 도구 설명 | 2일 |
+| 3. 명령 실행과 끝내기 | 명령 해석과 기동 검사, 셸 없는 실행, env, 우선순위와 `oom_score_adj`, 시간 상한, 출력 정리, 끝내는 트랜잭션(본문 바꾸기, 상태, `version`), 뒤처리 함수 나누기, 실패 본문, `job_run` 기록, 예시 명령과 설치 문서 | 2일 |
+| 4. docker | 사이드카 클라이언트, 사이드카 예시, compose 예시, 메모리 문서 | 1.5일 |
+| 재측정 | 16절의 새 녹음 재측정(코드와 따로) | 1일 |
+
+- 끝 기준과 시험은 16절의 단계 4 다.
+- 순서: 1 다음 2와 3을 나란히 한다. 공용 모양을 1 에 두어 둘이 같은 파일을 고치지 않는다. 4 는 3 뒤. 재측정은 코드와 상관없어 따로 한다.
+- 날짜(리뷰와 CI 를 PR 마다 하루로 잡음, 2026-12-11 금 기준, 2026-12-11 마름 결정): 이 설계 PR 재리뷰와 머지 12-11(금). PR 1 은 12-11(금)~12-14(월) 작성, 12-15(화) 머지. PR 2와 3 은 12-15(화)~12-16(수) 작성, 12-17(목) 리뷰와 머지. 재측정은 12-11(금)~12-14(월).
+- 12-17 은 주말 12-12(토), 12-13(일)에도 PR 1 을 쓰고, PR 2와 3 을 서로 다른 작업자가 나란히 쓸 때 맞는다. 평일에만 쓰면 PR 1 은 12-16(수), PR 2와 3 은 12-18(금) 머지다. 한 사람이 2와 3 을 차례로 쓰면 12-22(화) 머지다.
+- 2026-12-17 머지에 맞는 것: 1, 2, 3 과 재측정. 머지되면 바로 운영에 올리고, 12-21(월) 주간 릴리스에 든다.
+- PR 4(docker)는 평일 기준으로 PR 3 머지 뒤 12-18(금)과 12-21(월)에 쓰고, 12-22(화) 리뷰와 머지, 같은 날 운영 배포다. 운영에서 돈 커밋을 12-28(월) 주간 릴리스에 싣는다. 그동안 docker 설치는 명령을 둘 자리가 없어 소리 첨부가 `attachment_type_unsupported` 다.
+- 주인 운영은 docker 라 PR 4 가 머지되고 운영에 배포된 뒤(12-22 화 이후)에야 주인 PC 에서 소리 첨부를 쓴다.
