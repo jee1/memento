@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -39,11 +39,19 @@ describe.skipIf(process.platform !== 'linux')('attachment-proc on /proc', () => 
   it('이름에 괄호가 든 실행 파일의 시작 표시도 읽고, 두 번 읽어도 같다', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'proc-name-'));
     try {
+      // 스크립트를 exec 하면 comm 이 스크립트 파일 이름이 된다. /bin/sleep 사본은 multi-call 바이너리(uutils)에서 이름으로 동작을 골라 바로 끝난다
       const odd = path.join(dir, 'sl) x (y');
-      copyFileSync('/bin/sleep', odd);
+      writeFileSync(odd, '#!/bin/sh\nsleep 30\n');
       chmodSync(odd, 0o755);
-      const g = spawnGroup(`exec '${odd}' 30`);
-      await waitFor(() => readFileSync(`/proc/${g.pid}/stat`, 'utf8').includes('sl) x (y'), 5000, 'exec');
+      const g = spawnGroup(`exec '${odd}'`);
+      const comm = () => {
+        try {
+          return readFileSync(`/proc/${g.pid}/stat`, 'utf8');
+        } catch {
+          return '';
+        }
+      };
+      await waitFor(() => comm().includes('sl) x (y'), 5000, 'exec');
       const a = processMarkOf(g.pid);
       expect(a.startTime).toMatch(/^\d+$/);
       expect(processMarkOf(g.pid)).toEqual(a);

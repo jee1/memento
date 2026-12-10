@@ -65,10 +65,8 @@ export function parseProcessMark(text: string | null | undefined): ProcessMark |
   }
 }
 
-const JOB = 'attachment_transcription_job';
-
 function countActiveJobs(db: Database.Database): number {
-  return (db.prepare(`SELECT COUNT(*) AS n FROM ${JOB} WHERE state IN ('queued', 'running')`).get() as { n: number }).n;
+  return (db.prepare(`SELECT COUNT(*) AS n FROM attachment_transcription_job WHERE state IN ('queued', 'running')`).get() as { n: number }).n;
 }
 
 /** 대기열이 차 있으면 attachment_busy. 사본을 뜨기 전에 한 번, 넣는 트랜잭션 안에서 다시 부른다(19.2) */
@@ -100,7 +98,7 @@ const TRANSCRIBED_HEAD = '받아쓰기(stt:';
  */
 export function findSameAudio(db: Database.Database, key: SameAudioKey): SameAudioHit | null {
   const candidates = db
-    .prepare(`SELECT id, memory_id, state FROM ${JOB} WHERE sha256 = ? AND state IN ('queued', 'running', 'done') ORDER BY created_at, id`)
+    .prepare(`SELECT id, memory_id, state FROM attachment_transcription_job WHERE sha256 = ? AND state IN ('queued', 'running', 'done') ORDER BY created_at, id`)
     .all(key.sha256) as Array<{ id: string; memory_id: string; state: SameAudioHit['state'] }>;
   if (candidates.length === 0) return null;
   const check = db.prepare(`
@@ -115,7 +113,7 @@ export function findSameAudio(db: Database.Database, key: SameAudioKey): SameAud
       FROM memory_item m
      WHERE m.id = ? AND m.owner_id IS ? AND m.project_id IS ?
        AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`);
-  const dropMarker = db.prepare(`DELETE FROM ${JOB} WHERE id = ? AND state = 'done'`);
+  const dropMarker = db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ? AND state = 'done'`);
   for (const c of candidates) {
     const expected = c.state === 'done' ? 'done' : 'queued';
     const row = check.get(key.sha256, expected, TRANSCRIBED_HEAD, c.memory_id, key.ownerId, key.projectId) as
@@ -145,13 +143,13 @@ export interface NewTranscriptionJob {
 export function insertTranscriptionJob(db: Database.Database, job: NewTranscriptionJob): void {
   assertQueueRoom(db);
   db.prepare(
-    `INSERT INTO ${JOB} (id, memory_id, sha256, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
+    `INSERT INTO attachment_transcription_job (id, memory_id, sha256, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
      VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
   ).run(job.id, job.memoryId, job.sha256, job.spoolExt, job.sizeBytes, job.durationMs, job.textBudget, job.createdAt);
 }
 
 export function readJob(db: Database.Database, id: string): TranscriptionJobRow | null {
-  return (db.prepare(`SELECT * FROM ${JOB} WHERE id = ?`).get(id) as TranscriptionJobRow | undefined) ?? null;
+  return (db.prepare(`SELECT * FROM attachment_transcription_job WHERE id = ?`).get(id) as TranscriptionJobRow | undefined) ?? null;
 }
 
 /**
@@ -166,9 +164,9 @@ export function claimNextJob(
 ): TranscriptionJobRow | null {
   const row = db
     .prepare(
-      `UPDATE ${JOB} SET state = 'running', lease_owner = ?, lease_until = ?, attempts = attempts + 1, started_at = ?
-        WHERE id = (SELECT id FROM ${JOB} WHERE state = 'queued' ORDER BY created_at, id LIMIT 1)
-          AND NOT EXISTS (SELECT 1 FROM ${JOB} WHERE state = 'running' OR (state = 'cancelled' AND child IS NOT NULL))
+      `UPDATE attachment_transcription_job SET state = 'running', lease_owner = ?, lease_until = ?, attempts = attempts + 1, started_at = ?
+        WHERE id = (SELECT id FROM attachment_transcription_job WHERE state = 'queued' ORDER BY created_at, id LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM attachment_transcription_job WHERE state = 'running' OR (state = 'cancelled' AND child IS NOT NULL))
         RETURNING *`,
     )
     .get(ownerJson, nowMs + leaseMs, new Date(nowMs).toISOString()) as TranscriptionJobRow | undefined;
@@ -178,13 +176,13 @@ export function claimNextJob(
 /** 0 이면 그 행은 이제 자기 것이 아니다(취소, 정리로 지워짐, 다른 프로세스가 되찾음) */
 export function renewLease(db: Database.Database, id: string, ownerJson: string, nowMs: number, leaseMs = TRANSCRIPTION_LEASE_MS): number {
   return db
-    .prepare(`UPDATE ${JOB} SET lease_until = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
+    .prepare(`UPDATE attachment_transcription_job SET lease_until = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
     .run(nowMs + leaseMs, id, ownerJson).changes;
 }
 
 export function recordChild(db: Database.Database, id: string, ownerJson: string, childJson: string): number {
   return db
-    .prepare(`UPDATE ${JOB} SET child = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
+    .prepare(`UPDATE attachment_transcription_job SET child = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
     .run(childJson, id, ownerJson).changes;
 }
 
@@ -195,7 +193,7 @@ export function recordChild(db: Database.Database, id: string, ownerJson: string
 export function requeueJob(db: Database.Database, id: string, expectedOwnerJson: string | null, keepChild: boolean): number {
   return db
     .prepare(
-      `UPDATE ${JOB} SET state = 'queued', lease_owner = NULL, lease_until = NULL${keepChild ? '' : ', child = NULL'}
+      `UPDATE attachment_transcription_job SET state = 'queued', lease_owner = NULL, lease_until = NULL${keepChild ? '' : ', child = NULL'}
         WHERE id = ? AND state = 'running' AND lease_owner IS ?`,
     )
     .run(id, expectedOwnerJson).changes;
@@ -205,29 +203,29 @@ export function requeueJob(db: Database.Database, id: string, expectedOwnerJson:
 export function markJobDone(db: Database.Database, id: string, ownerJson: string): number {
   return db
     .prepare(
-      `UPDATE ${JOB} SET state = 'done', lease_owner = NULL, lease_until = NULL, child = NULL
+      `UPDATE attachment_transcription_job SET state = 'done', lease_owner = NULL, lease_until = NULL, child = NULL
         WHERE id = ? AND state = 'running' AND lease_owner = ?`,
     )
     .run(id, ownerJson).changes;
 }
 
 export function deleteJob(db: Database.Database, id: string): void {
-  db.prepare(`DELETE FROM ${JOB} WHERE id = ?`).run(id);
+  db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ?`).run(id);
 }
 
 export function listExpiredRunning(db: Database.Database, nowMs: number): TranscriptionJobRow[] {
   return db
-    .prepare(`SELECT * FROM ${JOB} WHERE state = 'running' AND (lease_until IS NULL OR lease_until < ?) ORDER BY created_at, id`)
+    .prepare(`SELECT * FROM attachment_transcription_job WHERE state = 'running' AND (lease_until IS NULL OR lease_until < ?) ORDER BY created_at, id`)
     .all(nowMs) as TranscriptionJobRow[];
 }
 
 export function listCancelled(db: Database.Database): TranscriptionJobRow[] {
-  return db.prepare(`SELECT * FROM ${JOB} WHERE state = 'cancelled' ORDER BY created_at, id`).all() as TranscriptionJobRow[];
+  return db.prepare(`SELECT * FROM attachment_transcription_job WHERE state = 'cancelled' ORDER BY created_at, id`).all() as TranscriptionJobRow[];
 }
 
 /** 사본 이름(작업 id)마다 행 상태. 정리가 남길 사본과 지울 사본을 가른다 */
 export function jobStatesById(db: Database.Database): Map<string, TranscriptionJobState> {
-  const rows = db.prepare(`SELECT id, state FROM ${JOB}`).all() as Array<{ id: string; state: TranscriptionJobState }>;
+  const rows = db.prepare(`SELECT id, state FROM attachment_transcription_job`).all() as Array<{ id: string; state: TranscriptionJobState }>;
   return new Map(rows.map((r) => [r.id, r.state]));
 }
 
@@ -239,7 +237,7 @@ export function transcriptionJobStatesFor(
   const out = new Map<string, Map<string, TranscriptionJobState>>();
   if (memoryIds.length === 0) return out;
   const rows = db
-    .prepare(`SELECT memory_id, sha256, state FROM ${JOB} WHERE memory_id IN (SELECT value FROM json_each(?))`)
+    .prepare(`SELECT memory_id, sha256, state FROM attachment_transcription_job WHERE memory_id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(memoryIds)) as Array<{ memory_id: string; sha256: string; state: TranscriptionJobState }>;
   for (const r of rows) {
     let bySha = out.get(r.memory_id);
