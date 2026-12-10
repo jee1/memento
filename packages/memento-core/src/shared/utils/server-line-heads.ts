@@ -26,6 +26,13 @@ export const SERVER_LINE_HEADS = {
     guard: /^원본.{0,12}?(?:256|[\p{Nd}\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]{16})/u,
   },
   truncated: { render: () => '(이하 생략)', guard: /^\(이하생략\)/u },
+  /**
+   * 소리 덩어리의 받아쓰기 줄(19.1). 막는 머리는 「받아쓰기:」 와 「받아쓰기(」 둘뿐이라 「받아쓰기 연습」 같은 보통 줄은 그대로 둔다.
+   * 받아쓰는 중과 실패 줄은 「받아쓰기:」 머리, 받아쓴 글 머리는 「받아쓰기(」 머리다
+   */
+  transcriptionPending: { render: () => '받아쓰기: 받아쓰는 중', guard: /^받아쓰기:/u },
+  transcriptionFailed: { render: (code: string) => `받아쓰기: 실패(${code})`, guard: /^받아쓰기:/u },
+  transcriptionText: { render: (converter: string) => `받아쓰기(${converter}):`, guard: /^받아쓰기\(/u },
   emptyPages: { render: (count: number) => `(글 층 없는 쪽 ${count}개는 빠짐)`, guard: /^\(글층없는쪽/u },
   /**
    * 서버 표시 경계 안의 줄 (position 은 주입 본문의 기억 번호). 앞에 붙은 목록 기호와 문장 부호는 무엇이든 본다.

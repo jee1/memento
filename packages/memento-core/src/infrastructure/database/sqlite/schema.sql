@@ -528,6 +528,48 @@ BEGIN
   DELETE FROM memory_content_history WHERE memory_id = NEW.id;
 END;
 
+-- 소리 첨부 받아쓰기 작업 (migration 079, #1937 spec 19.2). 이 정의는 079-attachment-transcription-job.ts 의
+-- attachmentTranscriptionJobDdl() 과 같아야 한다(spec 이 대조한다). 외래키를 두지 않고 기억 삭제는 두 트리거가 맡는다.
+-- 소리 sha256 은 고쳐 쓰지 않는 attachment_transcription_audio 에만 둔다(색인 없음, 옛 칸에 지문이 남지 않게).
+CREATE TABLE IF NOT EXISTS attachment_transcription_job (
+  id          TEXT PRIMARY KEY,
+  memory_id   TEXT NOT NULL,
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'cancelled')),
+  spool_ext   TEXT NOT NULL CHECK (spool_ext IN ('wav', 'flac', 'ogg', 'mp3', 'm4a')),
+  size_bytes  INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  text_budget INTEGER NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  lease_owner TEXT,
+  lease_until INTEGER,
+  child       TEXT,
+  created_at  TEXT NOT NULL,
+  started_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_attachment_transcription_job_state
+  ON attachment_transcription_job(state, created_at);
+CREATE INDEX IF NOT EXISTS idx_attachment_transcription_job_memory
+  ON attachment_transcription_job(memory_id);
+CREATE TABLE IF NOT EXISTS attachment_transcription_audio (
+  job_id TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_attachment_transcription_job_soft_delete
+  AFTER UPDATE OF is_deleted ON memory_item
+  WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
+BEGIN
+  UPDATE attachment_transcription_job SET state = 'cancelled'
+    WHERE memory_id = NEW.id AND state IN ('queued', 'running', 'done');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_attachment_transcription_job_hard_delete
+  AFTER DELETE ON memory_item
+BEGIN
+  DELETE FROM attachment_transcription_audio
+    WHERE job_id IN (SELECT id FROM attachment_transcription_job WHERE memory_id = OLD.id);
+  UPDATE attachment_transcription_job SET state = 'cancelled'
+    WHERE memory_id = OLD.id AND state IN ('queued', 'running', 'done');
+END;
+
 -- Quality assurance (migration 009: 009-quality-assurance-schema.sql)
 -- 품질 측정 이력: measurement_type 'batch'|'test'|'manual', status 'success'|'warning'|'error'
 CREATE TABLE IF NOT EXISTS quality_measurement_history (

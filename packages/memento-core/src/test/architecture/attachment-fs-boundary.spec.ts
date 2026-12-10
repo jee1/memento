@@ -18,7 +18,14 @@ const attachmentDir = path.resolve(here, '..', '..', 'domains', 'memory', 'attac
  * process.binding 은 어디에서도 쓰지 않는다(가드를 건너뛰는 다른 길이 된다).
  */
 const MODULE_ALLOWLIST: Record<string, readonly string[]> = {
-  fs: ['attachment-path-guard.ts', 'attachment-temp.ts', 'attachment-convert-child.ts', 'attachment-module-resolver.ts'],
+  fs: [
+    'attachment-path-guard.ts',
+    'attachment-temp.ts',
+    'attachment-convert-child.ts',
+    'attachment-module-resolver.ts',
+    'attachment-proc.ts',
+    'attachment-stt-spool.ts',
+  ],
   child_process: ['attachment-converter.ts'],
   module: ['attachment-convert-child.ts', 'attachment-module-resolver.ts'],
   'fs-extra': [],
@@ -108,10 +115,17 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
 
-  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 넷(오류 문구, 금지 글자, 기동 진입, 본문)뿐이다(나머지는 지연 불러오기)', async () => {
+  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 여섯(오류 문구, 금지 글자, 기동 진입, 본문, 받아쓰기 작업 행, 받아쓰기 기동)뿐이다(나머지는 지연 불러오기)', async () => {
     const srcRoot = path.resolve(attachmentDir, '..', '..', '..');
     // 정적으로 불러도 되는 것은 fs 와 자식 프로세스를 쓰지 않는 순수 모듈뿐이다(쓰기 트랜잭션 안의 합치기가 이벤트 루프를 넘기지 않게 본문 모듈도 여기)
-    const STATIC_OK = new Set(['attachment-errors.js', 'attachment-path-chars.js', 'attachment-boot.js', 'attachment-body.js']);
+    const STATIC_OK = new Set([
+      'attachment-errors.js',
+      'attachment-path-chars.js',
+      'attachment-boot.js',
+      'attachment-body.js',
+      'attachment-transcription-job.js',
+      'attachment-transcription-boot.js',
+    ]);
     // 첨부가 든 호출에서만 동적으로 불러오는 진입. 이 파일 안의 정적 import 는 괜찮고, 이 파일을 정적으로 부르면 안 된다
     const LAZY_ENTRY = 'domains/memory/remember/remember-tool-attachments.ts';
     const offenders: string[] = [];
@@ -137,7 +151,15 @@ describe('attachment fs boundary (#1937)', () => {
     expect(offenders).toEqual([]);
     const boot = await readFile(path.join(attachmentDir, 'attachment-boot.ts'), 'utf8');
     expect(boot).not.toMatch(/^import .*attachment-(path-guard|temp)\.js/m);
-    for (const file of ['attachment-errors.ts', 'attachment-path-chars.ts', 'attachment-body.ts']) {
+    const sttBoot = await readFile(path.join(attachmentDir, 'attachment-transcription-boot.ts'), 'utf8');
+    expect(sttBoot).not.toMatch(/^import (?!type ).*attachment-(transcription-cleanup|transcription-worker|proc|stt-spool)\.js/m);
+    for (const file of [
+      'attachment-errors.ts',
+      'attachment-path-chars.ts',
+      'attachment-body.ts',
+      'attachment-transcription-job.ts',
+      'attachment-transcription-boot.ts',
+    ]) {
       expect(findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file), file).toEqual([]);
     }
   });

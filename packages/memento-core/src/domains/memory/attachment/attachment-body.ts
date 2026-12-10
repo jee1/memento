@@ -4,6 +4,7 @@
  */
 
 import type { AttachmentKind } from './attachment-converter.js';
+import type { TranscriptionErrorCode } from './attachment-errors.js';
 import { visibleForm } from './attachment-path-chars.js';
 import { SERVER_LINE_GUARDS, SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
@@ -17,6 +18,23 @@ export interface OriginAttachment {
   converter: string;
   caller_description: boolean;
 }
+
+/**
+ * origin_source.attachments 의 소리 항목(19.1). 받아쓴 글은 기억 본문에만 있고 여기에는 상태만 둔다.
+ * converter 는 넣을 때의 명령, 끝날 때 실제로 돌린 명령('stt:<명령 이름>#<12자>')이다
+ */
+export interface OriginAudioAttachment {
+  kind: 'audio';
+  sha256: string;
+  size_bytes: number;
+  path: string;
+  duration_ms: number;
+  converter: string;
+  caller_description: boolean;
+  transcription: 'queued' | 'done' | 'failed';
+  transcription_error?: TranscriptionErrorCode;
+}
+
 
 export interface ConvertedAttachment {
   kind: AttachmentKind;
@@ -119,6 +137,58 @@ export function buildAttachmentBlocks(
     caller_description: !!item.description,
   }));
   return { body: blocks.join('\n\n'), summaries, origin };
+}
+
+const AUDIO_LABEL = '소리';
+/** 서버가 만든 소리 덩어리 머리. 숫자는 보지 않는다(작업 행이 순번을 모른다, 19.1 규칙 4) */
+const AUDIO_BLOCK_HEAD = /^\[첨부 \d+: 소리, 원본은 받는 폴더에\]$/;
+
+/** 만들 때의 소리 덩어리(19.1 규칙 4). 받아쓴 글 자리에는 「받아쓰기: 받아쓰는 중」 줄이 들어간다 */
+export function buildAudioBlock(index: number, audio: { sha256: string; description?: string }): string {
+  const lines = [HEADS.attachmentBlock.render(index, AUDIO_LABEL)];
+  if (audio.description) lines.push(HEADS.callerDescription.render(), quoteHeaderLines(audio.description));
+  lines.push(HEADS.transcriptionPending.render(), HEADS.sha256.render(audio.sha256));
+  return lines.join('\n');
+}
+
+/**
+ * 받아쓴 글 줄. 만들 때 작업 행에 적어 둔 남은 예산(text_budget) 안으로 자르고 넘치면 「(이하 생략)」 을 붙인다.
+ * 받아쓴 글 속 서버 머리 모양 줄은 「> 」 로 막는다
+ */
+export function renderTranscribedLines(converter: string, text: string, budgetChars: number): string {
+  const full = tidyConvertedText(text);
+  const kept = sliceWhole(full, Math.max(0, Math.min(full.length, budgetChars)));
+  const truncated = kept.length < full.length;
+  const body = quoteHeaderLines(kept) + (truncated ? `${kept ? '\n' : ''}${HEADS.truncated.render()}` : '');
+  return `${HEADS.transcriptionText.render(converter)}\n${body}`;
+}
+
+export function renderTranscriptionFailure(code: TranscriptionErrorCode): string {
+  return HEADS.transcriptionFailed.render(code);
+}
+
+/**
+ * 본문에서 마지막 소리 덩어리 머리 아래의 마지막 「받아쓰기: 받아쓰는 중」 줄을 replacement 로 바꾼다(19.1 규칙 4).
+ * 호출자 글은 첨부 덩어리보다 앞에 놓여, 마지막 덩어리를 고르면 그 흉내를 지나친다. 자리가 없으면 null(부르는 쪽이 끝에 붙인다)
+ */
+export function replaceTranscriptionLine(body: string, replacement: string): string | null {
+  const lines = body.split('\n');
+  let head = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (AUDIO_BLOCK_HEAD.test(lines[i]!)) {
+      head = i;
+      break;
+    }
+  }
+  if (head < 0) return null;
+  const pending = HEADS.transcriptionPending.render();
+  for (let i = lines.length - 1; i > head; i--) {
+    if (lines[i] === pending) {
+      lines.splice(i, 1, replacement);
+      return lines.join('\n');
+    }
+  }
+  return null;
 }
 
 function attachmentsOf(originSource: string | null | undefined): OriginAttachment[] {
