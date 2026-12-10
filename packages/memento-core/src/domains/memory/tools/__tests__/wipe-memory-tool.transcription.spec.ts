@@ -16,7 +16,8 @@ import type { ToolContext } from '../../../../tools/types.js';
 import { applySchema } from '../../../../infrastructure/database/sqlite/apply-schema.js';
 import { configureSqliteSession } from '../../../../infrastructure/database/sqlite/init-sqlite-session.js';
 import { createTestMemory } from '../../../../test/helpers/test-database.js';
-import { claimNextJob, insertTranscriptionJob, renewLease, type TranscriptionJobState } from '../../attachment/attachment-transcription-job.js';
+import { claimNextJob, insertTranscriptionJob, markJobDone, renewLease, type TranscriptionJobState } from '../../attachment/attachment-transcription-job.js';
+import { runTranscriptionCleanup } from '../../attachment/attachment-transcription-cleanup.js';
 import { mementoConfig } from '../../../../shared/config/index.js';
 
 describe.skipIf(process.platform === 'win32')('wipe_memory removes transcription traces of the wiped memory', () => {
@@ -49,7 +50,9 @@ describe.skipIf(process.platform === 'win32')('wipe_memory removes transcription
     for (const file of [dbPath, `${dbPath}-wal`]) {
       if (!existsSync(file)) continue;
       const bytes = readFileSync(file);
-      for (let i = bytes.indexOf(marker); i !== -1; i = bytes.indexOf(marker, i + 1)) n++;
+      // 앞 16자만 찾는다. 새 칸이 옛 칸 뒤쪽을 덮으면 잘린 사본이 남는다
+      const head = marker.slice(0, 16);
+      for (let i = bytes.indexOf(head); i !== -1; i = bytes.indexOf(head, i + 1)) n++;
     }
     return n;
   }
@@ -101,35 +104,37 @@ describe.skipIf(process.platform === 'win32')('wipe_memory removes transcription
     });
   }
 
-  /** 본문과 origin_source 에 sha256 이 없는 기억의 작업 행만 sha256 을 든다. 일꾼이 점유와 연장으로 행을 고쳐 썼다 */
-  function claimedJobOnly(): { memId: string; sha: string } {
+  /**
+   * 본문과 origin_source 에 sha256 이 없는 기억의 작업 행만 sha256 을 든다. 그 행을 먼저 넣고 같은 소리 표지 60개를 뒤에 넣어
+   * sha256 표의 첫 쪽이 갈라지게 한다(옮겨진 옛 칸이 남는 자리). 일꾼이 점유, 연장, 끝내기로 작업 행을 고쳐 썼다
+   */
+  function workedJobOnly(): { memId: string; sha: string } {
     const sha = randomBytes(32).toString('hex');
     const memId = createTestMemory(db, { content: '회의 녹음', type: 'episodic' });
-    for (let i = 0; i < 5; i++) {
-      insertTranscriptionJob(db, { id: `fill${i}`, memoryId: `mem-fill-${i}`, sha256: randomBytes(32).toString('hex'), spoolExt: 'wav', sizeBytes: 4, durationMs: 1000, textBudget: 15000, createdAt: '2001-01-01T00:00:00.000Z' });
-    }
     insertTranscriptionJob(db, { id: 'target', memoryId: memId, sha256: sha, spoolExt: 'wav', sizeBytes: 4, durationMs: 1000, textBudget: 15000, createdAt: '2000-01-01T00:00:00.000Z' });
+    for (let i = 0; i < 60; i++) {
+      insertTranscriptionJob(db, { id: `fill${i}`, memoryId: `mem-fill-${i}`, sha256: randomBytes(32).toString('hex'), spoolExt: 'wav', sizeBytes: 4, durationMs: 1000, textBudget: 15000, createdAt: '2001-01-01T00:00:00.000Z' });
+      db.prepare(`UPDATE attachment_transcription_job SET state = 'done' WHERE id = ?`).run(`fill${i}`);
+    }
     const owner = JSON.stringify({ bootId: 'other-boot', pidNs: 'other-ns', pid: 999_999, startTime: '1' });
     expect(claimNextJob(db, owner, Date.now())?.id).toBe('target');
     for (let i = 1; i <= 3; i++) renewLease(db, 'target', owner, Date.now() + i * 30_000);
+    expect(markJobDone(db, 'target', owner)).toBe(1);
     db.pragma('wal_checkpoint(TRUNCATE)');
     return { memId, sha };
   }
 
-  it('연결은 secure_delete = FAST 로 열린다: wipe 밖에서 고쳐 쓰거나 지운 칸도 0 으로 채운다', () => {
-    // 옛 칸이 남는지는 쪽 배치에 달려 아래 흐름 시험만으로는 늘 드러나지 않아 설정 값을 직접 본다
-    expect(db.pragma('secure_delete', { simple: true })).toBe(2);
-  });
-
-  it('잊기(소프트 삭제 트리거)가 덮은 작업 행의 옛 sha256 이 빈 공간에 남지 않는다', () => {
-    const { memId, sha } = claimedJobOnly();
+  it('잊은 뒤 정리가 작업 행을 지우면 sha256 바이트가 남지 않고, 연결의 secure_delete 는 그대로다', () => {
+    const { memId, sha } = workedJobOnly();
     db.prepare('UPDATE memory_item SET is_deleted = 1, deleted_at = ? WHERE id = ?').run(new Date().toISOString(), memId);
+    runTranscriptionCleanup(db);
     db.pragma('wal_checkpoint(TRUNCATE)');
     expect(occurrences(sha)).toBe(0);
+    expect(db.pragma('secure_delete', { simple: true })).toBe(0);
   });
 
-  it('점유와 연장으로 고쳐 쓴 행도 wipe 뒤 sha256 바이트가 남지 않는다', async () => {
-    const { memId, sha } = claimedJobOnly();
+  it('고쳐 쓴 작업 행과 갈라진 쪽도 wipe 뒤 sha256 바이트가 남지 않는다', async () => {
+    const { memId, sha } = workedJobOnly();
     await new WipeMemoryTool().handle({ id: memId, zero_fill: true }, context);
     expect(occurrences(sha)).toBe(0);
   });

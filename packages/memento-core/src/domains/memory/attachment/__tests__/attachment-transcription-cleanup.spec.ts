@@ -144,13 +144,14 @@ describe.skipIf(!linux)('취소된 행과 자식 (spec 19.2, 7절)', () => {
     db.prepare(`UPDATE attachment_transcription_job SET child = ? WHERE id = ?`).run(formatProcessMark(processMarkOf(child.pid)), first.jobId);
 
     db.prepare(`UPDATE memory_item SET is_deleted = 1 WHERE id = ?`).run(first.memoryId);
-    expect(readJob(db, first.jobId)).toMatchObject({ state: 'cancelled', memory_id: '', sha256: '' });
+    expect(readJob(db, first.jobId)).toMatchObject({ state: 'cancelled', memory_id: first.memoryId });
     expect(claimNextJob(db, owner, Date.now())).toBeNull();
 
     runTranscriptionCleanup(db);
 
     await waitFor(() => groupMembers(child.pid).length === 0, 5000, 'child group gone');
     expect(readJob(db, first.jobId)).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM attachment_transcription_audio WHERE job_id = ?').get(first.jobId)).toEqual({ n: 0 });
     expect(hasSpoolFile(root, first.jobId, 'wav')).toBe(false);
     expect(existsSync(workDirFor(root, first.jobId))).toBe(false);
     expect(claimNextJob(db, owner, Date.now())?.id).toBe(second.jobId);

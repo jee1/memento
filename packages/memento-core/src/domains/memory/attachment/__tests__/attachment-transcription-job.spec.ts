@@ -53,15 +53,19 @@ function job(memoryId: string, state: TranscriptionJobState = 'queued', sha256 =
   return id;
 }
 
-const rows = () => db.prepare('SELECT id, memory_id, sha256, state, size_bytes, duration_ms, child FROM attachment_transcription_job ORDER BY id').all();
+const rows = () =>
+  db.prepare(
+    `SELECT j.id, j.memory_id, a.sha256, j.state, j.child FROM attachment_transcription_job j
+       LEFT JOIN attachment_transcription_audio a ON a.job_id = j.id ORDER BY j.id`,
+  ).all();
 const key = (over: Partial<{ sha256: string; ownerId: string | null; projectId: string | null }> = {}) => ({ sha256: SHA, ownerId: 'owner-1', projectId: 'proj-1', ...over });
 
 describe('삭제 트리거', () => {
-  for (const [label, del] of [
-    ['소프트 삭제', (id: string) => softDeleteMemoryItem(db, id, { reason: 'test', policy: 'test' })],
-    ['영구 삭제', (id: string) => hardDeleteMemoryItem(db, id, { reason: 'test', policy: 'test' }, { force: true })],
+  for (const [label, del, sha] of [
+    ['소프트 삭제', (id: string) => softDeleteMemoryItem(db, id, { reason: 'test', policy: 'test' }), SHA],
+    ['영구 삭제', (id: string) => hardDeleteMemoryItem(db, id, { reason: 'test', policy: 'test' }, { force: true }), null],
   ] as const) {
-    it(`${label}는 그 기억의 할 일 행과 done 표지를 모두 빈 값의 cancelled 로 둔다`, () => {
+    it(`${label}는 그 기억의 할 일 행과 done 표지를 모두 cancelled 로 둔다(영구 삭제는 sha256 행도 지운다)`, () => {
       const target = memory();
       const keep = memory();
       const queued = job(target, 'queued');
@@ -72,21 +76,20 @@ describe('삭제 트리거', () => {
       del(target);
 
       expect(rows()).toEqual([
-        { id: queued, memory_id: '', sha256: '', state: 'cancelled', size_bytes: 0, duration_ms: 0, child: null },
-        { id: running, memory_id: '', sha256: '', state: 'cancelled', size_bytes: 0, duration_ms: 0, child: OWNER },
-        { id: done, memory_id: '', sha256: '', state: 'cancelled', size_bytes: 0, duration_ms: 0, child: null },
-        { id: other, memory_id: keep, sha256: SHA, state: 'queued', size_bytes: 10, duration_ms: 1000, child: null },
+        { id: queued, memory_id: target, sha256: sha, state: 'cancelled', child: null },
+        { id: running, memory_id: target, sha256: sha, state: 'cancelled', child: OWNER },
+        { id: done, memory_id: target, sha256: sha, state: 'cancelled', child: null },
+        { id: other, memory_id: keep, sha256: SHA, state: 'queued', child: null },
       ]);
-      expect(db.prepare('SELECT COUNT(*) AS n FROM attachment_transcription_job WHERE memory_id = ?').get(target)).toEqual({ n: 0 });
     });
   }
 
-  it('소프트 삭제 뒤 영구 삭제로 두 트리거가 차례로 돌아도 오류 없이 빈 값의 cancelled 하나로 남는다', () => {
+  it('소프트 삭제 뒤 영구 삭제로 두 트리거가 차례로 돌아도 오류 없이 sha256 없는 cancelled 하나로 남는다', () => {
     const target = memory();
     const queued = job(target, 'queued');
     softDeleteMemoryItem(db, target, { reason: 'test', policy: 'test' });
     expect(hardDeleteMemoryItem(db, target, { reason: 'test', policy: 'test' }, { force: true })).toBeTruthy();
-    expect(rows()).toEqual([{ id: queued, memory_id: '', sha256: '', state: 'cancelled', size_bytes: 0, duration_ms: 0, child: null }]);
+    expect(rows()).toEqual([{ id: queued, memory_id: target, sha256: null, state: 'cancelled', child: null }]);
   });
 
   it('작업 표에 쓰지 못하면 기억 삭제도 함께 되돌아가 기억이 남는다', () => {
@@ -134,14 +137,17 @@ describe('같은 소리 찾기', () => {
     expect(findSameAudio(db, key())).toBeNull();
   });
 
-  it('origin_source 가 덮였거나 받아쓴 글 머리가 빠진 기억의 표지는 지우고 걸리지 않는다', () => {
+  it('origin_source 가 덮였거나 받아쓴 글 머리가 빠진 기억의 표지는 cancelled 로 바꿔 정리에 맡기고 걸리지 않는다', () => {
     const overwritten = memory({ origin: JSON.stringify({ source: 'remember' }) });
     const marker1 = job(overwritten, 'done');
     const noText = memory({ content: '받아쓴 글을 지운 본문' });
     const marker2 = job(noText, 'done');
     expect(findSameAudio(db, key())).toBeNull();
-    expect(rows().map((r) => (r as { id: string }).id)).not.toEqual(expect.arrayContaining([marker1]));
-    expect(rows().map((r) => (r as { id: string }).id)).not.toEqual(expect.arrayContaining([marker2]));
+    // 남의 트랜잭션이라 sha256 행을 지우지 않는다. 정리가 secure_delete 구간 안에서 지운다
+    expect(rows()).toEqual([
+      { id: marker1, memory_id: overwritten, sha256: SHA, state: 'cancelled', child: null },
+      { id: marker2, memory_id: noText, sha256: SHA, state: 'cancelled', child: null },
+    ]);
   });
 
   it('origin_source 가 깨진 JSON 인 후보는 오류 없이 건너뛰고 다음 후보를 본다', () => {
@@ -170,8 +176,8 @@ describe('대기열과 점유', () => {
     const id = memory();
     for (let i = 0; i < TRANSCRIPTION_QUEUE_LIMIT - 1; i++) job(id, i === 0 ? 'running' : 'queued');
     job(id, 'done');
-    db.prepare(`INSERT INTO attachment_transcription_job (id, memory_id, sha256, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
-      VALUES ('gone', '', '', 'cancelled', 'wav', 0, 0, 0, '2026-12-11T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO attachment_transcription_job (id, memory_id, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
+      VALUES ('gone', '', 'cancelled', 'wav', 0, 0, 0, '2026-12-11T00:00:00.000Z')`).run();
     expect(() => assertQueueRoom(db)).not.toThrow();
     job(id, 'queued');
     expect(() => assertQueueRoom(db)).toThrow(expect.objectContaining({ code: 'attachment_busy' }));

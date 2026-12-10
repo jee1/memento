@@ -289,8 +289,8 @@ Memento 는 단계 2 에서 원본을 보관하지 않는다. 단계 4 의 받�
 | 기억 본문의 변환 글, FTS 색인, 임베딩 | 소프트 삭제 행으로 유예 기간(`SOFT_DELETE_GRACE_PERIOD_DAYS`, 기본 30일) 동안 남고 그 뒤 영구 삭제 때 지워진다. 지금 모든 기억과 같다. `user-directive` 태그 기억은 영구 삭제 대상에서 빠져 소프트 삭제 뒤에도 무기한 남는다(`forgetting-policy-service.ts` 의 `sweepExpiredSoftDeletes`) |
 | 대체 후보의 근거 인용, 수면 통합 요약, 관계 | 변환 글 일부가 옮겨 적혔으면 그 기록의 수명을 따른다 |
 | 받아쓰기 사본과 작업 폴더(단계 4) | 남지 않는다. 삭제 트리거(19.2)가 작업 행을 `cancelled` 로 바꾸고, 정리(19.5)가 60초 안에(꺼진 설치는 다음 기동 때) 자식을 끝내고 지운다. `wipe_memory` 는 커밋 직후 정리를 한 번 돌린다. DB 밖 파일이라 `unlink` 만 하고 `secure_delete` 와 0 채우기 범위 밖이다 |
-| 받아쓰기 작업 행(단계 4, 대기와 진행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 sha256, 기억 id, 크기, 길이를 빈 값으로 덮고 `cancelled` 로 둔다. 남은 행(작업 id, 자식 기록)은 정리가 지운다. 연결이 `secure_delete = FAST` 로 열려(19.2) 덮기와 일꾼의 고쳐 쓰기가 비운 옛 칸을 같은 쪽 안에서 0 으로 채우고, `wipe_memory` 면 덮기가 `secure_delete = ON` 구간 안이다. 기억 id 는 지금 영구 삭제와 같이 `memory_forgetting_event` 에 남는다 |
-| 같은 소리 표지(단계 4, `done` 행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 할 일 행과 같이 빈 값의 `cancelled` 로 바꾸고(`wipe_memory` 면 `secure_delete` 구간 안), 정리가 남은 사본과 행을 지운다. 되살린 기억은 같은 소리 찾기에 걸리지 않는다 |
+| 받아쓰기 작업 행(단계 4, 대기와 진행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 `cancelled` 로 둔다. 소리 sha256 은 작업 행에 없고 고쳐 쓰지 않는 `attachment_transcription_audio` 에만 있다(19.2). 그 행은 `secure_delete` 구간 안에서만 넣고 지운다: 정리(19.5)가 작업 행과 함께 지우고, 영구 삭제 트리거도 지운다(`wipe_memory` 면 구간 안). 연결 설정은 바꾸지 않는다. 구간 밖 영구 삭제(forget hard, 잊기 정책)는 기억 행의 `origin_source` 에 든 같은 값과 함께 빈 칸에 남는다(지금 영구 삭제와 같다). 잊기(소프트 삭제)는 기억 행에 sha256 이 남아 정리 전까지 표의 값도 남는다. 기억 id 는 지금 영구 삭제와 같이 `memory_forgetting_event` 에 남는다 |
+| 같은 소리 표지(단계 4, `done` 행) | 기억을 지우는 그 트랜잭션에서 삭제 트리거가 할 일 행과 같이 `cancelled` 로 바꾸고, 정리가 남은 사본과 행, sha256 행을 지운다. 되살린 기억은 같은 소리 찾기에 걸리지 않는다 |
 | 받아쓰는 중 자식(단계 4) | 일꾼이 30초 연장(19.2)에서 `cancelled` 를 보고 프로세스 묶음째 끝내고 출력을 버린다. 끝내는 트랜잭션은 행이 `running` 이고 `lease_owner` 가 자기일 때만 본문을 쓴다. 그래서 지운 기억에 받아쓴 글이 들어가지 않는다. 기억을 되살려도 작업은 되살리지 않는다(상태 `cancelled`, 본문의 「받아쓰는 중」 줄은 남음, 다시 받아쓰려면 같은 파일로 `remember`) |
 | JSONL 내보내기 결과, 배포 전 DB 백업(운영 10개), 마이그레이션 스냅숏 | 만든 때의 본문이 그대로 남는다. 보장 밖 |
 
@@ -632,11 +632,11 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 - 비동기 완료: 5분 소리 표본(12.5 의 합성 표본)으로 `remember` 가 기억 id 와 `queued` 를 바로 돌려줌. 받아쓰는 동안 `recall` 이 그 기억을 호출자 글로 찾고 상태가 `queued`, `running`. 끝나면 본문에 받아쓴 글, 상태 `done`, 받아쓴 글의 낱말이 FTS 로 찾힘, 임베딩이 다시 만들어짐, `version` 이 하나 오름, `converter` 가 실제로 돌린 명령 값. CI 는 정해진 글을 내는 가짜 명령으로 하고, 기본 예시 명령으로 돌린 결과(걸린 시간, RSS)는 PR 에 적음.
 - 상한: 크기 초과, 길이 초과(`audio_seconds`), 한 호출에 소리 둘(`audio_per_call`), 대기열 11번째(`attachment_busy`)는 기억도 작업도 사본도 없음. `MEMENTO_ATTACHMENT_MAX_BYTES` 보다 큰 소리가 형식 판별 뒤 소리 상한으로 받아짐. 멈추는 가짜 명령과 손자 프로세스를 띄우는 가짜 명령이 시간 상한에서 프로세스 묶음째 끝나고 `attachment_conversion_timeout`, 기억은 남고 본문에 실패 줄. 0 아닌 종료, 빈 출력, 1MB 넘는 출력, 부모가 보내지 않은 SIGKILL 이 각각 19.3 의 코드.
 - 재시작: 받아쓰는 중 서버를 SIGKILL 로 죽이고 다시 띄우면 기한이 지난 뒤 남은 자식(손자 포함)이 끝나고 `queued` 로 되돌아가 끝까지 감. 세 번째 끊김(정상 종료 포함)은 `attachment_transcription_interrupted`. 주인 프로세스가 살아 있는데 기한만 지난 행(잠자기)은 되찾지 않음. 다른 boot_id 나 다른 pid 네임스페이스의 자식 기록은 죽이지 않음. stdio 서버 셋이 같은 DB 를 열어도 받아쓰기는 하나만 돎. 꺼졌다 다시 켜면 남은 작업이 이어짐. 사본 없는 작업 행은 `attachment_transcription_interrupted`.
-- 삭제 트리거: 작업 표에 쓰지 못하게 만든 시험 DB 에서 기억 삭제가 함께 되돌아가 기억이 남음. 소프트 삭제 뒤 영구 삭제로 두 트리거가 차례로 돌아도 오류 없이 끝나고 작업 행이 빈 값의 `cancelled` 하나로 남음(정리 전).
+- 삭제 트리거: 작업 표에 쓰지 못하게 만든 시험 DB 에서 기억 삭제가 함께 되돌아가 기억이 남음. 소프트 삭제 뒤 영구 삭제로 두 트리거가 차례로 돌아도 오류 없이 끝나고 작업 행이 sha256 행 없는 `cancelled` 하나로 남음(정리 전).
 - 쓰기 규칙: 같은 연결에 다른 요청의 async 트랜잭션이 열려 있으면 일꾼 쓰기가 미뤄지고, 그 트랜잭션이 되돌려져도 일꾼 쓰기는 남음.
-- 삭제 경합: 대기 중 `forget` 은 작업 행이 `cancelled` 가 되고 다음 정리에서 사본과 행이 없어짐(꺼진 설치는 다음 기동). 받아쓰는 중 `forget` 은 다음 연장에서 자식이 끝나고 본문이 바뀌지 않음. 끝내는 트랜잭션과 삭제의 순서를 시험용 훅으로 고정해 두 순서 모두 지운 기억 본문이 바뀌지 않음. `wipe_memory` 바로 뒤(꺼진 설치 포함) 사본과 작업 폴더 없음. `wipe_memory` 뒤 DB 파일과 WAL 에 그 소리의 sha256 바이트가 없음(대기, 진행, 끝 각각). `attachment_transcription_job` 에 그 기억 id 를 가진 행이 없음(SQL 로 확인. 기억 id 는 `memory_forgetting_event` 에 남아 바이트로는 보지 않는다). `done` 행에 사본이 남은 채 기동하면 정리가 지움. 되살린 기억은 `cancelled`. 영구 삭제(관리자 영구 삭제, `wipe_memory`, 유예 뒤 정리)도 트리거로 `cancelled` 가 되고 정리에서 자식, 사본, 행이 없어짐. 10분이 안 된 행 없는 사본(아직 `remember` 가 쓰는 중)은 정리가 지우지 않음. 돌고 있는 작업 폴더를 정리가 지우지 않음.
+- 삭제 경합: 대기 중 `forget` 은 작업 행이 `cancelled` 가 되고 다음 정리에서 사본과 행이 없어짐(꺼진 설치는 다음 기동). 받아쓰는 중 `forget` 은 다음 연장에서 자식이 끝나고 본문이 바뀌지 않음. 끝내는 트랜잭션과 삭제의 순서를 시험용 훅으로 고정해 두 순서 모두 지운 기억 본문이 바뀌지 않음. `wipe_memory` 바로 뒤(꺼진 설치 포함) 사본과 작업 폴더 없음. `wipe_memory` 뒤 DB 파일과 WAL 에 그 소리의 sha256 바이트가 없음(대기, 진행, 끝 각각). 일꾼이 점유, 연장, 끝내기로 고쳐 쓰고 sha256 표의 첫 쪽이 갈라진 뒤에도 잊고 정리한 뒤, `wipe_memory` 뒤 모두 바이트가 없고 연결의 `secure_delete` 는 그대로(앞 16자로 찾는다). `attachment_transcription_job` 에 그 기억 id 를 가진 행이 없음(SQL 로 확인. 기억 id 는 `memory_forgetting_event` 에 남아 바이트로는 보지 않는다). `done` 행에 사본이 남은 채 기동하면 정리가 지움. 되살린 기억은 `cancelled`. 영구 삭제(관리자 영구 삭제, `wipe_memory`, 유예 뒤 정리)도 트리거로 `cancelled` 가 되고 정리에서 자식, 사본, 행이 없어짐. 10분이 안 된 행 없는 사본(아직 `remember` 가 쓰는 중)은 정리가 지우지 않음. 돌고 있는 작업 폴더를 정리가 지우지 않음.
 - 취소와 자식: `running` 행이 취소된 직후 그 자식이 끝나기 전에는 다른 프로세스가 점유하지 않음. 주인이 죽은 `cancelled` 행의 자식이 정리에서 끝남. `/proc/<pid>` 의 시작 표시가 `child` 와 다른 pid 는 죽이지 않음. 우두머리가 없는 묶음의 손자를 끝냄. 다른 네임스페이스의 주인은 시간 상한 + 60초까지 기다림.
-- 같은 소리: 같은 owner, 같은 프로젝트에서 같은 sha256 소리를 다시 보내면(대기, 진행, 끝 각각) 새 기억, 작업, 사본 없이 그 기억 id 와 `deduplicated`, 보낸 칸의 `unsaved`, 그 기억의 본문과 `version` 그대로. 걸리면 함께 보낸 그림의 변환이 돌지 않음. 같은 소리를 동시에 두 번 보내도 작업 하나. 실패한 소리, 지운 기억의 소리, 대체된(`superseded_by`) 기억의 소리, 다른 owner 나 다른 프로젝트의 같은 소리는 새로 받아씀. owner 와 프로젝트가 NULL 인 기억끼리는 걸림. `origin_source` 가 덮인 기억과 본문에서 받아쓰기 머리 줄이 빠진 기억의 표지는 지워지고 새로 받아씀. 대기열이 차 있으면 같은 소리여도 `attachment_busy`. `unsaved` 에 보낸 인자 전부(`type` 밖)와 `deduplicated.type`, `deduplicated.privacy_scope` 에 그 기억의 값. `origin_source` 가 깨진 JSON 인 후보가 있어도 조회가 오류 없이 그 후보를 건너뜀.
+- 같은 소리: 같은 owner, 같은 프로젝트에서 같은 sha256 소리를 다시 보내면(대기, 진행, 끝 각각) 새 기억, 작업, 사본 없이 그 기억 id 와 `deduplicated`, 보낸 칸의 `unsaved`, 그 기억의 본문과 `version` 그대로. 걸리면 함께 보낸 그림의 변환이 돌지 않음. 같은 소리를 동시에 두 번 보내도 작업 하나. 실패한 소리, 지운 기억의 소리, 대체된(`superseded_by`) 기억의 소리, 다른 owner 나 다른 프로젝트의 같은 소리는 새로 받아씀. owner 와 프로젝트가 NULL 인 기억끼리는 걸림. `origin_source` 가 덮인 기억과 본문에서 받아쓰기 머리 줄이 빠진 기억의 표지는 `cancelled` 가 되고 새로 받아씀. 대기열이 차 있으면 같은 소리여도 `attachment_busy`. `unsaved` 에 보낸 인자 전부(`type` 밖)와 `deduplicated.type`, `deduplicated.privacy_scope` 에 그 기억의 값. `origin_source` 가 깨진 JSON 인 후보가 있어도 조회가 오류 없이 그 후보를 건너뜀.
 - 중복 판정 건너뜀: 소리 sha256 이 다르고 `content` 가 같은 두 소리 호출이 다시 확인됨, 병합, strict 거절 없이 기억 둘이 됨.
 - 전부 아니면 없음: 소리와 그림을 함께 보내 그림 변환이 실패하면 기억, 작업, 사본이 없음.
 - 병합: 받아쓰는 중인 기억은 다른 호출의 다시 확인됨, 사실 단위 병합 대상이 아님. 첨부 배열 자리가 밀려도 받아쓴 글이 sha256 이 같은 소리 항목에 들어감. 항목이 없으면 본문을 쓰지 않고, 작업 행이 `done` 표지 없이 지워지고 사본이 없어짐.
@@ -761,7 +761,6 @@ A 의 규칙:
 CREATE TABLE attachment_transcription_job (
   id TEXT PRIMARY KEY,               -- 서버가 뽑은 무작위 id. 사본 이름(<id>.<ext>)과 작업 폴더 이름(work-<id>)이 여기서 나온다
   memory_id TEXT NOT NULL,           -- 외래키를 두지 않는다. 영구 삭제가 행을 함께 지우면 자식 기록과 사본 이름이 사라진다(아래 트리거)
-  sha256 TEXT NOT NULL,              -- origin_source.attachments 에서 이 소리를 찾는 열쇠(kind 'audio' 와 함께), 같은 소리 찾기(19.1 규칙 2). 배열 자리는 병합으로 밀린다
   state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'cancelled')),
   spool_ext TEXT NOT NULL CHECK (spool_ext IN ('wav', 'flac', 'ogg', 'mp3', 'm4a')),
   size_bytes INTEGER NOT NULL,
@@ -776,18 +775,24 @@ CREATE TABLE attachment_transcription_job (
 );
 CREATE INDEX idx_attachment_transcription_job_state ON attachment_transcription_job (state, created_at);
 CREATE INDEX idx_attachment_transcription_job_memory ON attachment_transcription_job (memory_id);
-CREATE INDEX idx_attachment_transcription_job_sha ON attachment_transcription_job (sha256);
+-- 소리 sha256 은 여기에만 둔다. 고쳐 쓰지 않고 색인도 없다(아래 「sha256 을 따로 두는 까닭」)
+CREATE TABLE attachment_transcription_audio (
+  job_id TEXT PRIMARY KEY,           -- attachment_transcription_job.id
+  sha256 TEXT NOT NULL               -- origin_source.attachments 에서 이 소리를 찾는 열쇠(kind 'audio' 와 함께), 같은 소리 찾기(19.1 규칙 2). 배열 자리는 병합으로 밀린다
+);
 CREATE TRIGGER trg_attachment_transcription_job_soft_delete
   AFTER UPDATE OF is_deleted ON memory_item
   WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
 BEGIN
-  UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
+  UPDATE attachment_transcription_job SET state = 'cancelled'
     WHERE memory_id = NEW.id AND state IN ('queued', 'running', 'done');
 END;
 CREATE TRIGGER trg_attachment_transcription_job_hard_delete
   AFTER DELETE ON memory_item
 BEGIN
-  UPDATE attachment_transcription_job SET state = 'cancelled', sha256 = '', memory_id = '', size_bytes = 0, duration_ms = 0
+  DELETE FROM attachment_transcription_audio
+    WHERE job_id IN (SELECT id FROM attachment_transcription_job WHERE memory_id = OLD.id);
+  UPDATE attachment_transcription_job SET state = 'cancelled'
     WHERE memory_id = OLD.id AND state IN ('queued', 'running', 'done');
 END;
 ```
@@ -795,9 +800,10 @@ END;
 - 행의 네 상태와 남기는 것:
   - `queued`, `running`: 할 일. 사본과 작업 폴더가 있는 행은 이 두 상태뿐이다.
   - `done`: 같은 소리 표지. 같은 소리 찾기(19.1 규칙 2)에 쓰는 기억 id 와 sha256 만 뜻이 있다. 성공한 끝내기 트랜잭션이 행을 `done` 으로 바꾸고 점유와 자식 칸을 비운다. 사본은 커밋 뒤 지우고, 그 사이 서버가 죽어 남은 사본은 정리(19.5)가 지운다. 받아쓴 글은 행에 없고 기억 본문에만 있다. 표지는 돌려주기 전 확인(19.1)을 거쳐야 쓰인다.
-  - `cancelled`: 정리할 자리. 삭제 트리거가 그 기억의 행(할 일과 `done` 표지)의 sha256, 기억 id, 크기, 길이를 빈 값으로 덮어 둔다. 남는 것은 작업 id 와 자식 기록뿐이다. 정리가 자식을 끝내고 사본을 지운 뒤 행을 지운다. `done` 표지를 바로 지우지 않는 까닭은, 끝내기 커밋 뒤 사본을 지우기 전에 서버가 죽었으면 행을 잃은 사본이 10분 나이 조건(19.5)에 걸려 남기 때문이다.
+  - `cancelled`: 정리할 자리. 삭제 트리거가 그 기억의 행(할 일과 `done` 표지)을 이 상태로 둔다. 같은 소리 찾기와 조회(9.2)는 이 행을 보지 않는다. 정리가 자식을 끝내고 사본을 지운 뒤 행과 sha256 행을 지운다(`secure_delete` 구간 안). `done` 표지를 바로 지우지 않는 까닭은, 끝내기 커밋 뒤 사본을 지우기 전에 서버가 죽었으면 행을 잃은 사본이 10분 나이 조건(19.5)에 걸려 남기 때문이다.
   - 실패하면 행을 지운다. 결과는 `origin_source.attachments[].transcription` 에 남는다. JSONL 내보내기에는 넣지 않는다. 결과 쓰기(본문과 `origin_source`) 자체가 던지면 행만 지워 대기열을 잇는다. 그 기억의 상태는 `queued` 에 행이 없어 `cancelled` 로 보이고 본문에는 「받아쓰기: 받아쓰는 중」 이 남는다(PR 3 이 결과 쓰기를 한 트랜잭션으로 묶어 이 길을 좁힌다).
-- 삭제는 두 트리거가 맡는다. 소프트 삭제 트리거는 `trg_memory_content_history_purge` 와 같은 자리라, 모든 삭제 길(`softDeleteMemoryItem`), 가져오기, 마이그레이션을 앱 코드 수정 없이 덮는다. 영구 삭제(`hardDeleteMemoryItem`, `wipe_memory`, 유예 뒤 정리)는 `AFTER DELETE` 트리거가 덮는다. 둘 다 기억을 지우는 그 트랜잭션 안에서 그 기억의 행(할 일과 `done` 표지)을 그 소리를 가리키는 값을 빈 값으로 덮어 `cancelled` 로 둔다. 서버 연결은 `secure_delete = FAST` 로 연다. 일꾼의 점유와 연장, 잊기의 덮기는 `wipe_memory` 구간 밖에서 행을 고쳐 쓰는데, 그 옛 칸도 같은 쪽 안에서 0 으로 채운다(I/O 추가 없음). 통째로 freelist 로 간 쪽은 FAST 가 다루지 않는다(SQLite 문서). 기억 id 는 `memory_forgetting_event` 에 남는다(7절). 할 일 행을 남기는 까닭은 정리가 자식 기록과 사본 이름(작업 id 에서 나옴)을 읽게 하려는 것이다. 외래키 `ON DELETE CASCADE` 를 쓰지 않는 까닭도 같다. 삭제 보장 전체는 7절 표다.
+- 삭제는 두 트리거가 맡는다. 소프트 삭제 트리거는 `trg_memory_content_history_purge` 와 같은 자리라, 모든 삭제 길(`softDeleteMemoryItem`), 가져오기, 마이그레이션을 앱 코드 수정 없이 덮는다. 영구 삭제(`hardDeleteMemoryItem`, `wipe_memory`, 유예 뒤 정리)는 `AFTER DELETE` 트리거가 덮는다. 둘 다 기억을 지우는 그 트랜잭션 안에서 그 기억의 행(할 일과 `done` 표지)을 `cancelled` 로 둔다. 영구 삭제 트리거는 sha256 행도 지운다. 기억 id 는 `memory_forgetting_event` 에 남는다(7절). 할 일 행을 남기는 까닭은 정리가 자식 기록과 사본 이름(작업 id 에서 나옴)을 읽게 하려는 것이다. 외래키 `ON DELETE CASCADE` 를 쓰지 않는 까닭도 같다. 삭제 보장 전체는 7절 표다.
+- sha256 을 따로 두는 까닭: 작업 행은 점유, 연장, 되돌리기, 끝내기, 취소로 자주 고쳐 쓰인다. SQLite 는 `secure_delete` 가 꺼져 있으면 고쳐 쓰거나 지운 행의 옛 칸을 파일 빈 공간에 둔다. 그 칸에 소리 지문이 들지 않도록 sha256 을 고쳐 쓰지 않는 표에 두고 색인을 걸지 않는다(같은 소리 찾기는 표를 훑는다. 행 수는 대기열 10개와 `done` 표지뿐이다). 그 표에 넣고 지우는 쓰기는 `withSecureDelete`(`wipe_memory` 와 같은 도우미) 구간 안에서 한다. 넣기도 구간 안인 까닭은 넣다가 쪽이 갈라지면 옮겨진 다른 행의 옛 칸이 남기 때문이다. 연결의 `secure_delete` 기본값은 바꾸지 않는다(기능이 꺼진 설치의 동작을 바꾸지 않는다, `wipe_memory` 와 같은 결정). 남의 트랜잭션에서 도는 쓰기(소프트 삭제 트리거, 같은 소리 찾기의 표지 정리)는 작업 행의 상태만 바꾸고 sha256 표를 건드리지 않는다.
 - 작업 행은 `remember` 가 기억 행을 쓰는 트랜잭션 안에서 넣는다. 대기열 상한(19.4)은 사본을 뜨기 전에 한 번 보고, 넣는 트랜잭션 안에서 다시 본다. 끝낼 때는 본문과 `origin_source` 를 쓰는 트랜잭션에서 행을 `done` 으로 바꾸거나 지운다. 그래서 「`queued` 인데 작업 행이 없음」(19.3 의 `cancelled`)은 작업이 정말 없어진 때만 보인다.
 - 실행 이력은 `job_run` 에 `job_name = 'attachment_transcription'` 으로 남긴다(성공 여부, 걸린 시간, `processed` 에 소리 초, 실패 코드). 받아쓴 글과 경로는 넣지 않는다. 배치 스케줄러에는 등록하지 않는다(수동 실행, 일시 정지 대상이 아니다).
 

@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AttachmentTranscriptionJobMigration, attachmentTranscriptionJobDdl } from './079-attachment-transcription-job.js';
 
-const OBJECTS = `SELECT type, name FROM sqlite_master WHERE name LIKE '%attachment_transcription_job%' AND name NOT LIKE 'sqlite_%' ORDER BY type, name`;
+const OBJECTS = `SELECT type, name FROM sqlite_master WHERE name LIKE '%attachment_transcription_%' AND name NOT LIKE 'sqlite_%' ORDER BY type, name`;
 
 describe('079 attachment_transcription_job (#1937)', () => {
   let db: Database.Database;
@@ -18,18 +18,19 @@ describe('079 attachment_transcription_job (#1937)', () => {
 
   afterEach(() => db.close());
 
-  it('기존 기억은 그대로 두고 빈 표, 색인 셋, 트리거 둘을 만든다', async () => {
+  it('기존 기억은 그대로 두고 빈 표 둘, 색인 둘, 트리거 둘을 만든다', async () => {
     db.prepare("INSERT INTO memory_item (id) VALUES ('m1')").run();
     await migration.validateBefore(db);
     await migration.up(db);
     await migration.validateAfter(db);
 
     expect(db.prepare('SELECT COUNT(*) AS n FROM attachment_transcription_job').get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM attachment_transcription_audio').get()).toEqual({ n: 0 });
     expect(db.prepare('SELECT id, is_deleted FROM memory_item').all()).toEqual([{ id: 'm1', is_deleted: 0 }]);
     expect(db.prepare(OBJECTS).all()).toEqual([
       { type: 'index', name: 'idx_attachment_transcription_job_memory' },
-      { type: 'index', name: 'idx_attachment_transcription_job_sha' },
       { type: 'index', name: 'idx_attachment_transcription_job_state' },
+      { type: 'table', name: 'attachment_transcription_audio' },
       { type: 'table', name: 'attachment_transcription_job' },
       { type: 'trigger', name: 'trg_attachment_transcription_job_hard_delete' },
       { type: 'trigger', name: 'trg_attachment_transcription_job_soft_delete' },
@@ -39,8 +40,8 @@ describe('079 attachment_transcription_job (#1937)', () => {
   it('모르는 상태와 확장자는 거절한다', async () => {
     await migration.up(db);
     const insert = db.prepare(
-      `INSERT INTO attachment_transcription_job (id, memory_id, sha256, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
-       VALUES (?, 'm1', 's', ?, ?, 1, 1, 1, 'now')`,
+      `INSERT INTO attachment_transcription_job (id, memory_id, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
+       VALUES (?, 'm1', ?, ?, 1, 1, 1, 'now')`,
     );
     insert.run('ok', 'queued', 'wav');
     expect(() => insert.run('bad-state', 'failed', 'wav')).toThrow(/CHECK/);

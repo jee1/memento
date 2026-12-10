@@ -2,9 +2,12 @@
  * 받아쓰기 작업 행과 그 저장소 (#1937 단계 4, spec 19.2, 19.3).
  * fs 와 자식 프로세스를 쓰지 않는 SQL 모듈이라 꺼진 설치도 정적으로 불러도 된다. 함수는 모두 동기이고 트랜잭션을 열지 않는다.
  * remember(PR 2)는 자기 쓰기 트랜잭션 안에서, 일꾼은 쓰기 규칙(attachment-transcription-worker.ts)의 트랜잭션 안에서 부른다.
+ * 소리 sha256 은 attachment_transcription_audio 에만 있다. 작업 행을 고쳐 쓰는 문장은 그 표를 건드리지 않는다.
+ * sha256 행은 secure_delete 구간 안에서 넣고(insertTranscriptionJob) 지운다(deleteJob). 그 밖에 지우는 곳은 영구 삭제 트리거뿐이다(spec 7절, 19.2).
  */
 import type Database from 'better-sqlite3';
 import type { OriginAudioAttachment } from './attachment-body.js';
+import { withSecureDelete } from '../../../infrastructure/database/sqlite/secure-delete-section.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { AttachmentError, type TranscriptionErrorCode } from './attachment-errors.js';
 
@@ -31,7 +34,6 @@ export interface ProcessMark {
 export interface TranscriptionJobRow {
   id: string;
   memory_id: string;
-  sha256: string;
   state: TranscriptionJobState;
   spool_ext: SpoolExt;
   size_bytes: number;
@@ -93,12 +95,16 @@ const TRANSCRIBED_HEAD = '받아쓰기(stt:';
 
 /**
  * 같은 owner, 같은 프로젝트의 살아 있는 기억에 같은 소리가 받아쓰는 중이거나 받아쓴 글로 있으면 그 기억(19.1 규칙 2).
- * 후보는 sha256 색인으로 고르고 돌려주기 전에 기억을 확인한다. JSON 이 깨진 origin_source 는 json_each 인자 안에서 걸러
- * 평가 순서와 상관없이 오류를 내지 않는다. 확인에서 어긋난 done 표지는 그 자리에서 지운다(쓰기라 트랜잭션 안에서 부른다).
+ * 후보는 sha256 표에서 고르고(색인 없이 훑는다) 돌려주기 전에 기억을 확인한다. JSON 이 깨진 origin_source 는 json_each 인자 안에서
+ * 걸러 평가 순서와 상관없이 오류를 내지 않는다. 확인에서 어긋난 done 표지는 cancelled 로 바꿔 정리에 맡긴다
+ * (쓰기라 트랜잭션 안에서 부른다. 남의 트랜잭션이라 sha256 행을 여기서 지우지 않는다).
  */
 export function findSameAudio(db: Database.Database, key: SameAudioKey): SameAudioHit | null {
   const candidates = db
-    .prepare(`SELECT id, memory_id, state FROM attachment_transcription_job WHERE sha256 = ? AND state IN ('queued', 'running', 'done') ORDER BY created_at, id`)
+    .prepare(
+      `SELECT j.id, j.memory_id, j.state FROM attachment_transcription_audio a JOIN attachment_transcription_job j ON j.id = a.job_id
+        WHERE a.sha256 = ? AND j.state IN ('queued', 'running', 'done') ORDER BY j.created_at, j.id`,
+    )
     .all(key.sha256) as Array<{ id: string; memory_id: string; state: SameAudioHit['state'] }>;
   if (candidates.length === 0) return null;
   const check = db.prepare(`
@@ -113,7 +119,7 @@ export function findSameAudio(db: Database.Database, key: SameAudioKey): SameAud
       FROM memory_item m
      WHERE m.id = ? AND m.owner_id IS ? AND m.project_id IS ?
        AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`);
-  const dropMarker = db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ? AND state = 'done'`);
+  const dropMarker = db.prepare(`UPDATE attachment_transcription_job SET state = 'cancelled' WHERE id = ? AND state = 'done'`);
   for (const c of candidates) {
     const expected = c.state === 'done' ? 'done' : 'queued';
     const row = check.get(key.sha256, expected, TRANSCRIBED_HEAD, c.memory_id, key.ownerId, key.projectId) as
@@ -143,9 +149,11 @@ export interface NewTranscriptionJob {
 export function insertTranscriptionJob(db: Database.Database, job: NewTranscriptionJob): void {
   assertQueueRoom(db);
   db.prepare(
-    `INSERT INTO attachment_transcription_job (id, memory_id, sha256, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
-     VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
-  ).run(job.id, job.memoryId, job.sha256, job.spoolExt, job.sizeBytes, job.durationMs, job.textBudget, job.createdAt);
+    `INSERT INTO attachment_transcription_job (id, memory_id, state, spool_ext, size_bytes, duration_ms, text_budget, created_at)
+     VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)`,
+  ).run(job.id, job.memoryId, job.spoolExt, job.sizeBytes, job.durationMs, job.textBudget, job.createdAt);
+  // 넣다가 쪽이 갈라지면 옮겨진 다른 행의 옛 칸이 남는다. 구간 안에서 넣어 그 칸도 0 으로 쓴다
+  withSecureDelete(db, () => db.prepare(`INSERT INTO attachment_transcription_audio (job_id, sha256) VALUES (?, ?)`).run(job.id, job.sha256));
 }
 
 export function readJob(db: Database.Database, id: string): TranscriptionJobRow | null {
@@ -209,8 +217,12 @@ export function markJobDone(db: Database.Database, id: string, ownerJson: string
     .run(id, ownerJson).changes;
 }
 
+/** 작업 행과 그 sha256 행을 지운다. 지운 칸을 0 으로 쓰게 secure_delete 구간 안에서 지운다(연결 설정은 되돌린다) */
 export function deleteJob(db: Database.Database, id: string): void {
-  db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ?`).run(id);
+  withSecureDelete(db, () => {
+    db.prepare(`DELETE FROM attachment_transcription_audio WHERE job_id = ?`).run(id);
+    db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ?`).run(id);
+  });
 }
 
 export function listExpiredRunning(db: Database.Database, nowMs: number): TranscriptionJobRow[] {
@@ -229,7 +241,7 @@ export function jobStatesById(db: Database.Database): Map<string, TranscriptionJ
   return new Map(rows.map((r) => [r.id, r.state]));
 }
 
-/** 조회(9.2)용: 기억 id 마다 소리 sha256 별 작업 행 상태. 지운 기억의 행은 memory_id 가 비어 걸리지 않는다 */
+/** 조회(9.2)용: 기억 id 마다 소리 sha256 별 작업 행 상태. 지운 기억의 행(cancelled)은 걸리지 않는다. 행이 없으면 상태 계산이 cancelled 로 본다 */
 export function transcriptionJobStatesFor(
   db: Database.Database,
   memoryIds: readonly string[],
@@ -237,7 +249,10 @@ export function transcriptionJobStatesFor(
   const out = new Map<string, Map<string, TranscriptionJobState>>();
   if (memoryIds.length === 0) return out;
   const rows = db
-    .prepare(`SELECT memory_id, sha256, state FROM attachment_transcription_job WHERE memory_id IN (SELECT value FROM json_each(?))`)
+    .prepare(
+      `SELECT j.memory_id, a.sha256, j.state FROM attachment_transcription_job j JOIN attachment_transcription_audio a ON a.job_id = j.id
+        WHERE j.memory_id IN (SELECT value FROM json_each(?)) AND j.state <> 'cancelled'`,
+    )
     .all(JSON.stringify(memoryIds)) as Array<{ memory_id: string; sha256: string; state: TranscriptionJobState }>;
   for (const r of rows) {
     let bySha = out.get(r.memory_id);

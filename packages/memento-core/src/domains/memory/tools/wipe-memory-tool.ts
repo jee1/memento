@@ -13,6 +13,7 @@ import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { withSecureDelete } from '../../../infrastructure/database/sqlite/secure-delete-section.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
@@ -103,16 +104,8 @@ export class WipeMemoryTool extends BaseTool {
     }
 
     // zero_fill: 이 호출 동안만 secure_delete 를 켜 지운 행이 있던 바이트를 0 으로 쓴다(연결 설정은 끝나면 되돌린다)
-    const previousSecureDelete = Number(context.db.pragma('secure_delete', { simple: true }));
-    if (zero_fill) context.db.pragma('secure_delete = ON');
-    let wiped: { eradicated: string[]; auditHash: string | null };
-    try {
-      wiped = this.wipeInTransaction(context, selectCandidates, zero_fill);
-    } finally {
-      // 2 는 FAST 다. 숫자 2 를 주면 ON 으로 읽혀 이름으로 되돌린다
-      if (zero_fill) context.db.pragma(`secure_delete = ${previousSecureDelete === 2 ? 'FAST' : previousSecureDelete}`);
-    }
-    const { eradicated, auditHash } = wiped;
+    const wipe = () => this.wipeInTransaction(context, selectCandidates, zero_fill);
+    const { eradicated, auditHash } = zero_fill ? withSecureDelete(context.db, wipe) : wipe();
 
     if (eradicated.length === 0) {
       return this.createSuccessResult({
@@ -148,7 +141,7 @@ export class WipeMemoryTool extends BaseTool {
 
   /**
    * 지운 기억의 받아쓰기 자식을 끝내고 사본, 작업 폴더, 취소 행을 지운다(spec 7절, 19.5). 기능이 꺼진 설치에서도 돈다.
-   * 행의 소리 값은 삭제 트리거가 secure_delete 구간 안에서 이미 덮었다. 바깥 트랜잭션 안이면 다음 정리에 맡긴다
+   * 그 소리의 sha256 행은 영구 삭제 트리거가 secure_delete 구간 안에서 이미 지웠다. 바깥 트랜잭션 안이면 다음 정리에 맡긴다
    */
   private async cleanupTranscriptionJobs(context: ToolContext): Promise<void> {
     if (context.db.inTransaction) return;
