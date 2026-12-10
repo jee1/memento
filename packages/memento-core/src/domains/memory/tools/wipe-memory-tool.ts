@@ -12,6 +12,7 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
+import { logger } from '../../../shared/utils/logger.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
@@ -122,6 +123,7 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
+    await this.cleanupTranscriptionJobs(context);
     const walCheckpoint = zero_fill ? this.checkpointWal(context) : 'skipped';
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
@@ -142,6 +144,20 @@ export class WipeMemoryTool extends BaseTool {
       wal_checkpoint: walCheckpoint,
       message: `Successfully wiped ${eradicated.length} memories`,
     });
+  }
+
+  /**
+   * 지운 기억의 받아쓰기 자식을 끝내고 사본, 작업 폴더, 취소 행을 지운다(spec 7절, 19.5). 기능이 꺼진 설치에서도 돈다.
+   * 행의 소리 값은 삭제 트리거가 secure_delete 구간 안에서 이미 덮었다. 바깥 트랜잭션 안이면 다음 정리에 맡긴다
+   */
+  private async cleanupTranscriptionJobs(context: ToolContext): Promise<void> {
+    if (context.db.inTransaction) return;
+    try {
+      const { runTranscriptionCleanup } = await import('../attachment/attachment-transcription-cleanup.js');
+      runTranscriptionCleanup(context.db);
+    } catch (error) {
+      logger.warn('wipe_memory 뒤 받아쓰기 정리 실패(다음 기동이나 일꾼 정리에서 다시 한다)', { error: error instanceof Error ? error.name : 'unknown' });
+    }
   }
 
   /**
