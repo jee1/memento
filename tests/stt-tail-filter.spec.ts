@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const STT = join(process.cwd(), 'docs/examples/stt/stt.py');
 const hasPython = spawnSync('python3', ['--version']).status === 0;
 // CI 에서는 python3 가 없으면 건너뛰지 않고 실패한다
-const skipWithoutPython = !hasPython && !process.env.CI;
+const skipWithoutPython = !hasPython && !['1', 'true'].includes(process.env.CI ?? '');
 
 type Seg = [number, number, string];
 
