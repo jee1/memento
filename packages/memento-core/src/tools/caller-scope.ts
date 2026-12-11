@@ -115,3 +115,11 @@ export function resolveCallerAgentId(context: ScopeContext, requested: string | 
   }
   return context.boundAgentId;
 }
+
+/**
+ * Anchor slots and core/vault memory are keyed by agent and have no project column.
+ * A token bound only to a project has no agent of its own, so it has none of them.
+ */
+export function callerHasAgentSlots(context: ScopeContext & ProjectScopeContext): boolean {
+  return Boolean(context.boundAgentId) || !context.boundProjectId;
+}

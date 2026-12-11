@@ -115,7 +115,10 @@ export async function buildAnchorMapData(
     };
   }
 
-  const anchorList = Array.isArray(anchors) ? anchors : [anchors];
+  // 슬롯은 agent 기준이라 project 에만 묶인 범위에는 없다. 묶인 범위에는 그 범위 기억을 가리키는 슬롯만 싣는다
+  const slotList = scope.project_id && !scope.owner_id ? [] : Array.isArray(anchors) ? anchors : [anchors];
+  const visible = selectIdsInScope(db, scope, slotList.flatMap(a => (a.memory_id ? [a.memory_id] : [])));
+  const anchorList = slotList.filter(a => a.memory_id !== null && visible.has(a.memory_id));
 
   // 네트워크 노드 및 링크 생성
   const { nodes, links } = await buildNetworkNodesAndLinks(

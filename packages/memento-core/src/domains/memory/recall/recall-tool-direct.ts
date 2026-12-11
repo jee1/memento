@@ -3,7 +3,10 @@
  */
 
 import { mementoConfig } from '../../../shared/config/index.js';
-import type { ToolResult } from '../../../tools/types.js';
+import type { ToolContext, ToolResult } from '../../../tools/types.js';
+import { callerHasAgentSlots } from '../../../tools/caller-scope.js';
+import type { CoreMemoryRecord } from '../../../shared/ports/core-memory-repository.interface.js';
+import type { KnowledgeVaultRecord } from '../../../shared/ports/knowledge-vault-repository.interface.js';
 import { requireRepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 import { CoreMemoryService } from '../services/core-memory-service.js';
 import { KnowledgeVaultService } from '../services/knowledge-vault-service.js';
@@ -11,7 +14,7 @@ import type { RecallToolHost } from './recall-tool-host.js';
 import type { RecallParams } from './recall-tool-schema.js';
 import type { RecallContext } from './recall-tool-types.js';
 
-type RecallDirectContext = RecallContext<'repositories'>;
+type RecallDirectContext = RecallContext<'repositories'> & Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
 
 export async function recallCoreMemoryDirect(
   host: RecallToolHost,
@@ -35,8 +38,10 @@ export async function recallCoreMemoryDirect(
   const coreMemoryCache = getCoreMemoryCache();
   const coreMemoryService = new CoreMemoryService(coreMemoryRepository, coreMemoryCache);
 
-  let records;
-  if (key) {
+  let records: CoreMemoryRecord[];
+  if (!callerHasAgentSlots(context)) {
+    records = [];
+  } else if (key) {
     const record = await coreMemoryService.findByKey(agentId, key);
     records = record ? [record] : [];
   } else {
@@ -86,8 +91,10 @@ export async function recallVaultMemoryDirect(
   const knowledgeVaultRepository = requireRepositoryProvider(context.services.repositories).knowledgeVault(context.db);
   const knowledgeVaultService = new KnowledgeVaultService(knowledgeVaultRepository);
 
-  let records;
-  if (key) {
+  let records: KnowledgeVaultRecord[];
+  if (!callerHasAgentSlots(context)) {
+    records = [];
+  } else if (key) {
     const record = await knowledgeVaultService.findActiveByKey(agentId, key);
     records = record ? [record] : [];
   } else {
