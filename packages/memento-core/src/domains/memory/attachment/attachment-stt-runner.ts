@@ -17,7 +17,7 @@ import type { TranscriptionJobRow } from './attachment-transcription-job.js';
 import type { TranscriptionOutcome, TranscriptionRun, TranscriptionRunner } from './attachment-transcription-worker.js';
 
 /** 서버 env 에 있을 때만 자식에 넘기는 이름(spec 19.5). API 토큰, 관리자 키, LLM 키, MEMENTO_* 는 넘기지 않는다 */
-export const STT_ENV_ALLOWLIST = [
+const STT_ENV_ALLOWLIST = [
   'PATH',
   'LANG',
   'LC_ALL',
@@ -30,7 +30,7 @@ export const STT_ENV_ALLOWLIST = [
 ] as const;
 
 /** 표준 출력 상한(19.4). 30분 받아쓴 글(약 30KB)의 30배 */
-export const STT_STDOUT_LIMIT_BYTES = 1024 * 1024;
+const STT_STDOUT_LIMIT_BYTES = 1024 * 1024;
 const CHILD_PRIORITY = 10;
 const OOM_SCORE_ADJ = '1000';
 /** \n, \t 밖의 C0, DEL, C1 제어 문자. 줄바꿈 꼴(\r, U+0085)은 tidyConvertedText 가 먼저 \n 으로 바꾼다 */
