@@ -13,11 +13,10 @@
 
 import type Database from 'better-sqlite3';
 import {
-  PROJECT_ID_TABLES,
+  LEGACY_NFD_COLUMN_TARGETS,
+  rewriteLegacyNfdColumn,
   rewriteLegacyNfdKeyValueRows,
   rewriteLegacyNfdMemoryRows,
-  rewriteLegacyNfdProjectIds,
-  rewriteLegacyNfdPromotionCandidates,
   tablesWithLegacyNfd,
 } from '../../../../../shared/utils/legacy-nfd-rewrite.js';
 import { logger } from '../../../../../shared/utils/logger.js';
@@ -43,11 +42,11 @@ export class NfcRewriteLegacyNfdMigration implements Migration {
     const none = { rows: 0, keptKeyIds: [] as string[] };
     const core = tableExists(db, 'core_memory') ? rewriteLegacyNfdKeyValueRows(db, 'core_memory') : none;
     const vault = tableExists(db, 'knowledge_vault') ? rewriteLegacyNfdKeyValueRows(db, 'knowledge_vault') : none;
-    const promotions = tableExists(db, 'agent_memory_promotion_candidate') ? rewriteLegacyNfdPromotionCandidates(db) : 0;
-    const projectIds = Object.fromEntries(
-      PROJECT_ID_TABLES.filter(({ table }) => tableExists(db, table)).map((entry) => [
-        entry.table,
-        rewriteLegacyNfdProjectIds(db, entry),
+    // 승격 후보 본문, agent_session 과 memory_supersede_candidate 의 project_id
+    const columnRows = Object.fromEntries(
+      LEGACY_NFD_COLUMN_TARGETS.filter(({ table }) => tableExists(db, table)).map((target) => [
+        target.table,
+        rewriteLegacyNfdColumn(db, target),
       ]),
     );
     logger.info('Migration 080 NFC rewrite', {
@@ -59,8 +58,7 @@ export class NfcRewriteLegacyNfdMigration implements Migration {
       core_memory_kept_key_ids: core.keptKeyIds,
       knowledge_vault_rows: vault.rows,
       knowledge_vault_kept_key_ids: vault.keptKeyIds,
-      promotion_candidate_rows: promotions,
-      project_id_rows: projectIds,
+      column_rows: columnRows,
     });
   }
 

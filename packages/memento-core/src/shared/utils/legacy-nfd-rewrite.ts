@@ -153,9 +153,18 @@ export interface KeyValueRewriteResult {
   keptKeyIds: string[];
 }
 
+/** 표마다 고정 SQL. 표와 칸 이름을 글에 끼우지 않는다(scripts/check-sql-injection.ts) */
 const KEY_VALUE_TABLES = {
-  core_memory: { pk: 'core_id', versioned: false },
-  knowledge_vault: { pk: 'vault_id', versioned: true },
+  core_memory: {
+    select: 'SELECT core_id AS pk, agent_id, key, value FROM core_memory ORDER BY rowid',
+    update: 'UPDATE core_memory SET key = ?, value = ? WHERE core_id = ?',
+    values: 'SELECT value FROM core_memory WHERE value IS NOT NULL',
+  },
+  knowledge_vault: {
+    select: 'SELECT vault_id AS pk, agent_id, key, value FROM knowledge_vault ORDER BY version, rowid',
+    update: 'UPDATE knowledge_vault SET key = ?, value = ? WHERE vault_id = ?',
+    values: 'SELECT value FROM knowledge_vault WHERE value IS NOT NULL',
+  },
 } as const;
 
 /**
@@ -166,15 +175,13 @@ export function rewriteLegacyNfdKeyValueRows(
   db: Database.Database,
   table: keyof typeof KEY_VALUE_TABLES,
 ): KeyValueRewriteResult {
-  const { pk, versioned } = KEY_VALUE_TABLES[table];
-  const rows = db
-    .prepare(`SELECT ${pk} AS pk, agent_id, key, value FROM ${table} ORDER BY ${versioned ? 'version, ' : ''}rowid`)
-    .all() as Array<{ pk: string; agent_id: string | null; key: string; value: string | null }>;
+  const sql = KEY_VALUE_TABLES[table];
+  const rows = db.prepare(sql.select).all() as Array<{ pk: string; agent_id: string | null; key: string; value: string | null }>;
   const group = (row: { agent_id: string | null }, key: string) => JSON.stringify([row.agent_id, key]);
   const claimedBy = new Map<string, string>();
   for (const row of rows) if (toNfc(row.key) === row.key) claimedBy.set(group(row, row.key), row.key);
 
-  const update = db.prepare(`UPDATE ${table} SET key = ?, value = ? WHERE ${pk} = ?`);
+  const update = db.prepare(sql.update);
   let changed = 0;
   const keptKeyIds: string[] = [];
   withSecureDelete(db, () => {
@@ -197,27 +204,34 @@ export function rewriteLegacyNfdKeyValueRows(
   return { rows: changed, keptKeyIds };
 }
 
-/** 에이전트 승격 후보의 본문. fingerprint 는 받은 관찰 글에서 다시 계산되는 값이라 그대로 둔다 */
-export function rewriteLegacyNfdPromotionCandidates(db: Database.Database): number {
-  return rewriteColumn(db, 'agent_memory_promotion_candidate', 'id', 'content');
-}
-
-/** memory_item 밖에서 project_id 로 기억과 맞추는 표. 기억 쪽과 같은 NFC 값이어야 세션 문맥과 대체 판정이 이어진다 */
-export const PROJECT_ID_TABLES = [
-  { table: 'agent_session', pk: 'id' },
-  { table: 'memory_supersede_candidate', pk: 'id' },
+/**
+ * memory_item 밖에서 글 칸 하나를 NFC 로 고쳐 쓰는 표. 승격 후보 본문(fingerprint 는 받은 관찰 글에서 다시 계산되는
+ * 값이라 그대로 둔다)과, project_id 로 기억과 맞추는 표(기억 쪽과 같은 NFC 값이어야 세션 문맥과 대체 판정이 이어진다).
+ */
+export const LEGACY_NFD_COLUMN_TARGETS = [
+  {
+    table: 'agent_memory_promotion_candidate',
+    select: 'SELECT id AS pk, content AS value FROM agent_memory_promotion_candidate WHERE content IS NOT NULL',
+    update: 'UPDATE agent_memory_promotion_candidate SET content = ? WHERE id = ?',
+  },
+  {
+    table: 'agent_session',
+    select: 'SELECT id AS pk, project_id AS value FROM agent_session WHERE project_id IS NOT NULL',
+    update: 'UPDATE agent_session SET project_id = ? WHERE id = ?',
+  },
+  {
+    table: 'memory_supersede_candidate',
+    select: 'SELECT id AS pk, project_id AS value FROM memory_supersede_candidate WHERE project_id IS NOT NULL',
+    update: 'UPDATE memory_supersede_candidate SET project_id = ? WHERE id = ?',
+  },
 ] as const;
 
-export function rewriteLegacyNfdProjectIds(db: Database.Database, { table, pk }: (typeof PROJECT_ID_TABLES)[number]): number {
-  return rewriteColumn(db, table, pk, 'project_id');
-}
+type ColumnTarget = (typeof LEGACY_NFD_COLUMN_TARGETS)[number];
 
 /** 한 표의 글 칸 하나를 NFC 로 고쳐 쓴다. 바뀐 행 수 */
-function rewriteColumn(db: Database.Database, table: string, pk: string, column: string): number {
-  const rows = db
-    .prepare(`SELECT ${pk} AS pk, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`)
-    .all() as Array<{ pk: string; value: string }>;
-  const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${pk} = ?`);
+export function rewriteLegacyNfdColumn(db: Database.Database, target: ColumnTarget): number {
+  const rows = db.prepare(target.select).all() as Array<{ pk: string; value: string }>;
+  const update = db.prepare(target.update);
   let changed = 0;
   withSecureDelete(db, () => {
     for (const row of rows) {
@@ -234,17 +248,15 @@ function rewriteColumn(db: Database.Database, table: string, pk: string, column:
 export function tablesWithLegacyNfd(db: Database.Database, tableExists: (name: string) => boolean): string[] {
   const left: string[] = [];
   if (scanLegacyNfdMemoryRows(db).changed.length > 0) left.push('memory_item');
-  const textLeft = (table: string, column: string) =>
-    (db.prepare(`SELECT ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{ value: string }>)
-      .some((row) => toNfc(row.value) !== row.value);
-  if (tableExists('agent_memory_promotion_candidate') && textLeft('agent_memory_promotion_candidate', 'content')) {
-    left.push('agent_memory_promotion_candidate');
+  for (const target of LEGACY_NFD_COLUMN_TARGETS) {
+    if (!tableExists(target.table)) continue;
+    const rows = db.prepare(target.select).all() as Array<{ value: string }>;
+    if (rows.some(({ value }) => toNfc(value) !== value)) left.push(target.table);
   }
-  for (const { table } of PROJECT_ID_TABLES) if (tableExists(table) && textLeft(table, 'project_id')) left.push(table);
-  for (const table of Object.keys(KEY_VALUE_TABLES)) {
+  for (const [table, sql] of Object.entries(KEY_VALUE_TABLES)) {
     if (!tableExists(table)) continue;
-    const values = db.prepare(`SELECT value FROM ${table} WHERE value IS NOT NULL`).all() as Array<{ value: string }>;
-    if (values.some(({ value }) => toNfcJsonText(value) !== value)) left.push(table);
+    const rows = db.prepare(sql.values).all() as Array<{ value: string }>;
+    if (rows.some(({ value }) => toNfcJsonText(value) !== value)) left.push(table);
   }
   return left;
 }
