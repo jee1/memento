@@ -82,6 +82,9 @@ export async function waitForEventProcessing(
  * @param options - 메모리 생성 옵션
  * @returns 생성된 메모리 ID
  */
+/** 시험 사건과 미리 심은 절차 행이 함께 쓰는 owner, project */
+const TEST_SCOPE = { owner_id: 'owner-a', project_id: 'project-a' };
+
 export function createProceduralMemory(
   db: Database.Database,
   options: {
@@ -96,6 +99,7 @@ export function createProceduralMemory(
     privacy_scope?: 'private' | 'team' | 'public';
     reflection_notes?: string | null;
     edit_count?: number;
+    source?: string | null;
   } = {}
 ): string {
   const memoryId = options.id || `proc_mem_${Date.now()}_${Math.random().toString(36).substring(7)}`;
@@ -109,7 +113,7 @@ export function createProceduralMemory(
     `INSERT INTO memory_item (
       id, type, content, importance, privacy_scope, 
       workflow_name, skill_name, steps, trigger_conditions, task_goal,
-      reflection_notes, edit_count, created_at) VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+      reflection_notes, edit_count, source, owner_id, project_id, created_at) VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
     [
       memoryId,
       content,
@@ -122,6 +126,9 @@ export function createProceduralMemory(
       options.task_goal || null,
       options.reflection_notes || null,
       edit_count,
+      options.source === undefined ? 'reflexion' : options.source,
+      TEST_SCOPE.owner_id,
+      TEST_SCOPE.project_id,
     ]
   );
 
@@ -157,6 +164,7 @@ export function createFailureEvent(options: {
     timestamp: new Date().toISOString(),
     context: options.context || {},
     original_task: options.original_task,
+    scope: TEST_SCOPE,
     priority: options.priority ?? 5,
   };
 }
@@ -398,6 +406,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         timestamp: new Date().toISOString(),
         context: {},
         original_task: taskGoal,
+        scope: TEST_SCOPE,
         priority: 5
       };
       const event2: FailureEvent = {
@@ -409,6 +418,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         timestamp: new Date().toISOString(),
         context: {},
         original_task: taskGoal,
+        scope: TEST_SCOPE,
         priority: 5
       };
 
@@ -475,6 +485,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         timestamp: new Date().toISOString(),
         context: {},
         original_task: taskGoal,
+        scope: TEST_SCOPE,
         priority: 5
       };
 
@@ -535,6 +546,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         timestamp: new Date().toISOString(),
         context: {},
         original_task: taskGoal,
+        scope: TEST_SCOPE,
         priority: 5
       };
 

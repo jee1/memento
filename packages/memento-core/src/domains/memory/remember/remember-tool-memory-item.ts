@@ -676,11 +676,11 @@ export async function handleMemoryItem(
   }
 
   const db = context.db;
-  const finalReflectionNotes = type === 'procedural' && reflection_notes != null
-    ? await prepareReflectionNotes(db, reflection_notes, task_goal, host)
-    : null;
-
   const draft = await resolveWriteTarget(db, params, ctx, host);
+  // 이전 reflection_notes 는 이 기억을 쓸 owner, project 에서만 읽는다
+  const finalReflectionNotes = type === 'procedural' && reflection_notes != null
+    ? await prepareReflectionNotes(db, reflection_notes, task_goal, { ownerId: ctx.ownerId, projectId: draft.projectId }, host)
+    : null;
 
   const reconfirmed = ctx.audioJob ? null : reconfirmIfSameContent(db, draft, ctx);
   if (reconfirmed && ctx.attachmentSummaries) {

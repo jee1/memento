@@ -50,9 +50,16 @@ function parseReflectionNotes(
   }
 }
 
+/** 이전 reflection_notes 를 찾는 범위. 저장하는 기억의 owner 와 project */
+interface ReflectionNotesScope {
+  ownerId: string | null;
+  projectId: string | null;
+}
+
 async function getExistingReflectionNotes(
   db: Database.Database,
   taskGoal: string | null | undefined,
+  scope: ReflectionNotesScope,
   host: RememberToolHost
 ): Promise<ExistingReflectionNotesResult> {
   if (!taskGoal) {
@@ -64,8 +71,9 @@ async function getExistingReflectionNotes(
       db,
       `SELECT reflection_notes FROM memory_item
        WHERE type = 'procedural' AND task_goal = ?
+         AND owner_id IS ? AND project_id IS ? AND COALESCE(is_deleted, 0) = 0
        ORDER BY created_at DESC LIMIT 1`,
-      [taskGoal]
+      [taskGoal, scope.ownerId, scope.projectId]
     ) as { reflection_notes?: string | null } | undefined;
 
     if (!existingRecord || !existingRecord.reflection_notes) {
@@ -83,6 +91,7 @@ export async function prepareReflectionNotes(
   db: Database.Database,
   reflection_notes: string | undefined | null,
   task_goal: string | undefined | null,
+  scope: ReflectionNotesScope,
   host: RememberToolHost
 ): Promise<string | null> {
   if (reflection_notes === undefined || reflection_notes === null) {
@@ -90,7 +99,7 @@ export async function prepareReflectionNotes(
   }
 
   let finalReflectionNotes = reflection_notes;
-  const existingReflectionNotes = await getExistingReflectionNotes(db, task_goal, host);
+  const existingReflectionNotes = await getExistingReflectionNotes(db, task_goal, scope, host);
 
   if (!existingReflectionNotes.exists) {
     return finalReflectionNotes;

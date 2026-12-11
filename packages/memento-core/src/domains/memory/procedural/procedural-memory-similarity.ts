@@ -32,11 +32,26 @@ interface ExistingMemoryRow {
   steps: string | null;
 }
 
+/** 병합 후보의 범위. 사건을 낸 호출의 owner 와 project */
+export interface ProceduralMergeScope {
+  ownerId: string | null;
+  projectId: string | null;
+}
+
+/**
+ * 병합 후보는 같은 owner, project 의 살아 있는 절차 기억 가운데 reflexion 이 만든 행만이다.
+ * 사람이 저장한 절차 기억은 실패에서 추정한 값으로 고치지 않는다.
+ */
 const EXISTING_MEMORY_SELECT = `
   SELECT id, workflow_name, skill_name, task_goal, steps
   FROM memory_item
-  WHERE type = 'procedural'
+  WHERE type = 'procedural' AND source = 'reflexion'
+    AND owner_id IS ? AND project_id IS ? AND COALESCE(is_deleted, 0) = 0
 `.trim();
+
+function scopeParams(scope: ProceduralMergeScope): (string | null)[] {
+  return [scope.ownerId, scope.projectId];
+}
 
 /** 완전 일치 쿼리 조건·파라미터 구성 */
 function buildExactMatchQuery(extracted: ExtractedProceduralMemory): { conditions: string[]; params: (string | number)[] } {
@@ -57,7 +72,8 @@ function buildExactMatchQuery(extracted: ExtractedProceduralMemory): { condition
 /** LIKE fallback 검색 (AND 조건) */
 function runFallbackSearchAnd(
   db: Database.Database,
-  extracted: ExtractedProceduralMemory
+  extracted: ExtractedProceduralMemory,
+  scope: ProceduralMergeScope
 ): ExistingMemoryRow[] {
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
@@ -74,13 +90,14 @@ function runFallbackSearchAnd(
     AND ${fallbackConditions.join(' AND ')}
     ORDER BY created_at DESC
     LIMIT 20`;
-  return DatabaseUtils.all(db, query, fallbackParams) as ExistingMemoryRow[];
+  return DatabaseUtils.all(db, query, [...scopeParams(scope), ...fallbackParams]) as ExistingMemoryRow[];
 }
 
 /** LIKE fallback 검색 (OR 조건) */
 function runFallbackSearchOr(
   db: Database.Database,
-  extracted: ExtractedProceduralMemory
+  extracted: ExtractedProceduralMemory,
+  scope: ProceduralMergeScope
 ): ExistingMemoryRow[] {
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
@@ -97,7 +114,7 @@ function runFallbackSearchOr(
     AND (${fallbackConditions.join(' OR ')})
     ORDER BY created_at DESC
     LIMIT 20`;
-  return DatabaseUtils.all(db, query, fallbackParams) as ExistingMemoryRow[];
+  return DatabaseUtils.all(db, query, [...scopeParams(scope), ...fallbackParams]) as ExistingMemoryRow[];
 }
 
 /**
@@ -197,7 +214,8 @@ export function calculateSimilarity(
  */
 export async function determineMergeStrategy(
   db: Database.Database,
-  extracted: ExtractedProceduralMemory
+  extracted: ExtractedProceduralMemory,
+  scope: ProceduralMergeScope
 ): Promise<SimilarityMergeResult> {
   try {
     const { conditions, params } = buildExactMatchQuery(extracted);
@@ -214,12 +232,12 @@ export async function determineMergeStrategy(
       AND ${conditions.join(` ${conditionOperator} `)}
       ORDER BY created_at DESC
       LIMIT 10`;
-    let existingMemories: ExistingMemoryRow[] = DatabaseUtils.all(db, exactQuery, params) as ExistingMemoryRow[];
+    let existingMemories: ExistingMemoryRow[] = DatabaseUtils.all(db, exactQuery, [...scopeParams(scope), ...params]) as ExistingMemoryRow[];
 
     if (existingMemories.length === 0) {
-      existingMemories = runFallbackSearchAnd(db, extracted);
+      existingMemories = runFallbackSearchAnd(db, extracted, scope);
       if (existingMemories.length === 0 && (extracted.workflow_name || extracted.skill_name)) {
-        existingMemories = runFallbackSearchOr(db, extracted);
+        existingMemories = runFallbackSearchOr(db, extracted, scope);
       }
     }
 

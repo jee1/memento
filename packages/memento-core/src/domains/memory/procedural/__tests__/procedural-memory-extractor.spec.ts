@@ -34,7 +34,9 @@ function initializeTestDatabase(db: Database.Database): void {
       last_accessed TIMESTAMP,
       pinned BOOLEAN DEFAULT FALSE,
       tags TEXT,
-      source TEXT,
+      -- 이 파일의 기존 절차 행은 reflexion 이 만든 행(병합 후보)이다
+      source TEXT DEFAULT 'reflexion',
+      owner_id TEXT,
       workflow_name TEXT,
       skill_name TEXT,
       trigger_conditions TEXT,
@@ -50,6 +52,8 @@ function initializeTestDatabase(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_memory_item_skill_name ON memory_item(skill_name);
   `);
 }
+
+const SCOPE = { ownerId: null, projectId: null };
 
 describe('Procedural Memory Extractor', () => {
   let db: Database.Database;
@@ -355,7 +359,7 @@ describe('Procedural Memory Extractor', () => {
       };
 
       // When: 병합 전략 결정
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 병합하지 않음
       expect(result.shouldMerge).toBe(false);
@@ -376,7 +380,7 @@ describe('Procedural Memory Extractor', () => {
         skill_name: '기억 도구',
         task_goal: '데이터 이전 작업 수행',
         steps: JSON.stringify(['단계 하나']),
-      });
+      }, SCOPE);
 
       expect(result.shouldMerge).toBe(true);
       expect(result.existingMemoryId).toBe('mem_nfd');
@@ -409,7 +413,7 @@ describe('Procedural Memory Extractor', () => {
       };
 
       // When: 병합 전략 결정
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 병합 결정 (유사도에 따라 replace 또는 incremental)
       expect(result.shouldMerge).toBe(true);
@@ -439,7 +443,7 @@ describe('Procedural Memory Extractor', () => {
       };
 
       // When: 병합 전략 결정
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 병합하지 않음 (유사도가 낮으면 versioned 모드)
       // 유사도가 임계값 미만이면 shouldMerge=false
@@ -505,7 +509,7 @@ describe('Procedural Memory Extractor', () => {
         steps: JSON.stringify(['step1', 'step2'])
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 둘 다 일치하는 메모리만 병합 대상이 되어야 함
       expect(result.shouldMerge).toBe(true);
@@ -535,7 +539,7 @@ describe('Procedural Memory Extractor', () => {
         workflow_name: '데이터 마이그레이션'
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: workflow_name만 일치하는 메모리를 찾을 수 있어야 함
       // (유사도가 임계값 이상이면 병합)
@@ -917,7 +921,7 @@ describe('Procedural Memory Extractor', () => {
         };
 
         // When: 병합 전략 결정
-        const result = await determineMergeStrategy(db, extracted);
+        const result = await determineMergeStrategy(db, extracted, SCOPE);
 
         // Then: steps 파싱 실패에도 불구하고 workflow_name과 skill_name 일치로 병합 가능
         // 유사도 계산 시 steps 파싱 실패는 0점 처리되지만, 다른 필드 일치로 병합 가능
@@ -934,7 +938,7 @@ describe('Procedural Memory Extractor', () => {
         };
 
         // When: 병합 전략 결정
-        const result = await determineMergeStrategy(db, extracted);
+        const result = await determineMergeStrategy(db, extracted, SCOPE);
 
         // Then: 병합하지 않음 (workflow_name과 skill_name이 모두 없으면 병합하지 않음)
         expect(result.shouldMerge).toBe(false);
@@ -962,7 +966,7 @@ describe('Procedural Memory Extractor', () => {
         };
 
         // When: 병합 전략 결정
-        const result = await determineMergeStrategy(db, extracted);
+        const result = await determineMergeStrategy(db, extracted, SCOPE);
 
         // Then: workflow_name 일치로 병합 가능 (유사도가 임계값 이상이면)
         expect(result).toBeDefined();
@@ -992,7 +996,7 @@ describe('Procedural Memory Extractor', () => {
         };
 
         // When: 병합 전략 결정
-        const result = await determineMergeStrategy(db, extracted);
+        const result = await determineMergeStrategy(db, extracted, SCOPE);
 
         // Then: skill_name 일치로 병합 가능 (유사도가 임계값 이상이면)
         expect(result).toBeDefined();
@@ -1026,7 +1030,7 @@ describe('Procedural Memory Extractor', () => {
         skill_name: 'remember-tool'
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 완전 일치로 찾아야 함
       expect(result.shouldMerge).toBe(true);
@@ -1059,7 +1063,7 @@ describe('Procedural Memory Extractor', () => {
         steps: JSON.stringify(['step1', 'step2'])
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: fallback 검색으로 찾아서 유사도 계산 후 병합 결정
       expect(result).toBeDefined();
@@ -1107,7 +1111,7 @@ describe('Procedural Memory Extractor', () => {
         skill_name: 'remember-tool-special' // 부분 일치
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: OR 조건으로 검색하여 둘 중 하나를 찾을 수 있어야 함
       expect(result).toBeDefined();
@@ -1141,7 +1145,7 @@ describe('Procedural Memory Extractor', () => {
         skill_name: 'remember-tool'
       };
 
-      const result = await determineMergeStrategy(db, extracted);
+      const result = await determineMergeStrategy(db, extracted, SCOPE);
 
       // Then: 완전 일치는 실패하지만 fallback 검색으로 찾을 수 있어야 함
       expect(result).toBeDefined();
