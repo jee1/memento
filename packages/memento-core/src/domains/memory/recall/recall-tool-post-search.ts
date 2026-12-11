@@ -17,7 +17,7 @@ import { mapRecallSearchItemsToResultItems } from './recall-tool-results.js';
 import type { RecallHybridOrTextSearchResult, RecallParams } from './recall-tool-schema.js';
 import type { RecallContext, RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
-type RecallPostSearchContext = RecallContext<'metaMemoryService'> & Pick<ToolContext, 'boundAgentId' | 'canReadMemories'>;
+type RecallPostSearchContext = RecallContext<'metaMemoryService'> & Pick<ToolContext, 'boundAgentId' | 'boundProjectId' | 'canReadMemories'>;
 
 function filterLatestOnly(procedural: RecallSearchItem[]): RecallSearchItem[] {
   const bySeries = new Map<string, RecallSearchItem>();

@@ -1,15 +1,15 @@
 import { it, expect, vi } from 'vitest';
 import { describeRecallTool, db, tool, context, hybridSearchEngine } from './recall-tool.test-setup.js';
 
-function insertProcedure(id: string, owner: string, version: number, deleted = false): void {
+function insertProcedure(id: string, owner: string, version: number, deleted = false, project: string | null = null): void {
   db.prepare(`
     INSERT INTO memory_item (
-      id, type, content, owner_id, task_goal, steps, version, version_series_id, is_deleted
-    ) VALUES (?, 'procedural', 'scope procedure', ?, ?, ?, ?, 'scope-series', ?)
-  `).run(id, owner, `${id} goal`, JSON.stringify([`${id} step`]), version, Number(deleted));
+      id, type, content, owner_id, project_id, task_goal, steps, version, version_series_id, is_deleted
+    ) VALUES (?, 'procedural', 'scope procedure', ?, ?, ?, ?, ?, 'scope-series', ?)
+  `).run(id, owner, project, `${id} goal`, JSON.stringify([`${id} step`]), version, Number(deleted));
 }
 
-async function recall(includeDiffWith: string, boundAgentId?: string, includeVersionChain = false) {
+async function recall(includeDiffWith: string, boundAgentId?: string, includeVersionChain = false, boundProjectId?: string) {
   vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
     items: [{
       id: 'current', content: 'scope procedure', type: 'procedural', owner_id: 'owner-a',
@@ -21,7 +21,7 @@ async function recall(includeDiffWith: string, boundAgentId?: string, includeVer
   const result = await tool.handle({
     query: 'scope procedure', type: 'procedural', include_metadata: true,
     include_diff_with: includeDiffWith, include_version_chain: includeVersionChain,
-  }, { ...context, boundAgentId });
+  }, { ...context, boundAgentId, boundProjectId });
   const data = JSON.parse(result.content[0].text);
   expect(data.items).toHaveLength(1);
   return data.items[0];
@@ -89,5 +89,19 @@ describeRecallTool('procedural enrichment caller scope', () => {
     const item = await recall('previous', 'owner-a');
 
     expect(item.diff_with_previous).toBeNull();
+  });
+
+  it.each([['owner-a', 'proj-1'], [undefined, 'proj-1']])('compares only procedures inside the bound project (owner %s)', async (boundAgentId, boundProjectId) => {
+    insertProcedure('current', 'owner-a', 4, false, 'proj-1');
+    insertProcedure('elsewhere', 'owner-a', 3, false, 'proj-2');
+    insertProcedure('previous', 'owner-a', 1, false, 'proj-1');
+
+    const foreign = await recall('elsewhere', boundAgentId, false, boundProjectId);
+    expect(foreign.diff_with).toBeNull();
+    expect(JSON.stringify(foreign)).not.toContain('elsewhere goal');
+
+    const chained = await recall('previous', boundAgentId, true, boundProjectId);
+    expect(chained.version_chain.map((entry: { id: string }) => entry.id)).toEqual(['previous', 'current']);
+    expect(chained.diff_with_previous.left_id).toBe('previous');
   });
 });

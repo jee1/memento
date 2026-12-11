@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
 import { rollbackToVersion } from '../procedural-rollback-service.js';
+import { determineMergeStrategy } from '../procedural-memory-similarity.js';
 
 function createSchema(db: Database.Database): void {
   db.exec(`
@@ -25,6 +26,8 @@ function createSchema(db: Database.Database): void {
       version INTEGER NULL,
       version_series_id TEXT NULL,
       created_at TEXT,
+          owner_id TEXT,
+          source TEXT,
           project_id TEXT,
           is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
           deleted_at TEXT
@@ -73,6 +76,34 @@ describe('procedural-rollback-service', () => {
     const link = DatabaseUtils.get(db, 'SELECT source_id, target_id, relation_type FROM memory_link WHERE source_id = ?', [newId]) as { source_id: string; target_id: string; relation_type: string };
     expect(link.target_id).toBe('proc-v1');
     expect(link.relation_type).toBe('version_of');
+  });
+
+  it('the new version keeps the owner and project of the restored version but not its source', () => {
+    db.prepare(`UPDATE memory_item SET owner_id = 'agent-a', project_id = 'proj-1', source = 'reflexion' WHERE version_series_id = 'series-a'`).run();
+
+    const newId = rollbackToVersion(db, 'proc-v3', 'proc-v1');
+
+    expect(DatabaseUtils.get(db, 'SELECT owner_id, project_id, source FROM memory_item WHERE id = ?', [newId]))
+      .toEqual({ owner_id: 'agent-a', project_id: 'proj-1', source: null });
+  });
+
+  it('a rolled-back reflexion version is not an automatic merge candidate', async () => {
+    db.prepare(`UPDATE memory_item SET owner_id = 'agent-a', project_id = 'proj-1', source = 'reflexion' WHERE version_series_id = 'series-a'`).run();
+    const scope = { ownerId: 'agent-a', projectId: 'proj-1' };
+    const extracted = { workflow_name: 'wf', skill_name: 'sk' };
+    expect((await determineMergeStrategy(db, extracted, scope)).shouldMerge).toBe(true);
+
+    const newId = rollbackToVersion(db, 'proc-v3', 'proc-v1');
+    db.prepare(`UPDATE memory_item SET is_deleted = 1 WHERE id != ?`).run(newId);
+
+    expect((await determineMergeStrategy(db, extracted, scope)).shouldMerge).toBe(false);
+  });
+
+  it('an unscoped version stays unscoped', () => {
+    const newId = rollbackToVersion(db, 'proc-v3', 'proc-v1');
+
+    expect(DatabaseUtils.get(db, 'SELECT owner_id, project_id, source FROM memory_item WHERE id = ?', [newId]))
+      .toEqual({ owner_id: null, project_id: null, source: null });
   });
 
   it('Given: targetVersionId가 다른 시리즈, When: rollbackToVersion 호출하면, Then: throw', () => {

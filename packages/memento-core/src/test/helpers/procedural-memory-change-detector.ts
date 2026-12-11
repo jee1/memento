@@ -12,7 +12,7 @@
 
 import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
-import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { DatabaseUtils } from '../../shared/utils/database.js';
 
 /**
  * Procedural Memory 스냅샷 인터페이스

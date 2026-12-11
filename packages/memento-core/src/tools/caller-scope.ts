@@ -13,22 +13,11 @@ import {
   callerMemoryScopeSql,
   selectIdsInScope,
   selectCurrentIdsInScope,
-  selectIdsOwnedBy,
   type CallerMemoryScope,
 } from '../shared/utils/owned-ids.js';
 
 type ScopeContext = Pick<ToolContext, 'boundAgentId'>;
 type ProjectScopeContext = Pick<ToolContext, 'boundProjectId'>;
-
-/** `AND <column> IS ?` for bound callers, empty for unbound ones. */
-export function callerOwnerClause(
-  context: ScopeContext,
-  column = 'owner_id',
-): { sql: string; params: string[] } {
-  return context.boundAgentId
-    ? { sql: ` AND ${column} IS ?`, params: [context.boundAgentId] }
-    : { sql: '', params: [] };
-}
 
 /** `AND <column> IS ?` for bound project callers, empty for unbound ones (#1094). */
 export function callerProjectClause(
@@ -52,6 +41,11 @@ export function callerMemoryScope(context: {
 }
 
 type VisibleScopeContext = Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
+
+/** `AND owner_id IS ? AND project_id IS ?` for the caller's bound owner and project, empty for unbound callers. Deleted rows stay visible. */
+export function callerScopeClause(context: VisibleScopeContext): { sql: string; params: string[] } {
+  return callerMemoryScopeSql(callerMemoryScope(context));
+}
 
 /** `AND <live> AND owner_id IS ? AND project_id IS ?` for `memory_item` rows the caller may read. */
 export function callerVisibleClause(context: VisibleScopeContext): { sql: string; params: string[] } {
@@ -87,13 +81,13 @@ export function filterCallerCurrentIds(
   return selectCurrentIdsInScope(context.db, callerMemoryScope(context), ids);
 }
 
-/** The subset of `ids` the caller owns. Unbound callers own every id. */
+/** The subset of `ids` that are live and inside the caller's bound owner and project. Unbound callers keep every id. */
 export function filterCallerOwnedIds(
-  context: Pick<ToolContext, 'boundAgentId' | 'db'>,
+  context: VisibleScopeContext & Pick<ToolContext, 'db'>,
   ids: readonly string[],
 ): Set<string> {
-  if (!context.boundAgentId) return new Set(ids);
-  return selectIdsOwnedBy(context.db, context.boundAgentId, ids);
+  if (!context.boundAgentId && !context.boundProjectId) return new Set(ids);
+  return filterCallerVisibleIds(context, ids);
 }
 
 /** The subset of `ids` the caller owns and may read bodies of (`canReadMemories !== false`). */
@@ -102,7 +96,7 @@ export function filterCallerReadableOwnedIds(
   ids: readonly string[],
 ): Set<string> {
   if (context.canReadMemories === false) return new Set();
-  // 프로젝트에만 묶인 토큰은 agent 소유가 없어 filterCallerOwnedIds 가 모두를 소유로 본다. 소유한 기억이 없다고 본다
+  // 프로젝트에만 묶인 토큰은 agent 소유가 없다. 운영자 첨부 경로를 싣지 않도록 소유한 기억이 없다고 본다
   if (context.boundProjectId && !context.boundAgentId) return new Set();
   return filterCallerOwnedIds(context, ids);
 }

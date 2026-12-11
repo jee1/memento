@@ -43,7 +43,9 @@ export class ProceduralDiffTool extends BaseTool {
       return this.createErrorResult('database_unavailable', '데이터베이스를 사용할 수 없습니다.');
     }
 
-    const owned = filterCallerOwnedIds(context, [left_id, right_id]);
+    const owned = context.canReadMemories === false
+      ? new Set<string>()
+      : filterCallerOwnedIds(context, [left_id, right_id]);
     const diff = owned.has(left_id) && owned.has(right_id)
       ? computeProceduralDiff(context.db, left_id, right_id)
       : null;

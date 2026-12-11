@@ -22,11 +22,10 @@ import { DatabaseUtils } from '../shared/utils/database.js';
 import {
   createProceduralMemorySnapshot,
   hasProceduralMemoryChanged,
-} from '../domains/memory/procedural/procedural-memory-change-detector.js';
+} from '../test/helpers/procedural-memory-change-detector.js';
 import { createHybridSearchEngine } from '../domains/search/algorithms/hybrid-search-engine.js';
 import { MemoryEmbeddingService } from '../domains/embedding/services/memory-embedding-service.js';
 import { createQueryCounter, type QueryCounter } from '../test/helpers/query-counter.js';
-import { updateProceduralMemory } from './reflexion-worker/reflexion-worker-failure-handler.js';
 import { sqliteRepositoryProvider } from './database/factories/sqlite-repository-provider.js';
 
 /**
@@ -2276,7 +2275,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         trigger_conditions: undefined // undefined 필드
       };
 
-      await updateProceduralMemory({ proceduralMemoryService: workerAny.proceduralMemoryService },
+      await workerAny.proceduralMemoryService.updateProceduralMemory(
         existingMemoryId,
         extracted,
         'replace',
@@ -2328,7 +2327,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         trigger_conditions: undefined
       };
 
-      await updateProceduralMemory({ proceduralMemoryService: workerAny.proceduralMemoryService },
+      await workerAny.proceduralMemoryService.updateProceduralMemory(
         existingMemoryId,
         extracted,
         'replace',
@@ -2379,7 +2378,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         trigger_conditions: 'new_trigger' // 새 값
       };
 
-      await updateProceduralMemory({ proceduralMemoryService: workerAny.proceduralMemoryService },
+      await workerAny.proceduralMemoryService.updateProceduralMemory(
         existingMemoryId,
         extracted,
         'replace',
@@ -2432,7 +2431,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         trigger_conditions: undefined
       };
 
-      await updateProceduralMemory({ proceduralMemoryService: workerAny.proceduralMemoryService },
+      await workerAny.proceduralMemoryService.updateProceduralMemory(
         existingMemoryId,
         extracted,
         'incremental',
@@ -2483,7 +2482,7 @@ describe('ReflexionWorker', { hookTimeout: 120000, timeout: 120000 }, () => {
         trigger_conditions: undefined
       };
 
-      await updateProceduralMemory({ proceduralMemoryService: workerAny.proceduralMemoryService },
+      await workerAny.proceduralMemoryService.updateProceduralMemory(
         existingMemoryId,
         extracted,
         'incremental',

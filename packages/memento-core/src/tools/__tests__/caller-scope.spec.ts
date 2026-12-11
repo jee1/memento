@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import { setupTestDatabase } from '../../test/helpers/test-database.js';
 import type { ToolContext } from '../types.js';
-import { callerOwnerClause, callerProjectClause, filterCallerOwnedIds, resolveCallerAgentId } from '../caller-scope.js';
+import { callerScopeClause, callerProjectClause, filterCallerOwnedIds, resolveCallerAgentId } from '../caller-scope.js';
 import { PinTool } from '../../domains/memory/tools/pin-tool.js';
 import { UnpinTool } from '../../domains/memory/tools/unpin-tool.js';
 import { FeedbackTool } from '../../domains/memory/tools/feedback-tool.js';
@@ -20,6 +20,7 @@ import { RememberTool } from '../../domains/memory/remember/remember-tool.js';
 import { ProceduralDiffTool } from '../../domains/memory/procedural/procedural-diff-tool.js';
 import { AddRelationTool } from '../../domains/relation/tools/add-relation-tool.js';
 import { RemoveRelationTool } from '../../domains/relation/tools/remove-relation-tool.js';
+import { ForgetTool } from '../../domains/memory/tools/forget-tool.js';
 
 type Handler = { handle(params: unknown, context: ToolContext): Promise<{ content: Array<{ text?: string }> }> };
 
@@ -47,6 +48,12 @@ describe('caller scope', () => {
     insert.run('mem_own2', 'agent-a');
     insert.run('mem_other', 'agent-b');
     insert.run('mem_null', null);
+    const insertInProject = db.prepare(
+      `INSERT INTO memory_item (id, type, content, owner_id, project_id) VALUES (?, 'procedural', 'x', ?, ?)`,
+    );
+    insertInProject.run('mem_p1', 'agent-a', 'proj-1');
+    insertInProject.run('mem_p1_other_owner', 'agent-b', 'proj-1');
+    insertInProject.run('mem_p2', 'agent-a', 'proj-2');
     bound = { db, boundAgentId: 'agent-a', services: {} } as ToolContext;
     // A self-declared agentId (X-Memento-Agent-Id header / env) is not a binding.
     unbound = { db, agentId: 'agent-a', services: {} } as ToolContext;
@@ -55,8 +62,10 @@ describe('caller scope', () => {
   afterEach(() => db.close());
 
   it('helpers scope only bound callers', () => {
-    expect(callerOwnerClause(unbound)).toEqual({ sql: '', params: [] });
-    expect(callerOwnerClause(bound)).toEqual({ sql: ' AND owner_id IS ?', params: ['agent-a'] });
+    expect(callerScopeClause(unbound)).toEqual({ sql: '', params: [] });
+    expect(callerScopeClause(bound)).toEqual({ sql: ' AND owner_id IS ?', params: ['agent-a'] });
+    expect(callerScopeClause({ boundAgentId: 'agent-a', boundProjectId: 'proj-1' }))
+      .toEqual({ sql: ' AND owner_id IS ? AND project_id IS ?', params: ['agent-a', 'proj-1'] });
     expect(callerProjectClause({ boundProjectId: undefined })).toEqual({ sql: '', params: [] });
     expect(callerProjectClause({ boundProjectId: 'proj-1' })).toEqual({ sql: ' AND project_id IS ?', params: ['proj-1'] });
     expect(callerProjectClause({ boundProjectId: 'proj-1' }, 'p_id')).toEqual({ sql: ' AND p_id IS ?', params: ['proj-1'] });
@@ -68,17 +77,18 @@ describe('caller scope', () => {
     expect(() => resolveCallerAgentId(bound, 'agent-b')).toThrow(/token-bound agent/);
   });
 
-  const guarded: Array<[string, () => Handler, (id: string) => Record<string, unknown>]> = [
+  const guarded: Array<[string, () => Handler, (id: string, own?: string) => Record<string, unknown>]> = [
     ['pin', () => new PinTool(), (id) => ({ id })],
     ['unpin', () => new UnpinTool(), (id) => ({ id })],
     ['feedback', () => new FeedbackTool(), (id) => ({ memory_id: id, helpful: true })],
     ['get_memory_neighbors', () => new GetMemoryNeighborsTool(), (id) => ({ memory_id: id })],
-    ['procedural_rollback', () => new ProceduralRollbackTool(), (id) => ({ current_id: id, target_version_id: id })],
+    ['procedural_rollback', () => new ProceduralRollbackTool(), (id, own = 'mem_own') => ({ current_id: own, target_version_id: id })],
     ['set_anchor', () => new SetAnchorTool(), (id) => ({ memory_id: id, slot: 'A' })],
     ['get_relations', () => new GetRelationsTool(), (id) => ({ memory_id: id })],
-    ['procedural_diff', () => new ProceduralDiffTool(), (id) => ({ left_id: id, right_id: 'mem_own' })],
-    ['add_relation', () => new AddRelationTool(), (id) => ({ source_id: id, target_id: 'mem_own', relation_type: 'REFERENCES' })],
-    ['remove_relation', () => new RemoveRelationTool(), (id) => ({ source_id: id, target_id: 'mem_own', relation_type: 'REFERENCES' })],
+    ['procedural_diff', () => new ProceduralDiffTool(), (id, own = 'mem_own') => ({ left_id: id, right_id: own })],
+    ['add_relation', () => new AddRelationTool(), (id, own = 'mem_own') => ({ source_id: id, target_id: own, relation_type: 'REFERENCES' })],
+    ['remove_relation', () => new RemoveRelationTool(), (id, own = 'mem_own') => ({ source_id: id, target_id: own, relation_type: 'REFERENCES' })],
+    ['forget', () => new ForgetTool(), (id) => ({ id, hard: true })],
   ];
 
   it.each(guarded)('%s: another owner\'s memory reads exactly like a missing one', async (_name, make, params) => {
@@ -87,6 +97,32 @@ describe('caller scope', () => {
     const missing = await outcome(make(), params('mem_missing'), ctx, 'mem_missing');
     expect(await outcome(make(), params('mem_other'), ctx, 'mem_other')).toBe(missing);
     expect(await outcome(make(), params('mem_null'), ctx, 'mem_null')).toBe(missing);
+  });
+
+  const projectBindings: Array<[string, Partial<ToolContext>, string[]]> = [
+    ['owner and project', { boundAgentId: 'agent-a', boundProjectId: 'proj-1' }, ['mem_p2', 'mem_p1_other_owner', 'mem_own']],
+    ['project only', { boundProjectId: 'proj-1' }, ['mem_p2', 'mem_own', 'mem_other']],
+  ];
+
+  it.each(projectBindings)('%s binding: ids outside the bound scope read exactly like missing ones', async (_label, binding, outside) => {
+    const relationGraph = { removeRelation: vi.fn().mockResolvedValue(true), addRelation: vi.fn() };
+    const ctx = { db, ...binding, services: { anchorManager: { setAnchor: vi.fn() }, relationGraph } } as unknown as ToolContext;
+    for (const [name, make, params] of guarded) {
+      const missing = await outcome(make(), params('mem_missing', 'mem_p1'), ctx, 'mem_missing');
+      for (const id of outside) {
+        expect.soft(await outcome(make(), params(id, 'mem_p1'), ctx, id), `${name} ${id}`).toBe(missing);
+      }
+    }
+  });
+
+  it.each(projectBindings)('%s binding: only ids inside the bound scope pass the id filter', (_label, binding, outside) => {
+    const ctx = { db, ...binding } as ToolContext;
+    expect([...filterCallerOwnedIds(ctx, ['mem_p1', 'mem_missing', ...outside])]).toEqual(['mem_p1']);
+  });
+
+  it('an unbound caller with a project header keeps every id', () => {
+    const ctx = { db, projectId: 'proj-1' } as ToolContext;
+    expect(filterCallerOwnedIds(ctx, ['mem_p2', 'mem_other', 'mem_missing']).size).toBe(3);
   });
 
   it('pin: bound caller pins its own memory; unbound caller keeps legacy access', async () => {
