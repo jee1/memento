@@ -9,7 +9,7 @@ import type { MemorySearchFilters } from '../../../shared/types/search.types.js'
 import { emitTfidfFallbackWarningIfNeeded } from '../../../shared/utils/embedding-provider-diagnostics.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { NeighborMemory } from '../services/memory-neighbor-service.js';
-import { callerHasAgentSlots, callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import { buildResponseRelatedMemories } from '../related/related-memories.js';
 import { findPartialSupersedeNotes } from '../supersede/supersede-partial-notes.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
@@ -248,7 +248,7 @@ export async function finalizeMemoryItemRecallEnvelope(
   const { searchItems, processedResults, searchResult, executionTime, enableHybrid, includeMetadata, filters } = input;
 
   let anchorSetResult: AnchorSetResult | null = null;
-  if (input.auto_set_anchor && searchItems.length > 0 && callerHasAgentSlots(context)) {
+  if (input.auto_set_anchor && searchItems.length > 0) {
     anchorSetResult = await handleAutoSetAnchor(host, searchItems, input.agentId, context);
   }
 

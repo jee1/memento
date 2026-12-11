@@ -110,6 +110,24 @@ describe('agent slots follow the token scope', () => {
       expect(all.anchors.B).toBeNull();
     });
 
+    it('answers an outside slot in search_local like an empty slot', async () => {
+      const empty = await settle(new SearchLocalTool().handle({ slot: 'B' }, as(OWNER_PROJECT)));
+      await anchorManager.setAnchor('agent-a', 'm-a2', 'B');
+
+      const outside = await settle(new SearchLocalTool().handle({ slot: 'B' }, as(OWNER_PROJECT)));
+
+      expect(empty).toMatch(/^error:/);
+      expect(outside).toBe(empty);
+    });
+
+    it('answers an outside memory in set_anchor like a missing memory', async () => {
+      const missing = await settle(new SetAnchorTool().handle({ memory_id: 'm-none', slot: 'A' }, as(OWNER_PROJECT)));
+      const outside = await settle(new SetAnchorTool().handle({ memory_id: 'm-a2', slot: 'A' }, as(OWNER_PROJECT)));
+
+      expect(outside.replace('m-a2', 'ID')).toBe(missing.replace('m-none', 'ID'));
+      expect(slotOf('agent-a')).toBeUndefined();
+    });
+
     it('sets and clears its own slot', async () => {
       await settle(new SetAnchorTool().handle({ memory_id: 'm-a1', slot: 'A' }, as(OWNER_PROJECT)));
       expect(slotOf('agent-a')).toEqual({ memory_id: 'm-a1' });

@@ -4,7 +4,7 @@
 
 import type Database from 'better-sqlite3';
 import { selectCurrentIdsInScope } from '../../../shared/utils/owned-ids.js';
-import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, callerMemoryScope } from '../../../tools/caller-scope.js';
 import type { ToolContext } from '../../../tools/types.js';
 import type { RecallToolHost } from './recall-tool-host.js';
 import type { AnchorSetMetadata, RecallContext, RecallSearchItem } from './recall-tool-types.js';
@@ -157,7 +157,7 @@ export async function handleAutoSetAnchor(
   agentId: string,
   context: RecallAnchorContext
 ): Promise<AnchorSetResult> {
-  if (!searchItems || searchItems.length === 0) {
+  if (!searchItems || searchItems.length === 0 || !callerHasAgentSlots(context)) {
     return {
       success: false,
       anchor_set: null

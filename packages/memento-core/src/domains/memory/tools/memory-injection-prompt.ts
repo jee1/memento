@@ -9,7 +9,7 @@ import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
 import { BaseTool } from '../../../tools/base-tool.js';
-import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerMemoryScope, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 import { CommonSchemas, type ToolContext, type ToolResult } from '../../../tools/types.js';
 import {
   buildKnowledgeContextBundle,
@@ -276,7 +276,7 @@ export class MemoryInjectionPrompt extends BaseTool {
             importance: 0,
             created_at: new Date().toISOString(),
           }],
-          'default',
+          resolveCallerAgentId(context, 'default'),
           context
         );
       }
