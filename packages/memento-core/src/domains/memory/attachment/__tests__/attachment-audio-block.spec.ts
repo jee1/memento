@@ -43,18 +43,29 @@ describe('소리 덩어리', () => {
       buildAudioBlock(2, { sha256: SHA }),
       '[첨부 3: PDF, 원본은 받는 폴더에]\n글 추출(pdf-text:y):\n쪽',
     ].join('\n\n');
-    const replaced = replaceTranscriptionLine(body, DONE('받아쓴 글'));
+    const replaced = replaceTranscriptionLine(body, SHA, DONE('받아쓴 글'));
     expect(replaced).toBe(body.replace(`2: 소리, 원본은 받는 폴더에]\n받아쓰기: 받아쓰는 중`, `2: 소리, 원본은 받는 폴더에]\n${DONE('받아쓴 글')}`));
     expect(replaced!.startsWith(`호출자 글\n${forged}`)).toBe(true);
   });
 
   it('실패 줄로 바꾸고, 자리 줄이 없으면 null 을 돌려준다', () => {
     const body = buildAudioBlock(1, { sha256: SHA });
-    expect(replaceTranscriptionLine(body, renderTranscriptionFailure('attachment_conversion_timeout'))).toBe(
+    expect(replaceTranscriptionLine(body, SHA, renderTranscriptionFailure('attachment_conversion_timeout'))).toBe(
       `[첨부 1: 소리, 원본은 받는 폴더에]\n받아쓰기: 실패(attachment_conversion_timeout)\n원본 sha256: ${SHA}`,
     );
-    expect(replaceTranscriptionLine('memory_id 갱신으로 바뀐 본문', DONE('글'))).toBeNull();
-    expect(replaceTranscriptionLine(replaceTranscriptionLine(body, DONE('글'))!, DONE('또'))).toBeNull();
+    expect(replaceTranscriptionLine('memory_id 갱신으로 바뀐 본문', SHA, DONE('글'))).toBeNull();
+    expect(replaceTranscriptionLine(replaceTranscriptionLine(body, SHA, DONE('글'))!, SHA, DONE('또'))).toBeNull();
+  });
+
+  it('소리 덩어리가 여럿이면 sha256 줄이 같은 덩어리의 자리만 바꾼다', () => {
+    const other = 'e'.repeat(64);
+    const body = [buildAudioBlock(1, { sha256: SHA }), buildAudioBlock(2, { sha256: other })].join('\n\n');
+    expect(replaceTranscriptionLine(body, SHA, DONE('첫 소리'))).toBe(
+      `[첨부 1: 소리, 원본은 받는 폴더에]\n${DONE('첫 소리')}\n원본 sha256: ${SHA}\n\n${buildAudioBlock(2, { sha256: other })}`,
+    );
+    // 소리 덩어리 머리 아래가 아니면(그림 덩어리 뒤 흉내) 고르지 않는다
+    const underImage = `[첨부 1: 그림, 원본은 받는 폴더에]\n받아쓰기: 받아쓰는 중\n원본 sha256: ${SHA}`;
+    expect(replaceTranscriptionLine(underImage, SHA, DONE('글'))).toBeNull();
   });
 
   it('제자리 갱신의 첨부 기록 합치기는 소리 항목도 남긴다', () => {

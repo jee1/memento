@@ -6,7 +6,7 @@
 import type Database from 'better-sqlite3';
 import { logger } from '../../../shared/utils/logger.js';
 import { type AugmentationServices, launchAugmentation } from '../remember/remember-tool-augmentation.js';
-import { buildAudioBlock, type OriginAudioAttachment, renderTranscribedLines, renderTranscriptionFailure, replaceTranscriptionLine } from './attachment-body.js';
+import { buildAudioBlock, lastBlockIndex, type OriginAudioAttachment, renderTranscribedLines, renderTranscriptionFailure, replaceTranscriptionLine } from './attachment-body.js';
 import { deleteJob, type TranscriptionJobRow } from './attachment-transcription-job.js';
 import type { TranscriptionOutcome } from './attachment-transcription-worker.js';
 
@@ -50,10 +50,11 @@ function findTarget(db: Database.Database, job: TranscriptionJobRow): MemoryTarg
 }
 
 function bodyWith(target: MemoryTarget, replacement: string): string {
-  const replaced = replaceTranscriptionLine(target.content, replacement);
+  const { sha256 } = target.audio;
+  const replaced = replaceTranscriptionLine(target.content, sha256, replacement);
   if (replaced !== null) return replaced;
-  // 그 사이 memory_id 갱신으로 자리 줄이 없어졌다. 소리 덩어리를 끝에 새로 붙인다
-  const block = replaceTranscriptionLine(buildAudioBlock(target.attachments.length, { sha256: target.audio.sha256 }), replacement)!;
+  // 그 사이 memory_id 갱신으로 자리 줄이 없어졌다. 소리 덩어리를 끝에 새로 붙인다(호출자 설명은 옛 본문과 함께 사라졌다)
+  const block = replaceTranscriptionLine(buildAudioBlock(lastBlockIndex(target.content) + 1, { sha256 }), sha256, replacement)!;
   return target.content ? `${target.content}\n\n${block}` : block;
 }
 

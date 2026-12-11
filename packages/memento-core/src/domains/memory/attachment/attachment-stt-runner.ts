@@ -121,6 +121,8 @@ export function createSttRunner(options: SttRunnerOptions): TranscriptionRunner 
         let stdoutBytes = 0;
         let stderrBytes = 0;
         let stop: Stop = null;
+        // 우두머리가 끝난 뒤 남은 파이프 조각으로 넘쳐도 실패다(신호는 terminate 가 exited 를 보고 건너뛴다)
+        let overflowed = false;
         let exited: { code: number | null; signal: NodeJS.Signals | null } | null = null;
         let killTimer: NodeJS.Timeout | null = null;
         const terminate = (reason: Exclude<Stop, null>) => {
@@ -140,8 +142,10 @@ export function createSttRunner(options: SttRunnerOptions): TranscriptionRunner 
         timer.unref();
         child.stdout!.on('data', (chunk: Buffer) => {
           stdoutBytes += chunk.length;
-          if (stdoutBytes > STT_STDOUT_LIMIT_BYTES) terminate('overflow');
-          else chunks.push(chunk);
+          if (stdoutBytes > STT_STDOUT_LIMIT_BYTES) {
+            overflowed = true;
+            terminate('overflow');
+          } else if (!overflowed) chunks.push(chunk);
         });
         // 안 읽으면 파이프가 차 자식이 멈춘다. 받아쓴 글이 들기도 해 길이만 센다
         child.stderr!.on('data', (chunk: Buffer) => {
@@ -153,6 +157,9 @@ export function createSttRunner(options: SttRunnerOptions): TranscriptionRunner 
           if (killTimer) clearTimeout(killTimer);
           // 우두머리가 끝나도 손자가 남기도 한다. 띄울 때 읽은 시작 표시로 대조해 재사용된 pid 의 묶음은 건드리지 않는다
           if (mark.startTime !== '') terminateRecordedGroup(mark, undefined, 'SIGKILL');
+          // 시작 표시가 없으면(/proc 없음, 너무 빨리 끝남) 대조 없이 묶음에 보낸다. 손자가 남아 묶음이 살아 있는 동안 그 번호는 재사용되지 않는다.
+          // shortcut: 묶음이 비고 같은 번호가 새 묶음 우두머리로 쓰이는 이 틱 안의 경합은 막지 못한다, 겪으면 pidfd 로 바꾼다
+          else signalGroup(pid, 'SIGKILL');
         });
         child.on('close', () => {
           const { code, signal } = exited ?? { code: null, signal: null };
@@ -162,10 +169,10 @@ export function createSttRunner(options: SttRunnerOptions): TranscriptionRunner 
         const settle = (): TranscriptionOutcome => {
           const fail = (error: TranscriptionErrorCode): TranscriptionOutcome => ({ ok: false, error });
           if (stop === 'timeout') return fail('attachment_conversion_timeout');
-          if (stop === 'overflow' || spawnError) return fail('attachment_conversion_failed');
+          if (overflowed || spawnError) return fail('attachment_conversion_failed');
           if (exited?.signal === 'SIGKILL') {
-            // 우리가 죽이지 않은 SIGKILL 은 대개 커널 OOM 이다(oom_score_adj 1000 이라 서버보다 먼저 죽는다)
-            logger.warn('받아쓰기 명령이 메모리 부족으로 끝난 것 같습니다. 받아쓰기를 켜면 기계에 8GB 이상 여유가 필요합니다', { code: 'stt_oom' });
+            // 실행기가 보내지 않은 SIGKILL 은 커널 OOM(oom_score_adj 1000 이라 서버보다 먼저 죽는다)이거나 일꾼의 중단(기억 삭제, 서버 종료)이다
+            logger.warn('받아쓰기 명령이 SIGKILL 로 끝났습니다. 기억 삭제나 서버 종료 때가 아니면 메모리 부족입니다. 받아쓰기를 켜면 기계에 8GB 이상 여유가 필요합니다', { code: 'stt_oom' });
             return fail('attachment_conversion_failed');
           }
           if (exited?.code !== 0) return fail('attachment_conversion_failed');

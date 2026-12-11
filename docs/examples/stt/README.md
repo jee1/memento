@@ -10,7 +10,7 @@
 - 서버는 기동 때 첫 칸이 일반 파일(심볼릭 링크는 따라간다)이고 실행 권한이 있는지 본다. 틀리면 `[CONFIG WARN]` 한 줄을 내고 소리 첨부를 받지 않는다.
 - 자식 env 에는 서버 env 가운데 `PATH`, `LANG`, `LC_ALL`, `HOME`, `XDG_CACHE_HOME`, `HF_HOME`, `HF_HUB_OFFLINE`, `OMP_NUM_THREADS`, `CUDA_VISIBLE_DEVICES` 만 넘어가고, `TMPDIR` 은 서버가 정한 작업 폴더다. API 토큰, 관리자 키, LLM 키는 넘어가지 않는다. 클라우드 받아쓰기를 부르는 명령은 자기 설정 파일에서 키를 읽어야 한다.
 - 표준 출력은 1MB 까지다. 넘거나, 0 아닌 값으로 끝나거나, 메모리 부족으로 죽으면 `attachment_conversion_failed`, 공백만 내면 `attachment_conversion_empty`, 시간 상한(소리 길이 × `MEMENTO_STT_TIME_FACTOR` + 120초, 기본 배수 3)을 넘으면 `attachment_conversion_timeout` 이다. 실패해도 기억은 남고 본문에 「받아쓰기: 실패(<코드>)」 줄이 들어간다. 자동으로 다시 받아쓰지 않는다.
-- 명령은 자기 프로세스 묶음에서 돈다. 시간 상한, 기억 삭제, 서버 종료 때 묶음 전체에 SIGTERM, 3초 뒤 SIGKILL 이 간다. 명령이 띄운 ffmpeg 같은 손자도 함께 끝난다. 명령이 끝나면 남은 손자도 끝난다.
+- 명령은 자기 프로세스 묶음에서 돌고, 신호는 묶음 전체(명령이 띄운 ffmpeg 같은 손자 포함)에 간다. 시간 상한과 서버 종료는 SIGTERM, 3초 뒤 SIGKILL 이다. 표준 출력 넘침과 기억 삭제는 곧바로 SIGKILL 이라 정리 코드를 SIGTERM 처리기에만 두지 않는다. 명령이 끝나면 남은 손자는 SIGKILL 로 끝난다.
 
 ## 설치 (이 PC 에서 돌리는 기본)
 

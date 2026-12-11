@@ -163,6 +163,17 @@ describe('끝내기의 본문 쓰기 (#1937 spec 19.1 규칙 5)', () => {
     );
   });
 
+  it('제자리 갱신으로 다른 소리 덩어리만 남았으면 그 자리를 두고 겹치지 않는 번호로 끝에 붙인다', () => {
+    const s = seedAudio();
+    const other = buildAudioBlock(2, { sha256: 'e'.repeat(64) });
+    const edited = `고친 글\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n글자 인식(ocr:x):\n글\n원본 sha256: ${'f'.repeat(64)}\n\n${other}`;
+    db.prepare(`UPDATE memory_item SET content = ? WHERE id = ?`).run(edited, s.memoryId);
+    expect(finish(s, { ok: true, text: '받아쓴 글', converter: 'stt:real#222222222222' })).toBe(true);
+    expect(memoryRow(s.memoryId).content).toBe(
+      `${edited}\n\n[첨부 3: 소리, 원본은 받는 폴더에]\n받아쓰기(stt:real#222222222222):\n받아쓴 글\n원본 sha256: ${s.sha256}`,
+    );
+  });
+
   it('소리 항목이 없거나 기억이 지워졌으면 본문을 쓰지 않고 작업 행을 done 표지 없이 지운다', () => {
     const replaced = seedAudio();
     db.prepare(`UPDATE memory_item SET origin_source = '{"attachments":[]}' WHERE id = ?`).run(replaced.memoryId);

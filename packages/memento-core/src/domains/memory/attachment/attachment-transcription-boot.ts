@@ -42,7 +42,7 @@ export async function startAttachmentTranscription(
       process.stderr.write('[CONFIG WARN] MEMENTO_STT_COMMAND 의 첫 칸이 없거나, 일반 파일이 아니거나, 실행 권한이 없습니다. 소리 첨부를 받지 않습니다.\n');
       return null;
     }
-    runner = createSttRunner({ argv: command!, timeLimitMs: cleanup.defaultTimeLimitMs });
+    runner = createSttRunner({ argv: command!, timeLimitMs: options.timeLimitMs ?? cleanup.defaultTimeLimitMs });
   }
   const { sttConverterOf } = await import('./attachment-stt-converter.js');
   const result = await import('./attachment-transcription-result.js');
