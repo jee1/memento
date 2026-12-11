@@ -101,7 +101,9 @@ function textHeader(converter: string): string {
 export function buildAttachmentBlocks(
   items: ConvertedAttachment[],
   budgetChars: number,
-): { body: string; summaries: AttachmentSummary[]; origin: OriginAttachment[] } {
+  /** 덩어리 번호. 소리와 섞인 호출에서 호출 안 자리를 쓴다. 없으면 1부터 */
+  indexes: readonly number[] = items.map((_, i) => i + 1),
+): { body: string; blocks: string[]; summaries: AttachmentSummary[]; origin: OriginAttachment[] } {
   let remaining = budgetChars - items.reduce((sum, item) => sum + (item.description?.length ?? 0), 0);
   const blocks: string[] = [];
   const summaries: AttachmentSummary[] = [];
@@ -111,14 +113,14 @@ export function buildAttachmentBlocks(
     remaining -= take;
     const text = sliceWhole(full, take);
     const truncated = text.length < full.length || !!item.sourceTruncated;
-    const lines = [HEADS.attachmentBlock.render(i + 1, KIND_LABEL[item.kind])];
+    const lines = [HEADS.attachmentBlock.render(indexes[i]!, KIND_LABEL[item.kind])];
     if (item.description) lines.push(HEADS.callerDescription.render(), quoteHeaderLines(item.description));
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${HEADS.truncated.render()}` : ''));
     if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages));
     lines.push(HEADS.sha256.render(item.sha256));
     blocks.push(lines.join('\n'));
     summaries.push({
-      index: i + 1,
+      index: indexes[i]!,
       kind: item.kind,
       sha256: item.sha256,
       size_bytes: item.sizeBytes,
@@ -136,7 +138,7 @@ export function buildAttachmentBlocks(
     converter: item.converter,
     caller_description: !!item.description,
   }));
-  return { body: blocks.join('\n\n'), summaries, origin };
+  return { body: blocks.join('\n\n'), blocks, summaries, origin };
 }
 
 const AUDIO_LABEL = '소리';

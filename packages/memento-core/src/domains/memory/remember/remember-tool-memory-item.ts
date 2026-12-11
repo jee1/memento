@@ -42,6 +42,8 @@ import {
 } from './remember-tool-near-duplicate.js';
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
 import { reconfirmSameContentMemory, type MemoryReconfirmResult } from '../repositories/memory-item-repository.js';
+import { transcribingMemoryIds } from '../attachment/attachment-transcription-scope.js';
+import { enqueueAudioJob, persistAudioMemory, type AudioJobPlan } from './remember-tool-audio.js';
 
 export interface MemoryItemContext {
   type: MemoryTypeRequest;
@@ -60,7 +62,12 @@ export interface MemoryItemContext {
   /** #1937: 첨부 덩어리 본문. content 나 record 렌더링 뒤에 붙는다 */
   attachmentBody?: string;
   /** #1937: 응답에 싣는 첨부 요약(변환 글은 싣지 않는다, spec 4.4) */
-  attachmentSummaries?: AttachmentSummary[];
+  attachmentSummaries?: ReadonlyArray<AttachmentSummary | { index: number; kind: 'audio' }>;
+  /**
+   * #1937 단계 4: 기억 행과 같은 트랜잭션에서 넣을 받아쓰기 작업. 있으면 다시 확인됨, 사실 단위 병합, 근접 중복 판정을 건너뛴다.
+   * 본문이 아직 다 오지 않아 판정 근거가 못 된다(spec 19.1 규칙 1)
+   */
+  audioJob?: AudioJobPlan;
 }
 
 async function assertMemoryVersionConflict(
@@ -309,6 +316,7 @@ async function persistMemoryItem(
         await updateMemoryItemRow(db, id, sharedValues, ctx.ownerId, ctx.project_id_param ?? null, expected_version);
       } else {
         await insertMemoryItemRow(db, id, sharedValues, ctx, createdAt, existingMemory, update_mode, host);
+        if (ctx.audioJob) enqueueAudioJob(db, id, ctx.audioJob, createdAt);
       }
     });
   } catch (error) {
@@ -526,7 +534,10 @@ async function resolveNearDuplicates(
     draft.nearDupContents = nearDupResult.contents;
     draft.nearDupPreviews = buildRelatedPreviews(nearDupResult.candidates, nearDupResult.contents, context);
     if (isNearDupMergeType(type) && nearDupResult.candidates.length > 0) {
-      const selected = selectMergeTarget(nearDupResult.candidates, nearDupResult.contents, draft.params.content!, {
+      // 받아쓰는 중인 기억에 병합하면 받아쓰는 사이 본문과 첨부 기록이 바뀐다(#1937 spec 19.1 규칙 1)
+      const transcribing = transcribingMemoryIds(db, nearDupResult.candidates.map((c) => c.id));
+      const mergeable = nearDupResult.candidates.filter((c) => !transcribing.has(c.id));
+      const selected = selectMergeTarget(mergeable, nearDupResult.contents, draft.params.content!, {
         factFloor: mementoConfig.rememberMergeFactFloor,
         wordFloor: mementoConfig.rememberMergeWordFloor,
       });
@@ -671,7 +682,7 @@ export async function handleMemoryItem(
 
   const draft = await resolveWriteTarget(db, params, ctx, host);
 
-  const reconfirmed = reconfirmIfSameContent(db, draft, ctx);
+  const reconfirmed = ctx.audioJob ? null : reconfirmIfSameContent(db, draft, ctx);
   if (reconfirmed && ctx.attachmentSummaries) {
     // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
     const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(reconfirmed.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
@@ -692,7 +703,7 @@ export async function handleMemoryItem(
     });
   }
 
-  await resolveNearDuplicates(db, draft, ctx, context, host);
+  if (!ctx.audioJob) await resolveNearDuplicates(db, draft, ctx, context, host);
 
   if (!draft.existingMemoryId && mementoConfig.rememberDedupMode === 'strict' && draft.nearDupCandidates.length > 0) {
     const similarity_warning = buildSimilarityWarningFromCandidates(draft.nearDupCandidates, 'rejected', {
@@ -708,7 +719,7 @@ export async function handleMemoryItem(
 
   const id = draft.existingMemoryId || `mem_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-  const { casVersion } = await persistMemoryItem(
+  const persist = () => persistMemoryItem(
     db,
     id,
     draft.params,
@@ -718,6 +729,14 @@ export async function handleMemoryItem(
     host,
     draft.mergeHistory,
   );
+  let casVersion: number | undefined;
+  if (ctx.audioJob) {
+    const outcome = await persistAudioMemory(db, ctx.audioJob, persist, context.services.attachmentTranscription);
+    if ('sameAudio' in outcome) return host.createSuccessResult(outcome.sameAudio);
+    ({ casVersion } = outcome.stored);
+  } else {
+    ({ casVersion } = await persist());
+  }
 
   recordInPlaceUpdateEvent(context, draft, id);
 

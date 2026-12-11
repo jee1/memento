@@ -223,6 +223,17 @@ export async function readAttachmentBytes(
   return { bytes: buffer.subarray(0, total), sha256: hash.digest('hex') };
 }
 
+/** 갈래(그림, PDF, 소리)를 고를 앞 바이트. 위치를 지정해 읽어 뒤의 흘려 읽기 위치를 옮기지 않는다. 핸들은 닫지 않는다 */
+export async function readAttachmentHead(handle: FileHandle, length = 16): Promise<Uint8Array> {
+  const buffer = Buffer.alloc(length);
+  try {
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } catch (error) {
+    throw mapFsError(error);
+  }
+}
+
 /**
  * 조회 때 쓰는 가벼운 상태 판정(spec 9.2). 열지 않고 열기 전 검사까지만 한다.
  * 받는 폴더 밖이거나 링크이거나 일반 파일이 아니면 모두 missing 이고, 밖의 파일을 lstat 하지 않는다.
