@@ -26,7 +26,7 @@ export function rollbackToVersion(
     db,
     `SELECT id, type, version_series_id, content, importance, privacy_scope, tags,
       task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions,
-      owner_id, project_id, source
+      owner_id, project_id
      FROM memory_item WHERE id = ?`,
     [targetVersionId]
   ) as {
@@ -34,7 +34,7 @@ export function rollbackToVersion(
     content: string; importance: number | null; privacy_scope: string | null; tags: string | null;
     task_goal: string | null; steps: string | null; reflection_notes: string | null;
     workflow_name: string | null; skill_name: string | null; trigger_conditions: string | null;
-    owner_id: string | null; project_id: string | null; source: string | null;
+    owner_id: string | null; project_id: string | null;
   } | undefined;
 
   if (!target || target.type !== 'procedural') {
@@ -59,13 +59,14 @@ export function rollbackToVersion(
   const newId = generateMemoryId();
   const nextVersion = getNextVersionNumber(db, seriesId);
 
+  // source 는 잇지 않는다. reflexion 행을 되돌린 결과가 자동 병합으로 다시 바뀌지 않게 사람이 저장한 행처럼 둔다
   DatabaseUtils.run(
     db,
     `INSERT INTO memory_item (
       id, type, content, importance, privacy_scope, tags,
       task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions,
-      version, version_series_id, created_at, owner_id, project_id, source)
-     VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      version, version_series_id, created_at, owner_id, project_id)
+     VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       newId,
       target.content,
@@ -82,8 +83,7 @@ export function rollbackToVersion(
       seriesId,
       new Date().toISOString(),
       target.owner_id,
-      target.project_id,
-      target.source
+      target.project_id
     ]
   );
 
