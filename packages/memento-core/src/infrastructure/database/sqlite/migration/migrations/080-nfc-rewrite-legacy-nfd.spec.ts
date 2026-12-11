@@ -97,6 +97,22 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
     expect(db.prepare('SELECT total_changes() AS n').get()).toEqual(changesOnce);
   });
 
+  it('leaves a JSON value too deep to serialise as text instead of failing the migration', async () => {
+    const deep = `${'['.repeat(6000)}"\\u1100\\u1161"${']'.repeat(6000)}`;
+    insertLegacy(db, 'deep', nfd('한글'), { steps: deep });
+    await migration.up(db);
+    const row = db.prepare("SELECT content, steps FROM memory_item WHERE id = 'deep'").get() as { content: string; steps: string };
+    expect(row.content).toBe('한글');
+    expect(row.steps).toBe(deep);
+  });
+
+  it('turns secure_delete on only while rewriting and restores the connection setting', async () => {
+    const before = db.pragma('secure_delete', { simple: true });
+    insertLegacy(db, 'a', nfd('한글'));
+    await migration.up(db);
+    expect(db.pragma('secure_delete', { simple: true })).toBe(before);
+  });
+
   it('keeps both rows when NFC makes two rows the same text', async () => {
     insertLegacy(db, 'nfc', '같은 글');
     insertLegacy(db, 'nfd', nfd('같은 글'));

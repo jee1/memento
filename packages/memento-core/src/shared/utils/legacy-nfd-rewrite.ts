@@ -5,6 +5,7 @@
  * (memory_item_embedding_content_update). 지운 임베딩은 기동 때 embedding_reconciliation 이 다시 만든다.
  */
 import type Database from 'better-sqlite3';
+import { withSecureDelete } from './secure-delete-section.js';
 import { toNfc, toNfcJson } from './unicode-nfc.js';
 
 /** 글 그대로 맞추는 칸 */
@@ -22,15 +23,15 @@ type MemoryColumn = (typeof MEMORY_COLUMNS)[number];
 function nfcStoredText(value: string, json: boolean): string {
   const text = toNfc(value);
   if (!json || (text === value && !value.includes('\\u'))) return text;
-  let parsed: unknown;
+  // 파싱이나 직렬화가 실패하는 값(깨진 JSON, 호출 스택을 넘는 중첩)은 글 그대로 맞춘다. 한 행 때문에 080 이 매 기동 실패하지 않게
   try {
-    parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(value);
+    const before = JSON.stringify(parsed);
+    const after = JSON.stringify(toNfcJson(parsed));
+    return after === before ? value : after;
   } catch {
     return text;
   }
-  const before = JSON.stringify(parsed);
-  const after = JSON.stringify(toNfcJson(parsed));
-  return after === before ? value : after;
 }
 
 export interface LegacyNfdRewriteResult {
@@ -81,7 +82,10 @@ export function rewriteLegacyNfdMemoryRows(db: Database.Database, ids?: readonly
   const update = db.prepare(
     `UPDATE memory_item SET ${MEMORY_COLUMNS.map((c) => `${c} = ?`).join(', ')} WHERE rowid = ?`,
   );
-  for (const row of changed) update.run(...MEMORY_COLUMNS.map((c) => row[c]), row.rowid);
+  // 고쳐 쓴 행과 FTS 의 옛 NFD 칸도 0 으로 쓴다(이 구간만, 연결 기본값은 그대로)
+  withSecureDelete(db, () => {
+    for (const row of changed) update.run(...MEMORY_COLUMNS.map((c) => row[c]), row.rowid);
+  });
 
   return { rows: changed.length, columns, sameContentPairs: countSameContentPairs(db, changed) };
 }
@@ -140,7 +144,7 @@ export function rewriteLegacyNfdKeyValueRows(
   const update = db.prepare(`UPDATE ${table} SET key = ?, value = ? WHERE ${pk} = ?`);
   let changed = 0;
   let keptKeys = 0;
-  for (const row of rows) {
+  withSecureDelete(db, () => { for (const row of rows) {
     let key = toNfc(row.key);
     const value = row.value === null ? null : nfcStoredText(row.value, true);
     if (key !== row.key && taken.get(key, ...scope.map((c) => row[c]), row.pk)) {
@@ -150,7 +154,7 @@ export function rewriteLegacyNfdKeyValueRows(
     if (key === row.key && value === row.value) continue;
     update.run(key, value, row.pk);
     changed += 1;
-  }
+  } });
   return { rows: changed, keptKeys };
 }
 
@@ -159,11 +163,13 @@ export function rewriteLegacyNfdPromotionCandidates(db: Database.Database): numb
   const rows = db.prepare('SELECT id, content FROM agent_memory_promotion_candidate').all() as Array<{ id: string; content: string }>;
   const update = db.prepare('UPDATE agent_memory_promotion_candidate SET content = ? WHERE id = ?');
   let changed = 0;
-  for (const row of rows) {
-    const content = toNfc(row.content);
-    if (content === row.content) continue;
-    update.run(content, row.id);
-    changed += 1;
-  }
+  withSecureDelete(db, () => {
+    for (const row of rows) {
+      const content = toNfc(row.content);
+      if (content === row.content) continue;
+      update.run(content, row.id);
+      changed += 1;
+    }
+  });
   return changed;
 }

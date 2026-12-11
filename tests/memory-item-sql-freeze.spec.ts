@@ -15,6 +15,7 @@ import ts from 'typescript';
  * 2026-11-30 옛 db:migrate 스크립트(sqlite/migrate.ts) 삭제로 70파일 (#1864).
  * 2026-11-30 047, 068 의 행 보정을 import 와 나누는 파일을 더해 71파일 (#1872).
  * 2026-12-11 받아쓰기 같은 소리 찾기가 후보 기억을 current-state 로 확인하는 파일을 더해 72파일 (#1937).
+ * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 74파일 (#2028).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -292,6 +293,10 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '기존 배치·reflexion 기억 접근; 후속 이관 대상',
   },
   {
+    path: 'packages/memento-core/src/shared/utils/legacy-nfd-rewrite.ts',
+    rationale: '옛 NFD 행을 NFC 로 고쳐 쓰는 일을 마이그레이션 080 과 memory:import 가 함께 쓴다 (#2028)',
+  },
+  {
     path: 'packages/memento-core/src/shared/utils/memory-filter-sql.ts',
     rationale: '#1552: 텍스트·벡터 레인의 LIMIT 전 필터 및 #1551 직접 대체 유효성 SQL 단일 출처',
   },
@@ -314,7 +319,7 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
 ] as const;
 
 /** 허용 목록 증가 방지 가드 — 리뷰 없이 올리지 않는다 (#1531). */
-const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 72;
+const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 73;
 
 /**
  * 문자열 리터럴 안의 `memory_item` 테이블 참조.
