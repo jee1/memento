@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildFTSQuery } from './search-engine-fts-query.js';
+import { buildFTSQuery as buildFullFTSQuery } from './search-engine-fts-query.js';
+
+/** 끝에 붙는 옛 NFD 행용 꼴을 뺀 NFC 항만 본다 */
+const buildFTSQuery = (query: string) =>
+  buildFullFTSQuery(query).split(' OR ').filter((term) => term === term.normalize('NFC')).join(' OR ');
 
 describe('buildFTSQuery 조사 떼기 (#1821)', () => {
   it('붙은 조사 낱말은 원래 꼴과 뗀 꼴을 모두 OR 로 넣는다', () => {
@@ -29,5 +33,17 @@ describe('buildFTSQuery 조사 떼기 (#1821)', () => {
 
   it('같은 FTS 낱말은 처음 나온 자리에 한 번만 둔다', () => {
     expect(buildFTSQuery('객체를 객체를')).toBe('객체를* OR 객체*');
+  });
+});
+
+describe('buildFTSQuery 옛 NFD 행 찾기', () => {
+  it('한글 항마다 NFD 꼴을 NFC 항 뒤에 OR 로 붙인다', () => {
+    expect(buildFullFTSQuery('객체를 memento')).toBe(
+      ['객체를*', '객체*', 'memento*', '객체를*'.normalize('NFD'), '객체*'.normalize('NFD')].join(' OR '),
+    );
+  });
+
+  it('NFD 꼴이 NFC 와 같은 낱말에는 붙이지 않는다', () => {
+    expect(buildFullFTSQuery('memento 1729')).toBe('memento* OR 1729*');
   });
 });

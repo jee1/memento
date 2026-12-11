@@ -5,6 +5,7 @@
 
 import Database from 'better-sqlite3';
 import { mcpLogger } from '../../../shared/utils/mcp-logger.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { MemorySearchResult } from '../../../shared/types/search.types.js';
 import { requireRepositoryProvider, type RepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 import { SearchRanking } from './search-ranking.js';
@@ -42,12 +43,13 @@ export class SearchEngine {
   }> {
     const startTime = process.hrtime.bigint();
     const {
-      query: searchQuery,
+      query: rawSearchQuery,
       filters,
       limit = 10,
       include_score_breakdown: includeScoreBreakdown,
     } = query;
 
+    const searchQuery = toNfc(rawSearchQuery);
     const hasIdFilter = filters?.id && filters.id.length > 0;
 
     const statementBuilder = (preferFts: boolean) => buildSearchStatement({

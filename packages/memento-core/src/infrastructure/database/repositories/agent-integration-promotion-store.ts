@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { CreateAgentMemoryPromotionCandidateInput } from '../../../domains/agent-integration/repositories/agent-integration-repository.js';
 import type {
   AgentMemoryPromotionCandidate,
@@ -39,7 +40,7 @@ export class AgentIntegrationPromotionStore {
       input.summaryMemoryId,
       input.targetType,
       input.category,
-      input.content,
+      toNfc(input.content),
       input.confidence,
       JSON.stringify(input.evidenceObservationIds),
       input.mergeTargetMemoryId,
@@ -124,7 +125,7 @@ export class AgentIntegrationPromotionStore {
         `).run(
           memoryId,
           candidate.targetType,
-          candidate.content,
+          toNfc(candidate.content),
           candidate.confidence,
           JSON.stringify(['agent-memory', 'promotion', candidate.category]),
           JSON.stringify({
@@ -216,7 +217,7 @@ export class AgentIntegrationPromotionStore {
         ) VALUES (?, 'episodic', ?, 0.7, 'private', ?, 'agent_session_summary', ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.memoryId,
-        input.content,
+        toNfc(input.content),
         JSON.stringify(['agent-session', 'summary', current.adapterName]),
         JSON.stringify({
           tool: 'agent-session-summary',

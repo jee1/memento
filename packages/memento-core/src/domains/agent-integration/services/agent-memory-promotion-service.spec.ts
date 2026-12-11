@@ -184,6 +184,21 @@ describe('AgentMemoryPromotionService', () => {
     ]);
   });
 
+  it('stores NFD evidence as NFC and matches it to the NFC form of an existing memory', () => {
+    const text = '재시도는 지수 백오프로 제한한다 café';
+    addObservation('observation-decision', { decision: text.normalize('NFD') }, 1);
+    finishAndSummarize();
+    db.prepare(`
+      INSERT INTO memory_item (
+        id, type, content, privacy_scope, owner_id, project_id, process_id, created_at
+      ) VALUES (?, 'semantic', ?, 'private', 'owner-1', 'project-1', 'issue-465', ?)
+    `).run('existing-semantic', text, '2026-06-06T00:00:00.000Z');
+
+    service.extractCandidates(startEvent.sessionId);
+    const [candidate] = service.listCandidates({ sessionId: startEvent.sessionId });
+    expect(candidate).toEqual(expect.objectContaining({ content: text, mergeTargetMemoryId: 'existing-semantic' }));
+  });
+
   it('aggregates repeated evidence into one candidate with all source observations', () => {
     addObservation('observation-decision-1', {
       decision: 'Use bounded exponential retry for transient API failures.',

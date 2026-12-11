@@ -7,6 +7,7 @@
 
 import { mementoConfig } from '../../../shared/config/index.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { ToolContext } from '../../../tools/types.js';
 import {
   buildAttachmentBlocks,
@@ -119,7 +120,8 @@ async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInp
       sizeBytes: bytes.length,
       relPath: opened.relPath,
       converter: out.converter,
-      text: out.text,
+      // macOS 에서 만든 PDF 는 한글을 자모로 쪼개 담기도 한다
+      text: toNfc(out.text),
       emptyPages: out.emptyPages,
       description,
       sourceTruncated: out.text.length > childMaxChars(),

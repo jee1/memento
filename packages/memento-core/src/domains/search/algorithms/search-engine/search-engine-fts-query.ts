@@ -43,7 +43,9 @@ export function buildFTSQuery(query: string): string {
       if (w !== null) terms.add(w.length >= minStem ? `${w}*` : w);
     }
   }
-  const ftsQueryString = [...terms].join(' OR ');
+  // 입력을 NFC 로 맞추기 전에 NFD 로 저장된 한글은 자모 토큰으로 색인됐다. 그 행도 찾도록 NFD 꼴을 뒤에 함께 OR 한다
+  const decomposed = [...terms].map((term) => term.normalize('NFD')).filter((term) => !terms.has(term));
+  const ftsQueryString = [...terms, ...decomposed].join(' OR ');
 
   const safeQuery = makeFTSSafe(ftsQueryString);
   mcpLogger.logServer('debug', 'FTS5 안전 쿼리', { safeQuery });

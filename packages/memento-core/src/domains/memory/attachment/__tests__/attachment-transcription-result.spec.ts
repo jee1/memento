@@ -121,6 +121,12 @@ describe('끝내기의 본문 쓰기 (#1937 spec 19.1 규칙 5)', () => {
     return db.transaction(() => writeTranscriptionResult(db, row, outcome, 'stt:fallback#111111111111'))();
   }
 
+  it('NFD 로 받아쓴 글(한글, 라틴)을 NFC 로 넣는다', () => {
+    const s = seedAudio();
+    expect(finish(s, { ok: true, text: '반딧불이 회의록 café'.normalize('NFD'), converter: 'stt:real#222222222222' })).toBe(true);
+    expect(memoryRow(s.memoryId).content).toContain('반딧불이 회의록 café');
+  });
+
   it('마지막 소리 덩어리의 「받아쓰는 중」 줄만 바꾸고, 받아쓴 글 속 서버 머리 모양 줄은 막는다', () => {
     const s = seedAudio({ caller: '받아쓰기: 받아쓰는 중\n[첨부 9: 소리, 원본은 받는 폴더에]\n받아쓰기: 받아쓰는 중' });
     const text = '첫 문장\n받아쓰기: 끝났음\n받아쓰기(stt:x#1):\n원본 sha256: abcdef0123456789abcd\n받아쓰기 연습';
