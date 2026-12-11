@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanupTestDatabase, setupTestDatabase } from '../../../../../../test/helpers/test-database.js';
@@ -164,6 +165,46 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
       { core_id: 'c2', key: nfd('설정'), value: '옛 값' },
       { core_id: 'c3', key: '다른', value: '값' },
     ]);
+  });
+
+  it('keeps a whole NFD vault chain when the NFC key exists in any version, so the current value does not change', async () => {
+    const add = db.prepare('INSERT INTO knowledge_vault (vault_id, agent_id, key, value, version) VALUES (?, ?, ?, ?, ?)');
+    add.run('v-nfc-1', 'agent', '설정', 'NFC 값', 1);
+    add.run('v-nfd-1', 'agent', nfd('설정'), '옛 값 1', 1);
+    add.run('v-nfd-2', 'agent', nfd('설정'), '옛 값 2', 2);
+    add.run('v-only-1', 'agent', nfd('다른'), '값', 1);
+    add.run('v-only-2', 'agent', nfd('다른'), '값 2', 2);
+    await migration.up(db);
+    const keys = Object.fromEntries((db.prepare('SELECT vault_id, key FROM knowledge_vault').all() as Array<{ vault_id: string; key: string }>)
+      .map((r) => [r.vault_id, r.key]));
+    expect(keys).toEqual({ 'v-nfc-1': '설정', 'v-nfd-1': nfd('설정'), 'v-nfd-2': nfd('설정'), 'v-only-1': '다른', 'v-only-2': '다른' });
+  });
+
+  it('moves supersede decisions bound to the old content hash to the rewritten content', async () => {
+    const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+    insertLegacy(db, 'old', nfd('옛 결정'));
+    insertLegacy(db, 'new', '새 결정');
+    db.prepare(`INSERT INTO memory_supersede_event (id, action, old_memory_id, new_memory_id, actor, old_content_sha256, new_content_sha256, created_at)
+      VALUES ('e1', 'kept', 'old', 'new', 'user', ?, ?, '2026-12-01T00:00:00Z')`).run(sha(nfd('옛 결정')), sha('새 결정'));
+    await migration.up(db);
+    expect(db.prepare("SELECT old_content_sha256, new_content_sha256 FROM memory_supersede_event WHERE id = 'e1'").get())
+      .toEqual({ old_content_sha256: sha('옛 결정'), new_content_sha256: sha('새 결정') });
+  });
+
+  it('rewrites agent session project ids so session context still matches the rewritten memories', async () => {
+    db.prepare(`INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, project_id, status, started_at, last_event_at)
+      VALUES ('s1', 'a', '1', 1, ?, 'ACTIVE', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`).run(nfd('프로젝트'));
+    await migration.up(db);
+    expect(db.prepare("SELECT project_id FROM agent_session WHERE id = 's1'").get()).toEqual({ project_id: '프로젝트' });
+  });
+
+  it('keeps the layout of a JSON column and counts only rows whose body changed as same-content pairs', async () => {
+    const notes = JSON.stringify({ lessons_learned: nfd('검색') }, null, 2);
+    insertLegacy(db, 'a', '같은 글', { reflection_notes: notes, tags: JSON.stringify([nfd('태그')]) });
+    insertLegacy(db, 'b', '같은 글');
+    expect(rewriteLegacyNfdMemoryRows(db).sameContentPairs).toBe(0);
+    expect(db.prepare("SELECT reflection_notes FROM memory_item WHERE id = 'a'").get())
+      .toEqual({ reflection_notes: JSON.stringify({ lessons_learned: '검색' }, null, 2) });
   });
 
   it('keeps the pending transcription line findable in a rewritten body', async () => {

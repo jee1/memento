@@ -471,7 +471,7 @@ export function importMemoryJsonl(
     // 048, 049 는 050 이 지운 triple 컬럼에 기대어 지금 스키마에서 다시 돌릴 수 없다.
     const timestamps = normalizeMemoryItemTimestamps(db, importedIds);
     const softDeleted = backfillSoftDeletedRows(db, importedIds);
-    const nfc = rewriteLegacyNfdMemoryRows(db, importedIds);
+    const nfc = rewriteLegacyNfdMemoryRows(db, importedIds, { countPairs: false });
     correctedRows = {
       timestamps: timestamps.createdAt + timestamps.lastAccessedAt,
       softDeleted: softDeleted.deletedAt,

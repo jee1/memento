@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toNfc, toNfcInput, toNfcJson } from './unicode-nfc.js';
+import { toNfc, toNfcInput, toNfcJson, toNfcJsonText } from './unicode-nfc.js';
 import { comparablePromotionContent } from './promotion-content-normalize.js';
 
 const nfd = (s: string) => s.normalize('NFD');
@@ -63,11 +63,25 @@ describe('toNfcInput', () => {
     expect(toNfc(`저항 10\u2126 ${'선생'.normalize('NFD')} 1\u212B`)).toBe('저항 10\u2126 선생 1\u212B');
   });
 
-  it('keeps JSON string arguments as given so escapes are not merged with combining marks', () => {
+  it('does not merge a JSON escape with a following combining mark in JSON string arguments', () => {
     const steps = JSON.stringify(['줄1\n\u0303줄2']);
     const out = toNfcInput({ content: '선생'.normalize('NFD'), steps, trigger_conditions: steps, reflection_notes: steps });
     expect(out).toEqual({ content: '선생', steps, trigger_conditions: steps, reflection_notes: steps });
     expect(JSON.parse(out.steps)).toEqual(['줄1\n\u0303줄2']);
+  });
+
+  it('stores NFD text inside JSON string arguments as NFC, keeping the given layout when it can (#2028)', () => {
+    const notes = JSON.stringify({ lessons_learned: nfd('검색 순위') }, null, 2);
+    const escaped = JSON.stringify(['\u1100\u1161']).replace(/[\u1100-\u11ff]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
+    const out = toNfcInput({ reflection_notes: notes, steps: escaped });
+    expect(out.reflection_notes).toBe(JSON.stringify({ lessons_learned: '검색 순위' }, null, 2));
+    expect(out.steps).toBe(JSON.stringify(['가']));
+  });
+
+  it('leaves an invalid or too deep JSON string argument as text NFC', () => {
+    const deep = `${'['.repeat(6000)}"x"${']'.repeat(6000)}`;
+    expect(toNfcJsonText(deep)).toBe(deep);
+    expect(toNfcJsonText(`{${nfd('깨진')}`)).toBe('{깨진');
   });
 
   it('passes 3000-deep nested input without a stack overflow and leaves the part past the depth cap as given', () => {

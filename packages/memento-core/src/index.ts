@@ -353,6 +353,7 @@ export {
   AgentIntegrationError,
   AgentLifecycleService,
 } from './domains/agent-integration/services/agent-lifecycle-service.js';
+export { toNfc } from './shared/utils/unicode-nfc.js';
 export {
   AgentMemoryPromotionService,
 } from './domains/agent-integration/services/agent-memory-promotion-service.js';

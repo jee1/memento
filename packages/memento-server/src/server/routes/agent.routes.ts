@@ -40,6 +40,7 @@ import {
 } from './agent.routes.status.js';
 import {
   createBoundAgentScope,
+  nfcAgentProjectIds,
   createBoundSessionCheck,
   operatorOnly,
 } from './agent.routes.bound-agent.js';
@@ -52,6 +53,7 @@ export function createAgentRouter(
 ): Router {
   const router = Router();
   const ctx = buildRouterCtx(db, options);
+  router.use(nfcAgentProjectIds);
   router.use(createBoundAgentScope(ctx));
   const ownedSession = createBoundSessionCheck(ctx);
 

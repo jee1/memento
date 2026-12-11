@@ -37,11 +37,40 @@ function nfcJsonAt<T>(value: T, depth: number): T {
 }
 
 /**
+ * JSON 을 직렬화한 글 하나를 NFC 로 맞춘다. 파싱한 뒤 안쪽 글을 맞춘다. 직렬화한 글에 글자 단계 NFC 를 걸면
+ * \n 같은 이스케이프 뒤의 결합 부호가 합쳐져 JSON 이 깨지고, \uXXXX 로 쓴 NFD 는 파싱해야 글자가 된다.
+ * 바꿀 것이 없으면 받은 값을 그대로, 글자 단계 결과가 같은 JSON 이면 그 글을(들여쓰기, 숫자 표기 유지) 돌려준다.
+ * JSON 이 아니거나 파싱, 직렬화가 실패하는 값(호출 스택을 넘는 중첩)은 글자 단계로 맞춘다.
+ */
+export function toNfcJsonText(value: string): string {
+  const text = toNfc(value);
+  if (text === value && !value.includes('\\u')) return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    const fixed = JSON.stringify(toNfcJson(parsed));
+    if (fixed === JSON.stringify(parsed)) return value;
+    if (text !== value && sameJson(text, fixed)) return text;
+    return fixed;
+  } catch {
+    return text;
+  }
+}
+
+function sameJson(text: string, serialized: string): boolean {
+  try {
+    return JSON.stringify(JSON.parse(text)) === serialized;
+  } catch {
+    return false;
+  }
+}
+
+/** JSON 을 직렬화한 글로 받는 키. toNfcJsonText 로 맞춘다 */
+const JSON_TEXT_KEYS = new Set(['steps', 'trigger_conditions', 'reflection_notes']);
+
+/**
  * 받은 바이트 그대로 두는 키. 파일을 여는 경로(Linux 에서 NFD 이름은 NFC 이름으로 안 열린다)와
  * 다른 표의 행과 같음(=)으로 맞추는 식별자다. 식별자는 마이그레이션 080 이 고쳐 쓰지 않는 표에도 있다.
  * project_id, key, tags, workflow_name, skill_name 은 080 이 옛 행을 NFC 로 고쳐 써서 NFC 로 맞춘다 (#2028).
- * JSON 을 직렬화한 글로 받는 값(steps, trigger_conditions, reflection_notes)도 그대로 둔다. 글자 단계 NFC 는
- * \n 같은 이스케이프의 글자와 뒤 결합 부호를 합쳐 JSON 을 깨뜨린다. 읽는 쪽이 파싱한 뒤 toNfcJson 으로 맞춘다.
  */
 const AS_GIVEN_KEYS = new Set([
   'path',
@@ -50,9 +79,6 @@ const AS_GIVEN_KEYS = new Set([
   'session_id',
   'source_session_id',
   'process_id',
-  'steps',
-  'trigger_conditions',
-  'reflection_notes',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -74,6 +100,12 @@ function nfcInputAt<T>(value: T, depth: number): T {
   if (!isPlainObject(value)) return value;
   // fromEntries 는 자기 속성으로 만든다. JSON 의 "__proto__" 키를 대입하면 새 객체의 원형이 바뀐다
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, AS_GIVEN_KEYS.has(key) ? item : nfcInputAt(item, depth + 1)]),
+    Object.entries(value).map(([key, item]) => [key, nfcInputValue(key, item, depth)]),
   ) as T;
+}
+
+function nfcInputValue(key: string, item: unknown, depth: number): unknown {
+  if (AS_GIVEN_KEYS.has(key)) return item;
+  if (JSON_TEXT_KEYS.has(key) && typeof item === 'string') return toNfcJsonText(item);
+  return nfcInputAt(item, depth + 1);
 }

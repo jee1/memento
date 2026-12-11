@@ -1209,6 +1209,18 @@ describe('agent integration routes', () => {
         });
       });
 
+      it('stores and matches a Hangul project_id in NFC whatever form the request uses (#2028)', async () => {
+        await withBoundApp(async (call) => {
+          const nfcProject = '프로젝트';
+          const started = await call('POST', '/sessions', inProject(nfcProject.normalize('NFD'), 'session-k', 'evt-k'), '');
+          expect(started.status).toBe(201);
+          const own = await call('GET', `/sessions?project_id=${encodeURIComponent(nfcProject)}`, undefined, '');
+          expect(own.status).toBe(200);
+          expect((own.body.sessions as Array<{ session: { id: string; project_id: string } }>).map((s) => s.session))
+            .toEqual([expect.objectContaining({ id: 'session-k', project_id: nfcProject })]);
+        });
+      });
+
       it('pins a session started without a project to the bound project', async () => {
         await withBoundApp(async (call) => {
           const start = event({ session_id: 'session-a', event_id: 'evt-a', scope: { owner_id: 'owner-1' } });

@@ -2,11 +2,13 @@
  * #2026 전에 NFD 로 저장된 글을 NFC 로 고쳐 쓴다 (#2028). 마이그레이션 080(표 전체)과 memory:import(가져온 행)가
  * 같은 함수를 쓴다. 바뀌는 칸이 있는 행만 쓰고, 다시 돌리면 바뀌는 행이 없다.
  * 본문이 바뀐 행은 트리거가 FTS 행을 다시 만들고(memory_item_fts_update) 임베딩을 지운다
- * (memory_item_embedding_content_update). 지운 임베딩은 기동 때 embedding_reconciliation 이 다시 만든다.
+ * (memory_item_embedding_content_update). 지운 임베딩은 embedding_reconciliation 잡이 다시 만든다.
+ * 본문 sha256 에 묶인 대체 판정 기록(memory_supersede_candidate, memory_supersede_event)은 옛 해시를 새 해시로 옮긴다.
  */
+import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { withSecureDelete } from './secure-delete-section.js';
-import { toNfc, toNfcJson } from './unicode-nfc.js';
+import { toNfc, toNfcJsonText } from './unicode-nfc.js';
 
 /** 글 그대로 맞추는 칸 */
 const TEXT_COLUMNS = ['content', 'source', 'project_id', 'task_goal', 'workflow_name', 'skill_name'] as const;
@@ -15,24 +17,11 @@ const JSON_COLUMNS = ['tags', 'steps', 'trigger_conditions', 'reflection_notes']
 const MEMORY_COLUMNS = [...TEXT_COLUMNS, ...JSON_COLUMNS] as const;
 type MemoryColumn = (typeof MEMORY_COLUMNS)[number];
 
-/**
- * 저장된 글 하나를 NFC 로 맞춘다. JSON 으로 읽히는 값은 파싱한 뒤 맞춘다. 직렬화한 글에 글자 단계 NFC 를 걸면
- * \n 같은 이스케이프 뒤의 결합 부호가 합쳐져 JSON 이 깨지고, \uXXXX 로 쓴 NFD 는 파싱해야 글자가 된다.
- * 바꿀 것이 없으면 받은 값을 그대로 돌려준다(직렬화 모양도 그대로).
- */
-function nfcStoredText(value: string, json: boolean): string {
-  const text = toNfc(value);
-  if (!json || (text === value && !value.includes('\\u'))) return text;
-  // 파싱이나 직렬화가 실패하는 값(깨진 JSON, 호출 스택을 넘는 중첩)은 글 그대로 맞춘다. 한 행 때문에 080 이 매 기동 실패하지 않게
-  try {
-    const parsed: unknown = JSON.parse(value);
-    const before = JSON.stringify(parsed);
-    const after = JSON.stringify(toNfcJson(parsed));
-    return after === before ? value : after;
-  } catch {
-    return text;
-  }
+function nfcStoredText(value: string, column: MemoryColumn): string {
+  return (JSON_COLUMNS as readonly string[]).includes(column) ? toNfcJsonText(value) : toNfc(value);
 }
+
+const sha256Hex = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 export interface LegacyNfdRewriteResult {
   /** 한 칸이라도 바뀐 memory_item 행 수 */
@@ -43,63 +32,100 @@ export interface LegacyNfdRewriteResult {
   sameContentPairs: number;
 }
 
-type MemoryRow = { rowid: number; id: string } & Record<MemoryColumn, string | null>;
+/** 바뀐 행: 바뀐 칸의 새 값만 들고, 본문이 바뀌었으면 옛 본문의 해시를 든다(큰 본문을 두 벌 들지 않는다) */
+interface ChangedRow {
+  rowid: number;
+  id: string;
+  values: Partial<Record<MemoryColumn, string>>;
+  oldContentSha256?: string;
+}
 
 /** memory_item 에서 NFC 로 바꾸면 달라지는 행을 찾는다(쓰지 않는다). ids 를 주면 그 행만, 주지 않으면 표 전체 */
-export function scanLegacyNfdMemoryRows(
+function scanLegacyNfdMemoryRows(
   db: Database.Database,
   ids?: readonly string[],
-): { changed: MemoryRow[]; columns: Record<MemoryColumn, number> } {
+): { changed: ChangedRow[]; columns: Record<MemoryColumn, number> } {
   const columns = Object.fromEntries(MEMORY_COLUMNS.map((c) => [c, 0])) as Record<MemoryColumn, number>;
   const select = `SELECT rowid, id, ${MEMORY_COLUMNS.join(', ')} FROM memory_item`;
   const rows = (ids === undefined
     ? db.prepare(select).iterate()
-    : db.prepare(`${select} WHERE id IN (SELECT value FROM json_each(?))`).iterate(JSON.stringify(ids))) as Iterable<MemoryRow>;
+    : db.prepare(`${select} WHERE id IN (SELECT value FROM json_each(?))`).iterate(JSON.stringify(ids))) as Iterable<
+    { rowid: number; id: string } & Record<MemoryColumn, string | null>
+  >;
 
-  const changed: MemoryRow[] = [];
+  const changed: ChangedRow[] = [];
   for (const row of rows) {
-    let touched = false;
-    const next = { ...row };
+    const values: Partial<Record<MemoryColumn, string>> = {};
     for (const column of MEMORY_COLUMNS) {
       const value = row[column];
       if (value === null) continue;
-      const fixed = nfcStoredText(value, (JSON_COLUMNS as readonly string[]).includes(column));
+      const fixed = nfcStoredText(value, column);
       if (fixed === value) continue;
-      next[column] = fixed;
+      values[column] = fixed;
       columns[column] += 1;
-      touched = true;
     }
-    if (touched) changed.push(next);
+    if (Object.keys(values).length === 0) continue;
+    const entry: ChangedRow = { rowid: row.rowid, id: row.id, values };
+    if (values.content !== undefined && row.content !== null) entry.oldContentSha256 = sha256Hex(row.content);
+    changed.push(entry);
   }
   return { changed, columns };
 }
 
-/** memory_item 의 NFD 칸을 NFC 로 고쳐 쓴다. ids 를 주면 그 행만, 주지 않으면 표 전체 */
-export function rewriteLegacyNfdMemoryRows(db: Database.Database, ids?: readonly string[]): LegacyNfdRewriteResult {
+/**
+ * memory_item 의 NFD 칸을 NFC 로 고쳐 쓴다. ids 를 주면 그 행만, 주지 않으면 표 전체.
+ * countPairs 가 거짓이면(가져오기) 같은 글 쌍을 세지 않는다.
+ */
+export function rewriteLegacyNfdMemoryRows(
+  db: Database.Database,
+  ids?: readonly string[],
+  { countPairs = true }: { countPairs?: boolean } = {},
+): LegacyNfdRewriteResult {
   const { changed, columns } = scanLegacyNfdMemoryRows(db, ids);
   if (changed.length === 0) return { rows: 0, columns, sameContentPairs: 0 };
 
+  // 바꾸지 않는 칸은 null 을 넘겨 그대로 둔다(고쳐 쓴 값은 null 이 아니다)
   const update = db.prepare(
-    `UPDATE memory_item SET ${MEMORY_COLUMNS.map((c) => `${c} = ?`).join(', ')} WHERE rowid = ?`,
+    `UPDATE memory_item SET ${MEMORY_COLUMNS.map((c) => `${c} = COALESCE(?, ${c})`).join(', ')} WHERE rowid = ?`,
   );
   // 고쳐 쓴 행과 FTS 의 옛 NFD 칸도 0 으로 쓴다(이 구간만, 연결 기본값은 그대로)
   withSecureDelete(db, () => {
-    for (const row of changed) update.run(...MEMORY_COLUMNS.map((c) => row[c]), row.rowid);
+    for (const row of changed) update.run(...MEMORY_COLUMNS.map((c) => row.values[c] ?? null), row.rowid);
+    moveSupersedeContentHashes(db, changed);
   });
 
-  return { rows: changed.length, columns, sameContentPairs: countSameContentPairs(db, changed) };
+  return { rows: changed.length, columns, sameContentPairs: countPairs ? countSameContentPairs(db, changed) : 0 };
+}
+
+/** 대체 판정 기록이 묶인 본문 해시를 옛 해시와 같을 때만 새 해시로 옮긴다. 「숨김 유지」, 거절 같은 사람 결정이 남는다 */
+function moveSupersedeContentHashes(db: Database.Database, changed: readonly ChangedRow[]): void {
+  const tables = ['memory_supersede_candidate', 'memory_supersede_event'].filter((name) =>
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name),
+  );
+  if (tables.length === 0) return;
+  const statements = tables.flatMap((table) => [
+    db.prepare(`UPDATE ${table} SET old_content_sha256 = ? WHERE old_memory_id = ? AND old_content_sha256 = ?`),
+    db.prepare(`UPDATE ${table} SET new_content_sha256 = ? WHERE new_memory_id = ? AND new_content_sha256 = ?`),
+  ]);
+  for (const row of changed) {
+    if (row.oldContentSha256 === undefined || row.values.content === undefined) continue;
+    const next = sha256Hex(row.values.content);
+    for (const statement of statements) statement.run(next, row.id, row.oldContentSha256);
+  }
 }
 
 /**
  * 본문이 바뀐 행과 같은 범위에서 본문이 같아진 살아 있는 다른 행의 쌍을 센다. memory_item 을 한 번만 훑도록
  * 바뀐 행을 임시 표(본문 색인)에 넣고 그 쪽을 안쪽으로 붙인다.
  */
-function countSameContentPairs(db: Database.Database, changed: readonly MemoryRow[]): number {
+function countSameContentPairs(db: Database.Database, changed: readonly ChangedRow[]): number {
+  const rewritten = changed.filter((row) => row.values.content !== undefined);
+  if (rewritten.length === 0) return 0;
   db.exec('CREATE TEMP TABLE IF NOT EXISTS nfc_rewritten (id TEXT PRIMARY KEY, content TEXT NOT NULL)');
   db.exec('CREATE INDEX IF NOT EXISTS temp.nfc_rewritten_content ON nfc_rewritten(content)');
   try {
     const insert = db.prepare('INSERT INTO nfc_rewritten (id, content) VALUES (?, ?)');
-    for (const row of changed) if (row.content !== null) insert.run(row.id, row.content);
+    for (const row of rewritten) insert.run(row.id, row.values.content);
     const pairs = db
       .prepare(
         `SELECT a.id AS a, b.id AS b
@@ -120,56 +146,100 @@ function countSameContentPairs(db: Database.Database, changed: readonly MemoryRo
 
 export interface KeyValueRewriteResult {
   rows: number;
-  /** NFC 키가 같은 범위에 이미 있어 키는 그대로 두고 값만 고친 행. 유일 제약 때문에 둘 다 남기려면 키를 바꿀 수 없다 */
-  keptKeys: number;
+  /**
+   * NFC 키가 같은 agent 에 이미 있어(어느 version 이든) 키는 그대로 두고 값만 고친 행의 id. 유일 제약과
+   * 「agent, key 의 가장 높은 version 이 현재 값」 규칙 때문에 두 사슬을 합치지 않는다
+   */
+  keptKeyIds: string[];
 }
 
 const KEY_VALUE_TABLES = {
-  core_memory: { pk: 'core_id', scope: ['agent_id'] },
-  knowledge_vault: { pk: 'vault_id', scope: ['agent_id', 'version'] },
+  core_memory: { pk: 'core_id', versioned: false },
+  knowledge_vault: { pk: 'vault_id', versioned: true },
 } as const;
 
-/** core_memory, knowledge_vault 의 key, value 를 NFC 로 고쳐 쓴다. 키가 이미 있는 NFC 키와 부딪히면 키는 그대로 둔다 */
+/**
+ * core_memory, knowledge_vault 의 key, value 를 NFC 로 고쳐 쓴다. 판정은 (agent_id, NFC 키) 묶음 단위다.
+ * 그 묶음을 처음 차지한 원래 키(이미 NFC 인 키가 먼저)만 NFC 키로 바꾸고, 다른 꼴의 키는 그대로 둔다.
+ */
 export function rewriteLegacyNfdKeyValueRows(
   db: Database.Database,
   table: keyof typeof KEY_VALUE_TABLES,
 ): KeyValueRewriteResult {
-  const { pk, scope } = KEY_VALUE_TABLES[table];
-  const rows = db.prepare(`SELECT ${pk} AS pk, key, value, ${scope.join(', ')} FROM ${table}`).all() as Array<
-    { pk: string; key: string; value: string | null } & Record<string, unknown>
-  >;
-  const taken = db.prepare(
-    `SELECT 1 FROM ${table} WHERE key = ? AND ${scope.map((c) => `${c} IS ?`).join(' AND ')} AND ${pk} <> ?`,
-  );
+  const { pk, versioned } = KEY_VALUE_TABLES[table];
+  const rows = db
+    .prepare(`SELECT ${pk} AS pk, agent_id, key, value FROM ${table} ORDER BY ${versioned ? 'version, ' : ''}rowid`)
+    .all() as Array<{ pk: string; agent_id: string | null; key: string; value: string | null }>;
+  const group = (row: { agent_id: string | null }, key: string) => JSON.stringify([row.agent_id, key]);
+  const claimedBy = new Map<string, string>();
+  for (const row of rows) if (toNfc(row.key) === row.key) claimedBy.set(group(row, row.key), row.key);
+
   const update = db.prepare(`UPDATE ${table} SET key = ?, value = ? WHERE ${pk} = ?`);
   let changed = 0;
-  let keptKeys = 0;
-  withSecureDelete(db, () => { for (const row of rows) {
-    let key = toNfc(row.key);
-    const value = row.value === null ? null : nfcStoredText(row.value, true);
-    if (key !== row.key && taken.get(key, ...scope.map((c) => row[c]), row.pk)) {
-      key = row.key;
-      keptKeys += 1;
+  const keptKeyIds: string[] = [];
+  withSecureDelete(db, () => {
+    for (const row of rows) {
+      let key = toNfc(row.key);
+      if (key !== row.key) {
+        const owner = claimedBy.get(group(row, key));
+        if (owner === undefined) claimedBy.set(group(row, key), row.key);
+        else if (owner !== row.key) {
+          key = row.key;
+          keptKeyIds.push(row.pk);
+        }
+      }
+      const value = row.value === null ? null : toNfcJsonText(row.value);
+      if (key === row.key && value === row.value) continue;
+      update.run(key, value, row.pk);
+      changed += 1;
     }
-    if (key === row.key && value === row.value) continue;
-    update.run(key, value, row.pk);
-    changed += 1;
-  } });
-  return { rows: changed, keptKeys };
+  });
+  return { rows: changed, keptKeyIds };
 }
 
 /** 에이전트 승격 후보의 본문. fingerprint 는 받은 관찰 글에서 다시 계산되는 값이라 그대로 둔다 */
 export function rewriteLegacyNfdPromotionCandidates(db: Database.Database): number {
-  const rows = db.prepare('SELECT id, content FROM agent_memory_promotion_candidate').all() as Array<{ id: string; content: string }>;
-  const update = db.prepare('UPDATE agent_memory_promotion_candidate SET content = ? WHERE id = ?');
+  return rewriteColumn(db, 'agent_memory_promotion_candidate', 'id', 'content');
+}
+
+/** memory_item 밖에서 project_id 로 기억과 맞추는 표. 기억 쪽과 같은 NFC 값이어야 세션 문맥과 대체 판정이 이어진다 */
+export const PROJECT_ID_TABLES = [
+  { table: 'agent_session', pk: 'id' },
+  { table: 'memory_supersede_candidate', pk: 'id' },
+] as const;
+
+export function rewriteLegacyNfdProjectIds(db: Database.Database, table: string, pk: string): number {
+  return rewriteColumn(db, table, pk, 'project_id');
+}
+
+/** 한 표의 글 칸 하나를 NFC 로 고쳐 쓴다. 바뀐 행 수 */
+function rewriteColumn(db: Database.Database, table: string, pk: string, column: string): number {
+  const rows = db
+    .prepare(`SELECT ${pk} AS pk, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`)
+    .all() as Array<{ pk: string; value: string }>;
+  const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${pk} = ?`);
   let changed = 0;
   withSecureDelete(db, () => {
     for (const row of rows) {
-      const content = toNfc(row.content);
-      if (content === row.content) continue;
-      update.run(content, row.id);
+      const value = toNfc(row.value);
+      if (value === row.value) continue;
+      update.run(value, row.pk);
       changed += 1;
     }
   });
   return changed;
+}
+
+/** 080 뒤에 NFC 로 바뀌는 값이 남은 표 이름(검증용). 키가 부딪혀 그대로 둔 core, vault 키는 세지 않는다 */
+export function tablesWithLegacyNfd(db: Database.Database, tableExists: (name: string) => boolean): string[] {
+  const left: string[] = [];
+  if (scanLegacyNfdMemoryRows(db).changed.length > 0) left.push('memory_item');
+  const textLeft = (table: string, column: string) =>
+    (db.prepare(`SELECT ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{ value: string }>)
+      .some((row) => toNfc(row.value) !== row.value);
+  if (tableExists('agent_memory_promotion_candidate') && textLeft('agent_memory_promotion_candidate', 'content')) {
+    left.push('agent_memory_promotion_candidate');
+  }
+  for (const { table } of PROJECT_ID_TABLES) if (tableExists(table) && textLeft(table, 'project_id')) left.push(table);
+  return left;
 }
