@@ -73,7 +73,7 @@ def main() -> int:
         model = WhisperModel("large-v3", device="cpu", compute_type="int8", cpu_threads=args.threads)
 
     segments, _info = model.transcribe(args.audio, **options)
-    segments = list(segments)
+    segments = list(segments)  # 끝 segment 를 알아야 해 다 받은 뒤 내보낸다
     if not args.no_tail_filter:
         segments = drop_tail_hallucinations(segments)
     sys.stdout.reconfigure(encoding="utf-8")

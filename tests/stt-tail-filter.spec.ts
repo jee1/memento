@@ -99,6 +99,15 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
     expect(filter([speech(0), last])).toEqual([speech(0)[2], last[2]]);
   });
 
+  it('끝의 「감사합니다」로 시작하는 15자 이하 더 긴 말도 남긴다', () => {
+    expect(filter([speech(0), [5, 8, '감사합니다 여러분']])).toEqual([speech(0)[2], '감사합니다 여러분']);
+  });
+
+  it('끝의 영상 제공, 번역 낱말이 든 15자 이하 말은 지운다', () => {
+    expect(filter([speech(0), [5, 8, '영상 제공 배달']])).toEqual([speech(0)[2]]);
+    expect(filter([speech(0), [5, 8, '번역 홍길동']])).toEqual([speech(0)[2]]);
+  });
+
   it('빈 목록과 말이 빈 segment 는 빈 목록이 된다', () => {
     expect(filter([])).toEqual([]);
     expect(filter([[0, 3, '  ']])).toEqual([]);
