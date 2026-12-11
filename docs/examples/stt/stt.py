@@ -16,7 +16,7 @@ import unicodedata
 # 받아쓰는 동안 네트워크로 가지 않는다. 모델은 설치 때 미리 받는다(README.md)
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-# 한국어 꼴이다. 다른 언어로 쓰려면 낱말을 따로 맞춘다
+# 한국어 꼴이다. 다른 언어로 쓰려면 낱말 목록과 _plain 의 글자 범위를 따로 맞춘다
 # 구독, 좋아요는 일상 대화에 흔해 끝 segment 에서만 지운다(KNOWN_FORM)
 STRONG_FORM = re.compile(r"자막|by[가-힣a-z]{2,}|시청해주셔서|다음영상|(mbc|kbs|sbs|ytn|jtbc)뉴스")
 KNOWN_FORM = re.compile(
