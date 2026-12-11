@@ -37,6 +37,11 @@ describe('buildFTSQuery 조사 떼기 (#1821)', () => {
 });
 
 describe('buildFTSQuery 옛 NFD 행 찾기', () => {
+  it('NFD 꼴까지 더한 전체 항은 최대 32개다', () => {
+    const q = buildFullFTSQuery('객체를 서버를 데이터를 파일을 모듈을 함수를 변수를 클래스를 인자를');
+    expect(q.split(' OR ')).toHaveLength(32);
+  });
+
   it('한글 항마다 NFD 꼴을 NFC 항 뒤에 OR 로 붙인다', () => {
     expect(buildFullFTSQuery('객체를 memento')).toBe(
       ['객체를*', '객체*', 'memento*', '객체를*'.normalize('NFD'), '객체*'.normalize('NFD')].join(' OR '),

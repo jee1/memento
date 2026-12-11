@@ -5,6 +5,14 @@
 import { buildMemoryFilterSql } from '../../../../shared/utils/memory-filter-sql.js';
 import type { BuildSearchStatementParams, BuildSearchStatementResult } from './search-engine.types.js';
 
+import { toNfd } from '../../../../shared/utils/unicode-nfc.js';
+
+/** LIKE 대체 경로의 본문 패턴. 검색어는 NFC 로 들어오므로 이 변경 전에 NFD 로 저장된 행도 찾도록 NFD 꼴을 함께 둔다 (#2026) */
+function likeWithLegacyNfd(searchQuery: string): string[] {
+  return [...new Set([`%${searchQuery}%`, `%${toNfd(searchQuery)}%`])];
+}
+
+
 /**
  * 텍스트 레인과 같은 FTS5 MATCH 로 주어진 기억들만 채점한다 (#1814, 벡터 전용 후보의 BM25 백필).
  * 후보는 `m.id IN` 으로 거른다. `memory_item_fts.rowid IN (서브쿼리)` 로 쓰면 SQLite 가 후보마다 MATCH 를
@@ -77,6 +85,7 @@ export async function buildSearchStatement(
       }
     } else {
       const likeQuery = `%${searchQuery}%`;
+      const textLikes = likeWithLegacyNfd(searchQuery);
 
       const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
       const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
@@ -93,8 +102,8 @@ export async function buildSearchStatement(
               m.num_times, m.last_mentioned_at, m.project_id,
               0 as fts_rank
             FROM memory_item m
-            WHERE (m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ?${reflectionNotesLike})`;
-      sqlParams.push(likeQuery, likeQuery, likeQuery, ...reflectionNotesParams);
+            WHERE (${textLikes.map(() => 'm.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ?').join(' OR ')}${reflectionNotesLike})`;
+      sqlParams.push(...textLikes.flatMap((like) => [like, like, like]), ...reflectionNotesParams);
     }
   } else {
     sql = `
@@ -112,13 +121,14 @@ export async function buildSearchStatement(
 
     if (!hasIdFilter && searchQuery.trim().length > 0) {
       const likeQuery = `%${searchQuery}%`;
+      const textLikes = likeWithLegacyNfd(searchQuery);
 
       const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
       const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
       const reflectionNotesParams = reflectionNotesCondition ? [likeQuery] : [];
 
-      sql += ` WHERE (m.content LIKE ?${reflectionNotesLike})`;
-      sqlParams.push(likeQuery, ...reflectionNotesParams);
+      sql += ` WHERE (${textLikes.map(() => 'm.content LIKE ?').join(' OR ')}${reflectionNotesLike})`;
+      sqlParams.push(...textLikes, ...reflectionNotesParams);
     }
   }
 

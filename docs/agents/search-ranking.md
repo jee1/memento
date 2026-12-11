@@ -32,7 +32,7 @@ SQLite FTS5 `rank`(기본 bm25)는 **낮을수록 더 좋은 매치**이고 값�
 
 시그모이드에는 온도 `T`가 들어갑니다(`1 / (1 + exp(rank / T))`, Issue [#1079](https://github.com/jee1/memento/issues/1079)). `T`는 `config/ranking-weights.toml`의 `[fts_relevance].temperature`(기본 10)이며 `getRankingVersion()` 해시에 포함됩니다. `T = 1`이면 시그모이드의 변곡점이 `rank = 0`에 놓이는데 그 값은 "BM25 없음" 센티넬이라 실제로는 나오지 않습니다. 실측 rank 구간(-19.8 ~ -2.4)이 전부 포화 꼬리에 들어가 동적 범위가 0.083으로 뭉개지고, BM25 순위 전체가 importance 항보다 7.7배 약해져 결과 순서가 사실상 질의 독립이 됩니다. `T = 8~12`가 평탄역이라 10을 씁니다.
 
-FTS 쿼리 combinator는 `search-engine-fts-query.ts`에서 **짧은 구간과 긴 구간 모두** 내용어를 `OR`로 결합하고, 어간 길이가 `HYBRID_SEARCH.FTS_MIN_PREFIX_STEM_LENGTH`(기본 2) 이상이면 FTS5 접두(`term*`)를 붙입니다(Issue [#807](https://github.com/jee1/memento/issues/807)). 긴 구간은 계속 앞 `FTS_MAX_TOKENS_FOR_OR`(8)개만 사용합니다. 상한 뒤 낱말마다 조사를 뗀 꼴을 OR 로 더합니다(조사 40개, 떼고 남은 어간 2자 이상, 한글로 끝나는 낱말만, 최대 16개, 같은 FTS 낱말은 하나만). unicode61 이 어절을 통째로 색인해 `객체를*` 이 `객체` 와 맞지 않기 때문입니다. `fts_query_particles` 가 `getRankingVersion()` 해시에 들어갑니다(Issue [#1821](https://github.com/jee1/memento/issues/1821)). `config/ranking-weights.toml`은 이 이슈에서 재튜닝하지 않습니다.
+FTS 쿼리 combinator는 `search-engine-fts-query.ts`에서 **짧은 구간과 긴 구간 모두** 내용어를 `OR`로 결합하고, 어간 길이가 `HYBRID_SEARCH.FTS_MIN_PREFIX_STEM_LENGTH`(기본 2) 이상이면 FTS5 접두(`term*`)를 붙입니다(Issue [#807](https://github.com/jee1/memento/issues/807)). 긴 구간은 계속 앞 `FTS_MAX_TOKENS_FOR_OR`(8)개만 사용합니다. 상한 뒤 낱말마다 조사를 뗀 꼴을 OR 로 더합니다(조사 40개, 떼고 남은 어간 2자 이상, 한글로 끝나는 낱말만, 최대 16개, 같은 FTS 낱말은 하나만). 그 뒤에 한글 항마다 NFD 꼴을 하나씩 더해 실제 항은 최대 32개입니다(아래 「입력 글의 유니코드 정규화」). unicode61 이 어절을 통째로 색인해 `객체를*` 이 `객체` 와 맞지 않기 때문입니다. `fts_query_particles` 가 `getRankingVersion()` 해시에 들어갑니다(Issue [#1821](https://github.com/jee1/memento/issues/1821)). `config/ranking-weights.toml`은 이 이슈에서 재튜닝하지 않습니다.
 
 ## 입력 글의 유니코드 정규화 (NFC)
 
@@ -42,7 +42,7 @@ FTS 쿼리 combinator는 `search-engine-fts-query.ts`에서 **짧은 구간과 �
 - NFKC 는 쓰지 않는다. ㈜, 전각 문자, 위첨자를 다른 글자로 바꾼다. NFC 도 CJK 호환 한자(U+F900~U+FAFF, U+2F800~U+2FA1F)를 통합 한자로 바꾸는데, 한국어 한자 변환이 내는 읽기별 한자라 이 구간은 그대로 두고 나머지만 맞춘다. 판정에만 쓰는 NFKC 세 곳(`remember-merge-judge.ts`, `attachment-path-chars.ts`, `knowledge-context-bundle-builder.ts`)은 그대로다.
 - 받은 바이트 그대로 두는 값: 첨부 `path`(Linux 에서 NFD 이름 파일은 NFC 이름으로 열리지 않는다. 저장하고 보여 주는 경로도 디스크의 이름 그대로)와 저장된 행과 같음(=)으로 맞추는 값(`project_id`, `owner_id`, `agent_id`, `session_id`, `source_session_id`, `process_id`, `key`, `tags`, `workflow_name`, `skill_name`). 같음 비교 값을 지금 NFC 로 바꾸면 NFD 로 저장된 옛 행이 프로젝트, 태그, 키 필터에서 빠진다. 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꾼다.
 - 이 변경 전에 NFD 로 저장된 행: FTS 질의가 한글 항마다 NFD 꼴을 NFC 항 뒤에 OR 로 붙여 텍스트 레인에서도 찾는다. 모든 행이 NFC 인 DB 에서는 더한 항이 아무 행에도 맞지 않아 BM25 점수와 순서가 같다(15,900행 사본, 질의 5개의 상위 50 순서 동일, FTS SQL 0.5~5.2ms 증가). NFD 로 저장된 행(옛 행, 받은 그대로 두는 tags)이 있으면 후보가 바뀌므로 `fts_query_unicode_forms` 를 `getRankingVersion()` 해시에 넣는다. 받침 없는 끝 음절의 NFD 접두는 받침 있는 NFD 토큰과도 맞는다(「사과*」 가 옛 NFD 행의 「사곽」).
-- FTS 를 못 쓸 때의 LIKE 대체 경로는 NFC 검색어만 쓴다. 이 경로에서는 옛 NFD 행이 찾히지 않는다.
+- FTS 를 못 쓸 때의 LIKE 대체 경로는 본문, tags, source 를 검색어의 NFC 꼴과 NFD 꼴(`toNfd`)로 함께 찾는다. reflection_notes 조건은 NFC 꼴만 쓴다.
 - 같은 글 재확인은 NFC 본문과 그 NFD 꼴 두 바이트열로 찾는다. 한글만 쪼개지고 라틴은 합쳐져 일부만 NFD 인 옛 행은 어느 쪽과도 같지 않아 새 기억이 된다. 승격 글 비교(`comparablePromotionContent`), 저장된 `trigger_conditions` 비교(recall 필터와 procedural 부스트), `workflow_name`, `skill_name` 부스트 비교는 양쪽을 NFC 로 맞춘 뒤 비교해 이런 행도 같게 본다.
 - `memory:import` 는 내보낸 행을 바이트 그대로 되살린다(백업 복원). 옛 NFD 행도 그대로 들어온다.
 
