@@ -15,7 +15,7 @@ import ts from 'typescript';
  * 2026-11-30 옛 db:migrate 스크립트(sqlite/migrate.ts) 삭제로 70파일 (#1864).
  * 2026-11-30 047, 068 의 행 보정을 import 와 나누는 파일을 더해 71파일 (#1872).
  * 2026-12-11 받아쓰기 같은 소리 찾기가 후보 기억을 current-state 로 확인하는 파일을 더해 72파일 (#1937).
- * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 74파일 (#2028).
+ * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 73파일 (#2028).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
