@@ -1,9 +1,9 @@
 # 받아쓰기 사이드카 예시 이미지(#1937 단계 4, spec 19.6). 절차는 같은 폴더 README.md 의 「docker」.
 # 받아쓰기 옵션은 stt.py 한 곳에 있고, stt_sidecar.py 가 요청마다 그것을 돌린다.
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 
-# PyAV 19 는 faster-whisper 1.2.1 과 맞지 않는다(spec 12.5)
-RUN pip install --no-cache-dir faster-whisper==1.2.1 'av<19'
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 RUN useradd --system --uid 1001 --create-home stt && mkdir -p /opt/hf && chown stt /opt/hf
 ENV HF_HOME=/opt/hf

@@ -658,7 +658,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 - 클라이언트: 사본 바이트가 `Content-Length` 와 함께 POST 로 가고 받은 글이 표준 출력에 그대로 나옴. `200` 밖(500, 302)은 0 아닌 끝 코드이고 리다이렉트 대상에 요청이 가지 않음. 응답 1MB 초과, 응답이 `Content-Length` 보다 먼저 끊김, 연결 실패, 틀린 인자(소리 경로 없음, http 가 아닌 주소, 없는 파일)는 표준 출력 없이 실패. 모든 실패의 표준 오류에 응답 본문, 받아쓴 글, 경로가 없음. 클라이언트를 SIGTERM 으로 끝내면 사이드카 쪽 연결이 닫힘. 300MB 파일을 보내도 클라이언트 최대 RSS 가 150MB 아래(흘려 보냄).
 - 사이드카: 가짜 명령의 글을 돌려주고 받은 소리 파일과 임시 폴더가 비고 그 이름에 사본 이름이 없음. 명령 실패는 500 이고 사이드카 출력에 명령의 표준 오류와 요청 줄이 없음. `Content-Length` 없으면 411, 상한 초과는 받지 않고 413(명령이 돌지 않음). 받아쓰는 중 클라이언트를 끝내면 받아쓰는 자식이 끝나고 임시 폴더가 빔. 동시에 온 두 요청이 겹치지 않고 하나씩 돎.
-- compose: `docker compose config` 로 읽은 사이드카에 호스트 포트가 없고 `internal` 망 하나에만 있으며 `mem_limit` 7g. Memento 서비스의 `MEMENTO_STT_COMMAND` 가 `/usr/local/bin/node`, `/app/scripts/stt-http-client.mjs`, 사이드카 서비스 이름의 주소 셋이고 그 클라이언트가 저장소에 있음. 기존 compose 파일과 `Dockerfile` 이 글자 그대로인지는 PR 에서 `git diff` 로 확인.
+- compose: `docker compose config` 로 읽은 사이드카에 호스트 포트가 없고 `internal` 망 하나에만 있으며 `mem_limit` 7g. Memento 서비스의 `MEMENTO_STT_COMMAND` 가 `/usr/local/bin/node`, `/app/scripts/stt-http-client.mjs`, 사이드카 고정 IP(`ipv4_address`)의 주소 셋이고 그 클라이언트가 저장소에 있음. 기존 compose 파일과 `Dockerfile` 이 글자 그대로인지는 PR 에서 `git diff` 로 확인.
 - 사이드카 설정: `?light=1` 이면 명령에 `--light` 가 붙고 아니면 붙지 않음(설정이 Memento 쪽 인자에 들어가 `converter` 값이 갈림, 19.1). 자식이 SIGKILL 로 끝나면 507 과 사이드카 로그 한 줄. 정수가 아닌 상한 설정은 경고 뒤 기본값.
 - 꾸러미: npm 꾸러미에 `scripts/stt-http-client.mjs` 가 들고(`npm-pack-scripts-allowlist`), Memento 이미지에 `scripts/` 째 복사됨.
 - 로컬 끝에서 끝(PR 에 적음): 사이드카 이미지를 실제로 지어 합성 한국어 표본 하나를 Memento 이미지의 node 와 클라이언트로 받아씀. 걸린 시간과 사이드카 최대 메모리.

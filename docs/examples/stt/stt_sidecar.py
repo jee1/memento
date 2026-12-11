@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         # POLLRDHUP 은 아직 읽지 않은 본문이 버퍼에 남아 있어도 상대가 닫은 것을 본다(락을 기다리는 요청).
         # shortcut: 수신 창이 찬 채 끊긴 큰 본문은 FIN 이 닿지 않아 락을 얻은 뒤 본문 읽기에서 끝난다, 기다리는 요청이 흔해지면 대기 시간 상한을 둔다
         poller = select.poll()
-        poller.register(self.connection, select.POLLRDHUP | select.POLLHUP | select.POLLERR)
+        poller.register(self.connection, getattr(select, "POLLRDHUP", 0) | select.POLLHUP | select.POLLERR)
         return bool(poller.poll(0))
 
     def do_POST(self) -> None:

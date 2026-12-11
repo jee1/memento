@@ -2,7 +2,7 @@
 /**
  * 받아쓰기 사이드카 클라이언트(#1937 단계 4, spec 19.6). MEMENTO_STT_COMMAND 의 한 예다.
  *
- *   MEMENTO_STT_COMMAND=["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://172.30.237.2:8000/transcribe"]
+ *   MEMENTO_STT_COMMAND=["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://10.237.37.2:8000/transcribe"]
  *
  * 서버가 맨 끝 인자로 붙인 소리 사본을 사이드카에 POST 로 흘려 보내고, 받은 글을 표준 출력에 쓴다.
  * 실패하면 0 아닌 코드로 끝나고 표준 오류에는 고정 문구만 쓴다(녹음 글, 경로, 응답 본문은 쓰지 않는다).

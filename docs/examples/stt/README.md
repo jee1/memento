@@ -56,23 +56,23 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 |---|---|
 | `scripts/stt-http-client.mjs` | Memento 컨테이너 안 명령. 새 의존 없이 `node:http` 로 보낸다. 리다이렉트를 따라가지 않고, 응답 1MB 상한, 실패하면 0 아닌 코드와 고정 문구만 표준 오류에 쓴다(녹음 글, 경로를 쓰지 않는다) |
 | `docs/examples/stt/stt_sidecar.py` | 사이드카 HTTP 서버(표준 라이브러리만). `POST /transcribe`, 받아쓰기는 한 번에 하나, 클라이언트가 끊기면 받아쓰는 자식을 끝낸다 |
-| `docs/examples/stt/Dockerfile` | 사이드카 이미지. 모델을 지을 때 받는다 |
+| `docs/examples/stt/Dockerfile`, `requirements.txt` | 사이드카 이미지와 고정한 Python 꾸러미. 모델을 지을 때 받는다 |
 | `docker-compose.stt.example.yml` | 사이드카 서비스와 내부 망. 기본 compose 에는 없고 켤 때만 함께 읽는다 |
 
 켜는 순서:
 
 1. 첨부 받는 폴더를 먼저 켠다(`docker-compose.override.example.yml` 의 첨부 블록, `MEMENTO_ATTACHMENTS_ENABLED=true`).
 2. 기계에 8GB 이상 여유가 있는지 본다. 사이드카 `mem_limit` 은 7g 다(기본 예시 자식 4.1~6.0GB). Memento 컨테이너의 `mem_limit` 은 그대로 둔다. 클라이언트는 작다.
-3. 저장소 루트 `.env` 에 compose 파일 목록을 둔다. `-f` 로 한 번만 띄우면 다음 `npm run deploy:docker` 나 `npm run docker:up` 이 이 파일 없이 Memento 컨테이너를 다시 만들어 받아쓰기가 조용히 꺼진다. 두 명령 모두 `COMPOSE_FILE` 을 따른다.
+3. 사이드카 이미지를 먼저 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 지으므로 사이드카는 이 명령으로 따로 짓는다. 다음 단계보다 먼저 지어야 한다. 사이드카 이미지 없이 `COMPOSE_FILE` 만 두고 `npm run deploy:docker` 를 돌리면 Memento 를 멈춘 뒤 다시 띄우지 못한다(Memento 가 사이드카에 기대고 `--no-build` 로 띄운다).
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml build stt
+   ```
+
+4. 저장소 루트 `.env` 에 compose 파일 목록을 둔다. `-f` 로 한 번만 띄우면 다음 `npm run deploy:docker` 나 `npm run docker:up` 이 이 파일 없이 Memento 컨테이너를 다시 만들어 받아쓰기가 조용히 꺼진다. 두 명령 모두 `COMPOSE_FILE` 을 따른다.
 
    ```bash
    COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.stt.example.yml
-   ```
-
-4. 사이드카 이미지를 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 다시 지으므로 사이드카는 이 명령으로 따로 짓는다.
-
-   ```bash
-   docker compose build stt
    ```
 
 5. 함께 띄운다. Memento 컨테이너가 새 망에 붙느라 다시 만들어진다.
@@ -91,11 +91,11 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 - 사이드카는 받은 소리를 임시 파일(0600)에 쓰고 받아쓴 뒤 바로 지운다. 받아쓰는 도중 메모리 부족으로 죽으면 다시 뜰 때 남은 파일을 지운다. 받아쓴 글, 요청, 받아쓰기 자식의 표준 오류를 로그에 남기지 않는다.
 - 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. 사이드카도 Memento 와 같이 1~1,024MB 로 자른다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
 - 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
-- 사이드카가 아직 뜨지 않았거나 다시 만들어지는 중이면 클라이언트가 2초 간격으로 다시 보낸다. 응답을 받기 전의 실패가 120초 이어지면 실패로 끝나고, 그 기억은 다시 받아쓰지 않는다(같은 파일로 `remember` 를 다시 부른다). compose 예시는 Memento 가 사이드카 뒤에 뜨게 `depends_on` 을 둔다.
-- 주소는 서비스 이름(`stt`)이 아니라 고정 IP(`172.30.237.2`)다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 의 `stt` 기기나 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 간다. 서브넷 `172.30.237.0/29` 가 다른 망과 겹치면 서브넷, 사이드카 `ipv4_address`, 주소를 함께 바꾼다(주소가 바뀌면 `converter` 값도 바뀐다).
+- 사이드카에 연결하지 못하면(아직 뜨지 않았거나 다시 만들어지는 중) 클라이언트가 첫 시도부터 120초까지 2초 간격으로 다시 시도한다. 연결된 뒤의 실패(받아쓰는 도중 사이드카를 다시 만듦 등)는 다시 보내지 않는다. 실패한 기억은 다시 받아쓰지 않으므로 같은 파일로 `remember` 를 다시 부른다. compose 예시는 Memento 가 사이드카 뒤에 뜨게 `depends_on` 을 둔다.
+- 주소는 서비스 이름(`stt`)이 아니라 고정 IP(`10.237.37.2`)다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 의 `stt` 기기나 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 간다. 서브넷 `10.237.37.0/28` 는 docker 가 저절로 나눠 주는 대역 밖이다. 사내 망이나 VPN 과 겹치면(`ip route` 로 본다) 서브넷, `ip_range`, 사이드카 `ipv4_address`, 주소를 함께 바꾼다(주소가 바뀌면 `converter` 값도 바뀐다).
 - 사이드카를 멈추면(SIGTERM) 받던 소리와 받아쓰던 자식을 치우고 끝난다.
 - 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.
-- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://172.30.237.2:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 주소의 쿼리는 `light=1` 하나만 받고 다른 값은 400 이다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
+- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://10.237.37.2:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 주소의 쿼리는 `light=1` 하나만 받고 다른 값은 400 이다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
 - 로컬 확인(2026-12-11, 이 PC, 두 번): 합성 한국어 30.5초 표본 하나가 클라이언트에서 사이드카까지 22.3초, 23.8초에 받아써졌다(모델 올리기 포함). 사이드카 cgroup 최대 메모리는 5.85GiB, 6.45GiB 였다(모델 파일 페이지 캐시 포함). 두 번 모두 받아쓴 글 끝에 녹음에 없는 자막 문구(「한글자막 by …」) 한 줄이 붙었다. 이 표본 하나에서 본 것이라 얼마나 자주 나는지는 모른다.
 
 ## 쓰기 전에 알아 둘 것

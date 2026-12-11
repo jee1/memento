@@ -50,7 +50,7 @@ describe.skipIf(!hasCompose)('docker-compose.stt.example.yml', () => {
     expect(existsSync(join(process.cwd(), 'scripts/stt-http-client.mjs'))).toBe(true);
     // 이름을 쓰면 사이드카가 내려가 있을 때 호스트 DNS 로 조회가 나간다
     expect(new URL(argv[2]!).hostname).toBe(config.services.stt!.networks!.stt!.ipv4_address);
-    expect(argv[2]).toMatch(/^http:\/\/172\.30\.237\.2:8000\//);
+    expect(argv[2]).toMatch(/^http:\/\/10\.237\.37\.2:8000\//);
     expect(argv).toHaveLength(3);
   });
 });
