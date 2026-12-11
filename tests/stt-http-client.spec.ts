@@ -74,15 +74,16 @@ function expectQuietFailure(run: Run): void {
 
 describe('stt-http-client', () => {
   it('사본 바이트를 Content-Length 와 함께 POST 로 보내고 받은 글을 표준 출력에 쓴다', async () => {
-    let received: { method?: string; length?: string; type?: string; body?: Buffer } = {};
+    let received: { method?: string; path?: string; length?: string; type?: string; body?: Buffer } = {};
     const url = await serve(async (req, res) => {
       const body = await readBody(req);
-      received = { method: req.method, length: req.headers['content-length'], type: req.headers['content-type'], body };
+      received = { method: req.method, path: req.url, length: req.headers['content-length'], type: req.headers['content-type'], body };
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('안녕하세요\n두 번째 줄\n');
     });
-    const run = await runClient([url, audio]);
+    const run = await runClient([`${url}?light=1`, audio]);
     expect(run).toMatchObject({ code: 0, stdout: '안녕하세요\n두 번째 줄\n', stderr: '' });
     expect(received.method).toBe('POST');
+    expect(received.path).toBe('/transcribe?light=1');
     expect(received.type).toBe('application/octet-stream');
     expect(received.length).toBe(String(readFileSync(audio).length));
     expect(received.body!.equals(readFileSync(audio))).toBe(true);

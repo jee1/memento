@@ -165,13 +165,13 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
   it('명령이 SIGKILL 로 끝나면(메모리 부족) 507 이고 사이드카 로그에 한 줄을 남긴다', async () => {
     const port = await startSidecar('oom');
     expect(await post(port, Buffer.from('x'))).toEqual({ status: 507, text: '' });
-    expect(sidecarOutput).toContain('SIGKILL');
+    await expect.poll(() => sidecarOutput, { timeout: 5_000 }).toContain('SIGKILL');
   });
 
   it('정수가 아닌 상한 설정은 경고 뒤 기본값으로 뜬다', async () => {
     const port = await startSidecar('echo', { STT_MAX_BYTES: '200MB' });
     expect((await post(port, Buffer.from('x'))).status).toBe(200);
-    expect(sidecarOutput).toContain('[CONFIG WARN] STT_MAX_BYTES');
+    await expect.poll(() => sidecarOutput, { timeout: 5_000 }).toContain('[CONFIG WARN] STT_MAX_BYTES');
   });
 
   it('동시에 온 요청은 하나씩 받아쓴다', async () => {
