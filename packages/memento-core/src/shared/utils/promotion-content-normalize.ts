@@ -1,4 +1,4 @@
-/** 승격 후보 본문을 비교하는 형태. fingerprint, 병합 대상 찾기, wipe 의 같은 글 찾기가 함께 쓴다 */
+/** 승격 후보 fingerprint 용 꼴. 옛 후보의 fingerprint 와 맞도록 NFC 로 맞추지 않는다. 같은 글 비교는 comparablePromotionContent 를 쓴다 */
 export function normalizePromotionContent(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }

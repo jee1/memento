@@ -19,6 +19,12 @@ describe('filterRecallItemsByTriggerConditions with trigger conditions saved as 
     expect(filterRecallItemsByTriggerConditions(items, undefined, { error_type: 'café timeout' }).map((i) => i.id)).toEqual(['latin']);
   });
 
+  it('matches an NFD context key and a nested path value against NFC conditions', () => {
+    const nfcItems = [itemWithTrigger('nfc', { 오류: '권한 오류' }), { id: 'path', trigger_conditions: JSON.stringify({ params: { path: '회의록.pdf' } }) } as unknown as RecallSearchItem];
+    expect(filterRecallItemsByTriggerConditions(nfcItems, undefined, { [nfd('오류')]: '권한 오류' }).map((i) => i.id)).toEqual(['nfc']);
+    expect(filterRecallItemsByTriggerConditions(nfcItems, undefined, { params: { path: nfd('회의록.pdf') } }).map((i) => i.id)).toEqual(['path']);
+  });
+
   it('matches an NFC query text against NFD values', () => {
     expect(filterRecallItemsByTriggerConditions(items, '권한').map((i) => i.id)).toEqual(['ko']);
     expect(filterRecallItemsByTriggerConditions(items, 'café').map((i) => i.id)).toEqual(['latin']);
