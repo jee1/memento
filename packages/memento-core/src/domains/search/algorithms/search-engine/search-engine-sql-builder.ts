@@ -84,12 +84,12 @@ export async function buildSearchStatement(
         sqlParams.push(ftsQuery);
       }
     } else {
-      const likeQuery = `%${searchQuery}%`;
       const textLikes = likeWithLegacyNfd(searchQuery);
 
+      // reflection_notes 도 받은 그대로 저장되므로 본문처럼 두 꼴로 찾는다
       const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
-      const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
-      const reflectionNotesParams = reflectionNotesCondition ? [likeQuery] : [];
+      const reflectionNotesLike = reflectionNotesCondition ? textLikes.map(() => ` OR ${reflectionNotesCondition}`).join('') : '';
+      const reflectionNotesParams = reflectionNotesCondition ? textLikes : [];
 
       sql = `
             SELECT
@@ -121,14 +121,13 @@ export async function buildSearchStatement(
 
     if (!hasIdFilter && searchQuery.trim().length > 0) {
       const likeQuery = `%${searchQuery}%`;
-      const textLikes = likeWithLegacyNfd(searchQuery);
 
       const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
       const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
       const reflectionNotesParams = reflectionNotesCondition ? [likeQuery] : [];
 
-      sql += ` WHERE (${textLikes.map(() => 'm.content LIKE ?').join(' OR ')}${reflectionNotesLike})`;
-      sqlParams.push(...textLikes, ...reflectionNotesParams);
+      sql += ` WHERE (m.content LIKE ?${reflectionNotesLike})`;
+      sqlParams.push(likeQuery, ...reflectionNotesParams);
     }
   }
 

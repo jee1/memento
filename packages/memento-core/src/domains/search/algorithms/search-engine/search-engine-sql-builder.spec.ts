@@ -51,6 +51,10 @@ describe('buildSearchStatement', () => {
     const withText = await buildSearchStatement({ ...base, preferFts: false });
     expect(withText.sql).toContain('WHERE (m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ? OR m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ?)');
     expect(withText.params.slice(0, 6)).toEqual(['%사과%', '%사과%', '%사과%', nfd, nfd, nfd]);
+
+    const withNotes = await buildSearchStatement({ ...base, preferFts: false, buildReflectionNotesSearchCondition: () => 'm.reflection_notes LIKE ?' });
+    expect(withNotes.sql).toContain('OR m.source LIKE ? OR m.reflection_notes LIKE ? OR m.reflection_notes LIKE ?)');
+    expect(withNotes.params.slice(6, 8)).toEqual(['%사과%', nfd]);
   });
 
   it('LIKE fallback에서 검색 OR 그룹 뒤에 삭제 및 범위 조건을 적용한다', async () => {
