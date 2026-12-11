@@ -14,6 +14,7 @@ const KEYS = [
   'MEMENTO_STT_COMMAND',
   'MEMENTO_STT_MAX_BYTES',
   'MEMENTO_STT_MAX_SECONDS',
+  'MEMENTO_STT_TIME_FACTOR',
 ] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -43,6 +44,7 @@ describe('resolveAttachmentConfig (#1937)', () => {
       sttCommand: undefined,
       sttMaxBytes: 209715200,
       sttMaxSeconds: 1800,
+      sttTimeFactor: 3,
     });
   });
 
@@ -155,5 +157,15 @@ describe('resolveAttachmentConfig (#1937)', () => {
     process.env.MEMENTO_STT_MAX_SECONDS = '10';
     expect(resolveAttachmentConfig()).toMatchObject({ sttMaxBytes: 1024 * 1024 * 1024, sttMaxSeconds: 60 });
     expect(write.mock.calls).toHaveLength(4);
+  });
+
+  it('받아쓰기 시간 배수는 1~20 으로 자르고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_STT_TIME_FACTOR = '7';
+    expect(resolveAttachmentConfig().sttTimeFactor).toBe(7);
+    process.env.MEMENTO_STT_TIME_FACTOR = '50';
+    expect(resolveAttachmentConfig().sttTimeFactor).toBe(20);
+    expect(write.mock.calls).toHaveLength(1);
   });
 });

@@ -3,6 +3,7 @@
  * 남은 상태에서 다시 계산하므로 몇 번 불러도, 어디서 끊겨도 같은 끝으로 모인다. 모두 동기다.
  */
 import type Database from 'better-sqlite3';
+import { mementoConfig } from '../../../shared/config/index.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { hostMark, ownerLiveness, terminateRecordedGroup, type HostMark } from './attachment-proc.js';
 import { jobIdOfEntry, listSpoolEntries, removeJobFiles, removeSpoolEntry, resolveSpoolRoot } from './attachment-stt-spool.js';
@@ -41,9 +42,9 @@ export function workerWrite<T>(db: Database.Database, fn: () => T): T | 'deferre
   }
 }
 
-/** 시간 상한 기본값(spec 19.4): 소리 길이 × 3 + 120초. 실행기의 실제 상한은 PR 3 설정을 따른다 */
+/** 시간 상한(spec 19.4): 소리 길이 × MEMENTO_STT_TIME_FACTOR + 120초. 실행기, 되찾기, wipe_memory 가 이 하나를 쓴다 */
 export function defaultTimeLimitMs(job: Pick<TranscriptionJobRow, 'duration_ms'>): number {
-  return job.duration_ms * 3 + 120_000;
+  return job.duration_ms * mementoConfig.sttTimeFactor + 120_000;
 }
 
 export interface TranscriptionCleanupOptions {

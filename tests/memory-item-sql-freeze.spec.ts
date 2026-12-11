@@ -64,6 +64,10 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '같은 소리 찾기 후보 기억을 owner, 프로젝트, current-state 공용 조건으로 확인 (#1937)',
   },
   {
+    path: 'packages/memento-core/src/domains/memory/attachment/attachment-transcription-result.ts',
+    rationale: '받아쓰기 끝내기: 소리 덩어리 본문, origin_source 소리 항목, version 을 한 트랜잭션에서 고침 (#1937)',
+  },
+  {
     path: 'packages/memento-core/src/domains/memory/introspection/introspection-healing-service.ts',
     rationale: 'memory 도메인의 기존 기억 질의; 레인별 후속 이관 대상',
   },
@@ -314,7 +318,7 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
 ] as const;
 
 /** 허용 목록 증가 방지 가드 — 리뷰 없이 올리지 않는다 (#1531). */
-const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 72;
+const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 73;
 
 /**
  * 문자열 리터럴 안의 `memory_item` 테이블 참조.

@@ -216,6 +216,8 @@ export interface MementoConfig {
   sttMaxBytes: number;
   /** 소리 길이 상한(초). Env: MEMENTO_STT_MAX_SECONDS (기본 1800, 60~14,400) */
   sttMaxSeconds: number;
+  /** 받아쓰기 시간 상한의 소리 길이 배수(시간 상한 = 길이 × 배수 + 120초). Env: MEMENTO_STT_TIME_FACTOR (기본 3, 1~20) */
+  sttTimeFactor: number;
 }
 
 /** meta_memory_stats 테이블과 일대일 대응되는 통계 */

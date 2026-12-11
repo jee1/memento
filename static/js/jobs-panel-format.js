@@ -31,6 +31,7 @@
     lock_monitor: 'DB 락 모니터',
     wal_checkpoint: 'WAL 체크포인트',
     query_planner_stats: '검색 계획 통계 갱신',
+    attachment_transcription: '소리 받아쓰기',
   };
 
   ns.TRIGGER_LABELS = {

@@ -37,6 +37,7 @@ import { TelemetryService } from './domains/telemetry/services/telemetry-service
 import { RuntimeDiagnosticsLogger } from './domains/monitoring/services/runtime-diagnostics-logger.js';
 import { logger } from './shared/utils/logger.js';
 import { resetBatchScheduler } from './infrastructure/scheduler/batch-scheduler.js';
+import { appendJobRunSafe } from './infrastructure/scheduler/repositories/job-run-repository.js';
 import type { LlmUsageRepository } from './shared/services/llm-usage/llm-usage-repository.js';
 import {
   startAttachmentTranscription,
@@ -131,7 +132,10 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
     });
     let attachmentTranscription: AttachmentTranscriptionHandle | null = null;
     try {
-      attachmentTranscription = await startAttachmentTranscription(db);
+      attachmentTranscription = await startAttachmentTranscription(db, {
+        augmentation: { embeddingService, relationGraph },
+        recordRun: (on, run) => appendJobRunSafe(on, run, (message) => logger.warn(message, { code: 'job_run_append_failed' })),
+      });
     } catch (error) {
       logger.warn('받아쓰기 일꾼 시작 실패', { code: (error as { code?: unknown })?.code });
     }
