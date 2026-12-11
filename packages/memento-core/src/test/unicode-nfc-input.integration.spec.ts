@@ -60,6 +60,27 @@ describe('NFC input boundary with deep input', () => {
   });
 });
 
+describe('old NFD rows in the text lane', () => {
+  it('ranks rows matched only through the NFD form behind every NFC match (same text copy, final-consonant false hit)', async () => {
+    const nfcIds: string[] = [];
+    for (const text of ['느티나무 심기 계획', '느티나무 물주기 기록', '느티나무 가지치기']) {
+      nfcIds.push((await call('remember', { type: 'semantic', content: text })).memory_id as string);
+    }
+    // 이 변경 전에 NFD 로 저장된 행: 같은 글의 사본과, 받침만 달라 NFD 접두(느티나무*)에 맞는 오탐
+    const legacy = [['legacy-nfd-copy', '느티나무 심기 계획'], ['legacy-nfd-false-hit', '느티나물 무침 레시피']] as const;
+    for (const [id, text] of legacy) {
+      DatabaseUtils.run(core.db, `INSERT INTO memory_item (id, type, content, importance) VALUES (?, 'semantic', ?, 0.5)`, [id, nfd(text)]);
+    }
+    const ids = await recallIds('느티나무');
+    const lastNfc = Math.max(...nfcIds.map((id) => ids.indexOf(id)));
+    expect(nfcIds.every((id) => ids.includes(id))).toBe(true);
+    for (const [id] of legacy) {
+      expect(ids).toContain(id);
+      expect(ids.indexOf(id)).toBeGreaterThan(lastNfc);
+    }
+  });
+});
+
 describe.each(SCRIPTS)('NFC input boundary ($name)', (script) => {
   let nfcId: string;
   let nfdId: string;

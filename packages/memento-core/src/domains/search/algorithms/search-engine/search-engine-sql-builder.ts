@@ -6,6 +6,7 @@ import { buildMemoryFilterSql } from '../../../../shared/utils/memory-filter-sql
 import type { BuildSearchStatementParams, BuildSearchStatementResult } from './search-engine.types.js';
 
 import { toNfd } from '../../../../shared/utils/unicode-nfc.js';
+import { nfcOnlyFtsQuery } from './search-engine-fts-query.js';
 
 /** LIKE 대체 경로의 본문 패턴. 검색어는 NFC 로 들어오므로 이 변경 전에 NFD 로 저장된 행도 찾도록 NFD 꼴을 함께 둔다 (#2026) */
 function likeWithLegacyNfd(searchQuery: string): string[] {
@@ -19,11 +20,31 @@ function likeWithLegacyNfd(searchQuery: string): string[] {
  * 다시 평가해 후보 100건에서 20배쯤 느렸다.
  */
 export function buildFtsRankForIdsStatement(ftsQuery: string, ids: string[]): { sql: string; params: unknown[] } {
+  const rank = ftsRankExpression(nfcOnlyFtsQuery(ftsQuery));
   const sql =
-    'SELECT m.id AS id, memory_item_fts.rank AS fts_rank FROM memory_item_fts ' +
-    'CROSS JOIN memory_item m ON memory_item_fts.rowid = m.rowid ' +
+    `${rank.with}SELECT m.id AS id, ${rank.rank} AS fts_rank FROM memory_item_fts ` +
+    `CROSS JOIN memory_item m ON memory_item_fts.rowid = m.rowid ${rank.join} ` +
     `WHERE memory_item_fts MATCH ? AND m.id IN (${ids.map(() => '?').join(',')})`;
-  return { sql, params: [ftsQuery, ...ids] };
+  return { sql, params: [...rank.params, ftsQuery, ...ids] };
+}
+
+/**
+ * NFD 꼴 항은 옛 NFD 행에만 있어 IDF 가 크다. 그 항까지 넣은 rank 를 쓰면 옛 NFD 행(같은 글의 사본, 받침만 다른 오탐)이
+ * NFC 정답보다 위로 간다(#2026). 그래서 NFC 항에 맞은 행은 NFC 항만의 rank(NFD 행이 없는 DB 에서는 이 변경 전과 같은 값)를 쓰고,
+ * NFD 항으로만 맞은 행은 rank 를 0 쪽으로 눌러 relevance 가 NFC 로 맞은 행보다 늘 낮게 한다.
+ * bm25 rank 는 음수이고 IDF 하한(1e-6) 때문에 NFC 로 맞은 행도 0 에 아주 가깝기도 해서 1e-12 를 곱한다.
+ * NFC 항 질의는 MATERIALIZED CTE 로 한 번만 돈다. 서브쿼리로 조인하면 SQLite 가 행마다 MATCH 를 다시 돌려 200배쯤 느렸다.
+ * nfcOnlyQuery 가 없으면(NFD 항이 없는 질의) CTE 와 조인 없이 그대로의 rank 를 쓴다.
+ */
+export function ftsRankExpression(nfcOnlyQuery: string | null): { with: string; join: string; rank: string; params: unknown[] } {
+  if (nfcOnlyQuery === null) return { with: '', join: '', rank: 'memory_item_fts.rank', params: [] };
+  return {
+    with:
+      'WITH nfc AS MATERIALIZED (SELECT rowid AS nfc_rowid, rank AS nfc_rank FROM memory_item_fts WHERE memory_item_fts MATCH ?) ',
+    join: 'LEFT JOIN nfc ON nfc.nfc_rowid = memory_item_fts.rowid',
+    rank: 'COALESCE(nfc.nfc_rank, memory_item_fts.rank * 1e-12)',
+    params: [nfcOnlyQuery],
+  };
 }
 
 export async function buildSearchStatement(
@@ -67,8 +88,9 @@ export async function buildSearchStatement(
       } else {
         usedFtsQuery = true;
         // CROSS JOIN 은 SQLite 에서 조인 순서를 고정한다. 통계가 낡아도 FTS 를 먼저 읽고 rowid 로 붙는다 (#1971).
+        const rank = ftsRankExpression(nfcOnlyFtsQuery(ftsQuery));
         sql = `
-              SELECT
+              ${rank.with}SELECT
                 m.id, m.content, m.type, m.importance, m.created_at,
                 COALESCE(m.last_accessed_at, m.last_accessed) AS last_accessed, m.pinned, m.tags, m.source,
                 m.task_goal, m.steps, m.reflection_notes,
@@ -76,12 +98,13 @@ export async function buildSearchStatement(
                 m.version, m.version_series_id,
                 m.privacy_scope, m.origin_source, m.owner_id, m.process_id, m.session_id,
                 m.num_times, m.last_mentioned_at, m.project_id,
-                memory_item_fts.rank as fts_rank
+                ${rank.rank} as fts_rank
               FROM memory_item_fts
               CROSS JOIN memory_item m ON memory_item_fts.rowid = m.rowid
+              ${rank.join}
               WHERE memory_item_fts MATCH ?
             `;
-        sqlParams.push(ftsQuery);
+        sqlParams.push(...rank.params, ftsQuery);
       }
     } else {
       const textLikes = likeWithLegacyNfd(searchQuery);

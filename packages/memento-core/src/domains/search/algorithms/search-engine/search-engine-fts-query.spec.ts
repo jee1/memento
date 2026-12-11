@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFTSQuery as buildFullFTSQuery } from './search-engine-fts-query.js';
+import { buildFTSQuery as buildFullFTSQuery, nfcOnlyFtsQuery } from './search-engine-fts-query.js';
 
 /** 끝에 붙는 옛 NFD 행용 꼴을 뺀 NFC 항만 본다 */
 const buildFTSQuery = (query: string) =>
@@ -52,3 +52,16 @@ describe('buildFTSQuery 옛 NFD 행 찾기', () => {
     expect(buildFullFTSQuery('memento 1729')).toBe('memento* OR 1729*');
   });
 });
+
+describe('nfcOnlyFtsQuery', () => {
+  it('keeps only the NFC terms, or null when there is no NFD term', () => {
+    expect(nfcOnlyFtsQuery(buildFullFTSQuery('검색 랭킹'))).toBe('검색* OR 랭킹*');
+    expect(nfcOnlyFtsQuery(buildFullFTSQuery('ranking weights'))).toBeNull();
+    expect(nfcOnlyFtsQuery('""')).toBeNull();
+  });
+
+  it('treats a compatibility ideograph term as an NFC term', () => {
+    expect(nfcOnlyFtsQuery('\uF90A* OR 회의* OR ' + '회의*'.normalize('NFD'))).toBe('\uF90A* OR 회의*');
+  });
+});
+
