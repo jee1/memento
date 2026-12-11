@@ -36,7 +36,7 @@ export function buildFtsRankForIdsStatement(ftsQuery: string, ids: string[]): { 
  * NFC 항 질의는 MATERIALIZED CTE 로 한 번만 돈다. 서브쿼리로 조인하면 SQLite 가 행마다 MATCH 를 다시 돌려 200배쯤 느렸다.
  * nfcOnlyQuery 가 없으면(NFD 항이 없는 질의) CTE 와 조인 없이 그대로의 rank 를 쓴다.
  */
-export function ftsRankExpression(nfcOnlyQuery: string | null): { with: string; join: string; rank: string; params: unknown[] } {
+function ftsRankExpression(nfcOnlyQuery: string | null): { with: string; join: string; rank: string; params: unknown[] } {
   if (nfcOnlyQuery === null) return { with: '', join: '', rank: 'memory_item_fts.rank', params: [] };
   return {
     with:
