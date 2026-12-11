@@ -30,7 +30,8 @@ type TriggerConditions = Record<string, unknown>;
  */
 function parseTriggerConditions(raw: unknown): TriggerConditions | null {
   try {
-    const parsed: unknown = typeof raw === 'string' ? JSON.parse(toNfc(raw)) : toNfcJson(raw);
+    // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다
+    const parsed: unknown = toNfcJson(typeof raw === 'string' ? JSON.parse(raw) as unknown : raw);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return null;
     }

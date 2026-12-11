@@ -159,17 +159,17 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
     triggerConditions: string | null,
     queryText: string,
     matchTriggerConditions: boolean,
-    rawTriggerContext?: Record<string, unknown>
+    triggerContext?: Record<string, unknown>
   ): boolean {
     if (!matchTriggerConditions || !triggerConditions) {
       return false;
     }
 
     try {
-      const parsed: unknown = typeof triggerConditions === 'string'
-        ? JSON.parse(toNfc(triggerConditions))
-        : triggerConditions;
-      const triggerContext = rawTriggerContext && toNfcJson(rawTriggerContext);
+      // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다 (#2026)
+      const parsed: unknown = toNfcJson(typeof triggerConditions === 'string'
+        ? JSON.parse(triggerConditions) as unknown
+        : triggerConditions);
 
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         return false;
@@ -265,6 +265,8 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
       // 쿼리와 필터 정보 추출
       const queryInfo = this.extractQueryInfo(query);
       const { queryText, filterWorkflowName, filterSkillName, matchTriggerConditions } = queryInfo;
+      // 저장된 조건과 같은 꼴로 비교하도록 질의마다 한 번 NFC 로 맞춘다 (#2026)
+      const triggerContext = query?.context && toNfcJson(query.context);
       
       results.forEach(row => {
         // 각 필드에 대한 매칭 수행
@@ -284,7 +286,7 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
           row.trigger_conditions,
           queryText,
           matchTriggerConditions,
-          query?.context
+          triggerContext
         );
         
         matches.set(row.id, {
