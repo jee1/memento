@@ -23,10 +23,13 @@ export function filterRecallItemsByTags(
 
 type TriggerConditions = Record<string, unknown>;
 
-/** trigger_conditions 를 객체로 파싱한다. 객체가 아니거나 파싱 실패면 null. */
+/**
+ * trigger_conditions 를 객체로 파싱한다. 객체가 아니거나 파싱 실패면 null.
+ * 비교 상대(context, query)는 executeTool 에서 NFC 로 들어온다. NFD 로 저장된 옛 조건도 맞도록 키와 값을 NFC 로 맞춘다 (#2026)
+ */
 function parseTriggerConditions(raw: unknown): TriggerConditions | null {
   try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const parsed: unknown = JSON.parse((typeof raw === 'string' ? raw : JSON.stringify(raw)).normalize('NFC'));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return null;
     }
