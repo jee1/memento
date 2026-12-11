@@ -208,7 +208,7 @@ export const PROJECT_ID_TABLES = [
   { table: 'memory_supersede_candidate', pk: 'id' },
 ] as const;
 
-export function rewriteLegacyNfdProjectIds(db: Database.Database, table: string, pk: string): number {
+export function rewriteLegacyNfdProjectIds(db: Database.Database, { table, pk }: (typeof PROJECT_ID_TABLES)[number]): number {
   return rewriteColumn(db, table, pk, 'project_id');
 }
 
@@ -230,7 +230,7 @@ function rewriteColumn(db: Database.Database, table: string, pk: string, column:
   return changed;
 }
 
-/** 080 뒤에 NFC 로 바뀌는 값이 남은 표 이름(검증용). 키가 부딪혀 그대로 둔 core, vault 키는 세지 않는다 */
+/** 080 뒤에 NFC 로 바뀌는 값이 남은 표 이름(검증용). 키가 부딪혀 그대로 둔 core, vault 키는 세지 않고 value 만 본다 */
 export function tablesWithLegacyNfd(db: Database.Database, tableExists: (name: string) => boolean): string[] {
   const left: string[] = [];
   if (scanLegacyNfdMemoryRows(db).changed.length > 0) left.push('memory_item');
@@ -241,5 +241,10 @@ export function tablesWithLegacyNfd(db: Database.Database, tableExists: (name: s
     left.push('agent_memory_promotion_candidate');
   }
   for (const { table } of PROJECT_ID_TABLES) if (tableExists(table) && textLeft(table, 'project_id')) left.push(table);
+  for (const table of Object.keys(KEY_VALUE_TABLES)) {
+    if (!tableExists(table)) continue;
+    const values = db.prepare(`SELECT value FROM ${table} WHERE value IS NOT NULL`).all() as Array<{ value: string }>;
+    if (values.some(({ value }) => toNfcJsonText(value) !== value)) left.push(table);
+  }
   return left;
 }

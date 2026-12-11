@@ -45,9 +45,9 @@ export class NfcRewriteLegacyNfdMigration implements Migration {
     const vault = tableExists(db, 'knowledge_vault') ? rewriteLegacyNfdKeyValueRows(db, 'knowledge_vault') : none;
     const promotions = tableExists(db, 'agent_memory_promotion_candidate') ? rewriteLegacyNfdPromotionCandidates(db) : 0;
     const projectIds = Object.fromEntries(
-      PROJECT_ID_TABLES.filter(({ table }) => tableExists(db, table)).map(({ table, pk }) => [
-        table,
-        rewriteLegacyNfdProjectIds(db, table, pk),
+      PROJECT_ID_TABLES.filter(({ table }) => tableExists(db, table)).map((entry) => [
+        entry.table,
+        rewriteLegacyNfdProjectIds(db, entry),
       ]),
     );
     logger.info('Migration 080 NFC rewrite', {

@@ -5,6 +5,7 @@ import { cleanupTestDatabase, setupTestDatabase } from '../../../../../../test/h
 import { buildFTSQuery } from '../../../../../domains/search/algorithms/search-engine/search-engine-fts-query.js';
 import { reconfirmSameContentMemory } from '../../../../../domains/memory/repositories/memory-item-repository.js';
 import { buildAudioBlock, replaceTranscriptionLine } from '../../../../../domains/memory/attachment/attachment-body.js';
+import { SupersedeCandidateRepository } from '../../../../../domains/memory/supersede/supersede-candidate-repository.js';
 import { rewriteLegacyNfdMemoryRows } from '../../../../../shared/utils/legacy-nfd-rewrite.js';
 import { NfcRewriteLegacyNfdMigration } from './080-nfc-rewrite-legacy-nfd.js';
 
@@ -189,6 +190,22 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
     await migration.up(db);
     expect(db.prepare("SELECT old_content_sha256, new_content_sha256 FROM memory_supersede_event WHERE id = 'e1'").get())
       .toEqual({ old_content_sha256: sha('옛 결정'), new_content_sha256: sha('새 결정') });
+  });
+
+  it('keeps a dismissed supersede pair dismissed after both bodies and the project id are rewritten', async () => {
+    const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+    const project = nfd('프로젝트');
+    insertLegacy(db, 'old', nfd('옛 결정'), { project_id: project, privacy_scope: 'private' });
+    insertLegacy(db, 'new', nfd('새 결정'), { project_id: project, privacy_scope: 'private' });
+    db.prepare(`INSERT INTO memory_supersede_candidate (id, old_memory_id, new_memory_id, project_id, privacy_scope, memory_type, verdict,
+      rationale, old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash, created_at, dismissed_at)
+      VALUES ('c1', 'old', 'new', ?, 'private', 'semantic', 'confirmed', 'r', ?, ?, 'p', 'm', 'v1', 'h', '2026-12-01', '2026-12-02')`)
+      .run(project, sha(nfd('옛 결정')), sha(nfd('새 결정')));
+    await migration.up(db);
+    const repository = new SupersedeCandidateRepository(db);
+    expect(repository.hasDismissedPair('old', 'new', sha('옛 결정'), sha('새 결정'))).toBe(true);
+    expect(repository.hasJudgedPair({ oldMemoryId: 'old', newMemoryId: 'new', oldContentSha256: sha('옛 결정'),
+      newContentSha256: sha('새 결정'), ownerId: null, projectId: '프로젝트', privacyScope: 'private', memoryType: 'semantic' })).toBe(true);
   });
 
   it('rewrites agent session project ids so session context still matches the rewritten memories', async () => {
