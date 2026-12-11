@@ -366,8 +366,12 @@ export class RememberTool extends BaseTool {
         return this.attachmentErrorResult(error);
       } finally {
         // 작업 행이 커밋되지 않았으면(같은 소리, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다
-        if (audio && !readJob(context.db, audio.spooled.jobId)) {
-          (await import('./remember-tool-attachments.js')).discardSpooledAudio(audio.spooled);
+        try {
+          if (audio && !readJob(context.db, audio.spooled.jobId)) {
+            (await import('./remember-tool-attachments.js')).discardSpooledAudio(audio.spooled);
+          }
+        } catch {
+          // 정리 실패가 원래 결과를 덮지 않게 한다. 행 없는 사본은 다음 기동 정리가 지운다
         }
       }
     } catch (error) {
