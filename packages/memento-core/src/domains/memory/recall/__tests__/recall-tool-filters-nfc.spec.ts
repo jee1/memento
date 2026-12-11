@@ -32,6 +32,10 @@ describe('filterRecallItemsByTriggerConditions with trigger conditions saved as 
     expect(filterRecallItemsByTriggerConditions(escapedItems, undefined, { 오류: '권한 오류' }).map((i) => i.id)).toEqual(['esc']);
   });
 
+  it('does not throw when a context value has a combining mark right after a newline', () => {
+    expect(() => filterRecallItemsByTriggerConditions(items, undefined, { a: '\n\u0303' })).not.toThrow();
+  });
+
   it('matches an NFC query text against NFD values', () => {
     expect(filterRecallItemsByTriggerConditions(items, '권한').map((i) => i.id)).toEqual(['ko']);
     expect(filterRecallItemsByTriggerConditions(items, 'café').map((i) => i.id)).toEqual(['latin']);

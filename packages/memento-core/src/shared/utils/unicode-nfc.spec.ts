@@ -58,6 +58,12 @@ describe('toNfcInput', () => {
     expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
   });
 
+  it('toNfcJson keeps a control character followed by a combining mark as two characters', () => {
+    // 직렬화한 글에 NFC 를 걸면 \n 의 n 과 U+0303 이 ñ 로 합쳐져 JSON.parse 가 실패한다
+    expect(toNfcJson({ a: '\n\u0303' })).toEqual({ a: '\n\u0303' });
+    expect(toNfcJson(['\t\u0301', 'e\u0301'])).toEqual(['\t\u0301', 'é']);
+  });
+
   it('toNfcJson composes keys and nested values', () => {
     const nfd = (text: string) => text.normalize('NFD');
     expect(toNfcJson({ [nfd('오류')]: { path: nfd('회의록') } })).toEqual({ 오류: { path: '회의록' } });

@@ -21,9 +21,15 @@ export function toNfd(text: string): string {
   return normalizeKeepingCompat(text, 'NFD');
 }
 
-/** JSON 으로 나타내는 값의 키와 안쪽 글을 모두 NFC 로 맞춘다. 저장된 JSON 과 받은 값을 같은 꼴로 비교할 때 쓴다. */
+/**
+ * JSON 으로 나타내는 값의 키와 안쪽 글을 모두 NFC 로 맞춘다. 저장된 JSON 과 받은 값을 같은 꼴로 비교할 때 쓴다.
+ * 직렬화한 글에 걸면 \n 같은 이스케이프와 뒤 결합 부호가 합쳐져 JSON 이 깨지므로 값을 하나씩 돈다.
+ */
 export function toNfcJson<T>(value: T): T {
-  return JSON.parse(toNfc(JSON.stringify(value))) as T;
+  if (typeof value === 'string') return toNfc(value) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => toNfcJson(item)) as T;
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [toNfc(key), toNfcJson(item)])) as T;
 }
 
 /**

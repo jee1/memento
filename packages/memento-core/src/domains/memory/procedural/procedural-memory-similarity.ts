@@ -8,7 +8,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import type { ExtractedProceduralMemory } from './procedural-memory-extractor.types.js';
-import { toNfc, toNfd } from '../../../shared/utils/unicode-nfc.js';
+import { toNfc, toNfcJson, toNfd } from '../../../shared/utils/unicode-nfc.js';
 
 /**
  * 유사도 기반 병합 결과
@@ -120,8 +120,8 @@ export function calculateSimilarity(
 ): number {
   // 두 쪽 중 하나가 NFD(받은 그대로 저장된 이름, 옛 행)여도 같은 글로 보도록 NFC 로 맞춰 비교한다 (#2026)
   const nfc = (value: string | null | undefined) => (value ? toNfc(value) : value);
-  const extracted = { ...rawExtracted, workflow_name: nfc(rawExtracted.workflow_name), skill_name: nfc(rawExtracted.skill_name), task_goal: nfc(rawExtracted.task_goal), steps: nfc(rawExtracted.steps) };
-  const existing = { workflow_name: nfc(rawExisting.workflow_name), skill_name: nfc(rawExisting.skill_name), task_goal: nfc(rawExisting.task_goal), steps: nfc(rawExisting.steps) };
+  const extracted = { ...rawExtracted, workflow_name: nfc(rawExtracted.workflow_name), skill_name: nfc(rawExtracted.skill_name), task_goal: nfc(rawExtracted.task_goal) };
+  const existing = { workflow_name: nfc(rawExisting.workflow_name), skill_name: nfc(rawExisting.skill_name), task_goal: nfc(rawExisting.task_goal), steps: rawExisting.steps };
   let similarity = 0;
   let weightSum = 0;
 
@@ -166,8 +166,9 @@ export function calculateSimilarity(
     const weight = 0.2;
     weightSum += weight;
     try {
-      const extractedSteps = JSON.parse(extracted.steps) as string[];
-      const existingSteps = JSON.parse(existing.steps) as string[];
+      // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다
+      const extractedSteps = toNfcJson(JSON.parse(extracted.steps) as string[]);
+      const existingSteps = toNfcJson(JSON.parse(existing.steps) as string[]);
 
       // 공통 steps 비율
       const commonSteps = extractedSteps.filter(s =>

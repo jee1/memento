@@ -367,7 +367,8 @@ describe('Procedural Memory Extractor', () => {
       DatabaseUtils.run(
         db,
         `INSERT INTO memory_item (id, type, content, workflow_name, skill_name, task_goal, steps, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ['mem_nfd', 'procedural', 'Test content', nfd('데이터 이전'), nfd('기억 도구'), nfd('데이터 이전 작업 수행'), JSON.stringify([nfd('단계 하나')]), new Date().toISOString()],
+        // steps 는 Python json.dumps 기본값처럼 \uXXXX 이스케이프로 저장된 NFD 다
+        ['mem_nfd', 'procedural', 'Test content', nfd('데이터 이전'), nfd('기억 도구'), nfd('데이터 이전 작업 수행'), JSON.stringify([nfd('단계 하나')]).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`), new Date().toISOString()],
       );
 
       const result = await determineMergeStrategy(db, {
