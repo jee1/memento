@@ -92,10 +92,10 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 - 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. 사이드카도 Memento 와 같이 1~1,024MB 로 자른다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
 - 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
 - 사이드카가 아직 뜨지 않았거나 다시 만들어지는 중이면 클라이언트가 2초 간격으로 다시 보낸다. 응답을 받기 전의 실패가 120초 이어지면 실패로 끝나고, 그 기억은 다시 받아쓰지 않는다(같은 파일로 `remember` 를 다시 부른다). compose 예시는 Memento 가 사이드카 뒤에 뜨게 `depends_on` 을 둔다.
-- 주소의 이름 끝 점(`stt.`)은 지우지 않는다. 점이 없으면 사이드카가 내려가 있을 때 호스트의 search 도메인이 붙은 바깥 이름(`stt.lan` 같은)으로 녹음을 보내기도 한다.
+- 주소는 서비스 이름(`stt`)이 아니라 고정 IP(`172.30.237.2`)다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 의 `stt` 기기나 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 간다. 서브넷 `172.30.237.0/29` 가 다른 망과 겹치면 서브넷, 사이드카 `ipv4_address`, 주소를 함께 바꾼다(주소가 바뀌면 `converter` 값도 바뀐다).
 - 사이드카를 멈추면(SIGTERM) 받던 소리와 받아쓰던 자식을 치우고 끝난다.
 - 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.
-- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://stt.:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 주소의 쿼리는 `light=1` 하나만 받고 다른 값은 400 이다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
+- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://172.30.237.2:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 주소의 쿼리는 `light=1` 하나만 받고 다른 값은 400 이다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
 - 로컬 확인(2026-12-11, 이 PC, 두 번): 합성 한국어 30.5초 표본 하나가 클라이언트에서 사이드카까지 22.3초, 23.8초에 받아써졌다(모델 올리기 포함). 사이드카 cgroup 최대 메모리는 5.85GiB, 6.45GiB 였다(모델 파일 페이지 캐시 포함). 두 번 모두 받아쓴 글 끝에 녹음에 없는 자막 문구(「한글자막 by …」) 한 줄이 붙었다. 이 표본 하나에서 본 것이라 얼마나 자주 나는지는 모른다.
 
 ## 쓰기 전에 알아 둘 것

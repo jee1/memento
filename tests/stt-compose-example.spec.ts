@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const hasCompose = spawnSync('docker', ['compose', 'version']).status === 0;
 
 function renderConfig(): {
-  services: Record<string, { ports?: unknown; networks?: Record<string, unknown>; mem_limit?: string; environment?: Record<string, string> }>;
+  services: Record<string, { ports?: unknown; networks?: Record<string, { ipv4_address?: string } | null>; mem_limit?: string; environment?: Record<string, string> }>;
   networks: Record<string, { internal?: boolean }>;
 } {
   const dir = mkdtempSync(join(tmpdir(), 'stt-compose-'));
@@ -48,7 +48,9 @@ describe.skipIf(!hasCompose)('docker-compose.stt.example.yml', () => {
     expect(argv[0]).toBe('/usr/local/bin/node');
     expect(argv[1]).toBe('/app/scripts/stt-http-client.mjs');
     expect(existsSync(join(process.cwd(), 'scripts/stt-http-client.mjs'))).toBe(true);
-    expect(new URL(argv[2]!).hostname).toBe('stt.');
+    // 이름을 쓰면 사이드카가 내려가 있을 때 호스트 DNS 로 조회가 나간다
+    expect(new URL(argv[2]!).hostname).toBe(config.services.stt!.networks!.stt!.ipv4_address);
+    expect(argv[2]).toMatch(/^http:\/\/172\.30\.237\.2:8000\//);
     expect(argv).toHaveLength(3);
   });
 });

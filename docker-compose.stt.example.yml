@@ -11,7 +11,8 @@ services:
     # ports 를 두지 않는다. 사이드카는 인증이 없어 포트를 열면 닿는 누구나 녹음을 보내고 받아쓴 글을 받는다.
     # stt 망은 internal 이라 사이드카에서 바깥으로 나가는 길도 없다(모델은 이미지를 지을 때 받는다)
     networks:
-      - stt
+      stt:
+        ipv4_address: 172.30.237.2
     environment:
       # Memento 의 소리 크기 상한과 같은 값이어야 큰 소리가 사이드카에서 413 으로 떨어지지 않는다.
       # 그래서 MEMENTO_STT_MAX_BYTES 는 서비스 environment 가 아니라 .env 에 둔다(이 보간은 .env 와 셸만 본다)
@@ -29,9 +30,14 @@ services:
       - stt
     environment:
       # 사이드카의 모델이나 옵션을 바꾸면 주소도 바꾼다(가벼운 대안은 /transcribe?light=1). 기억의 converter 값이 이 인자로 정해진다.
-      # 이름 끝의 점은 사이드카가 내려가 있을 때 호스트의 search 도메인(stt.lan 같은 바깥 이름)으로 녹음을 보내지 않게 한다
-      MEMENTO_STT_COMMAND: '["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://stt.:8000/transcribe"]'
+      # 이름(stt) 대신 고정 IP 를 쓴다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 기기나
+      # 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 가서 바깥으로 나가지 않는다
+      MEMENTO_STT_COMMAND: '["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://172.30.237.2:8000/transcribe"]'
 
 networks:
   stt:
     internal: true
+    # 다른 docker 망이나 사내 망과 겹치면 서브넷, 사이드카 ipv4_address, MEMENTO_STT_COMMAND 의 주소를 함께 바꾼다
+    ipam:
+      config:
+        - subnet: 172.30.237.0/29

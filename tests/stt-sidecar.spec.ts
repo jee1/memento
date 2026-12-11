@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { connect } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,6 +21,7 @@ import os, sys, time
 mode, log, path = os.environ["FAKE_MODE"], os.environ["FAKE_LOG"], sys.argv[-1]
 open(os.path.join(log, "path"), "w").write(path)
 open(os.path.join(log, "pid"), "w").write(str(os.getpid()))
+open(os.path.join(log, "spawns"), "a").write("x")
 data = open(path, "rb").read()
 if mode == "echo":
     sys.stdout.write("글 %d바이트 %s\n" % (len(data), data.decode("utf-8", "replace")))
@@ -94,6 +95,17 @@ function post(
     });
     req.on('error', reject);
     req.end(body);
+  });
+}
+
+// 머리와 짧은 본문을 보내고 소켓을 돌려준다(응답은 읽지 않는다)
+function rawPost(port: number, body: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => {
+      socket.write(`POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+      resolve(socket);
+    });
+    socket.on('error', reject);
   });
 }
 
@@ -221,6 +233,20 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
 
   it('틀린 STT_COMMAND 는 기동을 멈춘다', async () => {
     await expect(startSidecar('echo', { STT_COMMAND: '"/usr/bin/python3"' })).rejects.toThrow(/CONFIG ERROR/);
+  });
+
+  it('락을 기다리다 끊긴 요청은 본문이 버퍼에 남아 있어도 받아쓰지 않는다', async () => {
+    const port = await startSidecar('hang');
+    const first = await rawPost(port, 'a');
+    await expect.poll(() => existsSync(join(log, 'pid')), { timeout: 10_000 }).toBe(true);
+    // 사이드카의 읽기 버퍼(8KB)를 넘기되 커널 수신 버퍼 안에 들게 해, 본문 뒤의 FIN 이 사이드카에 닿게 한다
+    const waiting = await rawPost(port, 'b'.repeat(64_000));
+    await new Promise((r) => setTimeout(r, 300));
+    waiting.destroy();
+    await new Promise((r) => setTimeout(r, 1_500));
+    first.destroy();
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(readFileSync(join(log, 'spawns'), 'utf8')).toBe('x');
   });
 
   it('동시에 온 요청은 하나씩 받아쓴다', async () => {

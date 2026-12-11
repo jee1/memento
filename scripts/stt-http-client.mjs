@@ -2,7 +2,7 @@
 /**
  * 받아쓰기 사이드카 클라이언트(#1937 단계 4, spec 19.6). MEMENTO_STT_COMMAND 의 한 예다.
  *
- *   MEMENTO_STT_COMMAND=["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://stt.:8000/transcribe"]
+ *   MEMENTO_STT_COMMAND=["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://172.30.237.2:8000/transcribe"]
  *
  * 서버가 맨 끝 인자로 붙인 소리 사본을 사이드카에 POST 로 흘려 보내고, 받은 글을 표준 출력에 쓴다.
  * 실패하면 0 아닌 코드로 끝나고 표준 오류에는 고정 문구만 쓴다(녹음 글, 경로, 응답 본문은 쓰지 않는다).
@@ -14,7 +14,8 @@ import https from 'node:https';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
-// 응답을 받기 전의 실패가 이만큼 이어지면 그만둔다. 시험용 env 는 서버 runner 가 자식 env 를 비워 운영에서는 닿지 않는다
+// 연결하지 못하면(사이드카가 아직 안 떴거나 다시 만들어지는 중) 이만큼 다시 시도한다. 연결된 뒤의 실패는 다시 보내지 않는다.
+// 시험용 env 는 서버 runner 가 자식 env 를 비워 운영에서는 닿지 않는다
 const RETRY_WINDOW_MS = Number(process.env.STT_HTTP_CLIENT_TEST_RETRY_MS) || 120_000;
 const RETRY_DELAY_MS = 2_000;
 // 서버 시간 상한의 최댓값(MEMENTO_STT_MAX_SECONDS 14,400 × MEMENTO_STT_TIME_FACTOR 20 + 120초). 서버가 먼저 끊는다
@@ -46,10 +47,10 @@ try {
 }
 
 setTimeout(() => fail('시간 상한을 넘었습니다'), BACKSTOP_MS).unref();
-let failingSince = null;
+const startedAt = Date.now();
 
 function attempt() {
-  let responded = false;
+  let connected = false;
   const request = (target.protocol === 'https:' ? https : http).request(target, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream', 'content-length': size },
@@ -58,19 +59,20 @@ function attempt() {
   request.on('socket', (socket) =>
     socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
       clearTimeout(connectTimer);
-      failingSince = null;
+      connected = true;
+      // 연결된 뒤에 연다. 연결하지 못한 시도는 파일 스트림을 만들지 않는다
+      const body = file.createReadStream({ start: 0, autoClose: false });
+      body.on('error', () => fail('소리 파일을 읽지 못했습니다'));
+      body.pipe(request);
     }),
   );
   request.on('error', (error) => {
     clearTimeout(connectTimer);
-    if (responded) return;
-    // 사이드카가 아직 뜨지 않았거나 다시 만들어지는 중이면 잠시 뒤 처음부터 다시 보낸다. 실패로 굳으면 다시 받아쓰지 않는다
-    failingSince ??= Date.now();
-    if (Date.now() - failingSince < RETRY_WINDOW_MS) setTimeout(attempt, RETRY_DELAY_MS);
+    // 실패로 굳으면 다시 받아쓰지 않으므로 연결 실패는 잠시 뒤 다시 시도한다
+    if (!connected && Date.now() - startedAt < RETRY_WINDOW_MS) setTimeout(attempt, RETRY_DELAY_MS);
     else fail(`사이드카 요청 실패(${error.code ?? 'unknown'})`);
   });
   request.on('response', (response) => {
-    responded = true;
     if (response.statusCode !== 200) fail(`사이드카 응답 실패(HTTP ${response.statusCode})`);
     const chunks = [];
     let total = 0;
@@ -86,9 +88,6 @@ function attempt() {
       process.stdout.write(Buffer.concat(chunks), () => process.exit(0));
     });
   });
-  const body = file.createReadStream({ start: 0, autoClose: false });
-  body.on('error', () => fail('소리 파일을 읽지 못했습니다'));
-  body.pipe(request);
 }
 
 attempt();

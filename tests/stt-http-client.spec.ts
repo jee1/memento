@@ -143,6 +143,16 @@ describe('stt-http-client', () => {
     expectQuietFailure(run);
   });
 
+  it('연결된 뒤 응답 없이 끊기면 다시 보내지 않고 실패한다', async () => {
+    let requests = 0;
+    const url = await serve((req) => {
+      requests += 1;
+      req.socket.destroy();
+    });
+    expectQuietFailure(await runClient([url, audio]));
+    expect(requests).toBe(1);
+  });
+
   it('사이드카가 늦게 뜨면 다시 시도해 받아쓴 글을 받는다', async () => {
     const probe = createServer();
     await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
