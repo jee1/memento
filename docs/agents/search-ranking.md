@@ -39,11 +39,11 @@ FTS 쿼리 combinator는 `search-engine-fts-query.ts`에서 **짧은 구간과 �
 같은 글도 NFC(「한」 한 글자, 「é」 한 글자)와 NFD(자모 ㅎ ㅏ ㄴ 세 글자, e 와 결합 부호) 두 꼴로 들어온다. macOS 파일 이름, macOS 에서 만든 PDF 의 글, 그런 이름을 붙여 넣은 글이 NFD 다. unicode61 토크나이저는 NFD 한글을 자모 토큰으로 색인해 NFC 검색어와 서로 맞지 않는다. 라틴 악센트는 `remove_diacritics` 가 두 꼴을 같은 토큰으로 접어 FTS 에서는 갈리지 않는다. 내용 해시, 같은 글 재확인, tfidf 임베딩(NFD 한글은 영벡터)은 두 꼴 모두 갈린다. 로컬 임베딩 모델은 토크나이저가 정규화해 두 꼴의 코사인이 1.0 이다.
 
 - 들어오는 글은 공용 함수 `shared/utils/unicode-nfc.ts` 의 `toNfc` 와 `toNfcInput` 으로 NFC 로 맞춘다. 거는 자리는 `executeTool`(MCP stdio, HTTP `/mcp`, `/tools` 의 모든 도구 인자), 두 검색 엔진의 검색어 입구(`HybridSearchEngine.search`, `SearchEngine.search`), 개인 비서 승인 저장(`ToolContextRememberPersistenceAdapter`), 에이전트 승격과 세션 요약 저장(`agent-integration-promotion-store.ts`), 첨부 변환 글, 받아쓴 글이다.
-- NFKC 는 쓰지 않는다. ㈜, 전각 문자, 위첨자를 다른 글자로 바꾼다. 판정에만 쓰는 NFKC 세 곳(`remember-merge-judge.ts`, `attachment-path-chars.ts`, `knowledge-context-bundle-builder.ts`)은 그대로다.
-- 받은 바이트 그대로 두는 값: 첨부 `path`(Linux 에서 NFD 이름 파일은 NFC 이름으로 열리지 않는다. 저장하고 보여 주는 경로도 디스크의 이름 그대로)와 저장된 행과 같음(=)으로 맞추는 값(`project_id`, `owner_id`, `agent_id`, `session_id`, `process_id`, `key`, `tags`, `workflow_name`, `skill_name`). 같음 비교 값을 지금 NFC 로 바꾸면 NFD 로 저장된 옛 행이 프로젝트, 태그, 키 필터에서 빠진다. 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꾼다.
+- NFKC 는 쓰지 않는다. ㈜, 전각 문자, 위첨자를 다른 글자로 바꾼다. NFC 도 CJK 호환 한자(U+F900~U+FAFF, U+2F800~U+2FA1F)를 통합 한자로 바꾸는데, 한국어 한자 변환이 내는 읽기별 한자라 이 구간은 그대로 두고 나머지만 맞춘다. 판정에만 쓰는 NFKC 세 곳(`remember-merge-judge.ts`, `attachment-path-chars.ts`, `knowledge-context-bundle-builder.ts`)은 그대로다.
+- 받은 바이트 그대로 두는 값: 첨부 `path`(Linux 에서 NFD 이름 파일은 NFC 이름으로 열리지 않는다. 저장하고 보여 주는 경로도 디스크의 이름 그대로)와 저장된 행과 같음(=)으로 맞추는 값(`project_id`, `owner_id`, `agent_id`, `session_id`, `source_session_id`, `process_id`, `key`, `tags`, `workflow_name`, `skill_name`). 같음 비교 값을 지금 NFC 로 바꾸면 NFD 로 저장된 옛 행이 프로젝트, 태그, 키 필터에서 빠진다. 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꾼다.
 - 이 변경 전에 NFD 로 저장된 행: FTS 질의가 한글 항마다 NFD 꼴을 NFC 항 뒤에 OR 로 붙여 텍스트 레인에서도 찾는다. 모든 행이 NFC 인 DB 에서는 더한 항이 아무 행에도 맞지 않아 BM25 점수와 순서가 같다(15,900행 사본, 질의 5개의 상위 50 순서 동일, FTS SQL 0.5~5.2ms 증가). NFD 로 저장된 행(옛 행, 받은 그대로 두는 tags)이 있으면 후보가 바뀌므로 `fts_query_unicode_forms` 를 `getRankingVersion()` 해시에 넣는다. 받침 없는 끝 음절의 NFD 접두는 받침 있는 NFD 토큰과도 맞는다(「사과*」 가 옛 NFD 행의 「사곽」).
 - FTS 를 못 쓸 때의 LIKE 대체 경로는 NFC 검색어만 쓴다. 이 경로에서는 옛 NFD 행이 찾히지 않는다.
-- 같은 글 재확인은 NFC 본문과 그 NFD 꼴 두 바이트열로 찾는다. 한글만 쪼개지고 라틴은 합쳐진 것처럼 일부만 NFD 인 옛 행은 어느 쪽과도 같지 않아 새 기억이 된다. 승격 글 비교(`comparablePromotionContent`)와 저장된 `trigger_conditions` 비교는 NFC 로 맞춘 뒤 비교해 이런 행도 같게 본다.
+- 같은 글 재확인은 NFC 본문과 그 NFD 꼴 두 바이트열로 찾는다. 한글만 쪼개지고 라틴은 합쳐진 것처럼 일부만 NFD 인 옛 행은 어느 쪽과도 같지 않아 새 기억이 된다. 승격 글 비교(`comparablePromotionContent`), 저장된 `trigger_conditions` 비교(recall 필터와 procedural 부스트), `workflow_name`, `skill_name` 부스트 비교는 양쪽을 NFC 로 맞춘 뒤 비교해 이런 행도 같게 본다.
 - `memory:import` 는 내보낸 행을 바이트 그대로 되살린다(백업 복원). 옛 NFD 행도 그대로 들어온다.
 
 자기 DB 에 NFD 꼴 행이 있는지 읽기 전용으로 센다(한글 자모 U+1100~U+11FF, 결합 부호 U+0300~U+036F 가 든 행. NFC 로 못 합치는 옛 한글이나 드문 결합 부호도 세므로 후보 수다):

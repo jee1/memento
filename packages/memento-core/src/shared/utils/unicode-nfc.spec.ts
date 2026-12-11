@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toNfc, toNfcInput } from './unicode-nfc.js';
+import { toNfc, toNfcInput, toNfcJson } from './unicode-nfc.js';
 
 const nfd = (s: string) => s.normalize('NFD');
 
@@ -39,6 +39,18 @@ describe('toNfcInput', () => {
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect(Object.keys(out)).toEqual(['__proto__', 'content']);
     expect((out as { admin?: boolean }).admin).toBeUndefined();
+  });
+
+  it('keeps CJK compatibility ideographs that NFC would replace, and still composes the text around them', () => {
+    // U+F90A(金, 김으로 읽는 호환 한자)는 NFC 에서 U+91D1 로 바뀐다
+    expect('\u{F90A}'.normalize('NFC')).toBe('\u{91D1}');
+    const text = `\u{F90A}${'선생'.normalize('NFD')} \u{2F800} ${'café'.normalize('NFD')}`;
+    expect(toNfc(text)).toBe('\u{F90A}선생 \u{2F800} café');
+  });
+
+  it('toNfcJson composes keys and nested values', () => {
+    const nfd = (text: string) => text.normalize('NFD');
+    expect(toNfcJson({ [nfd('오류')]: { path: nfd('회의록') } })).toEqual({ 오류: { path: '회의록' } });
   });
 
   it('returns non-plain objects untouched', () => {
