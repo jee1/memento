@@ -2,21 +2,25 @@
  * 들어오는 글을 NFC 로 맞춘다. 같은 글의 NFD 판(macOS 파일 이름, 일부 PDF 글, 자모로 쪼갠 한글, e 와 결합 부호로 쓴 é)은
  * 눈에는 같아도 FTS5 unicode61 에서 다른 토큰이 되고 내용 해시와 같은 글 판정이 갈린다.
  * NFKC 는 글자 자체를 바꾸므로(㈜, 전각 문자, 위첨자) 쓰지 않는다.
- * NFC 도 CJK 호환 한자(U+F900~U+FAFF, U+2F800~U+2FA1F)는 다른 코드 포인트로 바꾼다. 한국어 한자 변환이 내는 글자(KS X 1001 의 읽기별 한자)라 그대로 둔다.
+ * NFC 도 일부 글자를 다른 코드 포인트로 바꾼다. CJK 호환 한자(한국어 한자 변환이 내는 KS X 1001 의 읽기별 한자)와
+ * Ω(U+2126), Å(U+212B), K(U+212A) 같은 기호(KS X 1001 기호 입력)다. macOS(HFS+) 정규화와 같은 구간
+ * (U+2000~U+2FFF, U+F900~U+FAFF, U+2F800~U+2FAFF)은 그대로 두고 나머지만 맞춘다.
  */
-const COMPAT_IDEOGRAPH = /([\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}])/u;
+const KEPT_AS_GIVEN = /([\u{2000}-\u{2FFF}\u{F900}-\u{FAFF}\u{2F800}-\u{2FAFF}]+)/u;
 
 function normalizeKeepingCompat(text: string, form: 'NFC' | 'NFD'): string {
-  if (!COMPAT_IDEOGRAPH.test(text)) return text.normalize(form);
-  // split 의 잡는 괄호로 홀수 자리가 호환 한자다
-  return text.split(COMPAT_IDEOGRAPH).map((part, i) => (i % 2 === 1 ? part : part.normalize(form))).join('');
+  const whole = text.normalize(form);
+  // 이미 그 꼴이면(대부분) 통째로 맞춘 결과가 같다. 그대로 두는 구간이 없을 때도 통째 결과를 쓴다
+  if (whole === text || !KEPT_AS_GIVEN.test(text)) return whole;
+  // split 의 잡는 괄호로 홀수 자리가 그대로 두는 구간이다
+  return text.split(KEPT_AS_GIVEN).map((part, i) => (i % 2 === 1 ? part : part.normalize(form))).join('');
 }
 
 export function toNfc(text: string): string {
   return normalizeKeepingCompat(text, 'NFC');
 }
 
-/** 이 변경 전에 NFD 로 저장된 옛 행과 바이트로 맞춰 볼 때 쓴다. 호환 한자는 toNfc 와 같이 그대로 둔다(macOS 도 분해하지 않는다). */
+/** 이 변경 전에 NFD 로 저장된 옛 행과 바이트로 맞춰 볼 때 쓴다. toNfc 와 같은 구간을 그대로 둔다(macOS 도 분해하지 않는다). */
 export function toNfd(text: string): string {
   return normalizeKeepingCompat(text, 'NFD');
 }
@@ -36,6 +40,8 @@ export function toNfcJson<T>(value: T): T {
  * 받은 바이트 그대로 두는 키. 파일을 여는 경로(Linux 에서 NFD 이름은 NFC 이름으로 안 열린다)와
  * 저장된 행과 같음(=)으로 맞추는 값이다. 같음 비교 값은 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꿔야
  * 옛 NFD 행이 필터에서 빠지지 않는다.
+ * JSON 을 직렬화한 글로 받는 값(steps, trigger_conditions, reflection_notes)도 그대로 둔다. 글자 단계 NFC 는
+ * \n 같은 이스케이프의 글자와 뒤 결합 부호를 합쳐 JSON 을 깨뜨린다. 읽는 쪽이 파싱한 뒤 toNfcJson 으로 맞춘다.
  */
 const AS_GIVEN_KEYS = new Set([
   'path',
@@ -49,6 +55,9 @@ const AS_GIVEN_KEYS = new Set([
   'tags',
   'workflow_name',
   'skill_name',
+  'steps',
+  'trigger_conditions',
+  'reflection_notes',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

@@ -54,6 +54,18 @@ describe('toNfcInput', () => {
     expect(comparablePromotionContent('\u{F90A}선생')).not.toBe(comparablePromotionContent('\u{91D1}선생'));
   });
 
+  it('keeps KS X 1001 symbols that NFC would replace (Ω, Å, K signs) like macOS does', () => {
+    expect('\u2126\u212B\u212A'.normalize('NFC')).toBe('\u03A9\u00C5K');
+    expect(toNfc(`저항 10\u2126 ${'선생'.normalize('NFD')} 1\u212B`)).toBe('저항 10\u2126 선생 1\u212B');
+  });
+
+  it('keeps JSON string arguments as given so escapes are not merged with combining marks', () => {
+    const steps = JSON.stringify(['줄1\n\u0303줄2']);
+    const out = toNfcInput({ content: '선생'.normalize('NFD'), steps, trigger_conditions: steps, reflection_notes: steps });
+    expect(out).toEqual({ content: '선생', steps, trigger_conditions: steps, reflection_notes: steps });
+    expect(JSON.parse(out.steps)).toEqual(['줄1\n\u0303줄2']);
+  });
+
   it('toNfd decomposes Hangul and Latin but keeps compatibility ideographs like toNfc', () => {
     expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
   });
