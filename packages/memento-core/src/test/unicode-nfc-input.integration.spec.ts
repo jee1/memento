@@ -71,13 +71,19 @@ describe('old NFD rows in the text lane', () => {
     for (const [id, text] of legacy) {
       DatabaseUtils.run(core.db, `INSERT INTO memory_item (id, type, content, importance) VALUES (?, 'semantic', ?, 0.5)`, [id, nfd(text)]);
     }
-    const ids = await recallIds('느티나무');
+    const payload = await call('recall', { query: '느티나무', type: 'semantic', limit: 20, enable_hybrid: false });
+    const items = (payload.items ?? []) as Array<{ id: string; final_score: number }>;
+    const ids = items.map((item) => item.id);
+    const score = (id: string) => items.find((item) => item.id === id)!.final_score;
     const lastNfc = Math.max(...nfcIds.map((id) => ids.indexOf(id)));
     expect(nfcIds.every((id) => ids.includes(id))).toBe(true);
     for (const [id] of legacy) {
       expect(ids).toContain(id);
       expect(ids.indexOf(id)).toBeGreaterThan(lastNfc);
+      // hybrid 융합에서도 NFC 정답과 겨루지 않게 텍스트 점수가 0 에 가깝다(이 변경 전에는 아예 안 맞아 0)
+      expect(score(id)).toBeLessThan(0.1);
     }
+    expect(Math.min(...nfcIds.map(score))).toBeGreaterThan(0.5);
   });
 });
 

@@ -29,10 +29,11 @@ export function buildFtsRankForIdsStatement(ftsQuery: string, ids: string[]): { 
 }
 
 /**
- * NFD 꼴 항은 옛 NFD 행에만 있어 IDF 가 크다. 그 항까지 넣은 rank 를 쓰면 옛 NFD 행(같은 글의 사본, 받침만 다른 오탐)이
- * NFC 정답보다 위로 간다(#2026). 그래서 NFC 항에 맞은 행은 NFC 항만의 rank(NFD 행이 없는 DB 에서는 이 변경 전과 같은 값)를 쓰고,
- * NFD 항으로만 맞은 행은 rank 를 0 쪽으로 눌러 relevance 가 NFC 로 맞은 행보다 늘 낮게 한다.
- * bm25 rank 는 음수이고 IDF 하한(1e-6) 때문에 NFC 로 맞은 행도 0 에 아주 가깝기도 해서 1e-12 를 곱한다.
+ * NFD 꼴 항은 NFD 로 저장된 행(이 변경 전의 옛 행, 받은 그대로 두는 tags)에만 있어 IDF 가 크다. 그 항까지 넣은 rank 를 쓰면
+ * NFD 행(같은 글의 사본, 받침만 다른 오탐)이 NFC 정답보다 위로 간다(#2026). 그래서 NFC 항에 맞은 행은 NFC 항만의 rank
+ * (NFD 행이 없는 DB 에서는 이 변경 전과 같은 값)를 쓴다. NFD 항으로만 맞은 행은 rank 를 양수 1000/(1-rank) 로 바꿔
+ * relevance(sigmoid)가 0 에 가깝게 한다. 텍스트 레인 순서는 NFC 로 맞은 모든 행 뒤이고, hybrid 융합에서도 텍스트 점수를
+ * 거의 받지 않는다(이 변경 전에는 아예 안 맞아 0). NFD 행끼리는 bm25 가 좋은 행이 앞이다.
  * NFC 항 질의는 MATERIALIZED CTE 로 한 번만 돈다. 서브쿼리로 조인하면 SQLite 가 행마다 MATCH 를 다시 돌려 200배쯤 느렸다.
  * nfcOnlyQuery 가 없으면(NFD 항이 없는 질의) CTE 와 조인 없이 그대로의 rank 를 쓴다.
  */
@@ -42,7 +43,7 @@ function ftsRankExpression(nfcOnlyQuery: string | null): { with: string; join: s
     with:
       'WITH nfc AS MATERIALIZED (SELECT rowid AS nfc_rowid, rank AS nfc_rank FROM memory_item_fts WHERE memory_item_fts MATCH ?) ',
     join: 'LEFT JOIN nfc ON nfc.nfc_rowid = memory_item_fts.rowid',
-    rank: 'COALESCE(nfc.nfc_rank, memory_item_fts.rank * 1e-12)',
+    rank: 'COALESCE(nfc.nfc_rank, 1000.0 / (1.0 - memory_item_fts.rank))',
     params: [nfcOnlyQuery],
   };
 }
