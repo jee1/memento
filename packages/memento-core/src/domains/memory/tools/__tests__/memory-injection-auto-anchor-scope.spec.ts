@@ -9,7 +9,7 @@ import { AnchorCacheService } from '../../../anchor/services/anchor/anchor-cache
 import { AnchorSearchService } from '../../../anchor/services/anchor/anchor-search-service.js';
 import { AnchorManager } from '../../../anchor/services/anchor/anchor-manager.js';
 import { mementoConfig } from '../../../../shared/config/index.js';
-import type { ToolContext } from '../../../tools/types.js';
+import type { ToolContext } from '../../../../tools/types.js';
 
 describe('memory_injection automatic anchor follows the token scope', () => {
   let db: Database.Database;
