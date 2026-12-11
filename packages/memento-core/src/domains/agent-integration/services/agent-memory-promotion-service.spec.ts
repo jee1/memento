@@ -199,6 +199,15 @@ describe('AgentMemoryPromotionService', () => {
     expect(candidate).toEqual(expect.objectContaining({ content: text, mergeTargetMemoryId: 'existing-semantic' }));
   });
 
+  it('aggregates the NFC and NFD forms of the same evidence into one candidate', () => {
+    const text = '재시도는 지수 백오프로 제한한다 café';
+    addObservation('observation-nfc', { decision: text }, 1);
+    addObservation('observation-nfd', { decision: text.normalize('NFD') }, 2);
+    finishAndSummarize();
+
+    expect(service.extractCandidates(startEvent.sessionId)).toEqual({ created: 1, existing: 0 });
+  });
+
   it('aggregates repeated evidence into one candidate with all source observations', () => {
     addObservation('observation-decision-1', {
       decision: 'Use bounded exponential retry for transient API failures.',

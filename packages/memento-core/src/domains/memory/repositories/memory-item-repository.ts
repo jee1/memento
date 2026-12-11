@@ -362,18 +362,19 @@ export function reconfirmSameContentMemory(
     : '';
   const row = db
     .prepare(
-      `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at, m.importance
+      `SELECT m.id, m.content, m.tags, m.num_times, m.last_mentioned_at, m.importance
        FROM memory_item m
        WHERE m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
-         AND m.content = ?
+         AND m.content IN (?, ?)
          AND COALESCE(m.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('m')}
          ${notTranscribing}
        ORDER BY m.created_at DESC
        LIMIT 1`,
     )
-    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as
-    | { id: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null; importance: number | null }
+    // 입력은 NFC 로 들어온다(#2026). 그 전에 NFD 로 저장된 같은 글도 다시 확인됨으로 본다
+    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content, content.normalize('NFD')) as
+    | { id: string; content: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null; importance: number | null }
     | undefined;
   if (!row) return null;
 
@@ -390,7 +391,7 @@ export function reconfirmSameContentMemory(
        SET num_times = ?, last_mentioned_at = ?, tags = ?, importance = ?
        WHERE m.id = ? AND m.content = ? AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`,
     )
-    .run(numTimes, lastMentionedAt, tags, importance, row.id, content).changes;
+    .run(numTimes, lastMentionedAt, tags, importance, row.id, row.content).changes;
   return changed === 1 ? { memoryId: row.id, numTimes, lastMentionedAt } : null;
 }
 

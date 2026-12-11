@@ -6,7 +6,7 @@ import type {
   AgentMemoryPromotionTargetType,
   AgentObservation,
 } from '../types.js';
-import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
+import { comparablePromotionContent, normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 
 interface ExtractedPromotion {
   targetType: AgentMemoryPromotionTargetType;
@@ -134,7 +134,7 @@ function aggregatePromotions(promotions: ExtractedPromotion[]): AggregatedPromot
     const key = JSON.stringify([
       promotion.targetType,
       promotion.category,
-      normalizePromotionContent(promotion.content),
+      comparablePromotionContent(promotion.content),
     ]);
     const existing = aggregated.get(key);
     if (existing) {

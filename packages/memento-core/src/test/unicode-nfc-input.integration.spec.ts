@@ -102,6 +102,16 @@ describe.each(SCRIPTS)('NFC input boundary ($name)', (script) => {
     expect(await recallIds(script.legacyWord)).toContain(legacyId);
   });
 
+  it('reconfirms a memory stored as NFD before this change when the same text comes in again', async () => {
+    const text = `${script.legacy} 다시`;
+    // remember 로 만든 행을 NFD 바이트로 되돌려 이 변경 전에 저장된 행을 흉내 낸다(같은 owner, 공개 범위)
+    const legacyId = (await call('remember', { type: 'semantic', content: text })).memory_id;
+    DatabaseUtils.run(core.db, `UPDATE memory_item SET content = ? WHERE id = ?`, [nfd(text), legacyId]);
+    const again = await call('remember', { type: 'semantic', content: nfd(text) });
+    expect(again.memory_id).toBe(legacyId);
+    expect(again.reconfirmed).toBeDefined();
+  });
+
   it('brings the memory stored as NFD before this change into memory_injection for an NFC query', async () => {
     const payload = await call('memory_injection', { query: script.legacyWord, importance_threshold: 0 });
     expect(String(payload.message)).toContain(nfd(script.legacy));

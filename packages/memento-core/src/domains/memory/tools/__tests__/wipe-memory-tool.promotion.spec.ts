@@ -99,6 +99,17 @@ describe('WipeMemoryTool and agent promotion candidates', () => {
     ]);
   });
 
+  it('blanks a same-scope candidate that holds the NFD form of the wiped NFC memory text (#2026)', async () => {
+    memory('summary-o1', 'summary o1', 'o1', 'episodic');
+    memory('wiped', '재시도는 지수 백오프 café', 'o1');
+    session('s-o1', 'o1', 'summary-o1');
+    candidate('c-nfd', 's-o1', 'summary-o1', '재시도는 지수 백오프 café'.normalize('NFD'), 'pending');
+
+    await new WipeMemoryTool().handle({ id: 'wiped', zero_fill: false }, context);
+
+    expect(candidates()).toEqual([{ id: 'c-nfd', content: '', status: 'rejected' }]);
+  });
+
   it('blanks a pending candidate that holds the text the memory had when it was approved', async () => {
     memory('summary-o1', 'summary o1', 'o1', 'episodic');
     memory('wiped', 'Run the wipe tests on a file DB', 'o1');
