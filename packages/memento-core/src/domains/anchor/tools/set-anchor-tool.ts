@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { callerOwnerClause, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerScopeClause, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 
 const SetAnchorSchema = z.object({
   memory_id: z.string().min(1, 'Memory ID cannot be empty'),
@@ -57,7 +57,7 @@ export class SetAnchorTool extends BaseTool {
       this.validateService(context.services.anchorManager, '앵커 관리자');
       
       // 메모리 존재 확인
-      const ownerScope = callerOwnerClause(context);
+      const ownerScope = callerScopeClause(context);
       const memory = context.db.prepare(`
         SELECT id FROM memory_item WHERE id = ?${ownerScope.sql}
       `).get(memory_id, ...ownerScope.params) as { id: string } | undefined;

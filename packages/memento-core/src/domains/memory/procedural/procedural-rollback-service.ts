@@ -25,7 +25,8 @@ export function rollbackToVersion(
   const target = DatabaseUtils.get(
     db,
     `SELECT id, type, version_series_id, content, importance, privacy_scope, tags,
-      task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions
+      task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions,
+      owner_id, project_id, source
      FROM memory_item WHERE id = ?`,
     [targetVersionId]
   ) as {
@@ -33,6 +34,7 @@ export function rollbackToVersion(
     content: string; importance: number | null; privacy_scope: string | null; tags: string | null;
     task_goal: string | null; steps: string | null; reflection_notes: string | null;
     workflow_name: string | null; skill_name: string | null; trigger_conditions: string | null;
+    owner_id: string | null; project_id: string | null; source: string | null;
   } | undefined;
 
   if (!target || target.type !== 'procedural') {
@@ -62,7 +64,8 @@ export function rollbackToVersion(
     `INSERT INTO memory_item (
       id, type, content, importance, privacy_scope, tags,
       task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions,
-      version, version_series_id, created_at) VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      version, version_series_id, created_at, owner_id, project_id, source)
+     VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       newId,
       target.content,
@@ -77,7 +80,10 @@ export function rollbackToVersion(
       target.trigger_conditions ?? null,
       nextVersion,
       seriesId,
-      new Date().toISOString()
+      new Date().toISOString(),
+      target.owner_id,
+      target.project_id,
+      target.source
     ]
   );
 

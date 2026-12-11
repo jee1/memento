@@ -65,6 +65,16 @@ describe('ProceduralDiffTool', () => {
     expect(result.error).toBe('not_found_or_not_procedural');
   });
 
+  it('answers a caller without read access like a missing memory', async () => {
+    const missing = await tool.handle({ left_id: 'nonexistent', right_id: 'proc-right' }, { db, services: {} });
+    const result = await tool.handle(
+      { left_id: 'proc-left', right_id: 'proc-right' },
+      { db, services: {}, canReadMemories: false }
+    );
+
+    expect(result).toEqual(missing);
+  });
+
   it.each(['proc-left', 'proc-right'])('rejects a deleted comparison operand: %s', async (deletedId) => {
     db.prepare('UPDATE memory_item SET is_deleted = 1 WHERE id = ?').run(deletedId);
 

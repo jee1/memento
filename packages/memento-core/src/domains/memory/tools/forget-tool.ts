@@ -10,7 +10,7 @@ import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext,ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
-import { callerOwnerClause } from '../../../tools/caller-scope.js';
+import { callerScopeClause } from '../../../tools/caller-scope.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem } from '../../forgetting/index.js';
 
 const MANUAL_FORGET_POLICY_NAME = 'manual-forget';
@@ -275,7 +275,7 @@ export class ForgetTool extends BaseTool {
       context.db,
       id,
       { reason: reason || MANUAL_FORGET_DEFAULT_REASON, policy: MANUAL_FORGET_POLICY_NAME },
-      { includeLive: true, scope: callerOwnerClause(context) },
+      { includeLive: true, scope: callerScopeClause(context) },
     );
     if (!deleted) {
       throw memoryNotFoundError(id);
@@ -298,7 +298,7 @@ export class ForgetTool extends BaseTool {
       context.db,
       id,
       { reason: reason || MANUAL_FORGET_DEFAULT_REASON, policy: MANUAL_FORGET_POLICY_NAME },
-      callerOwnerClause(context),
+      callerScopeClause(context),
     );
     if (!deleted) {
       throw memoryNotFoundError(id);
@@ -313,7 +313,7 @@ export class ForgetTool extends BaseTool {
     id: string,
     context: ToolContext,
   ): Promise<MemoryDeleteRow | undefined> {
-    const ownerScope = callerOwnerClause(context);
+    const ownerScope = callerScopeClause(context);
     return await DatabaseUtils.get(
       context.db,
       `SELECT * FROM memory_item WHERE id = ?${ownerScope.sql}`,

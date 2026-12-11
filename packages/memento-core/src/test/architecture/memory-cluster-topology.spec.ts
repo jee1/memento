@@ -39,7 +39,7 @@ describe('memory domain cluster topology', () => {
       recall: 16,
       remember: 16,
       review: 9,
-      procedural: 13,
+      procedural: 12,
       introspection: 6,
     });
     expect(Object.values(counts).every((count) => count <= 20)).toBe(true);
