@@ -9,6 +9,7 @@ import Database from 'better-sqlite3';
 import type { HybridSearchQuery, IProceduralMemoryMatcher } from './hybrid-search-types.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { toNfc, toNfcJson } from '../../../shared/utils/unicode-nfc.js';
 
 /**
  * Procedural Memory 매칭을 수행하는 클래스
@@ -32,9 +33,10 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
     filterSkillName?: string;
     matchTriggerConditions: boolean;
   } {
-    const queryText = query?.query?.toLowerCase() || '';
-    const filterWorkflowName = query?.filters?.workflow_name?.toLowerCase();
-    const filterSkillName = query?.filters?.skill_name?.toLowerCase();
+    // workflow_name, skill_name, trigger_conditions 는 받은 그대로 저장되므로 양쪽을 NFC 로 맞춰 비교한다 (#2026)
+    const queryText = toNfc(query?.query ?? '').toLowerCase();
+    const filterWorkflowName = query?.filters?.workflow_name === undefined ? undefined : toNfc(query.filters.workflow_name).toLowerCase();
+    const filterSkillName = query?.filters?.skill_name === undefined ? undefined : toNfc(query.filters.skill_name).toLowerCase();
     const matchTriggerConditions = query?.match_trigger_conditions ?? false;
 
     return {
@@ -99,7 +101,7 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
       return false;
     }
 
-    const workflowLower = workflowName.toLowerCase();
+    const workflowLower = toNfc(workflowName).toLowerCase();
     if (filterWorkflowName) {
       // 필터가 있으면 정확히 일치해야 함
       return workflowLower === filterWorkflowName;
@@ -130,7 +132,7 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
       return false;
     }
 
-    const skillLower = skillName.toLowerCase();
+    const skillLower = toNfc(skillName).toLowerCase();
     if (filterSkillName) {
       // 필터가 있으면 정확히 일치해야 함
       return skillLower === filterSkillName;
@@ -164,9 +166,10 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
     }
 
     try {
-      const parsed = typeof triggerConditions === 'string'
-        ? JSON.parse(triggerConditions)
-        : triggerConditions;
+      // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다 (#2026)
+      const parsed: unknown = toNfcJson(typeof triggerConditions === 'string'
+        ? JSON.parse(triggerConditions) as unknown
+        : triggerConditions);
 
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         return false;
@@ -262,6 +265,8 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
       // 쿼리와 필터 정보 추출
       const queryInfo = this.extractQueryInfo(query);
       const { queryText, filterWorkflowName, filterSkillName, matchTriggerConditions } = queryInfo;
+      // 저장된 조건과 같은 꼴로 비교하도록 질의마다 한 번 NFC 로 맞춘다 (#2026)
+      const triggerContext = query?.context && toNfcJson(query.context);
       
       results.forEach(row => {
         // 각 필드에 대한 매칭 수행
@@ -281,7 +286,7 @@ export class ProceduralMemoryMatcher implements IProceduralMemoryMatcher {
           row.trigger_conditions,
           queryText,
           matchTriggerConditions,
-          query?.context
+          triggerContext
         );
         
         matches.set(row.id, {

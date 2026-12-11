@@ -3,6 +3,7 @@
  */
 
 import type { AppliedFilters, RecallFilters, RecallSearchItem } from './recall-tool-types.js';
+import { toNfc, toNfcJson } from '../../../shared/utils/unicode-nfc.js';
 
 /**
  * tags ⊇ requiredTags (AND). #998 이후 두 레인 모두 SQL 에서 태그를 거른다.
@@ -23,10 +24,14 @@ export function filterRecallItemsByTags(
 
 type TriggerConditions = Record<string, unknown>;
 
-/** trigger_conditions 를 객체로 파싱한다. 객체가 아니거나 파싱 실패면 null. */
+/**
+ * trigger_conditions 를 객체로 파싱한다. 객체가 아니거나 파싱 실패면 null.
+ * 키와 값을 NFC 로 맞춘다. 비교 상대인 context 도 같은 방식으로 맞춰 어느 쪽이 NFD 로 와도 맞는다 (#2026)
+ */
 function parseTriggerConditions(raw: unknown): TriggerConditions | null {
   try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다
+    const parsed: unknown = toNfcJson(typeof raw === 'string' ? JSON.parse(raw) as unknown : raw);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return null;
     }
@@ -81,13 +86,15 @@ export function filterRecallItemsByTriggerConditions(
   query?: string,
   triggerContext?: Record<string, unknown>
 ): RecallSearchItem[] {
-  const queryText = query?.toLowerCase() || '';
+  const queryText = query ? toNfc(query).toLowerCase() : '';
   const hasContext = triggerContext !== undefined && Object.keys(triggerContext).length > 0;
+  // executeTool 의 toNfcInput 은 키와 path 같은 받은 그대로 두는 값을 남기므로 저장 쪽과 같게 JSON 째 맞춘다
+  const context = hasContext ? toNfcJson(triggerContext) : undefined;
 
   return items.filter((item) => {
     const conditions = item.trigger_conditions ? parseTriggerConditions(item.trigger_conditions) : null;
     if (!conditions) return false;
-    if (hasContext) return matchesTriggerContext(conditions, triggerContext);
+    if (context) return matchesTriggerContext(conditions, context);
     return queryText !== '' && matchesQueryText(conditions, queryText);
   });
 }

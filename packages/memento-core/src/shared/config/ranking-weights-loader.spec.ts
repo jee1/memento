@@ -304,6 +304,16 @@ alpha = 0.45
       expect(getRankingVersion()).toBe(`ranking-sha256:${withKey}`);
     });
 
+    it('includes fts_query_unicode_forms nfc_and_nfd and hash is sensitive to it (#2026)', () => {
+      const payload = getRankingVersionPayload();
+      expect(payload.fts_query_unicode_forms).toBe('nfc_and_nfd');
+      const withoutKey = createHash('sha256')
+        .update(JSON.stringify({ ...payload, fts_query_unicode_forms: undefined }))
+        .digest('hex')
+        .slice(0, 12);
+      expect(getRankingVersion()).not.toBe(`ranking-sha256:${withoutKey}`);
+    });
+
     it('defaults importance_signal.scale when section is absent (#1082)', () => {
       const toml = `[ranking_weights]
 alpha = 0.45

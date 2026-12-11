@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { toNfc, toNfcInput, toNfcJson, toNfd } from './unicode-nfc.js';
+import { comparablePromotionContent } from './promotion-content-normalize.js';
+
+const nfd = (s: string) => s.normalize('NFD');
+
+describe('toNfc', () => {
+  it('turns decomposed Hangul and Latin into NFC and leaves compatibility characters alone', () => {
+    expect(toNfc(nfd('한글 café'))).toBe('한글 café');
+    expect(toNfc('㈜ＡＢ²')).toBe('㈜ＡＢ²');
+  });
+});
+
+describe('toNfcInput', () => {
+  it('normalizes nested text and keeps paths and equality-matched identifiers as given', () => {
+    const input = {
+      content: nfd('사과나무'),
+      record: { decision: nfd('결정 é') },
+      attachments: [{ path: nfd('받은/사진.png'), description: nfd('설명') }],
+      project_id: nfd('프로젝트'),
+      tags: [nfd('태그')],
+      key: nfd('키'),
+      limit: 5,
+      include_metadata: true,
+    };
+    expect(toNfcInput(input)).toEqual({
+      content: '사과나무',
+      record: { decision: '결정 é' },
+      attachments: [{ path: nfd('받은/사진.png'), description: '설명' }],
+      project_id: nfd('프로젝트'),
+      tags: [nfd('태그')],
+      key: nfd('키'),
+      limit: 5,
+      include_metadata: true,
+    });
+  });
+
+  it('keeps a JSON "__proto__" key as an own property instead of changing the prototype', () => {
+    const out = toNfcInput(JSON.parse('{"__proto__": {"admin": true}, "content": "x"}') as Record<string, unknown>);
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect(Object.keys(out)).toEqual(['__proto__', 'content']);
+    expect((out as { admin?: boolean }).admin).toBeUndefined();
+  });
+
+  it('keeps CJK compatibility ideographs that NFC would replace, and still composes the text around them', () => {
+    // U+F90A(金, 김으로 읽는 호환 한자)는 NFC 에서 U+91D1 로 바뀐다
+    expect('\u{F90A}'.normalize('NFC')).toBe('\u{91D1}');
+    const text = `\u{F90A}${'선생'.normalize('NFD')} \u{2F800} ${'café'.normalize('NFD')}`;
+    expect(toNfc(text)).toBe('\u{F90A}선생 \u{2F800} café');
+  });
+
+  it('comparablePromotionContent matches NFD and NFC forms but keeps compatibility ideographs apart', () => {
+    expect(comparablePromotionContent('선생 메모'.normalize('NFD'))).toBe(comparablePromotionContent('선생 메모'));
+    expect(comparablePromotionContent('\u{F90A}선생')).not.toBe(comparablePromotionContent('\u{91D1}선생'));
+  });
+
+  it('keeps KS X 1001 symbols that NFC would replace (Ω, Å, K signs) like macOS does', () => {
+    expect('\u2126\u212B\u212A'.normalize('NFC')).toBe('\u03A9\u00C5K');
+    expect(toNfc(`저항 10\u2126 ${'선생'.normalize('NFD')} 1\u212B`)).toBe('저항 10\u2126 선생 1\u212B');
+  });
+
+  it('keeps JSON string arguments as given so escapes are not merged with combining marks', () => {
+    const steps = JSON.stringify(['줄1\n\u0303줄2']);
+    const out = toNfcInput({ content: '선생'.normalize('NFD'), steps, trigger_conditions: steps, reflection_notes: steps });
+    expect(out).toEqual({ content: '선생', steps, trigger_conditions: steps, reflection_notes: steps });
+    expect(JSON.parse(out.steps)).toEqual(['줄1\n\u0303줄2']);
+  });
+
+  it('passes 3000-deep nested input without a stack overflow and leaves the part past the depth cap as given', () => {
+    const leaf = nfd('선생');
+    let deep: unknown = leaf;
+    for (let i = 0; i < 3000; i++) deep = i % 2 ? { a: deep } : [deep];
+    const input = { content: nfd('선생'), extra: deep };
+    const out = toNfcInput(input);
+    expect(out.content).toBe('선생');
+    expect(toNfcJson(deep)).toBeDefined();
+    let cur: unknown = out.extra;
+    while (typeof cur !== 'string') cur = Array.isArray(cur) ? cur[0] : (cur as { a: unknown }).a;
+    expect(cur).toBe(leaf);
+  });
+
+  it('normalizes every item of a large array', () => {
+    const items = Array.from({ length: 200_000 }, (_, i) => (i % 2 ? nfd('선생') : 'ascii'));
+    const out = toNfcInput({ items });
+    expect(out.items.every((item) => item === '선생' || item === 'ascii')).toBe(true);
+    expect(toNfcJson(items).filter((item) => item === '선생')).toHaveLength(100_000);
+  });
+
+  it('toNfd decomposes Hangul and Latin but keeps compatibility ideographs like toNfc', () => {
+    expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
+  });
+
+  it('toNfcJson keeps a control character followed by a combining mark as two characters', () => {
+    // 직렬화한 글에 NFC 를 걸면 \n 의 n 과 U+0303 이 ñ 로 합쳐져 JSON.parse 가 실패한다
+    expect(toNfcJson({ a: '\n\u0303' })).toEqual({ a: '\n\u0303' });
+    expect(toNfcJson(['\t\u0301', 'e\u0301'])).toEqual(['\t\u0301', 'é']);
+  });
+
+  it('toNfcJson composes keys and nested values', () => {
+    const nfd = (text: string) => text.normalize('NFD');
+    expect(toNfcJson({ [nfd('오류')]: { path: nfd('회의록') } })).toEqual({ 오류: { path: '회의록' } });
+  });
+
+  it('returns non-plain objects untouched', () => {
+    const date = new Date(0);
+    expect(toNfcInput({ at: date }).at).toBe(date);
+    expect(toNfcInput(null)).toBeNull();
+  });
+});

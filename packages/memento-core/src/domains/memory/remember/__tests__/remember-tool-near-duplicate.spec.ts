@@ -141,6 +141,11 @@ function baseCtx(type: MemoryItemContext['type'], overrides: Partial<MemoryItemC
 }
 
 describe('lexicalOverlap (#997)', () => {
+  it('counts the NFD and NFC forms of the same text as identical (#2026)', () => {
+    expect(lexicalOverlap('사과나무 정원 물주기', '사과나무 정원 물주기'.normalize('NFD'))).toBe(1);
+    expect(lexicalOverlap('crème brûlée', 'crème brûlée'.normalize('NFD'))).toBe(1);
+  });
+
   it('returns 1 for identical strings', () => {
     expect(lexicalOverlap('alpha beta gamma', 'alpha beta gamma')).toBe(1);
   });

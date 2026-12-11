@@ -28,6 +28,7 @@ import { RemoveRelationTool } from '../domains/relation/tools/remove-relation-to
 import { ExportMemoriesTool } from '../domains/memory/tools/export-memories-tool.js';
 import { WipeMemoryTool } from '../domains/memory/tools/wipe-memory-tool.js';
 import { flattenNestedToolFilters } from './flatten-tool-params.js';
+import { toNfcInput } from '../shared/utils/unicode-nfc.js';
 
 
 const coreTools = [
@@ -159,7 +160,8 @@ function resolveTelemetryOwnerId(context: ToolContext, params: unknown): string 
 
 export async function executeTool(name: string, params: unknown, context: ToolContext) {
   // Client HTTP posts nested `filters`; MCP stdio uses top-level. Flatten once here.
-  const normalizedParams = flattenNestedToolFilters(params);
+  // MCP stdio, HTTP /mcp, /tools 가 모두 여기를 지나므로 도구 인자의 글을 한 번 NFC 로 맞춘다.
+  const normalizedParams = toNfcInput(flattenNestedToolFilters(params));
   const tel = context.services.telemetryService;
   if (!tel) {
     return await toolRegistry.execute(name, normalizedParams, context);

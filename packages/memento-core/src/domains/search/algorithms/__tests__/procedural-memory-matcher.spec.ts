@@ -113,6 +113,22 @@ describe('ProceduralMemoryMatcher', () => {
       expect(match?.trigger_conditions_match).toBe(true);
     });
 
+    it('workflow_name, skill_name, trigger_conditions 가 NFD 로 저장돼도 NFC 질의와 맞는다 (#2026)', () => {
+      const nfd = (text: string) => text.normalize('NFD');
+      db.prepare(`INSERT INTO memory_item (id, workflow_name, skill_name, trigger_conditions) VALUES (?, ?, ?, ?)`)
+        .run('mem-nfd', nfd('배포 절차'), nfd('배포 점검'), JSON.stringify({ [nfd('오류')]: nfd('권한 오류') }));
+
+      const byQuery = matcher.fetchProceduralMemoryMatches(db, ['mem-nfd'], { query: '배포', match_trigger_conditions: true });
+      expect(byQuery.get('mem-nfd')).toMatchObject({ workflow_name_match: true, skill_name_match: true });
+
+      const byContext = matcher.fetchProceduralMemoryMatches(db, ['mem-nfd'], {
+        query: '배포',
+        match_trigger_conditions: true,
+        context: { [nfd('오류')]: '권한 오류' },
+      } as HybridSearchQuery);
+      expect(byContext.get('mem-nfd')?.trigger_conditions_match).toBe(true);
+    });
+
     it('Given: 모든 필드가 있는 메모리와 쿼리가 제공됨, When: fetchProceduralMemoryMatches를 호출함, Then: 모든 매칭 결과가 true로 반환됨', () => {
       // Given: 모든 필드가 있는 메모리와 쿼리가 제공됨
       const memoryId = 'mem-4';

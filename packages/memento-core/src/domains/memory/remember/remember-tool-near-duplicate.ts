@@ -18,6 +18,7 @@ import {
   type RelatedMemories,
   type RelatedMemory,
 } from '../related/related-memories.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 
 /** 저장 때 근접 중복 검색이 보는 벡터 후보 수. 대체 후보 스캔의 같은 대상 후보도 이 범위에서 찾는다 (#1939) */
 export const NEAR_DUP_VECTOR_LIMIT = 8;
@@ -84,8 +85,9 @@ export function isNearDupMergeType(type: MemoryTypeRequest): boolean {
   return NEAR_DUP_MERGE_TYPES.has(type);
 }
 
+// NFC 로 들어온 새 글과 NFD 로 저장된 옛 후보도 같은 3-gram 으로 세도록 맞춘다 (#2026)
 function normalizeForLexicalOverlap(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+  return toNfc(text).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function char3grams(text: string): Set<string> {

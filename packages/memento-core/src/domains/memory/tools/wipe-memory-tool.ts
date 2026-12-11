@@ -11,7 +11,7 @@ import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
 import { hardDeleteMemoryItem } from '../../forgetting/index.js';
-import { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
+import { comparablePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
@@ -209,14 +209,14 @@ export class WipeMemoryTool extends BaseTool {
       let sameText: string[] = [];
       if (memory) {
         const texts = new Set([memory.content, ...(readLinked.all(memId, memId) as Array<{ content: string }>).map((r) => r.content)]
-          .map(normalizePromotionContent));
+          .map(comparablePromotionContent));
         texts.delete('');
         const scope = [memory.type, memory.owner_id ?? null, memory.project_id ?? null, memory.process_id ?? null] as const;
         const key = JSON.stringify(scope);
         let scoped = scopedByKey.get(key);
         if (!scoped) {
           scoped = (readScoped.all(...scope) as Array<{ id: string; content: string }>)
-            .map((c) => ({ id: c.id, text: normalizePromotionContent(c.content) }));
+            .map((c) => ({ id: c.id, text: comparablePromotionContent(c.content) }));
           scopedByKey.set(key, scoped);
         }
         sameText = scoped.filter((c) => texts.has(c.text)).map((c) => c.id);

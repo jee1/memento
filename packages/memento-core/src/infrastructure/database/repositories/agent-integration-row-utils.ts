@@ -151,4 +151,4 @@ export function mapPromotionCandidate(row: PromotionCandidateRow): AgentMemoryPr
   };
 }
 
-export { normalizePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
+export { comparablePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';

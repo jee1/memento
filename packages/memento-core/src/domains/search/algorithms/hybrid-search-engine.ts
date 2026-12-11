@@ -27,6 +27,7 @@ import { getVectorSearchEngine } from './vector-search-engine.js';
 import { collectResultIds } from './hybrid-search-outcome-utils.js';
 import { backfillTextOnlyVectorResults, backfillVectorOnlyTextResults } from './hybrid-vector-backfill.js';
 import { HYBRID_SEARCH } from '../../../shared/config/constants.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type {
   HybridLaneMs,
   HybridSearchQuery,
@@ -135,7 +136,7 @@ export class HybridSearchEngine {
 
   async search(
     db: Database.Database,
-    query: HybridSearchQuery
+    rawQuery: HybridSearchQuery
   ): Promise<{
     items: HybridSearchResult[];
     total_count: number;
@@ -167,6 +168,8 @@ export class HybridSearchEngine {
   }> {
     const searchId = this.generateSearchId();
     const startTime = process.hrtime.bigint();
+    // recall, memory_injection, 에이전트 맥락 주입, 앵커 대체 검색이 모두 여기로 온다. 검색어를 저장 글과 같은 NFC 로 맞춘다
+    const query: HybridSearchQuery = { ...rawQuery, query: toNfc(rawQuery.query) };
 
     try {
       this.logger.logSearchStart(searchId, query);

@@ -8,6 +8,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import type { ExtractedProceduralMemory } from './procedural-memory-extractor.types.js';
+import { toNfc, toNfcJson, toNfd } from '../../../shared/utils/unicode-nfc.js';
 
 /**
  * 유사도 기반 병합 결과
@@ -41,13 +42,14 @@ const EXISTING_MEMORY_SELECT = `
 function buildExactMatchQuery(extracted: ExtractedProceduralMemory): { conditions: string[]; params: (string | number)[] } {
   const conditions: string[] = [];
   const params: (string | number)[] = [];
+  // workflow_name, skill_name 은 받은 그대로 저장된다. 추출값(NFC 본문에서 나옴)과 NFD 로 저장된 값도 맞도록 두 꼴로 찾는다 (#2026)
   if (extracted.workflow_name) {
-    conditions.push('workflow_name = ?');
-    params.push(extracted.workflow_name);
+    conditions.push('workflow_name IN (?, ?)');
+    params.push(toNfc(extracted.workflow_name), toNfd(extracted.workflow_name));
   }
   if (extracted.skill_name) {
-    conditions.push('skill_name = ?');
-    params.push(extracted.skill_name);
+    conditions.push('skill_name IN (?, ?)');
+    params.push(toNfc(extracted.skill_name), toNfd(extracted.skill_name));
   }
   return { conditions, params };
 }
@@ -60,12 +62,12 @@ function runFallbackSearchAnd(
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
   if (extracted.workflow_name) {
-    fallbackConditions.push('LOWER(workflow_name) LIKE LOWER(?)');
-    fallbackParams.push(`%${extracted.workflow_name}%`);
+    fallbackConditions.push('(LOWER(workflow_name) LIKE LOWER(?) OR LOWER(workflow_name) LIKE LOWER(?))');
+    fallbackParams.push(`%${toNfc(extracted.workflow_name)}%`, `%${toNfd(extracted.workflow_name)}%`);
   }
   if (extracted.skill_name) {
-    fallbackConditions.push('LOWER(skill_name) LIKE LOWER(?)');
-    fallbackParams.push(`%${extracted.skill_name}%`);
+    fallbackConditions.push('(LOWER(skill_name) LIKE LOWER(?) OR LOWER(skill_name) LIKE LOWER(?))');
+    fallbackParams.push(`%${toNfc(extracted.skill_name)}%`, `%${toNfd(extracted.skill_name)}%`);
   }
   if (fallbackConditions.length === 0) return [];
   const query = `${EXISTING_MEMORY_SELECT}
@@ -83,12 +85,12 @@ function runFallbackSearchOr(
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
   if (extracted.workflow_name) {
-    fallbackConditions.push('LOWER(workflow_name) LIKE LOWER(?)');
-    fallbackParams.push(`%${extracted.workflow_name}%`);
+    fallbackConditions.push('(LOWER(workflow_name) LIKE LOWER(?) OR LOWER(workflow_name) LIKE LOWER(?))');
+    fallbackParams.push(`%${toNfc(extracted.workflow_name)}%`, `%${toNfd(extracted.workflow_name)}%`);
   }
   if (extracted.skill_name) {
-    fallbackConditions.push('LOWER(skill_name) LIKE LOWER(?)');
-    fallbackParams.push(`%${extracted.skill_name}%`);
+    fallbackConditions.push('(LOWER(skill_name) LIKE LOWER(?) OR LOWER(skill_name) LIKE LOWER(?))');
+    fallbackParams.push(`%${toNfc(extracted.skill_name)}%`, `%${toNfd(extracted.skill_name)}%`);
   }
   if (fallbackConditions.length === 0) return [];
   const query = `${EXISTING_MEMORY_SELECT}
@@ -108,14 +110,18 @@ function runFallbackSearchOr(
  * 4. steps 유사도 (JSON 배열 비교)
  */
 export function calculateSimilarity(
-  extracted: ExtractedProceduralMemory,
-  existing: {
+  rawExtracted: ExtractedProceduralMemory,
+  rawExisting: {
     workflow_name?: string | null;
     skill_name?: string | null;
     task_goal?: string | null;
     steps?: string | null;
   }
 ): number {
+  // 두 쪽 중 하나가 NFD(받은 그대로 저장된 이름, 옛 행)여도 같은 글로 보도록 NFC 로 맞춰 비교한다 (#2026)
+  const nfc = (value: string | null | undefined) => (value ? toNfc(value) : value);
+  const extracted = { ...rawExtracted, workflow_name: nfc(rawExtracted.workflow_name), skill_name: nfc(rawExtracted.skill_name), task_goal: nfc(rawExtracted.task_goal) };
+  const existing = { workflow_name: nfc(rawExisting.workflow_name), skill_name: nfc(rawExisting.skill_name), task_goal: nfc(rawExisting.task_goal), steps: rawExisting.steps };
   let similarity = 0;
   let weightSum = 0;
 
@@ -160,8 +166,9 @@ export function calculateSimilarity(
     const weight = 0.2;
     weightSum += weight;
     try {
-      const extractedSteps = JSON.parse(extracted.steps) as string[];
-      const existingSteps = JSON.parse(existing.steps) as string[];
+      // 파싱한 뒤 맞춘다. \uXXXX 이스케이프로 저장된 NFD 도 파싱하면 글자가 된다
+      const extractedSteps = toNfcJson(JSON.parse(extracted.steps) as string[]);
+      const existingSteps = toNfcJson(JSON.parse(existing.steps) as string[]);
 
       // 공통 steps 비율
       const commonSteps = extractedSteps.filter(s =>

@@ -5,6 +5,7 @@
  */
 import type Database from 'better-sqlite3';
 import { logger } from '../../../shared/utils/logger.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import { type AugmentationServices, launchAugmentation } from '../remember/remember-tool-augmentation.js';
 import { buildAudioBlock, lastBlockIndex, type OriginAudioAttachment, renderTranscribedLines, renderTranscriptionFailure, replaceTranscriptionLine } from './attachment-body.js';
 import { deleteJob, type TranscriptionJobRow } from './attachment-transcription-job.js';
@@ -82,7 +83,7 @@ export function writeTranscriptionResult(
   } else {
     Object.assign(entry, { converter: outcome.converter, transcription: 'done' });
     delete entry.transcription_error;
-    replacement = renderTranscribedLines(outcome.converter, outcome.text, job.text_budget);
+    replacement = renderTranscribedLines(outcome.converter, toNfc(outcome.text), job.text_budget);
   }
   const attachments = target.attachments.map((a) => (a === target.audio ? entry : a));
   const changed = db

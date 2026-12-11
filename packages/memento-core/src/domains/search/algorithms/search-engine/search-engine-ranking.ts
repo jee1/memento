@@ -7,6 +7,7 @@ import type { MemorySearchResult } from '../../../../shared/types/search.types.j
 import type { ScoreBreakdown } from '../../../../shared/types/search.types.js';
 import { SearchRanking } from '../search-ranking.js';
 import type { SearchEngineRow } from './search-engine.types.js';
+import { toNfc } from '../../../../shared/utils/unicode-nfc.js';
 
 function attachBreakdownToDisplayTotal(bd: ScoreBreakdown, displayTotal: number): ScoreBreakdown {
   const denom = Math.abs(displayTotal) < 1e-12 ? 1e-12 : Math.abs(displayTotal);
@@ -97,8 +98,9 @@ function scoreRow(
 ): ScoredRow {
   const ftsRank = typeof row.fts_rank === 'number' ? row.fts_rank : Number(row.fts_rank ?? 0);
   const bm25Relevance = ftsRankToRelevance(ftsRank, ctx.temperature);
+  // FTS 를 못 써 LIKE 로 찾은 행은 낱말 비교로 점수를 매긴다. 검색어는 NFC 라 NFD 로 저장된 본문과 tags 도 NFC 로 맞춘다 (#2026)
   const relevance =
-    bm25Relevance ?? ranking.calculateRelevance({ query: ctx.query, content: row.content, tags: ctx.tags });
+    bm25Relevance ?? ranking.calculateRelevance({ query: ctx.query, content: toNfc(row.content), tags: ctx.tags.map(toNfc) });
   const recency = ranking.calculateRecency(toDate(row.created_at));
   const importance = ranking.calculateImportance(row.importance, Boolean(row.pinned), row.type);
   return { relevance, recency, importance, bm25Relevance, finalScore: relevance };

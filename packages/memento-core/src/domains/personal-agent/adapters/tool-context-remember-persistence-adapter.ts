@@ -1,5 +1,6 @@
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { RememberTool } from '../../memory/index.js';
+import { toNfcInput } from '../../../shared/utils/unicode-nfc.js';
 import { mapKnowledgeCandidateToRememberParams } from '../mappers/knowledge-candidate-to-remember-params.js';
 import type { IPersistencePort } from '../ports/persistence-port.js';
 import type {
@@ -75,7 +76,8 @@ export class ToolContextRememberPersistenceAdapter implements IPersistencePort {
       }
 
       try {
-        const result = await this.rememberTool.handle(mapped.params, this.toolContext);
+        // executeTool 을 거치지 않는 저장 길이라 도구 인자와 같게 NFC 로 맞춘다
+        const result = await this.rememberTool.handle(toNfcInput(mapped.params), this.toolContext);
         const parsed = parseRememberSuccess(result);
         if (parsed.ok === false) {
           items.push({ candidateId: candidate.id, status: 'error', errorMessage: parsed.errorMessage });
