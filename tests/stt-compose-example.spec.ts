@@ -48,7 +48,7 @@ describe.skipIf(!hasCompose)('docker-compose.stt.example.yml', () => {
     expect(argv[0]).toBe('/usr/local/bin/node');
     expect(argv[1]).toBe('/app/scripts/stt-http-client.mjs');
     expect(existsSync(join(process.cwd(), 'scripts/stt-http-client.mjs'))).toBe(true);
-    expect(new URL(argv[2]!).hostname).toBe('stt');
+    expect(new URL(argv[2]!).hostname).toBe('stt.');
     expect(argv).toHaveLength(3);
   });
 });

@@ -12,7 +12,7 @@ USER stt
 # 모델은 이미지를 지을 때 받는다. 사이드카는 바깥으로 나가는 길이 없는 내부 망에서 돈다.
 # 빈 값으로 지으면 받지 않는다(모델 캐시를 /opt/hf/hub 에 따로 연결할 때)
 ARG STT_MODELS="large-v3"
-RUN for model in $STT_MODELS; do python -c "from faster_whisper import download_model; download_model('$model')"; done
+RUN set -e; for model in $STT_MODELS; do python -c "from faster_whisper import download_model; download_model('$model')"; done
 ENV HF_HUB_OFFLINE=1
 
 WORKDIR /app

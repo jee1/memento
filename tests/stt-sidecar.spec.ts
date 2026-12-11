@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -96,6 +97,25 @@ function post(
   });
 }
 
+// 본문 없이 머리만 보낸다. 사이드카는 본문을 읽기 전에 413 을 돌려주므로 본문을 쓰는 클라이언트는 응답 대신 EPIPE 를 보기도 한다
+function headOnlyStatus(port: number, contentLength: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => {
+      socket.write(`POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: ${contentLength}\r\n\r\n`);
+    });
+    let head = '';
+    socket.on('data', (c: Buffer) => {
+      head += c.toString('latin1');
+      const status = /^HTTP\/1\.\d (\d{3})/.exec(head);
+      if (status) {
+        socket.destroy();
+        resolve(Number(status[1]));
+      }
+    });
+    socket.on('error', reject);
+  });
+}
+
 function runClient(port: number, audio: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLIENT, `http://127.0.0.1:${port}/transcribe`, audio], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -139,7 +159,7 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
   it('Content-Length 가 없으면 411, 상한을 넘으면 받지 않고 413 이다', async () => {
     const port = await startSidecar('echo', { STT_MAX_BYTES: '1048576' });
     expect((await post(port, Buffer.from('x'), { 'transfer-encoding': 'chunked' })).status).toBe(411);
-    expect((await post(port, Buffer.alloc(1024 * 1024 + 1))).status).toBe(413);
+    expect(await headOnlyStatus(port, 1024 * 1024 + 1)).toBe(413);
     expect(existsSync(join(log, 'pid'))).toBe(false);
   });
 
@@ -171,13 +191,36 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
   it('상한 설정은 Memento 와 같은 1~1,024MB 로 자른다', async () => {
     const port = await startSidecar('echo', { STT_MAX_BYTES: '10' });
     expect((await post(port, Buffer.alloc(11))).status).toBe(200);
-    expect((await post(port, Buffer.alloc(1024 * 1024 + 1))).status).toBe(413);
+    expect(await headOnlyStatus(port, 1024 * 1024 + 1)).toBe(413);
   });
 
   it('정수가 아닌 상한 설정은 경고 뒤 기본값으로 뜬다', async () => {
     const port = await startSidecar('echo', { STT_MAX_BYTES: '200MB' });
     expect((await post(port, Buffer.from('x'))).status).toBe(200);
     await expect.poll(() => sidecarOutput, { timeout: 5_000 }).toContain('[CONFIG WARN] STT_MAX_BYTES');
+  });
+
+  it('light=1 밖의 쿼리는 400 이고 명령이 돌지 않는다', async () => {
+    const port = await startSidecar('argv');
+    expect((await post(port, Buffer.from('x'), undefined, '/transcribe?light=true')).status).toBe(400);
+    expect((await post(port, Buffer.from('x'), undefined, '/transcribe?model=x')).status).toBe(400);
+    expect(existsSync(join(log, 'pid'))).toBe(false);
+  });
+
+  it('받아쓰는 중 SIGTERM 을 받으면 자식을 끝내고 받은 소리를 지운 뒤 끝난다', async () => {
+    const port = await startSidecar('hang');
+    void post(port, Buffer.from('x')).catch(() => {});
+    await expect.poll(() => existsSync(join(log, 'pid')), { timeout: 10_000 }).toBe(true);
+    const pid = Number(readFileSync(join(log, 'pid'), 'utf8'));
+    const exited = new Promise((r) => sidecar!.once('exit', r));
+    sidecar!.kill('SIGTERM');
+    await exited;
+    await expect.poll(() => processAlive(pid), { timeout: 5_000 }).toBe(false);
+    expect(existsSync(join(dir, 'stt-sidecar'))).toBe(false);
+  });
+
+  it('틀린 STT_COMMAND 는 기동을 멈춘다', async () => {
+    await expect(startSidecar('echo', { STT_COMMAND: '"/usr/bin/python3"' })).rejects.toThrow(/CONFIG ERROR/);
   });
 
   it('동시에 온 요청은 하나씩 받아쓴다', async () => {

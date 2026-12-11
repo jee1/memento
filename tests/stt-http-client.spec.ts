@@ -54,7 +54,10 @@ interface Run {
 
 function runClient(args: string[], onSpawn?: (pid: number) => void): Promise<Run> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLIENT, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLIENT, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, STT_HTTP_CLIENT_TEST_RETRY_MS: '1000' },
+    });
     onSpawn?.(child.pid!);
     let stdout = '';
     let stderr = '';
@@ -138,6 +141,22 @@ describe('stt-http-client', () => {
     await new Promise((r) => servers.pop()!.close(r));
     const run = await runClient([url, audio]);
     expectQuietFailure(run);
+  });
+
+  it('사이드카가 늦게 뜨면 다시 시도해 받아쓴 글을 받는다', async () => {
+    const probe = createServer();
+    await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise((r) => probe.close(r));
+    const late = createServer(async (req, res) => {
+      await readBody(req);
+      res.end('늦게 뜬 사이드카');
+    });
+    servers.push(late);
+    const running = runClient([`http://127.0.0.1:${port}/transcribe`, audio]);
+    await new Promise((r) => setTimeout(r, 500));
+    await new Promise<void>((r) => late.listen(port, '127.0.0.1', r));
+    expect(await running).toMatchObject({ code: 0, stdout: '늦게 뜬 사이드카' });
   });
 
   it('인자가 틀리면(소리 경로 없음, http 가 아닌 주소, 없는 파일) 실패하고 경로를 쓰지 않는다', async () => {
