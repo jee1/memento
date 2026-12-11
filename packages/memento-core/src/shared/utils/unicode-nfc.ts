@@ -6,13 +6,22 @@
  */
 const COMPAT_IDEOGRAPH = /([\u{F900}-\u{FAFF}\u{2F800}-\u{2FA1F}])/u;
 
-export function toNfc(text: string): string {
-  if (!COMPAT_IDEOGRAPH.test(text)) return text.normalize('NFC');
+function normalizeKeepingCompat(text: string, form: 'NFC' | 'NFD'): string {
+  if (!COMPAT_IDEOGRAPH.test(text)) return text.normalize(form);
   // split 의 잡는 괄호로 홀수 자리가 호환 한자다
-  return text.split(COMPAT_IDEOGRAPH).map((part, i) => (i % 2 === 1 ? part : part.normalize('NFC'))).join('');
+  return text.split(COMPAT_IDEOGRAPH).map((part, i) => (i % 2 === 1 ? part : part.normalize(form))).join('');
 }
 
-/** JSON 으로 나타낼 수 있는 값의 키와 안쪽 글을 모두 NFC 로 맞춘다. 저장된 JSON 과 받은 값을 같은 꼴로 비교할 때 쓴다. */
+export function toNfc(text: string): string {
+  return normalizeKeepingCompat(text, 'NFC');
+}
+
+/** 이 변경 전에 NFD 로 저장된 옛 행과 바이트로 맞춰 볼 때 쓴다. 호환 한자는 toNfc 와 같이 그대로 둔다(macOS 도 분해하지 않는다). */
+export function toNfd(text: string): string {
+  return normalizeKeepingCompat(text, 'NFD');
+}
+
+/** JSON 으로 나타내는 값의 키와 안쪽 글을 모두 NFC 로 맞춘다. 저장된 JSON 과 받은 값을 같은 꼴로 비교할 때 쓴다. */
 export function toNfcJson<T>(value: T): T {
   return JSON.parse(toNfc(JSON.stringify(value))) as T;
 }

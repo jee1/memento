@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toNfc, toNfcInput, toNfcJson } from './unicode-nfc.js';
+import { toNfc, toNfcInput, toNfcJson, toNfd } from './unicode-nfc.js';
 import { comparablePromotionContent } from './promotion-content-normalize.js';
 
 const nfd = (s: string) => s.normalize('NFD');
@@ -52,6 +52,10 @@ describe('toNfcInput', () => {
   it('comparablePromotionContent matches NFD and NFC forms but keeps compatibility ideographs apart', () => {
     expect(comparablePromotionContent('선생 메모'.normalize('NFD'))).toBe(comparablePromotionContent('선생 메모'));
     expect(comparablePromotionContent('\u{F90A}선생')).not.toBe(comparablePromotionContent('\u{91D1}선생'));
+  });
+
+  it('toNfd decomposes Hangul and Latin but keeps compatibility ideographs like toNfc', () => {
+    expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
   });
 
   it('toNfcJson composes keys and nested values', () => {

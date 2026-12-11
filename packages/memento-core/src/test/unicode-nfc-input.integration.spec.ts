@@ -112,6 +112,15 @@ describe.each(SCRIPTS)('NFC input boundary ($name)', (script) => {
     expect(again.reconfirmed).toBeDefined();
   });
 
+  it('reconfirms an old NFD row that keeps a compatibility ideograph', async () => {
+    const text = `\u{F90A} ${script.legacy} 한자`;
+    const legacyId = (await call('remember', { type: 'semantic', content: text })).memory_id;
+    // macOS 는 호환 한자를 분해하지 않는다. 옛 행은 호환 한자와 NFD 글이 섞인 바이트다
+    DatabaseUtils.run(core.db, `UPDATE memory_item SET content = ? WHERE id = ?`, [`\u{F90A} ${nfd(`${script.legacy} 한자`)}`, legacyId]);
+    const again = await call('remember', { type: 'semantic', content: text });
+    expect(again.memory_id).toBe(legacyId);
+  });
+
   it('brings the memory stored as NFD before this change into memory_injection for an NFC query', async () => {
     const payload = await call('memory_injection', { query: script.legacyWord, importance_threshold: 0 });
     expect(String(payload.message)).toContain(nfd(script.legacy));

@@ -4,6 +4,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import { toNfd } from '../../../shared/utils/unicode-nfc.js';
 import { callerMemoryScopeSql, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -373,7 +374,7 @@ export function reconfirmSameContentMemory(
        LIMIT 1`,
     )
     // 입력은 NFC 로 들어온다(#2026). 그 전에 NFD 로 저장된 같은 글도 다시 확인됨으로 본다
-    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content, content.normalize('NFD')) as
+    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content, toNfd(content)) as
     | { id: string; content: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null; importance: number | null }
     | undefined;
   if (!row) return null;
