@@ -16,7 +16,7 @@ import {
   type OriginAttachment,
   type OriginAudioAttachment,
 } from '../attachment/attachment-body.js';
-import { detectAudioFormat } from '../attachment/attachment-audio-format.js';
+import { detectAudioFormat, isCertainAudioHead } from '../attachment/attachment-audio-format.js';
 import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../attachment/attachment-converter.js';
 import { AttachmentError } from '../attachment/attachment-errors.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
@@ -94,7 +94,7 @@ async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInp
   const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
-    throw new AttachmentError('attachment_type_unsupported', detectAudioFormat(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail() } : {});
+    throw new AttachmentError('attachment_type_unsupported', isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail() } : {});
   }
   const jobDir = await createJobDir().catch((error: unknown) => {
     process.stderr.write('[CONFIG WARN] 첨부 변환 폴더를 만들지 못했습니다. <DB 폴더>/tmp/attachments 의 소유자와 권한(0700)을 확인하십시오.\n');

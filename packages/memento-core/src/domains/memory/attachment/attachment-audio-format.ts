@@ -66,6 +66,10 @@ function frameBytes(f: MpegFrame): number {
   return Math.floor(((f.layer === 3 && !f.mpeg1 ? 72_000 : 144_000) * f.kbps) / f.sampleRate) + pad;
 }
 
+// HEIF, AVIF 그림도 ftyp 상자로 시작한다. 그림 brand 는 소리로 보지 않는다
+const IMAGE_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1', 'avif', 'avis']);
+const AUDIO_BRANDS = new Set(['M4A ', 'M4B ']);
+
 /** 앞 16바이트로 소리 형식을 고른다. 그림과 PDF 판별(detectAttachmentKind)은 부르는 쪽이 먼저 한다 */
 export function detectAudioFormat(head: Uint8Array): SpoolExt | null {
   if (ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 12) === 'WAVE') return 'wav';
@@ -73,8 +77,17 @@ export function detectAudioFormat(head: Uint8Array): SpoolExt | null {
   if (ascii(head, 0, 4) === 'OggS') return 'ogg';
   // 맨 앞 프레임만 볼 때 Layer I 은 뺀다: FF FE 로 시작하는 UTF-16 LE 글이 Layer I 머리로 읽힌다
   if (ascii(head, 0, 3) === 'ID3' || (mpegFrame(head, 0)?.layer ?? 1) !== 1) return 'mp3';
-  if (ascii(head, 4, 8) === 'ftyp') return 'm4a';
+  if (ascii(head, 4, 8) === 'ftyp' && !IMAGE_BRANDS.has(ascii(head, 8, 12))) return 'm4a';
   return null;
+}
+
+/**
+ * 받아쓰기 명령이 없는 설치에서 설정 안내를 붙일 만큼 소리임이 확실한 머리. ftyp 는 소리 brand(M4A, M4B)만 본다:
+ * 동영상 MP4, MOV 도 ftyp 로 시작해 안내를 붙이면 소리가 아닌 파일에 받아쓰기 설정을 권하게 된다
+ */
+export function isCertainAudioHead(head: Uint8Array): boolean {
+  const format = detectAudioFormat(head);
+  return format !== null && (format !== 'm4a' || AUDIO_BRANDS.has(ascii(head, 8, 12)));
 }
 
 /** 읽기 횟수와 요청 합계를 상한으로 묶고, 정확히 len 바이트를 DataView 로 돌려준다 */

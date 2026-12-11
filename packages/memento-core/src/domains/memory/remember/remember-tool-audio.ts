@@ -3,6 +3,7 @@
  * fs 와 자식 프로세스를 쓰지 않아 정적으로 불러도 된다(사본 뜨기는 remember-tool-attachments 가 첨부 호출에서만 불러온다).
  */
 import type Database from 'better-sqlite3';
+import { AttachmentError } from '../attachment/attachment-errors.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import {
   assertQueueRoom,
@@ -32,6 +33,8 @@ class SameAudioRaceError extends Error {
 }
 
 let commitChain: Promise<unknown> = Promise.resolve();
+/** 열린 트랜잭션을 기다리는 상한. 쓰기 트랜잭션은 보통 수 ms 이고 BUSY 재시도를 다 써도 수 초 안이다 */
+const OPEN_TRANSACTION_WAIT_MS = 30_000;
 
 /**
  * 한 프로세스 안의 소리 기억 쓰기를 하나씩 돌린다. runTransaction 은 열린 트랜잭션에 합류해, 같은 소리를 동시에 보낸 두 호출이
@@ -79,11 +82,17 @@ export async function persistAudioMemory<T>(
   plan: AudioJobPlan,
   persist: () => Promise<T>,
   worker: { wake(): void } | null | undefined,
+  maxWaitMs = OPEN_TRANSACTION_WAIT_MS,
 ): Promise<{ stored: T } | { sameAudio: Record<string, unknown> }> {
   let stored: T;
   try {
     stored = await withAudioCommitLock(async () => {
-      while (DatabaseUtils.isInTransaction(db) || db.inTransaction) await new Promise((resolve) => setTimeout(resolve, 5));
+      // 끝나지 않는 트랜잭션에 묶여 커밋 줄 전체가 서지 않게 상한을 둔다. 넘으면 기억도 작업도 없이 attachment_busy(사본은 부르는 쪽이 지운다)
+      const deadline = Date.now() + maxWaitMs;
+      while (DatabaseUtils.isInTransaction(db) || db.inTransaction) {
+        if (Date.now() >= deadline) throw new AttachmentError('attachment_busy');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
       // 여기부터 persist 의 BEGIN 까지 await 가 없다
       db.transaction(() => {
         const hit = findSameAudio(db, plan.key);

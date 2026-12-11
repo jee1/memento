@@ -42,6 +42,8 @@ describe('detectAudioFormat', () => {
     ['PNG', head(Uint8Array.of(0x89), ascii('PNG\r\n\x1a\n'))],
     ['PDF', head(ascii('%PDF-1.7'))],
     ['WEBP', head(ascii('RIFF'), be32(100), ascii('WEBP'))],
+    ['HEIC(ftyp heic)', head(be32(24), ascii('ftypheic'))],
+    ['AVIF(ftyp avif)', head(be32(24), ascii('ftypavif'))],
     ['예약 판 MPEG(01)', head(Uint8Array.of(0xff, 0xeb, 0x94, 0))],
     ['예약 층(00)', head(Uint8Array.of(0xff, 0xf9, 0x94, 0))],
     ['비트율 0 (free)', head(Uint8Array.of(0xff, 0xfb, 0x04, 0))],

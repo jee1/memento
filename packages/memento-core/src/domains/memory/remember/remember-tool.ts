@@ -49,9 +49,15 @@ const ENABLED_SCHEMA_PATCH = {
   },
 } as const;
 
-/** 받아쓰기 명령을 정한 설치의 attachments 설명(spec 19.3). 소리 한 줄을 더해도 core 정의 합계 7,500자 안이 되게 단계 2 문구를 줄였다 */
-const STT_ATTACHMENTS_DESCRIPTION =
-  '받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표 값, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본을 보관하지 않아 옮기거나 지우면 경로가 깨진다. 본문은 LLM 으로 가기도 한다';
+/**
+ * 받아쓰기 명령을 정한 설치의 attachments 설명(spec 19.3)과, 그 자리를 만들려고 줄인 update_mode 설명.
+ * update_mode 의 괄호 목록은 같은 칸의 enum 과 겹쳐 뺀다. 단계 2 의 뜻(지워도 파일은 남음, 도표의 값과 축, 설정된 LLM 제공자 고지)은 그대로 둔다
+ */
+const STT_SCHEMA_PATCH = {
+  update_mode: '갱신 방식. content 는 합치지 않는다',
+  attachments:
+    '받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표의 값과 축, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고 옮기거나 지우면 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
+} as const;
 
 /** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
 function redactAttachments<T>(params: T): T {
@@ -188,10 +194,10 @@ export class RememberTool extends BaseTool {
     if (mementoConfig.attachmentsEnabled) {
       const properties = (this.inputSchema as { properties: Record<string, { description?: string; maxItems?: number }> }).properties;
       properties.type!.description = ENABLED_SCHEMA_PATCH.type;
-      properties.update_mode!.description = ENABLED_SCHEMA_PATCH.update_mode;
+      properties.update_mode!.description = mementoConfig.sttCommand ? STT_SCHEMA_PATCH.update_mode : ENABLED_SCHEMA_PATCH.update_mode;
       properties.attachments = {
         ...ENABLED_SCHEMA_PATCH.attachments,
-        ...(mementoConfig.sttCommand ? { description: STT_ATTACHMENTS_DESCRIPTION } : {}),
+        ...(mementoConfig.sttCommand ? { description: STT_SCHEMA_PATCH.attachments } : {}),
         maxItems: mementoConfig.attachmentMaxPerCall,
       };
     }

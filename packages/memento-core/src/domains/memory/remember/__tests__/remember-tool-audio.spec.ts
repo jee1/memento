@@ -16,6 +16,7 @@ import { attachmentViewsForOrigins, formatAttachmentLines } from '../../attachme
 import { sttConverterOf } from '../../attachment/attachment-stt-converter.js';
 import { insertTranscriptionJob } from '../../attachment/attachment-transcription-job.js';
 import { transcribingMemoryIds } from '../../attachment/attachment-transcription-scope.js';
+import { persistAudioMemory, type AudioJobPlan } from '../remember-tool-audio.js';
 import { openFileDb } from '../../attachment/__tests__/transcription-test-kit.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
 import { RememberTool } from '../remember-tool.js';
@@ -25,6 +26,13 @@ vi.mock('../../attachment/attachment-converter.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../attachment/attachment-converter.js')>()),
   convertAttachment,
 }));
+
+const findNearDuplicateCandidates = vi.hoisted(() => vi.fn());
+vi.mock('../remember-tool-near-duplicate.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../remember-tool-near-duplicate.js')>();
+  findNearDuplicateCandidates.mockImplementation(original.findNearDuplicateCandidates);
+  return { ...original, findNearDuplicateCandidates };
+});
 
 const COMMAND = ['/opt/stt/bin/python', '/opt/stt/stt.py'];
 const CONVERTER = sttConverterOf(COMMAND);
@@ -88,6 +96,7 @@ beforeEach(async () => {
   db = await openFileDb(process.env.DB_PATH);
   wake = vi.fn();
   context = { db, services: { attachmentTranscription: { wake, stop: async () => undefined } } } as unknown as ToolContext;
+  findNearDuplicateCandidates.mockClear();
   convertAttachment.mockReset();
   convertAttachment.mockResolvedValue({ text: '그림 속 글', converter: 'ocr:fake' });
 });
@@ -150,6 +159,20 @@ describe('소리 받기: 꺼짐', () => {
     const result = await remember({ content: 'x', attachments: [{ path: put('a.wav', wav(1)) }] });
     expect(result.error).toBe('attachment_type_unsupported');
     expect(result.message).toContain('MEMENTO_STT_COMMAND');
+    expectNothingLeft();
+  });
+
+  it('명령 없는 설치에서 HEIC, MP4 는 안내 없는 attachment_type_unsupported 이고 M4A 소리에만 설정 안내가 붙는다', async () => {
+    mementoConfig.sttCommand = undefined;
+    const ftyp = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}\0\0\0\0mif1${brand}`, 'latin1'), Buffer.alloc(64)]);
+    const off = { db, services: {} } as ToolContext;
+    for (const [name, brand] of [['photo.heic', 'heic'], ['photo.avif', 'avif'], ['clip.mp4', 'isom'], ['clip.mov', 'qt  ']] as const) {
+      const result = await remember({ content: 'x', attachments: [{ path: put(name, ftyp(brand)) }] }, off);
+      expect(result.error).toBe('attachment_type_unsupported');
+      expect(result.message).not.toMatch(/MEMENTO_STT_COMMAND|받아쓰기/);
+    }
+    const voice = await remember({ content: 'x', attachments: [{ path: put('voice.m4a', ftyp('M4A ')) }] }, off);
+    expect(voice.message).toContain('MEMENTO_STT_COMMAND');
     expectNothingLeft();
   });
 
@@ -341,6 +364,17 @@ describe('소리 받기: 같은 소리', () => {
     expect(jobs()).toHaveLength(1);
   });
 
+  it('owner 가 없는 호출이 만든 소리를 다른 owner 가 보내도 남의 기억 id 를 받지 않는다(그 반대도)', async () => {
+    const bytes = wav(1, 23);
+    const anonymous = payload(await remember({ content: 'A', attachments: [{ path: put('a.wav', bytes) }] }, { ...context, agentId: undefined }));
+    const other = payload(await remember({ content: 'B', attachments: [{ path: put('b.wav', bytes) }] }, { ...context, agentId: 'agent-b' }));
+    expect(other.deduplicated).toBeUndefined();
+    expect(other.memory_id).not.toBe(anonymous.memory_id);
+    const again = payload(await remember({ content: 'C', attachments: [{ path: put('c.wav', bytes) }] }, { ...context, agentId: undefined }));
+    expect(again).toMatchObject({ memory_id: anonymous.memory_id, deduplicated: { reason: 'same_audio' } });
+    expect(jobs()).toHaveLength(2);
+  });
+
   it('다른 프로젝트의 같은 소리는 새로 받아쓴다', async () => {
     const bytes = wav(1, 6);
     await remember({ content: 'A', attachments: [{ path: put('a.wav', bytes) }] }, { ...context, projectId: 'pa' });
@@ -384,6 +418,43 @@ describe('소리 받기: 중복 판정과 병합', () => {
       expect(memories()).toHaveLength(2);
     });
   }
+
+  it('소리 기억은 본문이 같은 기존 기억(작업 없음)을 다시 확인됨으로 먹지 않고 새 기억과 작업을 만든다', async () => {
+    const bytes = wav(1, 24);
+    const first = payload(await remember({ type: 'episodic', content: '녹음', attachments: [{ path: put('a.wav', bytes) }] }));
+    const body = memories()[0]!.content;
+    db.prepare('DELETE FROM attachment_transcription_job').run();
+    db.prepare('DELETE FROM memory_item WHERE id = ?').run(first.memory_id);
+    const plain = payload(await remember({ type: 'episodic', content: body }));
+    expect(memories().map((m) => m.content)).toEqual([body]);
+    const audio = payload(await remember({ type: 'episodic', content: '녹음', attachments: [{ path: put('b.wav', bytes) }] }));
+    expect(audio.reconfirmed).toBeUndefined();
+    expect(audio.memory_id).not.toBe(plain.memory_id);
+    expect(audio.attachments).toMatchObject([{ kind: 'audio', transcription: 'queued' }]);
+    expect(jobs()).toMatchObject([{ memory_id: audio.memory_id, state: 'queued' }]);
+  });
+
+  it('소리 기억은 근접 중복 판정을 건너뛴다(병합, 거절 대상이 되지 않는다)', async () => {
+    mementoConfig.rememberDedupMode = 'strict';
+    await remember({ type: 'episodic', content: '녹음 아닌 기억' });
+    expect(findNearDuplicateCandidates).toHaveBeenCalledTimes(1);
+    const audio = await remember({ type: 'episodic', content: '녹음', attachments: [{ path: put('a.wav', wav(1, 25)) }] });
+    expect(audio.error).toBeUndefined();
+    expect(findNearDuplicateCandidates).toHaveBeenCalledTimes(1);
+    expect(jobs()).toHaveLength(1);
+  });
+
+  it('열린 트랜잭션이 상한 안에 끝나지 않으면 쓰지 않고 attachment_busy', async () => {
+    let release!: () => void;
+    const held = DatabaseUtils.runTransaction(db, () => new Promise<void>((resolve) => { release = resolve; }));
+    const persist = vi.fn(async () => ({}));
+    const plan = { key: { sha256: 'f'.repeat(64), ownerId: null, projectId: null }, unsaved: [] } as unknown as AudioJobPlan;
+    await expect(persistAudioMemory(db, plan, persist, null, 50)).rejects.toMatchObject({ code: 'attachment_busy' });
+    expect(persist).not.toHaveBeenCalled();
+    release();
+    await held;
+    await expect(persistAudioMemory(db, plan, persist, null, 50)).resolves.toEqual({ stored: {} });
+  });
 
   it('받아쓰는 중인 기억은 다른 호출의 다시 확인됨 대상이 아니고, 끝나면 대상이 된다', async () => {
     const created = payload(await remember({ type: 'episodic', content: '녹음', attachments: [{ path: put('a.wav', wav(1, 11)) }] }));
@@ -449,15 +520,22 @@ describe('소리 받기: 도구 설명', () => {
   const attachmentsDescription = (tool: RememberTool) =>
     (tool.getDefinition().inputSchema as { properties: { attachments?: { description: string } } }).properties.attachments?.description;
 
-  it('받아쓰기 명령을 정한 설치는 소리 안내를 넣어 줄인 설명을 쓰고 core 정의 합계가 7,500자 안이다', () => {
+  const updateModeDescription = (tool: RememberTool) =>
+    (tool.getDefinition().inputSchema as { properties: { update_mode: { description: string } } }).properties.update_mode.description;
+
+  it('받아쓰기 명령을 정한 설치는 소리 안내를 넣고 단계 2 의 뜻을 지킨 설명을 쓰며 core 정의 합계가 7,500자 안이다', () => {
     const tool = new RememberTool();
-    expect(attachmentsDescription(tool)).toBe('받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표 값, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본을 보관하지 않아 옮기거나 지우면 경로가 깨진다. 본문은 LLM 으로 가기도 한다');
+    expect(attachmentsDescription(tool)).toBe('받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표의 값과 축, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고 옮기거나 지우면 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다');
+    // 괄호 목록은 같은 칸의 enum 과 겹친다
+    expect(updateModeDescription(tool)).toBe('갱신 방식. content 는 합치지 않는다');
+    expect((tool.getDefinition().inputSchema as { properties: { update_mode: { enum: string[] } } }).properties.update_mode.enum).toEqual(['replace', 'incremental', 'versioned']);
     expect(coreChars(tool)).toBeLessThanOrEqual(7500);
   });
 
   it('명령이 없으면 단계 2 설명 그대로, 기능이 꺼지면 attachments 자체가 없다', () => {
     mementoConfig.sttCommand = undefined;
     expect(attachmentsDescription(new RememberTool())).toBe('첨부 받는 폴더 안 파일(그림, PDF)의 상대 경로. 서버가 글자를 읽어 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다');
+    expect(updateModeDescription(new RememberTool())).toBe('갱신 방식(replace, incremental, versioned). content 는 합치지 않는다');
     mementoConfig.sttCommand = COMMAND;
     mementoConfig.attachmentsEnabled = false;
     expect(attachmentsDescription(new RememberTool())).toBeUndefined();
