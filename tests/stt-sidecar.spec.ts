@@ -137,9 +137,9 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
   });
 
   it('Content-Length 가 없으면 411, 상한을 넘으면 받지 않고 413 이다', async () => {
-    const port = await startSidecar('echo', { STT_MAX_BYTES: '10' });
+    const port = await startSidecar('echo', { STT_MAX_BYTES: '1048576' });
     expect((await post(port, Buffer.from('x'), { 'transfer-encoding': 'chunked' })).status).toBe(411);
-    expect((await post(port, Buffer.alloc(11))).status).toBe(413);
+    expect((await post(port, Buffer.alloc(1024 * 1024 + 1))).status).toBe(413);
     expect(existsSync(join(log, 'pid'))).toBe(false);
   });
 
@@ -166,6 +166,12 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
     const port = await startSidecar('oom');
     expect(await post(port, Buffer.from('x'))).toEqual({ status: 507, text: '' });
     await expect.poll(() => sidecarOutput, { timeout: 5_000 }).toContain('SIGKILL');
+  });
+
+  it('상한 설정은 Memento 와 같은 1~1,024MB 로 자른다', async () => {
+    const port = await startSidecar('echo', { STT_MAX_BYTES: '10' });
+    expect((await post(port, Buffer.alloc(11))).status).toBe(200);
+    expect((await post(port, Buffer.alloc(1024 * 1024 + 1))).status).toBe(413);
   });
 
   it('정수가 아닌 상한 설정은 경고 뒤 기본값으로 뜬다', async () => {

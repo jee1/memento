@@ -89,7 +89,7 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 - 포트를 열지 않아도 같은 기계의 프로세스는 docker 브리지의 컨테이너 주소로 사이드카에 닿는다(2026-12-11 이 PC 에서 호스트가 internal 망 컨테이너에 응답을 받음). 다른 사람이 로그인하는 기계에서는 받아쓰기 사이드카를 켜지 않는다. 닿은 사람이 얻는 것은 자기가 보낸 소리의 글뿐이고, 다른 요청의 글은 받지 못한다.
 - `internal` 망이라 사이드카에서 바깥으로 나가는 길이 없다. 그래서 모델은 지을 때 받고 돌 때는 `HF_HUB_OFFLINE=1` 이다. 녹음 바이트도 사이드카 밖으로 나가지 않는다.
 - 사이드카는 받은 소리를 임시 파일(0600)에 쓰고 받아쓴 뒤 바로 지운다. 받아쓰는 도중 메모리 부족으로 죽으면 다시 뜰 때 남은 파일을 지운다. 받아쓴 글, 요청, 받아쓰기 자식의 표준 오류를 로그에 남기지 않는다.
-- 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
+- 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. 사이드카도 Memento 와 같이 1~1,024MB 로 자른다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
 - 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
 - 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.
 - 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://stt:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.

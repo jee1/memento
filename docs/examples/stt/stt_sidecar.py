@@ -39,7 +39,8 @@ def int_env(name: str, default: int) -> int:
 
 
 COMMAND = json.loads(os.environ.get("STT_COMMAND") or "null") or [sys.executable, str(Path(__file__).with_name("stt.py"))]
-MAX_BYTES = int_env("STT_MAX_BYTES", 200 * 1024 * 1024)
+# Memento 의 MEMENTO_STT_MAX_BYTES 와 같은 범위(1~1,024MB)로 잘라 같은 값을 주면 같은 상한이 되게 한다
+MAX_BYTES = min(max(int_env("STT_MAX_BYTES", 200 * 1024 * 1024), 1024 * 1024), 1024 * 1024 * 1024)
 PORT = int_env("STT_PORT", 8000)
 MAX_OUTPUT = 1024 * 1024
 CHUNK = 1024 * 1024
