@@ -154,6 +154,18 @@ describe('끝내기의 본문 쓰기 (#1937 spec 19.1 규칙 5)', () => {
     expect(parsed.attachments[0]).toEqual(image);
   });
 
+  it('소리 항목이 둘이면 sha256 이 같은 항목만 고치고 앞 소리 항목은 그대로 둔다', () => {
+    const first: OriginAudioAttachment = {
+      kind: 'audio', sha256: 'e'.repeat(64), size_bytes: 4, path: 'first.wav', duration_ms: 1000,
+      converter: 'stt:old#000000000000', caller_description: false, transcription: 'queued',
+    };
+    const s = seedAudio({ before: [first] });
+    expect(finish(s, { ok: true, text: '받아쓴 글', converter: 'stt:real#222222222222' })).toBe(true);
+    const parsed = JSON.parse(memoryRow(s.memoryId).origin_source) as { attachments: OriginAudioAttachment[] };
+    expect(parsed.attachments[0]).toEqual(first);
+    expect(parsed.attachments[1]).toMatchObject({ sha256: s.sha256, transcription: 'done', converter: 'stt:real#222222222222' });
+  });
+
   it('그 사이 갱신으로 「받아쓰는 중」 줄이 없어졌으면 소리 덩어리를 끝에 새로 붙인다', () => {
     const s = seedAudio();
     db.prepare(`UPDATE memory_item SET content = '사용자가 고친 글' WHERE id = ?`).run(s.memoryId);
