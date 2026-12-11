@@ -1,0 +1,30 @@
+# 받아쓰기 사이드카 예시(#1937 단계 4, spec 19.6). 기본 compose 에는 없고, 소리 첨부를 켤 때만 함께 읽는다.
+# 첨부 받는 폴더(docker-compose.override.example.yml 의 첨부 블록)를 먼저 켠 뒤:
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml up -d --build
+# 절차와 메모리: docs/examples/stt/README.md 「docker」
+services:
+  stt:
+    build: docs/examples/stt
+    image: memento-stt-sidecar:local
+    restart: unless-stopped
+    # ports 를 두지 않는다. 사이드카는 인증이 없어 포트를 열면 닿는 누구나 녹음을 보내고 받아쓴 글을 받는다.
+    # stt 망은 internal 이라 사이드카에서 바깥으로 나가는 길도 없다(모델은 이미지를 지을 때 받는다)
+    networks:
+      - stt
+    environment:
+      # Memento 의 소리 크기 상한과 같은 값이어야 큰 소리가 사이드카에서 413 으로 떨어지지 않는다
+      STT_MAX_BYTES: ${MEMENTO_STT_MAX_BYTES:-209715200}
+    # 기본 예시(large-v3)의 받아쓰기 자식이 4.1~6.0GB 다(spec 12.5)
+    mem_limit: 7g
+    memswap_limit: 7g
+
+  memento-mcp-server:
+    networks:
+      - default
+      - stt
+    environment:
+      MEMENTO_STT_COMMAND: '["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://stt:8000/transcribe"]'
+
+networks:
+  stt:
+    internal: true

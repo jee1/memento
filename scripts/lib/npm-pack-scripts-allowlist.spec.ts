@@ -43,12 +43,13 @@ describe('findDisallowedScriptPaths (#859)', () => {
     expect(violations).toEqual([]);
   });
 
-  it('exports exactly the three runtime script paths', async () => {
+  it('exports exactly the runtime script paths', async () => {
     const { ALLOWED_PACKAGE_SCRIPT_PATHS } = await import('./npm-pack-scripts-allowlist.js');
     expect([...ALLOWED_PACKAGE_SCRIPT_PATHS].sort()).toEqual([
       'package/scripts/auto-setup.js',
       'package/scripts/lib/cli-runtime.js',
       'package/scripts/lib/postinstall-db-init.js',
+      'package/scripts/stt-http-client.mjs',
     ]);
   });
 });
