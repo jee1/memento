@@ -48,13 +48,64 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 - 실제 녹음(멀리서 잡힌 대화, 잡음)에서는 이 표보다 낮다. 측정 수와 한계는 spec 12.5 에 있다.
 - 숫자, 영문 식별자, 금액을 자주 틀린다. 중요한 번호와 날짜는 `remember` 의 첨부 `description` 에 적는다.
 
+## docker (받아쓰기 사이드카)
+
+컨테이너는 호스트 명령을 부를 수 없어, 받아쓰기는 옆 컨테이너(사이드카)가 한다. 명령 계약은 그대로다. `MEMENTO_STT_COMMAND` 를 Memento 꾸러미에 든 클라이언트 `scripts/stt-http-client.mjs` 와 사이드카 주소로 둔다. 클라이언트는 사본을 사이드카에 POST 로 흘려 보내고 받은 글을 표준 출력에 쓴다. 사이드카(`stt_sidecar.py`)는 요청마다 이 폴더의 `stt.py` 를 돌려 같은 설정(large-v3, 한국어, VAD 끔)으로 받아쓴다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `scripts/stt-http-client.mjs` | Memento 컨테이너 안 명령. 새 의존 없이 `node:http` 로 보낸다. 리다이렉트를 따라가지 않고, 응답 1MB 상한, 실패하면 0 아닌 코드와 고정 문구만 표준 오류에 쓴다(녹음 글, 경로를 쓰지 않는다) |
+| `docs/examples/stt/stt_sidecar.py` | 사이드카 HTTP 서버(표준 라이브러리만). `POST /transcribe`, 받아쓰기는 한 번에 하나, 클라이언트가 끊기면 받아쓰는 자식을 끝낸다 |
+| `docs/examples/stt/Dockerfile`, `requirements.txt` | 사이드카 이미지와 고정한 Python 꾸러미. 모델을 지을 때 받는다 |
+| `docker-compose.stt.example.yml` | 사이드카 서비스와 내부 망. 기본 compose 에는 없고 켤 때만 함께 읽는다 |
+
+켜는 순서:
+
+1. 첨부 받는 폴더를 먼저 켠다(`docker-compose.override.example.yml` 의 첨부 블록, `MEMENTO_ATTACHMENTS_ENABLED=true`).
+2. 기계에 8GB 이상 여유가 있는지 본다. 사이드카 `mem_limit` 은 7g 다(기본 예시 자식 4.1~6.0GB). Memento 컨테이너의 `mem_limit` 은 그대로 둔다. 클라이언트는 작다.
+3. 사이드카 이미지를 먼저 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 지으므로 사이드카는 이 명령으로 따로 짓는다. 다음 단계보다 먼저 짓는다.
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml build stt
+   ```
+
+4. 저장소 루트 `.env` 에 compose 파일 목록을 둔다. `-f` 로 한 번만 띄우면 다음 `npm run deploy:docker` 나 `npm run docker:up` 이 이 파일 없이 Memento 컨테이너를 다시 만들어 받아쓰기가 조용히 꺼진다. 두 명령 모두 `COMPOSE_FILE` 을 따른다.
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.stt.example.yml
+   ```
+
+5. 함께 띄운다. Memento 컨테이너가 새 망에 붙느라 다시 만들어진다.
+
+   ```bash
+   docker compose up -d
+   ```
+
+6. 기동 로그에 `[CONFIG WARN]` 이 없고, 소리를 붙인 `remember` 응답이 `transcription: 'queued'` 인지 본다.
+
+알아 둘 것:
+
+- 사이드카 포트를 호스트나 밖에 열지 않는다. 사이드카에는 인증이 없어, 닿는 누구나 녹음을 보내 받아쓰게 하고 받아쓰는 일을 붙잡아 둔다. compose 예시는 `ports` 가 없고 사이드카를 `internal` 망에만 붙인다. Memento 컨테이너만 그 망에 함께 붙는다.
+- 포트를 열지 않아도 같은 기계의 프로세스는 docker 브리지의 컨테이너 주소로 사이드카에 닿는다(2026-12-11 이 PC 에서 호스트가 internal 망 컨테이너에 응답을 받음). 다른 사람이 로그인하는 기계에서는 받아쓰기 사이드카를 켜지 않는다. 닿은 사람이 얻는 것은 자기가 보낸 소리의 글뿐이고, 다른 요청의 글은 받지 못한다.
+- `internal` 망이라 사이드카에서 바깥으로 나가는 길이 없다. 그래서 모델은 지을 때 받고 돌 때는 `HF_HUB_OFFLINE=1` 이다. 녹음 바이트도 사이드카 밖으로 나가지 않는다.
+- 사이드카는 받은 소리를 임시 파일(0600)에 쓰고 받아쓴 뒤 바로 지운다. 받아쓰는 도중 메모리 부족으로 죽으면 다시 뜰 때 남은 파일을 지운다. 받아쓴 글, 요청, 받아쓰기 자식의 표준 오류를 로그에 남기지 않는다.
+- 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. 사이드카도 Memento 와 같이 1~1,024MB 로 자른다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
+- 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
+- 사이드카에 연결하지 못하면(아직 뜨지 않았거나 다시 만들어지는 중) 클라이언트가 첫 시도부터 120초까지 2초 간격으로 다시 시도한다. 연결된 뒤의 실패(받아쓰는 도중 사이드카를 다시 만듦 등)는 다시 보내지 않는다. 실패한 기억은 다시 받아쓰지 않으므로 같은 파일로 `remember` 를 다시 부른다.
+- `npm run deploy:docker` 는 Memento 만 다시 띄우고 사이드카는 건드리지 않는다. 사이드카를 멈췄거나 지웠으면 `docker compose up -d stt` 로 띄운다. 꺼진 채 두면 소리 작업마다 120초 재시도 뒤 실패로 굳는다. compose 예시가 `depends_on` 을 두지 않는 까닭은, 두면 사이드카 이미지가 없을 때 배포가 Memento 를 멈춘 채 남기기 때문이다.
+- 주소는 서비스 이름(`stt`)이 아니라 고정 IP(`10.237.37.2`)다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 의 `stt` 기기나 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 간다. 서브넷 `10.237.37.0/28` 는 docker 가 저절로 나눠 주는 대역 밖이다. 사내 망이나 VPN 과 겹치면(`ip route` 로 본다) 서브넷, `ip_range`, 사이드카 `ipv4_address`, 주소를 함께 바꾼다(주소가 바뀌면 `converter` 값도 바뀐다).
+- 사이드카를 멈추면(SIGTERM) 받던 소리와 받아쓰던 자식을 치우고 끝난다.
+- 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.
+- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://10.237.37.2:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 주소의 쿼리는 `light=1` 하나만 받고 다른 값은 400 이다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
+- 로컬 확인(2026-12-11, 이 PC, 두 번): 합성 한국어 30.5초 표본 하나가 클라이언트에서 사이드카까지 22.3초, 23.8초에 받아써졌다(모델 올리기 포함). 사이드카 cgroup 최대 메모리는 5.85GiB, 6.45GiB 였다(모델 파일 페이지 캐시 포함). 두 번 모두 받아쓴 글 끝에 녹음에 없는 자막 문구(「한글자막 by …」) 한 줄이 붙었다. 이 표본 하나에서 본 것이라 얼마나 자주 나는지는 모른다.
+
 ## 쓰기 전에 알아 둘 것
 
 - 메모리: 기본 예시 자식이 4.1~6.0GB 다. 서버와 그림 변환 자식이 함께 돌기도 해 기계에 8GB 이상 여유가 든다. DB 하나에 받아쓰기는 하나씩만 돈다.
 - 오래 떠 있는 서버(HTTP 서버)에서 켠다. stdio 세션처럼 짧게 떴다 지는 서버에서는 긴 소리가 세 번 끊겨 `attachment_transcription_interrupted` 로 끝나기도 한다.
 - 같은 DB 를 컨테이너와 호스트가 함께 여는 설정은 권하지 않는다. 한쪽이 죽으면 다른 쪽의 남은 받아쓰기 자식을 끝내지 못한다.
 - macOS 는 `/proc` 가 없어 서버가 죽고 다시 뜨면 받아쓰기가 한동안 둘 돌기도 한다.
-- docker 설치는 컨테이너가 호스트 명령을 부를 수 없어 아직 소리를 받지 않는다. 받아쓰기 컨테이너 예시는 따로 나온다.
+- docker 설치는 컨테이너가 호스트 명령을 부를 수 없다. 받아쓰기 컨테이너(사이드카)를 함께 띄운다. 위 「docker」 절.
 - 받아쓰기를 기다리는 동안 원본 바이트 사본이 `<DB 폴더>/tmp/stt-spool/` 에 있다(0700, 대기열 10개). DB 폴더째 복사하는 백업에 실리기도 한다. 끝나거나 기억을 지우면 지운다.
 - 기억을 지웠다 되살리면 받아쓰기는 이어지지 않는다. 본문에 「받아쓰기: 받아쓰는 중」 줄이 남고 상태는 `cancelled` 다. 다시 받아쓰려면 같은 파일로 `remember` 를 부른다.
 

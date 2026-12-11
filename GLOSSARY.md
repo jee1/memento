@@ -97,6 +97,10 @@ _Avoid_: STT 엔진, converter(단독)
 소리 첨부 하나를 받아쓸 할 일. `attachment_transcription_job` 행이고 대기(`queued`), 진행(`running`), 같은 소리 표지(`done`, 기억 id 와 sha256 만 뜻이 있음), 기억 삭제로 정리할 자리(`cancelled`, 그 소리를 가리키는 값은 지움)를 담는다. 사본은 대기와 진행 행에만 있다. 실패하면 행을 지운다. 결과는 기억 본문과 `origin_source.attachments[].transcription` 에 남는다. 배치 잡 실행 이력(`job_run`)과 다르다.
 _Avoid_: queue item, task
 
+**Transcription sidecar (받아쓰기 사이드카)**:
+docker 설치에서 받아쓰기를 맡는 옆 컨테이너. Memento 컨테이너의 받아쓰기 명령은 꾸러미의 클라이언트(`scripts/stt-http-client.mjs`)이고, 클라이언트가 사본을 사이드카에 보내 받은 글을 표준 출력에 쓴다. 명령 계약은 하나 그대로다. 예시는 `docs/examples/stt/stt_sidecar.py` 와 `docker-compose.stt.example.yml` 이고 인증이 없어 내부 망에만 둔다(#1937 단계 4).
+_Avoid_: STT 서버(단독), 받아쓰기 서비스
+
 **Transcription spool (받아쓰기 사본)**:
 `remember` 가 받는 폴더의 소리 파일을 경로 가드로 열어 sha256 을 세며 `<DB 폴더>/tmp/stt-spool/<작업 id>.<확장자>` 로 뜬 사본. 받아쓰기 명령은 받는 폴더 파일이 아니라 이것을 읽어, 그 사이 파일을 바꿔치기해도 저장된 sha256 의 바이트를 받아쓴다. 작업이 끝나면 지운다.
 _Avoid_: temp file(단독), 캐시

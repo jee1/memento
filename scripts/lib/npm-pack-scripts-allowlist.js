@@ -8,6 +8,7 @@ export const ALLOWED_PACKAGE_SCRIPT_PATHS = Object.freeze([
   'package/scripts/auto-setup.js',
   'package/scripts/lib/cli-runtime.js',
   'package/scripts/lib/postinstall-db-init.js',
+  'package/scripts/stt-http-client.mjs',
 ]);
 
 const ALLOWED = new Set(ALLOWED_PACKAGE_SCRIPT_PATHS);

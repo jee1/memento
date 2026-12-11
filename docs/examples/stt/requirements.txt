@@ -1,0 +1,25 @@
+# 사이드카 이미지의 Python 꾸러미(2026-12-11 이 판으로 지어 받아쓰기를 확인). 같은 Dockerfile 이 날짜마다 다른 이미지가 되지 않게 모두 고정한다.
+# PyAV 19 는 faster-whisper 1.2.1 과 맞지 않는다(spec 12.5)
+anyio==4.16.0
+av==18.1.1
+click==8.5.1
+ctranslate2==4.9.2
+faster-whisper==1.2.1
+filelock==4.5.0
+flatbuffers==25.12.19
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore2==2.18.1
+httpx2==2.18.1
+huggingface_hub==2.7.0
+idna==3.22
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
+protobuf==7.37.0
+PyYAML==6.0.4
+tokenizers==0.23.3
+tqdm==4.70.1
+truststore==0.10.5
+typing_extensions==4.16.0
