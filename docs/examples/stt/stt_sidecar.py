@@ -112,6 +112,9 @@ class Handler(BaseHTTPRequestHandler):
         while not job_lock.acquire(timeout=1):
             if self.client_gone():
                 return
+        if self.client_gone():  # 기다린 마지막 1초 안에 끊긴 요청
+            job_lock.release()
+            return
         try:
             result = self.receive_and_transcribe(int(length), "light" in query)
         finally:

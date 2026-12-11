@@ -12,7 +12,7 @@ const hasCompose = spawnSync('docker', ['compose', 'version']).status === 0;
 
 function renderConfig(): {
   services: Record<string, { ports?: unknown; networks?: Record<string, { ipv4_address?: string } | null>; mem_limit?: string; environment?: Record<string, string> }>;
-  networks: Record<string, { internal?: boolean }>;
+  networks: Record<string, { internal?: boolean; ipam?: { config?: { subnet?: string; ip_range?: string }[] } }>;
 } {
   const dir = mkdtempSync(join(tmpdir(), 'stt-compose-'));
   try {
@@ -52,5 +52,19 @@ describe.skipIf(!hasCompose)('docker-compose.stt.example.yml', () => {
     expect(new URL(argv[2]!).hostname).toBe(config.services.stt!.networks!.stt!.ipv4_address);
     expect(argv[2]).toMatch(/^http:\/\/10\.237\.37\.2:8000\//);
     expect(argv).toHaveLength(3);
+  });
+
+  it('사이드카 고정 IP 는 서브넷 안, 저절로 나눠 주는 ip_range 밖에 있다', () => {
+    const config = renderConfig();
+    const ip = config.services.stt!.networks!.stt!.ipv4_address!;
+    const ipam = config.networks.stt!.ipam!.config![0]!;
+    const toInt = (a: string) => a.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+    const inCidr = (a: string, cidr: string) => {
+      const [base, bits] = cidr.split('/');
+      const size = 2 ** (32 - Number(bits));
+      return Math.floor(toInt(a) / size) === Math.floor(toInt(base!) / size);
+    };
+    expect(inCidr(ip, ipam.subnet!)).toBe(true);
+    expect(inCidr(ip, ipam.ip_range!)).toBe(false);
   });
 });

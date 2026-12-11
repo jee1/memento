@@ -3,7 +3,8 @@
 FROM python:3.12.16-slim
 
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+# --no-deps 와 pip check: 목록에 빠진 하위 의존을 그날의 최신판으로 조용히 받지 않고 짓기에서 실패한다
+RUN pip install --no-cache-dir --no-deps -r /tmp/requirements.txt && pip check
 
 RUN useradd --system --uid 1001 --create-home stt && mkdir -p /opt/hf && chown stt /opt/hf
 ENV HF_HOME=/opt/hf
