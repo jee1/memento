@@ -487,12 +487,13 @@ describe('소리 받기: 중복 판정과 병합', () => {
     });
     nearDup();
     const during = payload(await remember({ update_mode: 'incremental', content: `${body}\n덧붙인 사실 하나.` }));
+    expect(findNearDuplicateCandidates).toHaveBeenCalledTimes(1);
     expect(during.memory_id).not.toBe(created);
     expect(memories().find((m) => m.id === created)?.content).toBe(body);
     db.prepare(`UPDATE attachment_transcription_job SET state = 'done'`).run();
-    db.prepare('DELETE FROM memory_item WHERE id = ?').run(during.memory_id);
     nearDup();
-    const after = payload(await remember({ update_mode: 'incremental', content: `${body}\n덧붙인 사실 하나.` }));
+    const after = payload(await remember({ update_mode: 'incremental', content: `${body}\n덧붙인 사실 둘.` }));
+    expect(findNearDuplicateCandidates).toHaveBeenCalledTimes(2);
     expect(after.memory_id).toBe(created);
   });
 });
