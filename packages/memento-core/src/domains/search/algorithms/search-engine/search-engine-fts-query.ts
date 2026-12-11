@@ -44,7 +44,7 @@ export function buildFTSQuery(query: string): string {
     }
   }
   // 입력을 NFC 로 맞추기 전에 NFD 로 저장된 한글은 자모 토큰으로 색인됐다. 그 행도 찾도록 NFD 꼴을 뒤에 함께 OR 한다.
-  // shortcut: 받침 없는 끝 음절의 NFD 접두(사과* 의 사과*)는 받침 있는 NFD 토큰(사곽)과도 맞는다. 옛 NFD 행을 NFC 로 고쳐 쓰고 tags 같은 받은 그대로 두는 값도 NFC 로 바꾼 뒤에 지운다
+  // shortcut: 받침 없는 끝 음절의 NFD 접두는 받침만 다른 NFD 토큰과도 맞는다(나무* 가 옛 행의 나물, 나묵). NFD 행이 있는 DB 에서만 생긴다. 옛 NFD 행을 NFC 로 고쳐 쓰고 tags 같은 받은 그대로 두는 값도 NFC 로 바꾼 뒤에 지운다
   const decomposed = [...terms].map((term) => term.normalize('NFD')).filter((term) => !terms.has(term));
   const ftsQueryString = [...terms, ...decomposed].join(' OR ');
 
