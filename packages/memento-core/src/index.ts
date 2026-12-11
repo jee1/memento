@@ -194,7 +194,7 @@ export { HybridSearchEngine } from './domains/search/algorithms/hybrid-search-en
 export { getSlowSearchStats } from './domains/search/algorithms/search-engine/slow-search-monitor.js';
 export { MemoryEmbeddingService } from './domains/embedding/services/memory-embedding-service.js';
 export { MemoryNeighborService, MemoryNotFoundError } from './domains/memory/services/memory-neighbor-service.js';
-export { callerMemoryScope } from './tools/caller-scope.js';
+export { callerHasAgentSlots, callerMemoryScope } from './tools/caller-scope.js';
 export { ACCESS, toolAccess, TOOL_ACCESS, UNDECLARED_TOOL_ACCESS, type ToolAccess } from './tools/tool-access.js';
 export { selectIdsInScope } from './shared/utils/owned-ids.js';
 export type { CallerMemoryScope } from './shared/utils/owned-ids.js';

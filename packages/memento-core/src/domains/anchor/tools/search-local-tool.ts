@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { callerMemoryScope, filterCallerCurrentIds, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, callerMemoryScope, filterCallerCurrentIds, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { AnchorNotFoundError } from '../services/anchor/anchor-interfaces.js';
 
 const SearchLocalSchema = z.object({
   slot: z.enum(['A', 'B', 'C'], {
@@ -114,6 +115,7 @@ export class SearchLocalTool extends BaseTool {
       
       // 국소 검색 수행
       try {
+        if (!callerHasAgentSlots(context)) throw new AnchorNotFoundError(agent_id, slot);
         const searchResult = await context.services.anchorManager!.searchLocal(
           agent_id,
           slot,

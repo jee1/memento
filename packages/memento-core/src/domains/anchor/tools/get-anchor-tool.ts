@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, callerMemoryScope, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { selectIdsInScope } from '../../../shared/utils/owned-ids.js';
 
 const GetAnchorSchema = z.object({
   slot: z.enum(['A', 'B', 'C']).optional(),
@@ -50,7 +51,12 @@ export class GetAnchorTool extends BaseTool {
       this.validateService(context.services.anchorManager, '앵커 관리자');
       
       // 앵커 조회
-      const anchor = await context.services.anchorManager!.getAnchor(agent_id, slot);
+      const found = callerHasAgentSlots(context) ? await context.services.anchorManager!.getAnchor(agent_id, slot) : null;
+      // 묶인 호출에는 범위 안 기억을 가리키는 슬롯만 보인다. 범위 밖 슬롯은 빈 슬롯과 같은 답
+      const list = found === null ? [] : Array.isArray(found) ? found : [found];
+      const visible = selectIdsInScope(context.db, callerMemoryScope(context), list.flatMap(a => (a.memory_id ? [a.memory_id] : [])));
+      const inScope = list.filter(a => a.memory_id !== null && visible.has(a.memory_id));
+      const anchor = slot ? inScope[0] ?? null : inScope;
       
       if (slot) {
         // 특정 슬롯 조회

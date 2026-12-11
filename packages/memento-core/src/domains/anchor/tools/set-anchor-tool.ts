@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { callerScopeClause, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, callerVisibleClause, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 
 const SetAnchorSchema = z.object({
   memory_id: z.string().min(1, 'Memory ID cannot be empty'),
@@ -56,11 +56,15 @@ export class SetAnchorTool extends BaseTool {
       // AnchorManager 서비스 확인
       this.validateService(context.services.anchorManager, '앵커 관리자');
       
+      if (!callerHasAgentSlots(context)) {
+        throw new Error('이 토큰에는 앵커 슬롯이 없습니다');
+      }
+
       // 메모리 존재 확인
-      const ownerScope = callerScopeClause(context);
+      const memoryScope = callerVisibleClause(context);
       const memory = context.db.prepare(`
-        SELECT id FROM memory_item WHERE id = ?${ownerScope.sql}
-      `).get(memory_id, ...ownerScope.params) as { id: string } | undefined;
+        SELECT id FROM memory_item WHERE id = ?${memoryScope.sql}
+      `).get(memory_id, ...memoryScope.params) as { id: string } | undefined;
       
       if (!memory) {
         throw new Error(`메모리를 찾을 수 없습니다: ${memory_id}`);

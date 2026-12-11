@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 
 const ClearAnchorSchema = z.object({
   slot: z.enum(['A', 'B', 'C']).optional(),
@@ -50,7 +50,7 @@ export class ClearAnchorTool extends BaseTool {
       this.validateService(context.services.anchorManager, '앵커 관리자');
       
       // 앵커 제거
-      await context.services.anchorManager!.clearAnchor(agent_id, slot);
+      if (callerHasAgentSlots(context)) await context.services.anchorManager!.clearAnchor(agent_id, slot);
       
       if (slot) {
         return this.createSuccessResult({

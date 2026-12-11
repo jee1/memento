@@ -7,7 +7,7 @@
 import type Database from 'better-sqlite3';
 import type { ServerServices } from '../bootstrap.js';
 import type { WebSocket } from 'ws';
-import { findAnchorMemorySummaryById, logger, selectIdsInScope, type CallerMemoryScope } from '@memento/core';
+import { callerHasAgentSlots, findAnchorMemorySummaryById, logger, selectIdsInScope, type CallerMemoryScope } from '@memento/core';
 
 /** agent_id 별 구독 소켓과 각 소켓이 읽을 수 있는 기억 범위. */
 export type AnchorMapSubscribers = Map<string, Map<WebSocket, CallerMemoryScope>>;
@@ -115,7 +115,11 @@ export async function buildAnchorMapData(
     };
   }
 
-  const anchorList = Array.isArray(anchors) ? anchors : [anchors];
+  // 묶인 범위에는 그 범위 기억을 가리키는 슬롯만 싣는다
+  const hasSlots = callerHasAgentSlots({ boundAgentId: scope.owner_id, boundProjectId: scope.project_id });
+  const slotList = !hasSlots ? [] : Array.isArray(anchors) ? anchors : [anchors];
+  const visible = selectIdsInScope(db, scope, slotList.flatMap(a => (a.memory_id ? [a.memory_id] : [])));
+  const anchorList = slotList.filter(a => a.memory_id !== null && visible.has(a.memory_id));
 
   // 네트워크 노드 및 링크 생성
   const { nodes, links } = await buildNetworkNodesAndLinks(

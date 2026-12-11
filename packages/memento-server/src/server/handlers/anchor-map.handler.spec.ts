@@ -652,6 +652,21 @@ describe('anchor map honours the subscriber scope', () => {
     expect(data.nodes).toEqual([]);
   });
 
+  it('lists only slots that point inside the scope', async () => {
+    const inside = await buildAnchorMapData(db, services(), 'agent-a', { owner_id: 'agent-a', project_id: 'proj-1' });
+    const outside = await buildAnchorMapData(db, services('other-project'), 'agent-a', { owner_id: 'agent-a', project_id: 'proj-1' });
+
+    expect(inside.anchors.map(anchor => anchor.memory_id)).toEqual(['anchor-a']);
+    expect(outside.anchors).toEqual([]);
+  });
+
+  it('lists no slots for a scope bound only to a project', async () => {
+    const data = await buildAnchorMapData(db, services('same-scope'), 'agent-a', { project_id: 'proj-1' });
+
+    expect(data.anchors).toEqual([]);
+    expect(data.nodes).toEqual([]);
+  });
+
   it('builds one map per subscriber scope when it broadcasts', async () => {
     vi.useFakeTimers();
     try {

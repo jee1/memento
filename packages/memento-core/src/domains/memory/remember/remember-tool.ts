@@ -14,7 +14,7 @@ import { validateSource } from '../../../shared/validation/source-uri.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 import { RememberSchema } from './remember-tool-schema.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import type { RememberToolHost } from './remember-tool-host.js';
@@ -349,6 +349,7 @@ export class RememberTool extends BaseTool {
 
       if (type === 'core' || type === 'vault') {
         if (!key || !value) throw new ToolInputValidationError(`type='${type}'일 때는 key와 value가 필수입니다`);
+        if (!callerHasAgentSlots(context)) throw new ToolInputValidationError(`이 토큰으로는 type='${type}' 기억을 저장하지 않습니다`);
         return type === 'core'
           ? await handleCoreMemory({ key, value, always_load, origin_source, ownerId, startTime }, context, this.host)
           : await handleVaultMemory({ key, value, immutable, origin_source, ownerId, startTime }, context, this.host);
