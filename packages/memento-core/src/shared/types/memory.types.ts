@@ -210,6 +210,12 @@ export interface MementoConfig {
   attachmentTextMaxChars: number;
   /** 변환 패키지를 설치하는 첨부 모듈 폴더. Env: MEMENTO_ATTACHMENT_MODULES_DIR (기본 ~/.memento/attachment-modules) */
   attachmentModulesDir: string;
+  /** 받아쓰기 명령(#1937 단계 4, spec 19.5). 모양만 본 값이고 실행 파일 검사는 기동 때 한다. Env: MEMENTO_STT_COMMAND (없으면 소리를 받지 않음) */
+  sttCommand: readonly string[] | undefined;
+  /** 소리 파일 크기 상한(바이트). Env: MEMENTO_STT_MAX_BYTES (기본 209715200, 1~1,024MB) */
+  sttMaxBytes: number;
+  /** 소리 길이 상한(초). Env: MEMENTO_STT_MAX_SECONDS (기본 1800, 60~14,400) */
+  sttMaxSeconds: number;
 }
 
 /** meta_memory_stats 테이블과 일대일 대응되는 통계 */

@@ -92,6 +92,8 @@ export interface ToolContext {
     introspectionScanCache?: IntrospectionScanCache;
     /** 006: MCP 도구 텔레메트리 (fire-and-forget) */
     telemetryService?: TelemetryService;
+    /** 받아쓰기 일꾼(#1937 단계 4). 있을 때만 remember 가 소리 첨부를 받는다. 도구 계약이 도메인 기동 모듈을 부르지 않게 쓰는 모양만 적는다 */
+    attachmentTranscription?: { wake(): void; stop(): Promise<void> } | null;
   };
 }
 
