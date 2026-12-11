@@ -181,27 +181,23 @@ export function rewriteLegacyNfdKeyValueRows(
   const claimedBy = new Map<string, string>();
   for (const row of rows) if (toNfc(row.key) === row.key) claimedBy.set(group(row, row.key), row.key);
 
-  const update = db.prepare(sql.update);
-  let changed = 0;
+  const pending: Array<[key: string, value: string | null, pk: string]> = [];
   const keptKeyIds: string[] = [];
-  withSecureDelete(db, () => {
-    for (const row of rows) {
-      let key = toNfc(row.key);
-      if (key !== row.key) {
-        const owner = claimedBy.get(group(row, key));
-        if (owner === undefined) claimedBy.set(group(row, key), row.key);
-        else if (owner !== row.key) {
-          key = row.key;
-          keptKeyIds.push(row.pk);
-        }
+  for (const row of rows) {
+    let key = toNfc(row.key);
+    if (key !== row.key) {
+      const owner = claimedBy.get(group(row, key));
+      if (owner === undefined) claimedBy.set(group(row, key), row.key);
+      else if (owner !== row.key) {
+        key = row.key;
+        keptKeyIds.push(row.pk);
       }
-      const value = row.value === null ? null : toNfcJsonText(row.value);
-      if (key === row.key && value === row.value) continue;
-      update.run(key, value, row.pk);
-      changed += 1;
     }
-  });
-  return { rows: changed, keptKeyIds };
+    const value = row.value === null ? null : toNfcJsonText(row.value);
+    if (key !== row.key || value !== row.value) pending.push([key, value, row.pk]);
+  }
+  runRewrites(db, sql.update, pending);
+  return { rows: pending.length, keptKeyIds };
 }
 
 /**
@@ -231,17 +227,18 @@ type ColumnTarget = (typeof LEGACY_NFD_COLUMN_TARGETS)[number];
 /** 한 표의 글 칸 하나를 NFC 로 고쳐 쓴다. 바뀐 행 수 */
 export function rewriteLegacyNfdColumn(db: Database.Database, target: ColumnTarget): number {
   const rows = db.prepare(target.select).all() as Array<{ pk: string; value: string }>;
-  const update = db.prepare(target.update);
-  let changed = 0;
+  const pending = rows.filter((row) => toNfc(row.value) !== row.value).map((row) => [toNfc(row.value), row.pk]);
+  runRewrites(db, target.update, pending);
+  return pending.length;
+}
+
+/** 바꿀 행이 있을 때만 secure_delete 구간을 연다. 고칠 행이 없는 DB 에서는 pragma 도 건드리지 않는다 */
+function runRewrites(db: Database.Database, sql: string, pending: readonly unknown[][]): void {
+  if (pending.length === 0) return;
+  const update = db.prepare(sql);
   withSecureDelete(db, () => {
-    for (const row of rows) {
-      const value = toNfc(row.value);
-      if (value === row.value) continue;
-      update.run(value, row.pk);
-      changed += 1;
-    }
+    for (const params of pending) update.run(...params);
   });
-  return changed;
 }
 
 /** 080 뒤에 NFC 로 바뀌는 값이 남은 표 이름(검증용). 키가 부딪혀 그대로 둔 core, vault 키는 세지 않고 value 만 본다 */

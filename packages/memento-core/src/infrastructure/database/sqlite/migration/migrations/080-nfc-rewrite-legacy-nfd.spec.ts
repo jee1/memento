@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTestDatabase, setupTestDatabase } from '../../../../../../test/helpers/test-database.js';
 import { buildFTSQuery } from '../../../../../domains/search/algorithms/search-engine/search-engine-fts-query.js';
 import { reconfirmSameContentMemory } from '../../../../../domains/memory/repositories/memory-item-repository.js';
@@ -82,11 +82,18 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
     )?.memoryId).toBe('legacy');
   });
 
-  it('writes nothing on a DB without NFD text and is a no-op the second time', async () => {
-    insertLegacy(db, 'a', '이미 NFC', { tags: '["태그"]', steps: '[ "공백 모양 그대로" ]' });
+  it('writes nothing and leaves secure_delete untouched on a DB without NFD text, and is a no-op the second time', async () => {
+    insertLegacy(db, 'a', '이미 NFC', { tags: '["태그"]', steps: '[ "공백 모양 그대로" ]', project_id: '프로젝트' });
+    db.prepare("INSERT INTO core_memory (core_id, agent_id, key, value) VALUES ('c1', 'agent', '설정', '값')").run();
+    db.prepare("INSERT INTO knowledge_vault (vault_id, agent_id, key, value) VALUES ('v1', 'agent', '설정', '값')").run();
+    db.prepare(`INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, project_id, status, started_at, last_event_at)
+      VALUES ('s1', 'a', '1', 1, '프로젝트', 'ACTIVE', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`).run();
     const before = db.prepare('SELECT * FROM memory_item').all();
     const changesBefore = db.prepare('SELECT total_changes() AS n').get();
+    const pragma = vi.spyOn(db, 'pragma');
     await migration.up(db);
+    expect(pragma.mock.calls.filter(([source]) => String(source).includes('secure_delete'))).toEqual([]);
+    pragma.mockRestore();
     expect(db.prepare('SELECT total_changes() AS n').get()).toEqual(changesBefore);
     expect(db.prepare('SELECT * FROM memory_item').all()).toEqual(before);
 
@@ -99,13 +106,13 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
     expect(db.prepare('SELECT total_changes() AS n').get()).toEqual(changesOnce);
   });
 
-  it('leaves a JSON value too deep to serialise as text instead of failing the migration', async () => {
-    const deep = `${'['.repeat(6000)}"\\u1100\\u1161"${']'.repeat(6000)}`;
-    insertLegacy(db, 'deep', nfd('한글'), { steps: deep });
+  it('rewrites a string inside JSON too deep to serialise without failing the migration', async () => {
+    const deep = (inner: string) => `${'['.repeat(6000)}"${inner}"${']'.repeat(6000)}`;
+    insertLegacy(db, 'deep', nfd('한글'), { steps: deep('\\u1100\\u1161') });
     await migration.up(db);
     const row = db.prepare("SELECT content, steps FROM memory_item WHERE id = 'deep'").get() as { content: string; steps: string };
     expect(row.content).toBe('한글');
-    expect(row.steps).toBe(deep);
+    expect(row.steps).toBe(deep('가'));
   });
 
   it('turns secure_delete on only while rewriting and restores the connection setting', async () => {

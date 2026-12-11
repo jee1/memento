@@ -78,6 +78,15 @@ describe('toNfcInput', () => {
     expect(out.steps).toBe(JSON.stringify(['가']));
   });
 
+  it('keeps numbers, duplicate keys, key order and spacing byte for byte while fixing strings (#2028 review fuzz)', () => {
+    const text = (k1: string, k2: string) =>
+      `{ "n" : 12345678901234567890, "big":1e400,\n  "k":"${k1}", "k" : "${k2}", "f": -0.10, "e":"x\\n\u0303y" }`;
+    const fixed = toNfcJsonText(text(nfd('가'), '\\u1100\\u1161'));
+    expect(fixed).toBe(text('가', '가'));
+    expect(toNfcJsonText(fixed)).toBe(fixed);
+    expect(toNfcJsonText(text('가', '나'))).toBe(text('가', '나'));
+  });
+
   it('leaves an invalid or too deep JSON string argument as text NFC', () => {
     const deep = `${'['.repeat(6000)}"x"${']'.repeat(6000)}`;
     expect(toNfcJsonText(deep)).toBe(deep);

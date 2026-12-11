@@ -37,31 +37,33 @@ function nfcJsonAt<T>(value: T, depth: number): T {
 }
 
 /**
- * JSON 을 직렬화한 글 하나를 NFC 로 맞춘다. 파싱한 뒤 안쪽 글을 맞춘다. 직렬화한 글에 글자 단계 NFC 를 걸면
- * \n 같은 이스케이프 뒤의 결합 부호가 합쳐져 JSON 이 깨지고, \uXXXX 로 쓴 NFD 는 파싱해야 글자가 된다.
- * 바꿀 것이 없으면 받은 값을 그대로, 글자 단계 결과가 같은 JSON 이면 그 글을(들여쓰기, 숫자 표기 유지) 돌려준다.
- * JSON 이 아니거나 파싱, 직렬화가 실패하는 값(호출 스택을 넘는 중첩)은 글자 단계로 맞춘다.
+ * JSON 을 직렬화한 글을 NFC 로 맞춘다. 문자열 토큰만 고치고 숫자, 키 순서, 중복 키, 공백은 바이트 그대로 둔다
+ * (다시 직렬화하면 큰 정수와 1e400 이 바뀌고 중복 키가 합쳐진다). 글 전체에 글자 단계 NFC 를 걸지 않는 것은
+ * `\n` 같은 이스케이프와 뒤 결합 부호를 합쳐 JSON 을 깨뜨리기 때문이다. JSON 이 아니면 글자 단계로 맞춘다.
  */
 export function toNfcJsonText(value: string): string {
-  const text = toNfc(value);
-  if (text === value && !value.includes('\\u')) return value;
+  if (toNfc(value) === value && !value.includes('\\u')) return value;
   try {
-    const parsed: unknown = JSON.parse(value);
-    const fixed = JSON.stringify(toNfcJson(parsed));
-    if (fixed === JSON.stringify(parsed)) return value;
-    if (text !== value && sameJson(text, fixed)) return text;
-    return fixed;
+    JSON.parse(value);
   } catch {
-    return text;
+    return toNfc(value);
   }
+  // JSON 이 맞으면 따옴표는 문자열 안에만 있어 왼쪽부터 잡은 토큰이 문자열 토큰과 같다
+  return value.replace(/"(?:[^"\\]|\\[\s\S])*"/g, nfcStringToken);
 }
 
-function sameJson(text: string, serialized: string): boolean {
+/** 문자열 토큰 하나. 글자가 바뀌지 않으면 그대로, 글자 단계 NFC 가 이스케이프를 깨지 않으면 그 꼴, 아니면 다시 쓴다 */
+function nfcStringToken(token: string): string {
+  const decoded = JSON.parse(token) as string;
+  const fixed = toNfc(decoded);
+  if (fixed === decoded) return token;
+  const raw = toNfc(token);
   try {
-    return JSON.stringify(JSON.parse(text)) === serialized;
+    if (JSON.parse(raw) === fixed) return raw;
   } catch {
-    return false;
+    // 이스케이프가 깨진 꼴은 쓰지 않는다
   }
+  return JSON.stringify(fixed);
 }
 
 /** JSON 을 직렬화한 글로 받는 키. toNfcJsonText 로 맞춘다 */
