@@ -47,10 +47,10 @@ FTS 쿼리 combinator는 `search-engine-fts-query.ts`에서 **짧은 구간과 �
 - agent-integration 캡처(observation)는 원문과 `payload_sha256` 을 함께 두는 기록이라 그대로 저장하고, 승격 후보와 세션 요약을 저장할 때 NFC 로 맞춘다. `memento-client` 의 요청은 서버 `executeTool` 에서 맞춘다. consolidation 요약, reflexion 기록, procedural 되돌리기처럼 `executeTool` 밖에서 본문을 쓰는 길은 저장된 본문에서 나온 글이나 옛 판을 그대로 옮기므로 따로 걸지 않는다.
 - `memory:import` 는 내보낸 행을 바이트 그대로 되살린다(백업 복원). 옛 NFD 행도 그대로 들어온다.
 
-자기 DB 에 NFD 꼴 행이 있는지 읽기 전용으로 센다(한글 자모 U+1100~U+11FF, 결합 부호 U+0300~U+036F 가 든 행. NFC 로 못 합치는 옛 한글이나 드문 결합 부호도 세므로 후보 수다):
+자기 DB 에 NFD 꼴 행이 있는지 읽기 전용으로 센다. 이 변경이 맞추거나 NFC 로 맞춰 비교하는 칸(기억의 본문, tags, source, project_id, task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions 와 core, vault 의 key, value) 가운데 한글 자모 U+1100~U+11FF 나 결합 부호 U+0300~U+036F 가 든 행을 표마다 센다. NFC 로 못 합치는 옛 한글이나 드문 결합 부호도 세므로 후보 수다:
 
 ```bash
-sqlite3 -readonly ~/.memento/data/memory.db "SELECT count(*) FROM memory_item WHERE content GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR tags GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR project_id GLOB '*[ᄀ-ᇿ̀-ͯ]*'"
+sqlite3 -readonly ~/.memento/data/memory.db "SELECT 'memory_item', count(*) FROM memory_item WHERE content GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR tags GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR source GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR project_id GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR task_goal GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR steps GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR reflection_notes GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR workflow_name GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR skill_name GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR trigger_conditions GLOB '*[ᄀ-ᇿ̀-ͯ]*' UNION ALL SELECT 'core_memory', count(*) FROM core_memory WHERE key GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR value GLOB '*[ᄀ-ᇿ̀-ͯ]*' UNION ALL SELECT 'knowledge_vault', count(*) FROM knowledge_vault WHERE key GLOB '*[ᄀ-ᇿ̀-ͯ]*' OR value GLOB '*[ᄀ-ᇿ̀-ͯ]*'"
 ```
 
 WAL 이 남은 DB 는 `-readonly` 로 열리지 않기도 한다. 그때는 `~/.memento/backups/` 의 사본에 돌린다.

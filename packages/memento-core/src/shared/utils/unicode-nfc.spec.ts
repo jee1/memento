@@ -66,6 +66,26 @@ describe('toNfcInput', () => {
     expect(JSON.parse(out.steps)).toEqual(['줄1\n\u0303줄2']);
   });
 
+  it('passes 3000-deep nested input without a stack overflow and leaves the part past the depth cap as given', () => {
+    const leaf = nfd('선생');
+    let deep: unknown = leaf;
+    for (let i = 0; i < 3000; i++) deep = i % 2 ? { a: deep } : [deep];
+    const input = { content: nfd('선생'), extra: deep };
+    const out = toNfcInput(input);
+    expect(out.content).toBe('선생');
+    expect(toNfcJson(deep)).toBeDefined();
+    let cur: unknown = out.extra;
+    while (typeof cur !== 'string') cur = Array.isArray(cur) ? cur[0] : (cur as { a: unknown }).a;
+    expect(cur).toBe(leaf);
+  });
+
+  it('normalizes every item of a large array', () => {
+    const items = Array.from({ length: 200_000 }, (_, i) => (i % 2 ? nfd('선생') : 'ascii'));
+    const out = toNfcInput({ items });
+    expect(out.items.every((item) => item === '선생' || item === 'ascii')).toBe(true);
+    expect(toNfcJson(items).filter((item) => item === '선생')).toHaveLength(100_000);
+  });
+
   it('toNfd decomposes Hangul and Latin but keeps compatibility ideographs like toNfc', () => {
     expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
   });

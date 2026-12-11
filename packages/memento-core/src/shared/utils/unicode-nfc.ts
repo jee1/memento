@@ -25,15 +25,24 @@ export function toNfd(text: string): string {
   return normalizeKeepingCompat(text, 'NFD');
 }
 
+/** 도구 인자와 trigger 값의 정상 깊이는 한 자리 수다. 이보다 깊은 값은 맞추지 않는다 */
+const MAX_NFC_DEPTH = 64;
+
 /**
  * JSON 으로 나타내는 값의 키와 안쪽 글을 모두 NFC 로 맞춘다. 저장된 JSON 과 받은 값을 같은 꼴로 비교할 때 쓴다.
  * 직렬화한 글에 걸면 \n 같은 이스케이프와 뒤 결합 부호가 합쳐져 JSON 이 깨지므로 값을 하나씩 돈다.
  */
 export function toNfcJson<T>(value: T): T {
+  return nfcJsonAt(value, 0);
+}
+
+function nfcJsonAt<T>(value: T, depth: number): T {
   if (typeof value === 'string') return toNfc(value) as T;
-  if (Array.isArray(value)) return value.map((item: unknown) => toNfcJson(item)) as T;
+  // 너무 깊은 값은 맞추지 않고 그대로 돌려준다(이 변경 전과 같은 동작, 재귀 스택 넘침 방지)
+  if (depth >= MAX_NFC_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((item: unknown) => nfcJsonAt(item, depth + 1)) as T;
   if (!isPlainObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [toNfc(key), toNfcJson(item)])) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [toNfc(key), nfcJsonAt(item, depth + 1)])) as T;
 }
 
 /**
@@ -68,11 +77,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** 도구 인자처럼 JSON 으로 온 값 안의 글을 NFC 로 맞춘다. AS_GIVEN_KEYS 의 값은 그대로 둔다 */
 export function toNfcInput<T>(value: T): T {
+  return nfcInputAt(value, 0);
+}
+
+function nfcInputAt<T>(value: T, depth: number): T {
   if (typeof value === 'string') return toNfc(value) as T;
-  if (Array.isArray(value)) return value.map((item: unknown) => toNfcInput(item)) as T;
+  // 너무 깊은 값은 맞추지 않고 그대로 넘겨 기존 검증이 판정하게 한다(이 변경 전과 같은 동작)
+  if (depth >= MAX_NFC_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((item: unknown) => nfcInputAt(item, depth + 1)) as T;
   if (!isPlainObject(value)) return value;
   // fromEntries 는 자기 속성으로 만든다. JSON 의 "__proto__" 키를 대입하면 새 객체의 원형이 바뀐다
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, AS_GIVEN_KEYS.has(key) ? item : toNfcInput(item)]),
+    Object.entries(value).map(([key, item]) => [key, AS_GIVEN_KEYS.has(key) ? item : nfcInputAt(item, depth + 1)]),
   ) as T;
 }

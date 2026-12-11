@@ -46,6 +46,20 @@ afterAll(async () => {
   closeDatabase(core.db);
 });
 
+describe('NFC input boundary with deep input', () => {
+  it('handles a 4000-deep trigger context like before this change instead of an internal error', async () => {
+    let deep: unknown = nfd('선생');
+    for (let i = 0; i < 4000; i++) deep = i % 2 ? { a: deep } : [deep];
+    const result = await executeTool(
+      'recall',
+      { query: nfd('깊은 인자 시험'), type: 'procedural', match_trigger_conditions: true, context: { deep } },
+      createToolContext(core.db, core.services),
+    );
+    expect(result.isError).toBeFalsy();
+    expect(Array.isArray((JSON.parse(result.content[0]!.text) as { items: unknown[] }).items)).toBe(true);
+  });
+});
+
 describe.each(SCRIPTS)('NFC input boundary ($name)', (script) => {
   let nfcId: string;
   let nfdId: string;
