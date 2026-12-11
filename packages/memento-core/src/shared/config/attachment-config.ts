@@ -15,6 +15,7 @@ type AttachmentConfig = Pick<
   | 'sttCommand'
   | 'sttMaxBytes'
   | 'sttMaxSeconds'
+  | 'sttTimeFactor'
 >;
 
 const MIB = 1024 * 1024;
@@ -23,6 +24,8 @@ const STT_DEFAULT_MAX_BYTES = 200 * MIB;
 const STT_MAX_BYTES_RANGE = [MIB, 1024 * MIB] as const;
 const STT_DEFAULT_MAX_SECONDS = 1800;
 const STT_MAX_SECONDS_RANGE = [60, 14_400] as const;
+const STT_DEFAULT_TIME_FACTOR = 3;
+const STT_TIME_FACTOR_RANGE = [1, 20] as const;
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
@@ -119,5 +122,6 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     sttCommand: resolveSttCommand(),
     sttMaxBytes: resolveClampedInt('MEMENTO_STT_MAX_BYTES', STT_DEFAULT_MAX_BYTES, STT_MAX_BYTES_RANGE),
     sttMaxSeconds: resolveClampedInt('MEMENTO_STT_MAX_SECONDS', STT_DEFAULT_MAX_SECONDS, STT_MAX_SECONDS_RANGE),
+    sttTimeFactor: resolveClampedInt('MEMENTO_STT_TIME_FACTOR', STT_DEFAULT_TIME_FACTOR, STT_TIME_FACTOR_RANGE),
   };
 }

@@ -48,7 +48,10 @@ function startWorker(
   const results: Results = { calls: [] };
   const worker = new TranscriptionWorker(onDb, {
     runner,
-    writeResult: (_db, job: TranscriptionJobRow, outcome) => results.calls.push({ jobId: job.id, outcome }),
+    writeResult: (_db, job: TranscriptionJobRow, outcome) => {
+      results.calls.push({ jobId: job.id, outcome });
+      return true;
+    },
     renewMs: 50,
     retryMs: 20,
     killGraceMs: 300,

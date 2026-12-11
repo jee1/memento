@@ -43,8 +43,13 @@ export interface TranscriptionRunner {
 
 export interface TranscriptionWorkerDeps {
   runner: TranscriptionRunner;
-  /** 끝내는 트랜잭션 안에서 불린다(PR 3 의 본문 쓰기). 행이 아직 이 일꾼의 running 일 때만 */
-  writeResult?: (db: Database.Database, job: TranscriptionJobRow, outcome: TranscriptionOutcome) => void;
+  /**
+   * 끝내는 트랜잭션 안에서 불린다(본문 쓰기). 행이 아직 이 일꾼의 running 일 때만. 본문을 썼으면 true.
+   * 쓰지 않을 끝(그 소리 항목이 없음)이면 행을 스스로 지운다. 그때 아래 markJobDone 은 0행이다
+   */
+  writeResult?: (db: Database.Database, job: TranscriptionJobRow, outcome: TranscriptionOutcome) => boolean;
+  /** 본문을 쓴 끝내기가 커밋된 뒤(임베딩, 관계 추출 같은 뒤처리) */
+  afterResult?: (job: TranscriptionJobRow) => void;
   now?: () => number;
   tickMs?: number;
   renewMs?: number;
@@ -229,10 +234,11 @@ export class TranscriptionWorker {
 
   /** 행이 아직 이 일꾼의 running 일 때만 결과 훅과 done(성공) 또는 행 지우기(실패). 커밋 뒤 사본과 작업 폴더를 지운다 */
   private async finish(job: TranscriptionJobRow, outcome: TranscriptionOutcome, active: ActiveRun | null): Promise<void> {
+    let wrote = false;
     const apply = (withResult: boolean) => () => {
       const row = readJob(this.db, job.id);
       if (!row || row.state !== 'running' || row.lease_owner !== this.owner) return false;
-      if (withResult) this.deps.writeResult?.(this.db, row, outcome);
+      wrote = withResult && this.deps.writeResult?.(this.db, row, outcome) === true;
       if (outcome.ok && withResult) markJobDone(this.db, job.id, this.owner);
       else deleteJob(this.db, job.id);
       return true;
@@ -243,14 +249,24 @@ export class TranscriptionWorker {
     } catch (error) {
       // 결과 쓰기가 던지면 행이 running 으로 남아 대기열 전체가 막힌다. 행만 지워 다음 작업을 잇는다
       logger.warn('받아쓰기 결과를 쓰지 못했습니다', { code: errorCode(error) });
+      wrote = false;
       finished = await this.writeSoon(apply(false));
     }
+    if (finished === true && wrote) this.runAfterResult(job);
     if (this.stopped || finished === 'deferred') return;
     if (finished) {
       // 못 지운 사본은 done 행을 보고 사본 정리가 다시 지운다
       if (this.root) removeJobFiles(this.root, job.id);
     } else {
       this.lose(job, active);
+    }
+  }
+
+  private runAfterResult(job: TranscriptionJobRow): void {
+    try {
+      this.deps.afterResult?.(job);
+    } catch (error) {
+      logger.warn('받아쓰기 뒤처리를 시작하지 못했습니다', { code: errorCode(error) });
     }
   }
 

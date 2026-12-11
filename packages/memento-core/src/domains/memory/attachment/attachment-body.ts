@@ -144,6 +144,8 @@ export function buildAttachmentBlocks(
 const AUDIO_LABEL = '소리';
 /** 서버가 만든 소리 덩어리 머리. 숫자는 보지 않는다(작업 행이 순번을 모른다, 19.1 규칙 4) */
 const AUDIO_BLOCK_HEAD = /^\[첨부 \d+: 소리, 원본은 받는 폴더에\]$/;
+/** 서버가 만든 첨부 덩어리 머리(종류 무관). 호출자 설명과 변환 글 속 흉내 줄은 「> 」 로 막혀 여기에 걸리지 않는다 */
+const BLOCK_HEAD = /^\[첨부 (\d+): [^\]]+, 원본은 받는 폴더에\]$/;
 
 /** 만들 때의 소리 덩어리(19.1 규칙 4). 받아쓴 글 자리에는 「받아쓰기: 받아쓰는 중」 줄이 들어간다 */
 export function buildAudioBlock(index: number, audio: { sha256: string; description?: string }): string {
@@ -170,27 +172,33 @@ export function renderTranscriptionFailure(code: TranscriptionErrorCode): string
 }
 
 /**
- * 본문에서 마지막 소리 덩어리 머리 아래의 마지막 「받아쓰기: 받아쓰는 중」 줄을 replacement 로 바꾼다(19.1 규칙 4).
- * 호출자 글은 첨부 덩어리보다 앞에 놓여, 마지막 덩어리를 고르면 그 흉내를 지나친다. 자리가 없으면 null(부르는 쪽이 끝에 붙인다)
+ * 본문에서 「원본 sha256: <sha256>」 줄이 바로 뒤따르는 「받아쓰기: 받아쓰는 중」 줄 가운데 마지막 것을 replacement 로 바꾼다(19.1 규칙 4).
+ * 그 줄 위의 가장 가까운 덩어리 머리가 소리 덩어리여야 한다. 한 기억에 소리 덩어리가 여럿이어도(제자리 갱신) 이 작업의 소리 자리만 고른다.
+ * 호출자 글은 첨부 덩어리보다 앞에 놓여, 뒤에서부터 찾으면 그 흉내를 지나친다. 자리가 없으면 null(부르는 쪽이 끝에 붙인다)
  */
-export function replaceTranscriptionLine(body: string, replacement: string): string | null {
+export function replaceTranscriptionLine(body: string, sha256: string, replacement: string): string | null {
   const lines = body.split('\n');
-  let head = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (AUDIO_BLOCK_HEAD.test(lines[i]!)) {
-      head = i;
-      break;
-    }
-  }
-  if (head < 0) return null;
   const pending = HEADS.transcriptionPending.render();
-  for (let i = lines.length - 1; i > head; i--) {
-    if (lines[i] === pending) {
-      lines.splice(i, 1, replacement);
-      return lines.join('\n');
-    }
+  const shaLine = HEADS.sha256.render(sha256);
+  for (let i = lines.length - 2; i >= 0; i--) {
+    if (lines[i] !== pending || lines[i + 1] !== shaLine) continue;
+    let head = i - 1;
+    while (head >= 0 && !BLOCK_HEAD.test(lines[head]!)) head--;
+    if (head < 0 || !AUDIO_BLOCK_HEAD.test(lines[head]!)) continue;
+    lines.splice(i, 1, replacement);
+    return lines.join('\n');
   }
   return null;
+}
+
+/** 본문의 첨부 덩어리 번호 가운데 가장 큰 것(없으면 0). 자리 줄이 없어 끝에 붙이는 소리 덩어리의 번호를 겹치지 않게 고른다 */
+export function lastBlockIndex(body: string): number {
+  let max = 0;
+  for (const line of body.split('\n')) {
+    const m = BLOCK_HEAD.exec(line);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
 }
 
 function attachmentsOf(originSource: string | null | undefined): OriginAttachment[] {

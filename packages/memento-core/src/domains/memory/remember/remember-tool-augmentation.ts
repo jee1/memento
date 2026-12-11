@@ -14,7 +14,11 @@ import type { ToolContext } from '../../../tools/types.js';
 import type { RememberToolHost } from './remember-tool-host.js';
 import { getExistingMemoriesForRelationExtraction, getMemoryById } from './remember-tool-db-helpers.js';
 
-interface AugmentationParams {
+/** 뒤처리가 쓰는 서비스. 받아쓰기 일꾼은 ToolContext 없이 서버 서비스에서 이것만 넘긴다(#1937 단계 4) */
+export type AugmentationServices = Pick<ToolContext['services'], 'embeddingService' | 'relationGraph'>;
+export type AugmentationLog = Pick<RememberToolHost, 'logInfo' | 'logWarning'>;
+
+export interface AugmentationParams {
   dbRef: Database.Database;
   savedMemoryId: string;
   savedMemoryType: string;
@@ -36,11 +40,11 @@ async function checkDbConnection(dbRef: Database.Database): Promise<boolean> {
 
 async function runEmbeddingAndNeighbors(
   params: AugmentationParams,
-  context: ToolContext,
-  host: RememberToolHost
+  services: AugmentationServices,
+  host: AugmentationLog
 ): Promise<void> {
   const { dbRef, savedMemoryId, savedMemoryType, content } = params;
-  const embeddingServiceRef = context.services.embeddingService;
+  const embeddingServiceRef = services.embeddingService;
 
   if (!embeddingServiceRef?.isAvailable()) {
     host.logWarning('임베딩 서비스가 준비되지 않아 주기 재조정 대기열에 남깁니다', { memory_id: savedMemoryId });
@@ -64,11 +68,11 @@ async function runEmbeddingAndNeighbors(
 
 async function persistRelationCandidates(
   candidates: RelationCandidate[],
-  context: ToolContext,
-  host: RememberToolHost,
+  services: AugmentationServices,
+  host: AugmentationLog,
   savedMemoryId: string
 ): Promise<void> {
-  const relationGraph = context.services.relationGraph;
+  const relationGraph = services.relationGraph;
   if (!relationGraph) {
     host.logWarning('관계 그래프를 사용할 수 없어 추출된 관계를 저장하지 않습니다', { memory_id: savedMemoryId });
     return;
@@ -106,8 +110,8 @@ async function persistRelationCandidates(
 
 export async function runRelationExtraction(
   params: AugmentationParams,
-  context: ToolContext,
-  host: RememberToolHost
+  { services }: { services: AugmentationServices },
+  host: AugmentationLog
 ): Promise<void> {
   const { dbRef, savedMemoryId } = params;
 
@@ -165,7 +169,7 @@ export async function runRelationExtraction(
       }))
     });
 
-    await persistRelationCandidates([...safeCandidates], context, host, savedMemoryId);
+    await persistRelationCandidates([...safeCandidates], services, host, savedMemoryId);
   } catch (error) {
     host.logWarning(`관계 추출 실패 (${savedMemoryId})`, {
       error: error instanceof Error ? error.message : String(error)
@@ -179,6 +183,15 @@ export function launchBackgroundAugmentation(
   context: ToolContext,
   host: RememberToolHost
 ): void {
+  launchAugmentation(params, context.services, host);
+}
+
+/** 서비스만 받는 뒤처리(fire-and-forget). 받아쓴 글로 본문이 바뀐 기억도 이것으로 임베딩과 관계를 다시 만든다 */
+export function launchAugmentation(
+  params: AugmentationParams,
+  services: AugmentationServices,
+  host: AugmentationLog
+): void {
   const { dbRef, savedMemoryId } = params;
 
   (async () => {
@@ -189,8 +202,8 @@ export function launchBackgroundAugmentation(
         return;
       }
 
-      await runEmbeddingAndNeighbors(params, context, host);
-      await runRelationExtraction(params, context, host);
+      await runEmbeddingAndNeighbors(params, services, host);
+      await runRelationExtraction(params, { services }, host);
     } catch (error) {
       host.logWarning(`백그라운드 작업 실패 (${savedMemoryId})`, {
         error: error instanceof Error ? error.message : String(error)

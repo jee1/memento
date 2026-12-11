@@ -179,7 +179,7 @@ export async function getExistingMemoriesForRelationExtraction(
   db: Database.Database,
   excludeId: string,
   limit: number = 100,
-  host: RememberToolHost
+  host: Pick<RememberToolHost, 'logWarning'>
 ): Promise<MemoryItem[]> {
   try {
     const vecRows = tryLoadVecRelationCandidateRows(db, excludeId, limit);
@@ -221,7 +221,7 @@ export async function getExistingMemoriesForRelationExtraction(
 export async function getMemoryById(
   db: Database.Database,
   id: string,
-  host: RememberToolHost
+  host: Pick<RememberToolHost, 'logWarning'>
 ): Promise<MemoryItem | null> {
   try {
     const row = await DatabaseUtils.get(db, `
