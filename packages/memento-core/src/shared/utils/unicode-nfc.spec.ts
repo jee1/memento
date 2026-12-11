@@ -34,6 +34,13 @@ describe('toNfcInput', () => {
     });
   });
 
+  it('keeps a JSON "__proto__" key as an own property instead of changing the prototype', () => {
+    const out = toNfcInput(JSON.parse('{"__proto__": {"admin": true}, "content": "x"}') as Record<string, unknown>);
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect(Object.keys(out)).toEqual(['__proto__', 'content']);
+    expect((out as { admin?: boolean }).admin).toBeUndefined();
+  });
+
   it('returns non-plain objects untouched', () => {
     const date = new Date(0);
     expect(toNfcInput({ at: date }).at).toBe(date);

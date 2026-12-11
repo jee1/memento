@@ -93,8 +93,9 @@ export class AgentIntegrationPromotionStore {
       input.projectId,
       input.processId,
     ) as Array<{ id: string; content: string }>;
-    const normalized = normalizePromotionContent(input.content);
-    return rows.find(row => normalizePromotionContent(row.content) === normalized)?.id ?? null;
+    // fingerprint 가 쓰는 normalizePromotionContent 는 그대로 두고(옛 후보의 fingerprint 유지) 여기서만 두 꼴을 맞춘다
+    const normalized = normalizePromotionContent(toNfc(input.content));
+    return rows.find(row => normalizePromotionContent(toNfc(row.content)) === normalized)?.id ?? null;
   }
 
   approve(

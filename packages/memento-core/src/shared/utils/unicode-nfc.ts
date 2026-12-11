@@ -36,9 +36,8 @@ export function toNfcInput<T>(value: T): T {
   if (typeof value === 'string') return toNfc(value) as T;
   if (Array.isArray(value)) return value.map((item: unknown) => toNfcInput(item)) as T;
   if (!isPlainObject(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    out[key] = AS_GIVEN_KEYS.has(key) ? item : toNfcInput(item);
-  }
-  return out as T;
+  // fromEntries 는 자기 속성으로 만든다. JSON 의 "__proto__" 키를 대입하면 새 객체의 원형이 바뀐다
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, AS_GIVEN_KEYS.has(key) ? item : toNfcInput(item)]),
+  ) as T;
 }
