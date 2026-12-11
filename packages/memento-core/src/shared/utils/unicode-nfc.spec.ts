@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toNfc, toNfcInput, toNfcJson, toNfd } from './unicode-nfc.js';
+import { toNfc, toNfcInput, toNfcJson } from './unicode-nfc.js';
 import { comparablePromotionContent } from './promotion-content-normalize.js';
 
 const nfd = (s: string) => s.normalize('NFD');
@@ -12,7 +12,7 @@ describe('toNfc', () => {
 });
 
 describe('toNfcInput', () => {
-  it('normalizes nested text and keeps paths and equality-matched identifiers as given', () => {
+  it('normalizes nested text and filter values, and keeps paths and identifiers as given', () => {
     const input = {
       content: nfd('사과나무'),
       record: { decision: nfd('결정 é') },
@@ -20,6 +20,8 @@ describe('toNfcInput', () => {
       project_id: nfd('프로젝트'),
       tags: [nfd('태그')],
       key: nfd('키'),
+      workflow_name: nfd('배포'),
+      owner_id: nfd('사람'),
       limit: 5,
       include_metadata: true,
     };
@@ -27,9 +29,11 @@ describe('toNfcInput', () => {
       content: '사과나무',
       record: { decision: '결정 é' },
       attachments: [{ path: nfd('받은/사진.png'), description: '설명' }],
-      project_id: nfd('프로젝트'),
-      tags: [nfd('태그')],
-      key: nfd('키'),
+      project_id: '프로젝트',
+      tags: ['태그'],
+      key: '키',
+      workflow_name: '배포',
+      owner_id: nfd('사람'),
       limit: 5,
       include_metadata: true,
     });
@@ -84,10 +88,6 @@ describe('toNfcInput', () => {
     const out = toNfcInput({ items });
     expect(out.items.every((item) => item === '선생' || item === 'ascii')).toBe(true);
     expect(toNfcJson(items).filter((item) => item === '선생')).toHaveLength(100_000);
-  });
-
-  it('toNfd decomposes Hangul and Latin but keeps compatibility ideographs like toNfc', () => {
-    expect(toNfd('\u{F90A}선생 café')).toBe(`\u{F90A}${'선생 café'.normalize('NFD')}`);
   });
 
   it('toNfcJson keeps a control character followed by a combining mark as two characters', () => {

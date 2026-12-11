@@ -8,21 +8,12 @@
  */
 const KEPT_AS_GIVEN = /([\u{2000}-\u{2FFF}\u{F900}-\u{FAFF}\u{2F800}-\u{2FAFF}]+)/u;
 
-function normalizeKeepingCompat(text: string, form: 'NFC' | 'NFD'): string {
-  const whole = text.normalize(form);
+export function toNfc(text: string): string {
+  const whole = text.normalize('NFC');
   // 이미 그 꼴이면(대부분) 통째로 맞춘 결과가 같다. 그대로 두는 구간이 없을 때도 통째 결과를 쓴다
   if (whole === text || !KEPT_AS_GIVEN.test(text)) return whole;
   // split 의 잡는 괄호로 홀수 자리가 그대로 두는 구간이다
-  return text.split(KEPT_AS_GIVEN).map((part, i) => (i % 2 === 1 ? part : part.normalize(form))).join('');
-}
-
-export function toNfc(text: string): string {
-  return normalizeKeepingCompat(text, 'NFC');
-}
-
-/** 이 변경 전에 NFD 로 저장된 옛 행과 바이트로 맞춰 볼 때 쓴다. toNfc 와 같은 구간을 그대로 둔다(macOS 도 분해하지 않는다). */
-export function toNfd(text: string): string {
-  return normalizeKeepingCompat(text, 'NFD');
+  return text.split(KEPT_AS_GIVEN).map((part, i) => (i % 2 === 1 ? part : part.normalize('NFC'))).join('');
 }
 
 /** 도구 인자와 trigger 값의 정상 깊이는 한 자리 수다. 이보다 깊은 값은 맞추지 않는다 */
@@ -47,23 +38,18 @@ function nfcJsonAt<T>(value: T, depth: number): T {
 
 /**
  * 받은 바이트 그대로 두는 키. 파일을 여는 경로(Linux 에서 NFD 이름은 NFC 이름으로 안 열린다)와
- * 저장된 행과 같음(=)으로 맞추는 값이다. 같음 비교 값은 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꿔야
- * 옛 NFD 행이 필터에서 빠지지 않는다.
+ * 다른 표의 행과 같음(=)으로 맞추는 식별자다. 식별자는 마이그레이션 080 이 고쳐 쓰지 않는 표에도 있다.
+ * project_id, key, tags, workflow_name, skill_name 은 080 이 옛 행을 NFC 로 고쳐 써서 NFC 로 맞춘다 (#2028).
  * JSON 을 직렬화한 글로 받는 값(steps, trigger_conditions, reflection_notes)도 그대로 둔다. 글자 단계 NFC 는
  * \n 같은 이스케이프의 글자와 뒤 결합 부호를 합쳐 JSON 을 깨뜨린다. 읽는 쪽이 파싱한 뒤 toNfcJson 으로 맞춘다.
  */
 const AS_GIVEN_KEYS = new Set([
   'path',
-  'project_id',
   'owner_id',
   'agent_id',
   'session_id',
   'source_session_id',
   'process_id',
-  'key',
-  'tags',
-  'workflow_name',
-  'skill_name',
   'steps',
   'trigger_conditions',
   'reflection_notes',

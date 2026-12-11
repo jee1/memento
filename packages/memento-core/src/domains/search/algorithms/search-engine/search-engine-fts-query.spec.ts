@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFTSQuery as buildFullFTSQuery, nfcOnlyFtsQuery } from './search-engine-fts-query.js';
-
-/** 끝에 붙는 옛 NFD 행용 꼴을 뺀 NFC 항만 본다 */
-const buildFTSQuery = (query: string) =>
-  buildFullFTSQuery(query).split(' OR ').filter((term) => term === term.normalize('NFC')).join(' OR ');
+import { buildFTSQuery } from './search-engine-fts-query.js';
 
 describe('buildFTSQuery 조사 떼기 (#1821)', () => {
   it('붙은 조사 낱말은 원래 꼴과 뗀 꼴을 모두 OR 로 넣는다', () => {
@@ -35,33 +31,3 @@ describe('buildFTSQuery 조사 떼기 (#1821)', () => {
     expect(buildFTSQuery('객체를 객체를')).toBe('객체를* OR 객체*');
   });
 });
-
-describe('buildFTSQuery 옛 NFD 행 찾기', () => {
-  it('NFD 꼴까지 더한 전체 항은 최대 32개다', () => {
-    const q = buildFullFTSQuery('객체를 서버를 데이터를 파일을 모듈을 함수를 변수를 클래스를 인자를');
-    expect(q.split(' OR ')).toHaveLength(32);
-  });
-
-  it('한글 항마다 NFD 꼴을 NFC 항 뒤에 OR 로 붙인다', () => {
-    expect(buildFullFTSQuery('객체를 memento')).toBe(
-      ['객체를*', '객체*', 'memento*', '객체를*'.normalize('NFD'), '객체*'.normalize('NFD')].join(' OR '),
-    );
-  });
-
-  it('NFD 꼴이 NFC 와 같은 낱말에는 붙이지 않는다', () => {
-    expect(buildFullFTSQuery('memento 1729')).toBe('memento* OR 1729*');
-  });
-});
-
-describe('nfcOnlyFtsQuery', () => {
-  it('keeps only the NFC terms, or null when there is no NFD term', () => {
-    expect(nfcOnlyFtsQuery(buildFullFTSQuery('검색 랭킹'))).toBe('검색* OR 랭킹*');
-    expect(nfcOnlyFtsQuery(buildFullFTSQuery('ranking weights'))).toBeNull();
-    expect(nfcOnlyFtsQuery('""')).toBeNull();
-  });
-
-  it('treats a compatibility ideograph term as an NFC term', () => {
-    expect(nfcOnlyFtsQuery('\uF90A* OR 회의* OR ' + '회의*'.normalize('NFD'))).toBe('\uF90A* OR 회의*');
-  });
-});
-

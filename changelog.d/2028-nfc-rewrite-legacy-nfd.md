@@ -1,0 +1,3 @@
+Fixed
+- #2026 전에 NFD 로 저장된 기억(macOS 파일 이름, macOS PDF 글에서 온 한글 자모)을 마이그레이션 080 이 서버 시작과 설치 때 NFC 로 고쳐 쓴다. 본문, tags, source, project_id, task_goal, workflow_name, skill_name, steps, trigger_conditions, reflection_notes 와 core, vault 의 key, value, 에이전트 승격 후보 본문이 대상이다. 바꿀 행이 없는 DB 는 아무것도 쓰지 않는다. 고친 행은 NFC 검색어와 같은 글 재확인, project_id, tags, key 필터에 맞고, 본문이 바뀐 행의 임베딩은 기동 때 다시 만든다. 같은 글이 된 두 기억은 둘 다 남긴다. `memory:import` 도 가져온 행에 같은 고쳐 쓰기를 하고 수를 `corrected_rows.nfc` 에 적는다. 되돌리려면 마이그레이션 전 자동 백업(`data/backups`)을 쓴다 (#2028)
+- 옛 NFD 행을 찾으려고 #2026 이 붙인 두 꼴 검색(FTS 질의의 NFD 항과 정렬, LIKE 의 NFD 꼴, 같은 글 재확인의 두 꼴)을 지워 한글 키워드 검색이 #2026 전 속도로 돌아온다. `project_id`, `tags`, `key`, `workflow_name`, `skill_name` 입력도 NFC 로 맞춘다 (#2028)

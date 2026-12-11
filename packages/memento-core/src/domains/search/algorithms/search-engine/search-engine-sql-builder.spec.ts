@@ -35,28 +35,6 @@ describe('buildSearchStatement', () => {
     ]);
   });
 
-  it('LIKE fallback 은 한글 검색어의 NFD 꼴도 함께 찾는다(옛 NFD 행, #2026)', async () => {
-    const base = {
-      db: {} as never,
-      searchQuery: '사과',
-      filters: {},
-      limit: 1,
-      hasIdFilter: false,
-      checkFTS5Availability: async () => false,
-      buildFTSQuery: (query: string) => query,
-      buildReflectionNotesSearchCondition: () => null,
-    };
-    const nfd = '%' + '사과'.normalize('NFD') + '%';
-
-    const withText = await buildSearchStatement({ ...base, preferFts: false });
-    expect(withText.sql).toContain('WHERE (m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ? OR m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ?)');
-    expect(withText.params.slice(0, 6)).toEqual(['%사과%', '%사과%', '%사과%', nfd, nfd, nfd]);
-
-    const withNotes = await buildSearchStatement({ ...base, preferFts: false, buildReflectionNotesSearchCondition: () => 'm.reflection_notes LIKE ?' });
-    expect(withNotes.sql).toContain('OR m.source LIKE ? OR m.reflection_notes LIKE ? OR m.reflection_notes LIKE ?)');
-    expect(withNotes.params.slice(6, 8)).toEqual(['%사과%', nfd]);
-  });
-
   it('LIKE fallback에서 검색 OR 그룹 뒤에 삭제 및 범위 조건을 적용한다', async () => {
     const result = await buildSearchStatement({
       db: {} as never,
