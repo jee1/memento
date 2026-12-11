@@ -362,6 +362,26 @@ describe('Procedural Memory Extractor', () => {
       expect(result.updateMode).toBe('versioned');
     });
 
+    it('merges into a procedure whose names and goal were saved as NFD (#2026)', async () => {
+      const nfd = (text: string) => text.normalize('NFD');
+      DatabaseUtils.run(
+        db,
+        `INSERT INTO memory_item (id, type, content, workflow_name, skill_name, task_goal, steps, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ['mem_nfd', 'procedural', 'Test content', nfd('데이터 이전'), nfd('기억 도구'), nfd('데이터 이전 작업 수행'), JSON.stringify([nfd('단계 하나')]), new Date().toISOString()],
+      );
+
+      const result = await determineMergeStrategy(db, {
+        workflow_name: '데이터 이전',
+        skill_name: '기억 도구',
+        task_goal: '데이터 이전 작업 수행',
+        steps: JSON.stringify(['단계 하나']),
+      });
+
+      expect(result.shouldMerge).toBe(true);
+      expect(result.existingMemoryId).toBe('mem_nfd');
+      expect(result.similarity).toBe(1);
+    });
+
     it('should return shouldMerge=true with replace mode for high similarity', async () => {
       // Given: 높은 유사도의 기존 메모리
       const memoryId = 'mem_test_1';
