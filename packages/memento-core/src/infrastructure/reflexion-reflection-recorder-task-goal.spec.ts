@@ -27,7 +27,11 @@ describe('ReflexionReflectionRecorder task_goal (#856)', () => {
         reflection_notes TEXT,
         importance REAL,
         privacy_scope TEXT,
-        created_at TEXT
+        created_at TEXT,
+        source TEXT,
+        owner_id TEXT,
+        project_id TEXT,
+        is_deleted INTEGER NOT NULL DEFAULT 0
       );
     `);
     convert = vi.fn().mockResolvedValue(undefined);

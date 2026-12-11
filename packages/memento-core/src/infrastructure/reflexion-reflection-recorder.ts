@@ -84,13 +84,15 @@ export class ReflexionReflectionRecorder {
     reflectionNote: ReflectionNotes,
     taskGoal: string
   ): Promise<void> {
-    const existingRecord = DatabaseUtils.get(
+    // 범위를 모르는 사건은 기존 행에 이어 쓰지 않고 새 행을 만든다
+    const existingRecord = event.scope ? DatabaseUtils.get(
       this.db,
       `SELECT id, reflection_notes FROM memory_item 
-       WHERE type = 'procedural' AND task_goal = ? 
+       WHERE type = 'procedural' AND task_goal = ? AND source = 'reflexion'
+         AND owner_id IS ? AND project_id IS ? AND COALESCE(is_deleted, 0) = 0
        ORDER BY created_at DESC LIMIT 1`,
-      [taskGoal]
-    ) as { id: string; reflection_notes: string | null } | undefined;
+      [taskGoal, event.scope.owner_id ?? null, event.scope.project_id ?? null]
+    ) as { id: string; reflection_notes: string | null } | undefined : undefined;
 
     const existing = this.toExistingReflectionNotes(existingRecord?.reflection_notes);
     const patternAnalysis = this.analyzeFailurePattern(existing, event);
@@ -122,7 +124,7 @@ export class ReflexionReflectionRecorder {
       const memoryId = `mem_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
       DatabaseUtils.run(
         this.db,
-        `INSERT INTO memory_item (id, type, content, task_goal, steps, reflection_notes, importance, privacy_scope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO memory_item (id, type, content, task_goal, steps, reflection_notes, importance, privacy_scope, created_at, source, owner_id, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'reflexion', ?, ?)`,
         [
           memoryId,
           'procedural',
@@ -132,7 +134,9 @@ export class ReflexionReflectionRecorder {
           finalReflectionNotes,
           0.7,
           'private',
-          new Date().toISOString()
+          new Date().toISOString(),
+          event.scope?.owner_id ?? null,
+          event.scope?.project_id ?? null
         ]
       );
       logger.info('새 reflection_notes 생성됨', {
@@ -159,7 +163,7 @@ export class ReflexionReflectionRecorder {
     const memoryId = `mem_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     DatabaseUtils.run(
       this.db,
-      `INSERT INTO memory_item (id, type, content, reflection_notes, importance, privacy_scope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO memory_item (id, type, content, reflection_notes, importance, privacy_scope, created_at, source, owner_id, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'reflexion', ?, ?)`,
       [
         memoryId,
         'procedural',
@@ -167,7 +171,9 @@ export class ReflexionReflectionRecorder {
         JSON.stringify(reflectionNote),
         0.7,
         'private',
-        new Date().toISOString()
+        new Date().toISOString(),
+        event.scope?.owner_id ?? null,
+        event.scope?.project_id ?? null
       ]
     );
     logger.info('새 reflection_notes 생성됨 (task_goal 없음)', {
@@ -218,7 +224,9 @@ export class ReflexionReflectionRecorder {
         this.extractTaskGoal(event),
       ])).digest('hex');
     }
-    const keyString = `${event.tool_name}_${event.error_type}_${event.error_message_hash}`;
+    const keyString = JSON.stringify([
+      event.tool_name, event.error_type, event.error_message_hash, event.scope?.owner_id, event.scope?.project_id,
+    ]);
     return createHash('sha256').update(keyString).digest('hex');
   }
 

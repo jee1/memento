@@ -89,7 +89,7 @@ export async function createProceduralMemory(
       `INSERT INTO memory_item (
           id, type, content, workflow_name, skill_name, trigger_conditions, 
           steps, task_goal, reflection_notes, importance, privacy_scope, created_at,
-          version, version_series_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          version, version_series_id, source, owner_id, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reflexion', ?, ?)`,
       [
         memoryId,
         'procedural',
@@ -104,7 +104,9 @@ export async function createProceduralMemory(
         'private',
         new Date().toISOString(),
         version,
-        versionSeriesId
+        versionSeriesId,
+        event.scope?.owner_id ?? null,
+        event.scope?.project_id ?? null
       ]
     );
 

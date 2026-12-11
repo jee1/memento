@@ -2,6 +2,8 @@
 
 [실패 관찰과 미검증 절차 후보](../../../GLOSSARY.md)는 실행 성공이나 채택한 절차를 뜻하지 않는다. `REFLEXION_OBSERVATION_ONLY=true`로 분리 경로를 선택한다. 기본값은 `false`이며 기존 운영 설정은 바뀌지 않는다.
 
+기본 경로(`false`)도 실패 사건에 같은 호출 범위(owner, project)를 붙인다. 이 경로가 만드는 절차 기억은 그 범위와 `source=reflexion` 으로 저장한다. 기존 절차에 합치거나 reflection_notes 를 이어 쓰는 대상은 같은 owner, project 의 살아 있는 `source=reflexion` 절차 기억뿐이다. remember 로 저장한 절차 기억은 고치지 않는다. 범위가 없는 사건은 기존 행에 합치지 않고 새 행을 만든다. 이 규칙 전에 만든 절차 기억은 `source` 가 비어 있어 대상에서 빠진다.
+
 ## 저장과 보존
 
 분리 경로의 Recorder는 작업 목표 유무와 무관하게 실패 관찰을 새 episodic으로 저장한다. 규칙 기반 추출 결과에 workflow 또는 skill이 있으면 미검증 후보도 별도 episodic으로 남긴다. `convert`와 직접 `updateProceduralMemory` 모두 기존 절차를 교체·병합하거나 새 절차 버전을 만들지 않는다. 후보에 붙은 steps는 검증되지 않은 제안이다.

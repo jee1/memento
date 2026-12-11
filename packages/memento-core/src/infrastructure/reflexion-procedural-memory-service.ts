@@ -43,9 +43,15 @@ export class ReflexionProceduralMemoryService {
         return;
       }
 
-      const mergeStrategy = await determineMergeStrategy(this.db, extracted);
+      // 범위를 모르는 사건은 어느 기억에도 합치지 않고 새로 만든다
+      const mergeStrategy = event.scope
+        ? await determineMergeStrategy(this.db, extracted, {
+          ownerId: event.scope.owner_id ?? null,
+          projectId: event.scope.project_id ?? null,
+        })
+        : null;
 
-      if (mergeStrategy.shouldMerge && mergeStrategy.existingMemoryId) {
+      if (mergeStrategy?.shouldMerge && mergeStrategy.existingMemoryId) {
         await this.updateProceduralMemory(
           mergeStrategy.existingMemoryId,
           extracted,

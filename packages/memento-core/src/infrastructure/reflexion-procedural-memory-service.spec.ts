@@ -23,6 +23,9 @@ function createDb(): Database.Database {
       created_at TEXT,
       version INTEGER,
       version_series_id TEXT,
+      source TEXT,
+      owner_id TEXT,
+      project_id TEXT,
       is_deleted INTEGER NOT NULL DEFAULT 0
     );
   `);
