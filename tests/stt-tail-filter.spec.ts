@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
- * #1937 단계 4: 받아쓰기 예시 명령의 끝 지어낸 줄 거르기(docs/examples/stt/stt.py, spec 12.5 의 Z3b).
+ * #1937 단계 4: 받아쓰기 예시 명령의 끝 지어낸 줄 거르기(docs/examples/stt/stt.py, spec 12.5 의 Z3d).
  * 시험 글은 지어낸 것과 공개 자료에서 본 꼴만 쓴다. 가짜 faster_whisper 로 stt.py 를 끝까지 돌려 배선도 본다.
  */
 const STT = join(process.cwd(), 'docs/examples/stt/stt.py');
 const hasPython = spawnSync('python3', ['--version']).status === 0;
+// CI 에서는 python3 가 없으면 건너뛰지 않고 실패한다
+const skipWithoutPython = !hasPython && !process.env.CI;
 
 type Seg = [number, number, string];
 
@@ -30,7 +32,7 @@ function filter(segments: Seg[]): string[] {
 
 const speech = (index: number, text = '오늘 회의에서 일정을 다시 정하기로 했습니다.'): Seg => [index * 5, index * 5 + 4.5, text];
 
-describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
+describe.skipIf(skipWithoutPython)('drop_tail_hallucinations', () => {
   it('끝의 「한글자막 by …」와 「자막 제공 …」 꼴을 지운다(30초 창, 규칙 1 과 2)', () => {
     expect(filter([speech(0), [5, 35, '한글자막 by 홍길동']])).toEqual([speech(0)[2]]);
     expect(filter([speech(0), [5, 35, '자막 제공 배달']])).toEqual([speech(0)[2]]);
@@ -52,15 +54,16 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
   });
 
   it('규칙 2: 15자 이하이고 강한 자막꼴이면 끝이 아닌 자리에서도 지운다', () => {
-    expect(filter([[0, 3, 'By 홍길동 제공'], speech(1)])).toEqual([speech(1)[2]]);
+    expect(filter([[0, 3, '한글자막 By 홍길동'], speech(1)])).toEqual([speech(1)[2]]);
+    expect(filter([[0, 3, '자막 제작 홍길동'], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, '한글자막 by 홍길동'.normalize('NFD')], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, '시청해주셔서 감사합니다'], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, 'MBC 뉴스 김아무개입니다'], speech(1)])).toEqual([speech(1)[2]]);
   });
 
   it('규칙 2 경계: 정확히 15자는 지우고 16자는 남긴다', () => {
-    expect(filter([[0, 3, `자막${'가'.repeat(13)}`], speech(1)])).toEqual([speech(1)[2]]);
-    expect(filter([[0, 3, `자막${'가'.repeat(14)}`], speech(1)])).toEqual([`자막${'가'.repeat(14)}`, speech(1)[2]]);
+    expect(filter([[0, 3, `자막제공${'가'.repeat(11)}`], speech(1)])).toEqual([speech(1)[2]]);
+    expect(filter([[0, 3, `자막제공${'가'.repeat(12)}`], speech(1)])).toEqual([`자막제공${'가'.repeat(12)}`, speech(1)[2]]);
   });
 
   it('「좋아요」, 「구독」은 일상 말이라 끝이 아닌 자리에서는 남기고, 끝에서는 지운다', () => {
@@ -71,6 +74,18 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
 
   it('끝에 지어낸 줄이 둘이면 앞 줄도 끝 줄로 본다', () => {
     expect(filter([speech(0), [5, 7, '감사합니다.'], [7, 37, '한글자막 by 홍길동']])).toEqual([speech(0)[2]]);
+  });
+
+  it('실제로 말한 「자막 넣어 줘」, 「stand by me」, 「bypass」는 가운데에서 지우지 않는다', () => {
+    for (const said of ['자막 넣어 줘', 'stand by me', 'bypass', '다음 영상 보자']) {
+      expect(filter([[0, 2, said], speech(1)])).toEqual([said, speech(1)[2]]);
+    }
+  });
+
+  it('끝에서도 「stand by me」, 「bypass」는 남기고 「자막 넣어 줘」는 알려진 꼴이라 지운다', () => {
+    expect(filter([speech(0), [5, 8, 'stand by me']])).toEqual([speech(0)[2], 'stand by me']);
+    expect(filter([speech(0), [5, 8, 'bypass']])).toEqual([speech(0)[2], 'bypass']);
+    expect(filter([speech(0), [5, 8, '자막 넣어 줘']])).toEqual([speech(0)[2]]);
   });
 
   it('15자를 넘는 문장에 든 자막 낱말은 남긴다', () => {
@@ -125,7 +140,7 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
   });
 });
 
-describe.skipIf(!hasPython)('stt.py 끝에서 끝까지(가짜 faster_whisper)', () => {
+describe.skipIf(skipWithoutPython)('stt.py 끝에서 끝까지(가짜 faster_whisper)', () => {
   let dir: string;
 
   beforeEach(() => {

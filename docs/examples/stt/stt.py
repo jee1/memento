@@ -17,10 +17,12 @@ import unicodedata
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 # 한국어 꼴이다. 다른 언어로 쓰려면 낱말 목록과 _plain 의 글자 범위를 따로 맞춘다
-# 구독, 좋아요는 일상 대화에 흔해 끝 segment 에서만 지운다(KNOWN_FORM)
-STRONG_FORM = re.compile(r"자막|by[가-힣a-z]{2,}|시청해주셔서|다음영상|(mbc|kbs|sbs|ytn|jtbc)뉴스")
+# 가운데에서도 지우는 꼴은 지어낸 줄의 실제 모양으로 좁혔다: 자막 제작자 표시(자막과 by, 제공, 제작이 함께),
+# 시청해주셔서, 방송사 뉴스. 「자막」이나 「by」 하나만으로는 지우지 않는다(「자막 넣어 줘」, 「stand by me」, 「bypass」)
+STRONG_FORM = re.compile(r"자막(by|제공|제작)|(by|제공|제작)자막|시청해주셔서|(mbc|kbs|sbs|ytn|jtbc)뉴스")
+# 맨 끝에서만 지우는 꼴이다. 구독, 좋아요, 다음 영상은 일상 대화에 흔해 끝이 아니면 남긴다
 KNOWN_FORM = re.compile(
-    r"자막|번역|제작|구독|시청|좋아요|다음영상|영상제공|영상편집|광고를포함|후원|알림설정|(mbc|kbs|sbs|ytn|jtbc)뉴스|by[가-힣a-z]{2,}"
+    r"자막|번역|제작|구독|시청|좋아요|다음영상|영상제공|영상편집|광고를포함|후원|알림설정|(mbc|kbs|sbs|ytn|jtbc)뉴스"
 )
 THANKS = ("감사합니다", "고맙습니다")
 
@@ -30,11 +32,11 @@ def _plain(text: str) -> str:
 
 
 def drop_tail_hallucinations(segments):
-    """끝에 지어낸 줄(「한글자막 by …」, 「감사합니다」)을 거른다(spec 12.5 의 Z3b).
+    """끝에 지어낸 줄(「한글자막 by …」, 「감사합니다」)을 거른다(spec 12.5 의 Z3d).
 
     segment 는 start, end, text 를 가진 것의 목록이고 남길 segment 의 목록을 돌려준다. 말이 빈 segment 는 버린다.
     1. 길이 25초 이상이고 글자가 초당 0.8자 미만(30초 창 하나를 지어낸 줄로 채운 꼴)이면 지운다.
-    2. 15자 이하이고 강한 자막꼴이면 지운다.
+    2. 15자 이하이고 강한 자막꼴(자막 제작자 표시, 시청해주셔서, 방송사 뉴스)이면 지운다.
     3. 1, 2 를 거치고 남은 맨 끝 segment 가 15자 이하이고 알려진 꼴(「감사합니다」 한마디 포함)이면 지운다.
     """
     kept = []
