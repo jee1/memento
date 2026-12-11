@@ -475,6 +475,50 @@ describe('소리 받기: 중복 판정과 병합', () => {
     db.prepare(`UPDATE attachment_transcription_job SET state = 'done' WHERE memory_id = ?`).run(b);
     expect([...transcribingMemoryIds(db, [a, b, 'none'])]).toEqual([a]);
   });
+
+  it('받아쓰는 중인 기억은 다른 호출의 사실 단위 자동 병합 대상이 아니고, 끝나면 대상이 된다', async () => {
+    mementoConfig.rememberDedupMode = 'warn';
+    const created = payload(await remember({ content: '녹음', attachments: [{ path: put('a.wav', wav(1, 14)) }] })).memory_id as string;
+    const body = memories()[0]!.content;
+    const nearDup = () => findNearDuplicateCandidates.mockResolvedValueOnce({
+      candidates: [{ id: created, similarity: 0.99, lexical_overlap: 0.99 }],
+      truncated: false,
+      contents: new Map([[created, body]]),
+    });
+    nearDup();
+    const during = payload(await remember({ update_mode: 'incremental', content: `${body}\n덧붙인 사실 하나.` }));
+    expect(during.memory_id).not.toBe(created);
+    expect(memories().find((m) => m.id === created)?.content).toBe(body);
+    db.prepare(`UPDATE attachment_transcription_job SET state = 'done'`).run();
+    db.prepare('DELETE FROM memory_item WHERE id = ?').run(during.memory_id);
+    nearDup();
+    const after = payload(await remember({ update_mode: 'incremental', content: `${body}\n덧붙인 사실 하나.` }));
+    expect(after.memory_id).toBe(created);
+  });
+});
+
+describe('소리 받기: 갱신에는 붙지 않는다', () => {
+  const updates: Array<[string, (id: string) => Record<string, unknown>]> = [
+    ['memory_id + replace', (id) => ({ memory_id: id, update_mode: 'replace' })],
+    ['memory_id + incremental', (id) => ({ memory_id: id, update_mode: 'incremental' })],
+    ['memory_id + versioned', (id) => ({ memory_id: id, update_mode: 'versioned' })],
+    ['memory_id 없는 incremental(근접 중복 자동 병합)', () => ({ update_mode: 'incremental' })],
+    ['expected_version 만', () => ({ expected_version: 1 })],
+  ];
+  for (const [name, target] of updates) {
+    it(`${name} 에 소리를 붙이면 검증 오류이고 본문, version, 작업 행, 사본이 그대로다`, async () => {
+      mementoConfig.rememberDedupMode = 'warn';
+      const id = payload(await remember({ content: '고칠 기억' })).memory_id as string;
+      const before = memories();
+      const attachments = [{ path: put('a.png', PNG) }, { path: put('a.wav', wav(1, 30)) }];
+      await expect(remember({ ...target(id), content: '고칠 기억 덧붙임', attachments })).rejects.toThrow('attachments 는 새 기억에만 붙입니다');
+      expect(memories()).toEqual(before);
+      expect(jobs()).toEqual([]);
+      expect(spoolFiles()).toEqual([]);
+      expect(wake).not.toHaveBeenCalled();
+      expect(convertAttachment).not.toHaveBeenCalled();
+    });
+  }
 });
 
 describe('소리 받기: 조회', () => {
