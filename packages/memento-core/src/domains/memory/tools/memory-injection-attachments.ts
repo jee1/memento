@@ -21,6 +21,7 @@ export async function attachmentViewsForMemoryIds(
     return await attachmentViewsForOrigins(
       rows.map((row) => ({ id: row.id, originSource: row.originSource })),
       owned,
+      context.db,
     );
   } catch (error) {
     // 덤이라 실패해도 주입을 막지 않는다

@@ -27,7 +27,7 @@ export async function addRecallAttachments(
   if (!entries.some((e) => hasAttachments(e.originSource))) return results;
   try {
     const { attachmentViewsForOrigins } = await import('../attachment/attachment-read-view.js');
-    const views = await attachmentViewsForOrigins(entries, filterCallerReadableOwnedIds(context, entries.map((e) => e.id)));
+    const views = await attachmentViewsForOrigins(entries, filterCallerReadableOwnedIds(context, entries.map((e) => e.id)), context.db);
     if (views.size === 0) return results;
     return results.map((result) => {
       // steps_only 처럼 본문을 뺀 항목 꼴에는 붙이지 않는다

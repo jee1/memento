@@ -11,6 +11,9 @@ const KEYS = [
   'MEMENTO_ATTACHMENT_MAX_PER_CALL',
   'MEMENTO_ATTACHMENT_TEXT_MAX_CHARS',
   'MEMENTO_ATTACHMENT_MODULES_DIR',
+  'MEMENTO_STT_COMMAND',
+  'MEMENTO_STT_MAX_BYTES',
+  'MEMENTO_STT_MAX_SECONDS',
 ] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -37,6 +40,9 @@ describe('resolveAttachmentConfig (#1937)', () => {
       attachmentMaxPerCall: 5,
       attachmentTextMaxChars: 15000,
       attachmentModulesDir: path.join(os.homedir(), '.memento', 'attachment-modules'),
+      sttCommand: undefined,
+      sttMaxBytes: 209715200,
+      sttMaxSeconds: 1800,
     });
   });
 
@@ -105,5 +111,49 @@ describe('resolveAttachmentConfig (#1937)', () => {
     expect(config.attachmentMaxPerCall).toBe(1);
     expect(config.attachmentMaxBytes).toBe(50 * 1024 * 1024);
     expect(warn.mock.calls.map(([line]) => String(line)).join('')).toMatch(/MAX_PER_CALL[\s\S]*MAX_BYTES|MAX_BYTES[\s\S]*MAX_PER_CALL/);
+  });
+
+  it('받아쓰기 명령은 JSON 문자열 배열이나 절대 경로 하나를 받고 공백으로 나누지 않는다', () => {
+    clear();
+    process.env.MEMENTO_STT_COMMAND = '["/opt/stt/bin/python", "/opt/stt/stt.py"]';
+    expect(resolveAttachmentConfig().sttCommand).toEqual(['/opt/stt/bin/python', '/opt/stt/stt.py']);
+    process.env.MEMENTO_STT_COMMAND = '/opt/my stt/run';
+    expect(resolveAttachmentConfig().sttCommand).toEqual(['/opt/my stt/run']);
+  });
+
+  it('compose 가 넘기는 빈 값과 공백뿐인 값은 미설정이고 경고가 없다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    for (const raw of ['', '   ']) {
+      process.env.MEMENTO_STT_COMMAND = raw;
+      process.env.MEMENTO_STT_MAX_BYTES = raw;
+      process.env.MEMENTO_STT_MAX_SECONDS = raw;
+      expect(resolveAttachmentConfig()).toMatchObject({ sttCommand: undefined, sttMaxBytes: 209715200, sttMaxSeconds: 1800 });
+    }
+    expect(write.mock.calls).toHaveLength(0);
+  });
+
+  it('틀린 받아쓰기 명령은 없음과 값 없는 [CONFIG WARN] 한 줄이다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    for (const raw of ['stt.py', '["python", "/opt/stt.py"]', '[]', '[1]', '["/opt/a", ""]', '[not json', '{"a":1}']) {
+      process.env.MEMENTO_STT_COMMAND = raw;
+      expect(resolveAttachmentConfig().sttCommand).toBeUndefined();
+    }
+    const lines = write.mock.calls.map(([line]) => String(line));
+    expect(lines).toHaveLength(7);
+    expect(lines.every((line) => line.startsWith('[CONFIG WARN] MEMENTO_STT_COMMAND 는 ') && !line.includes('stt.py'))).toBe(true);
+  });
+
+  it('소리 크기는 1~1,024MB, 길이는 60~14,400초로 자르고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_STT_MAX_BYTES = '1';
+    process.env.MEMENTO_STT_MAX_SECONDS = '99999';
+    expect(resolveAttachmentConfig()).toMatchObject({ sttMaxBytes: 1024 * 1024, sttMaxSeconds: 14_400 });
+    process.env.MEMENTO_STT_MAX_BYTES = String(4 * 1024 ** 3);
+    process.env.MEMENTO_STT_MAX_SECONDS = '10';
+    expect(resolveAttachmentConfig()).toMatchObject({ sttMaxBytes: 1024 * 1024 * 1024, sttMaxSeconds: 60 });
+    expect(write.mock.calls).toHaveLength(4);
   });
 });

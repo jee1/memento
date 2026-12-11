@@ -3,24 +3,36 @@
  * origin_source 는 옛 행에서 JSON 이 아닌 글일 수 있어 어떤 입력에도 던지지 않는다.
  */
 import path from 'node:path';
+import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
+import type { TranscriptionErrorCode } from './attachment-errors.js';
+import {
+  transcriptionJobStatesFor,
+  transcriptionStatusOf,
+  type OriginTranscription,
+  type TranscriptionJobState,
+  type TranscriptionStatus,
+} from './attachment-transcription-job.js';
+import { hasTranscriptionJobTable } from './attachment-transcription-scope.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
 import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
 export interface AttachmentRef {
-  kind: 'image' | 'pdf';
+  kind: 'image' | 'pdf' | 'audio';
   sha256: string;
   size_bytes: number;
   path: string;
   /** origin_source.attachments 안의 자리(1부터). 모양이 틀려 건너뛴 항목도 자리를 센다 */
   index: number;
+  /** 소리 항목의 origin_source 받아쓰기 기록 */
+  transcription?: OriginTranscription;
 }
 
 export interface RecallAttachment {
   /** 1부터 */
   index: number;
-  kind: 'image' | 'pdf';
+  kind: 'image' | 'pdf' | 'audio';
   /** 받는 폴더 기준 상대 경로 */
   path: string;
   /** 호출자가 그 기계에서 여는 절대 경로 */
@@ -28,9 +40,33 @@ export interface RecallAttachment {
   sha256: string;
   /** 기능이 켜져 있을 때만 */
   state?: InboxFileState;
+  /** 소리 항목만(19.3). 작업 행이 있으면 그 상태, 없으면 origin_source 값 */
+  transcription?: { state: TranscriptionStatus; error?: TranscriptionErrorCode };
 }
 
 const STATE_WORD: Record<InboxFileState, string> = { present: '있음', missing: '없음', changed: '바뀜' };
+const TRANSCRIPTION_WORD: Record<TranscriptionStatus, string> = {
+  queued: '받아쓰기 대기',
+  running: '받아쓰는 중',
+  done: '받아쓰기 끝',
+  failed: '받아쓰기 실패',
+  cancelled: '받아쓰기 취소',
+};
+const ORIGIN_TRANSCRIPTIONS: ReadonlySet<unknown> = new Set(['queued', 'done', 'failed']);
+/** 가져오기나 손으로 고친 행의 글을 그대로 내보내지 않게 아는 코드만 받는다 */
+const TRANSCRIPTION_ERRORS: ReadonlySet<unknown> = new Set<TranscriptionErrorCode>([
+  'attachment_conversion_failed',
+  'attachment_conversion_timeout',
+  'attachment_conversion_empty',
+  'attachment_transcription_interrupted',
+]);
+
+function originTranscriptionOf(e: Record<string, unknown>): OriginTranscription {
+  return {
+    transcription: (ORIGIN_TRANSCRIPTIONS.has(e.transcription) ? e.transcription : 'queued') as OriginTranscription['transcription'],
+    ...(TRANSCRIPTION_ERRORS.has(e.transcription_error) ? { transcription_error: e.transcription_error as TranscriptionErrorCode } : {}),
+  };
+}
 
 function parseObject(value: unknown): Record<string, unknown> | null {
   let parsed = value;
@@ -57,11 +93,12 @@ function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((entry, i): AttachmentRef[] => {
     const e = parseObject(entry);
-    if (!e || (e.kind !== 'image' && e.kind !== 'pdf')) return [];
+    if (!e || (e.kind !== 'image' && e.kind !== 'pdf' && e.kind !== 'audio')) return [];
     if (typeof e.path !== 'string' || typeof e.sha256 !== 'string' || typeof e.size_bytes !== 'number') return [];
     // 저장된 경로는 받는 폴더 기준 상대 경로여야 한다. 가져오기나 손으로 고친 행의 절대 경로, .. 는 내보내지 않는다
     if (!isInboxRelative(e.path)) return [];
-    return [{ kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1 }];
+    const ref: AttachmentRef = { kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1 };
+    return [e.kind === 'audio' ? { ...ref, transcription: originTranscriptionOf(e) } : ref];
   });
 }
 
@@ -76,7 +113,9 @@ function hostPathOf(relPath: string): string {
   return path.join(base, ...relPath.split('/'));
 }
 
-async function buildAttachmentViews(refs: readonly AttachmentRef[]): Promise<RecallAttachment[]> {
+type JobStates = ReturnType<typeof transcriptionJobStatesFor>;
+
+async function buildAttachmentViews(refs: readonly AttachmentRef[], jobStates: ReadonlyMap<string, TranscriptionJobState> | undefined): Promise<RecallAttachment[]> {
   const probe = mementoConfig.attachmentsEnabled;
   return Promise.all(
     refs.map(async (ref): Promise<RecallAttachment> => ({
@@ -86,30 +125,47 @@ async function buildAttachmentViews(refs: readonly AttachmentRef[]): Promise<Rec
       host_path: sanitizeDisplayPath(hostPathOf(ref.path)),
       sha256: ref.sha256,
       ...(probe ? { state: await probeInboxFile(ref.path, ref.size_bytes) } : {}),
+      ...(ref.transcription
+        ? { transcription: transcriptionStatusOf(ref.transcription, jobStates?.get(ref.sha256)) }
+        : {}),
     })),
   );
+}
+
+/** 소리 항목이 있는 기억만 작업 행 상태를 읽는다. 작업 표가 없는 DB 는 origin_source 값으로 본다 */
+function jobStatesFor(db: Database.Database | undefined, refsById: ReadonlyMap<string, AttachmentRef[]>): JobStates {
+  const ids = [...refsById].filter(([, refs]) => refs.some((r) => r.kind === 'audio')).map(([id]) => id);
+  if (!db || ids.length === 0 || !hasTranscriptionJobTable(db)) return new Map();
+  return transcriptionJobStatesFor(db, ids);
 }
 
 /** (id, origin_source) 쌍 가운데 허용된 id 의 첨부 칸을 기억 id 별로 만든다. 허용 판단(권한, 소유)은 부르는 쪽이 한다(9.3) */
 export async function attachmentViewsForOrigins(
   entries: ReadonlyArray<{ id: string; originSource: unknown }>,
   allowedIds: ReadonlySet<string>,
+  /** 소리 항목의 받아쓰기 상태를 작업 행에서 읽을 DB */
+  db?: Database.Database,
 ): Promise<Map<string, RecallAttachment[]>> {
+  const refsById = new Map<string, AttachmentRef[]>();
+  for (const entry of entries) {
+    if (!allowedIds.has(entry.id)) continue;
+    const refs = parseAttachmentRefs(entry.originSource);
+    if (refs.length > 0) refsById.set(entry.id, refs);
+  }
+  const jobStates = jobStatesFor(db, refsById);
   const out = new Map<string, RecallAttachment[]>();
   await Promise.all(
-    entries
-      .filter((entry) => allowedIds.has(entry.id))
-      .map(async (entry) => {
-        const refs = parseAttachmentRefs(entry.originSource);
-        if (refs.length > 0) out.set(entry.id, await buildAttachmentViews(refs));
-      }),
+    [...refsById].map(async ([id, refs]) => {
+      out.set(id, await buildAttachmentViews(refs, jobStates.get(id)));
+    }),
   );
   return out;
 }
 
 /** memory_injection 서버 표시 경계의 첨부 줄. position 은 주입 본문의 기억 번호. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
 export function formatAttachmentLines(position: number, views: readonly RecallAttachment[]): string[] {
-  return views.map((v) =>
-    SERVER_LINE_HEADS.injectionAttachment.render(position, v.index, v.host_path, v.state ? STATE_WORD[v.state] : undefined),
-  );
+  return views.map((v) => {
+    const words = [v.state && STATE_WORD[v.state], v.transcription && TRANSCRIPTION_WORD[v.transcription.state]].filter(Boolean);
+    return SERVER_LINE_HEADS.injectionAttachment.render(position, v.index, v.host_path, words.length > 0 ? words.join(', ') : undefined);
+  });
 }

@@ -12,7 +12,17 @@ type AttachmentConfig = Pick<
   | 'attachmentMaxPerCall'
   | 'attachmentTextMaxChars'
   | 'attachmentModulesDir'
+  | 'sttCommand'
+  | 'sttMaxBytes'
+  | 'sttMaxSeconds'
 >;
+
+const MIB = 1024 * 1024;
+/** 소리는 흘려 읽어 사본에 써서 서버 메모리와 무관하다(spec 19.4). 상한은 사본 디스크 몫이다 */
+const STT_DEFAULT_MAX_BYTES = 200 * MIB;
+const STT_MAX_BYTES_RANGE = [MIB, 1024 * MIB] as const;
+const STT_DEFAULT_MAX_SECONDS = 1800;
+const STT_MAX_SECONDS_RANGE = [60, 14_400] as const;
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
@@ -41,6 +51,38 @@ function resolveMaxBytes(): number {
   const value = Math.min(Math.max(raw, 1), MAX_BYTES_CEILING);
   if (value !== raw) warn('MEMENTO_ATTACHMENT_MAX_BYTES', `=${raw} 은 1~${MAX_BYTES_CEILING} 밖이어서 ${value} 을 씁니다.`);
   return value;
+}
+
+function resolveClampedInt(key: string, fallback: number, [min, max]: readonly [number, number]): number {
+  const raw = resolvePositiveInt(key, fallback);
+  const value = Math.min(Math.max(raw, min), max);
+  if (value !== raw) warn(key, `=${raw} 은 ${min}~${max} 밖이어서 ${value} 을 씁니다.`);
+  return value;
+}
+
+/**
+ * 받아쓰기 명령의 모양만 본다(spec 19.5): JSON 문자열 배열이나 실행 파일 절대 경로 하나. 공백으로 나누지 않고 첫 칸은 절대 경로여야 한다.
+ * 틀리면 경고 한 줄과 없음(소리를 받지 않는다). 값은 사용자 이름이 든 경로라 경고에 넣지 않는다
+ */
+function resolveSttCommand(): readonly string[] | undefined {
+  const raw = getRawEnvValue('MEMENTO_STT_COMMAND')?.trim();
+  if (!raw) return undefined;
+  let argv: unknown = [raw];
+  if (raw.startsWith('[')) {
+    try {
+      argv = JSON.parse(raw);
+    } catch {
+      argv = null;
+    }
+  }
+  const valid = Array.isArray(argv) && argv.length > 0
+    && argv.every((arg) => typeof arg === 'string' && arg !== '' && !arg.includes('\0'))
+    && path.isAbsolute(argv[0] as string);
+  if (!valid) {
+    warn('MEMENTO_STT_COMMAND', ' 는 JSON 문자열 배열이나 실행 파일 절대 경로 하나여야 하고 첫 칸은 절대 경로여야 합니다. 소리 첨부를 받지 않습니다.');
+    return undefined;
+  }
+  return Object.freeze([...(argv as string[])]);
 }
 
 function warn(key: string, message: string): void {
@@ -74,5 +116,8 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     attachmentMaxPerCall: perCall,
     attachmentTextMaxChars: text,
     attachmentModulesDir: resolvePath('MEMENTO_ATTACHMENT_MODULES_DIR', path.join(os.homedir(), '.memento', 'attachment-modules')),
+    sttCommand: resolveSttCommand(),
+    sttMaxBytes: resolveClampedInt('MEMENTO_STT_MAX_BYTES', STT_DEFAULT_MAX_BYTES, STT_MAX_BYTES_RANGE),
+    sttMaxSeconds: resolveClampedInt('MEMENTO_STT_MAX_SECONDS', STT_DEFAULT_MAX_SECONDS, STT_MAX_SECONDS_RANGE),
   };
 }

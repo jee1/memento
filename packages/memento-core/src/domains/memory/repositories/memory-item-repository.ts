@@ -9,6 +9,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { softDeleteMemoryItem } from '../../forgetting/index.js';
+import { hasTranscriptionJobTable } from '../attachment/attachment-transcription-scope.js';
 
 export interface MemoryItemEntity {
   id: string;
@@ -355,6 +356,10 @@ export function reconfirmSameContentMemory(
   content: string,
   incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string; importance: number | undefined },
 ): MemoryReconfirmResult | null {
+  // 받아쓰는 중인 기억은 받아쓰는 사이 본문이 바뀌어 다시 확인됨 대상이 아니다(#1937 spec 19.1 규칙 1)
+  const notTranscribing = hasTranscriptionJobTable(db)
+    ? `AND NOT EXISTS (SELECT 1 FROM attachment_transcription_job tj WHERE tj.memory_id = m.id AND tj.state IN ('queued', 'running'))`
+    : '';
   const row = db
     .prepare(
       `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at, m.importance
@@ -363,6 +368,7 @@ export function reconfirmSameContentMemory(
          AND m.content = ?
          AND COALESCE(m.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('m')}
+         ${notTranscribing}
        ORDER BY m.created_at DESC
        LIMIT 1`,
     )

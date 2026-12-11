@@ -1,29 +1,75 @@
 /**
- * remember 의 attachments 처리 (#1937 단계 2, spec 4.3).
+ * remember 의 attachments 처리 (#1937 단계 2 spec 4.3, 단계 4 spec 19.1).
  * 꺼짐, 묶인 토큰, Windows 를 먼저 거절하고, 변환 뮤텍스 안에서 첨부를 하나씩 읽어 글로 바꾼다.
  * 하나라도 실패하면 기억을 만들지 않는다(전부 아니면 없음). 호출 전체 상한 300초는 뮤텍스 대기를 포함한다.
+ * 받아쓰기 일꾼이 있으면 소리도 받는다: 사본을 뜨고 길이를 읽는 데까지 이 호출에서 하고(뮤텍스 밖), 받아쓰기는 일꾼이 한다.
  */
 
 import { mementoConfig } from '../../../shared/config/index.js';
+import { DatabaseUtils } from '../../../shared/utils/database.js';
 import type { ToolContext } from '../../../tools/types.js';
-import { buildAttachmentBlocks, type AttachmentSummary, type ConvertedAttachment, type OriginAttachment } from '../attachment/attachment-body.js';
+import {
+  buildAttachmentBlocks,
+  buildAudioBlock,
+  type AttachmentSummary,
+  type ConvertedAttachment,
+  type OriginAttachment,
+  type OriginAudioAttachment,
+} from '../attachment/attachment-body.js';
+import { detectAudioFormat, isCertainAudioHead } from '../attachment/attachment-audio-format.js';
 import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../attachment/attachment-converter.js';
 import { AttachmentError } from '../attachment/attachment-errors.js';
-import { openInboxAttachment, readAttachmentBytes } from '../attachment/attachment-path-guard.js';
+import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
+import { sttConverterOf } from '../attachment/attachment-stt-converter.js';
+import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
 import { createJobDir, removeJobDir, sweepStaleTemp, writeJobFile } from '../attachment/attachment-temp.js';
+import { assertQueueRoom, findSameAudio, type SameAudioHit, type SameAudioKey, type SpoolExt } from '../attachment/attachment-transcription-job.js';
+
+export { discardSpooledAudio };
 
 const CALL_DEADLINE_MS = 300_000;
 const childMaxChars = (): number => mementoConfig.attachmentTextMaxChars * 2;
+const sttUnavailableDetail = (): string =>
+  mementoConfig.sttCommand
+    ? '받아쓰기 일꾼이 떠 있지 않아 소리를 받지 않습니다. 서버 기동 로그를 확인하십시오.'
+    : '받아쓰기 명령이 없거나 틀렸습니다. 소리는 운영자가 MEMENTO_STT_COMMAND 를 정해야 받습니다.';
 
 export interface AttachmentInput {
   path: string;
   description?: string;
 }
 
+/** remember 응답의 소리 항목(19.1). 받아쓴 글은 싣지 않는다 */
+export interface AudioSummary {
+  index: number;
+  kind: 'audio';
+  sha256: string;
+  size_bytes: number;
+  duration_ms: number;
+  converter: string;
+  transcription: 'queued';
+  description_chars: number;
+}
+
+export interface PendingAudio {
+  spooled: SpooledAudio;
+  /** 그림, PDF 와 설명이 쓰고 남은 글자 예산. 작업 행의 text_budget */
+  textBudget: number;
+}
+
 export interface IngestedAttachments {
+  kind: 'ingested';
   body: string;
-  origin: OriginAttachment[];
-  summaries: AttachmentSummary[];
+  origin: Array<OriginAttachment | OriginAudioAttachment>;
+  summaries: Array<AttachmentSummary | AudioSummary>;
+  /** 부르는 쪽이 넘겨받는다. 작업 행이 커밋되지 않으면 사본을 지운다 */
+  audio?: PendingAudio;
+}
+
+/** 같은 owner, 프로젝트의 살아 있는 기억이 같은 소리를 품었다(19.1 규칙 2). 사본은 이미 지웠고 그림과 PDF 는 변환하지 않았다 */
+export interface SameAudioFound {
+  kind: 'same_audio';
+  hit: SameAudioHit;
 }
 
 /** spec 4.4 의 첫 거절들. 경로를 열기 전에 끝난다 */
@@ -33,61 +79,218 @@ function assertAttachmentsAllowed(context: ToolContext): void {
   if (process.platform === 'win32') throw new AttachmentError('attachment_platform_unsupported');
 }
 
-async function convertOne(input: AttachmentInput, index: number, signal: AbortSignal): Promise<ConvertedAttachment> {
+/** 첨부 하나에서 난 오류에 순번을 붙인다. 모르는 오류는 attachment_conversion_failed */
+async function atIndex<T>(index: number, run: () => Promise<T>): Promise<T> {
   try {
-    const opened = await openInboxAttachment(input.path);
-    const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
-    const kind = detectAttachmentKind(bytes.subarray(0, 16));
-    if (!kind) throw new AttachmentError('attachment_type_unsupported');
-    const jobDir = await createJobDir().catch((error: unknown) => {
-      process.stderr.write('[CONFIG WARN] 첨부 변환 폴더를 만들지 못했습니다. <DB 폴더>/tmp/attachments 의 소유자와 권한(0700)을 확인하십시오.\n');
-      throw error;
-    });
-    try {
-      const filePath = await writeJobFile(jobDir, bytes);
-      const out = await convertAttachment({
-        kind,
-        filePath,
-        jobDir,
-        // 자식은 넉넉히 잘라 보내고(한 자 더 보내면 잘린 것), 예산에 맞춰 자르기와 (이하 생략) 표시는 본문을 만들 때 한다
-        maxChars: childMaxChars(),
-        modulesDir: mementoConfig.attachmentModulesDir,
-        signal,
-      });
-      // 공백뿐인 설명은 없는 것과 같다
-      const description = input.description?.trim() ? input.description : undefined;
-      if (!out.text.trim() && !description) throw new AttachmentError('attachment_conversion_empty');
-      return {
-        kind,
-        sha256,
-        sizeBytes: bytes.length,
-        relPath: opened.relPath,
-        converter: out.converter,
-        text: out.text,
-        emptyPages: out.emptyPages,
-        description,
-        sourceTruncated: out.text.length > childMaxChars(),
-      };
-    } finally {
-      await removeJobDir(jobDir).catch(() => undefined);
-    }
+    return await run();
   } catch (error) {
     const known = error instanceof AttachmentError ? error : new AttachmentError('attachment_conversion_failed');
     throw new AttachmentError(known.code, { limit: known.limit, attachmentIndex: index + 1, detail: known.detail });
   }
 }
 
-export async function ingestAttachments(inputs: AttachmentInput[], context: ToolContext): Promise<IngestedAttachments> {
+/** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
+async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, signal: AbortSignal): Promise<ConvertedAttachment> {
+  const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
+  const kind = detectAttachmentKind(bytes.subarray(0, 16));
+  if (!kind) {
+    throw new AttachmentError('attachment_type_unsupported', isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail() } : {});
+  }
+  const jobDir = await createJobDir().catch((error: unknown) => {
+    process.stderr.write('[CONFIG WARN] 첨부 변환 폴더를 만들지 못했습니다. <DB 폴더>/tmp/attachments 의 소유자와 권한(0700)을 확인하십시오.\n');
+    throw error;
+  });
+  try {
+    const filePath = await writeJobFile(jobDir, bytes);
+    const out = await convertAttachment({
+      kind,
+      filePath,
+      jobDir,
+      // 자식은 넉넉히 잘라 보내고(한 자 더 보내면 잘린 것), 예산에 맞춰 자르기와 (이하 생략) 표시는 본문을 만들 때 한다
+      maxChars: childMaxChars(),
+      modulesDir: mementoConfig.attachmentModulesDir,
+      signal,
+    });
+    const description = describedOrUndefined(input);
+    if (!out.text.trim() && !description) throw new AttachmentError('attachment_conversion_empty');
+    return {
+      kind,
+      sha256,
+      sizeBytes: bytes.length,
+      relPath: opened.relPath,
+      converter: out.converter,
+      text: out.text,
+      emptyPages: out.emptyPages,
+      description,
+      sourceTruncated: out.text.length > childMaxChars(),
+    };
+  } finally {
+    await removeJobDir(jobDir).catch(() => undefined);
+  }
+}
+
+/** 공백뿐인 설명은 없는 것과 같다 */
+function describedOrUndefined(input: AttachmentInput): string | undefined {
+  return input.description?.trim() ? input.description : undefined;
+}
+
+/** 받아쓰기가 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
+async function ingestConvertOnly(inputs: AttachmentInput[], signal: AbortSignal): Promise<IngestedAttachments> {
+  return withConversionSlot(async () => {
+    await sweepStaleTemp().catch(() => undefined);
+    const converted: ConvertedAttachment[] = [];
+    for (const [i, input] of inputs.entries()) {
+      converted.push(await atIndex(i, async () => convertOpened(await openInboxAttachment(input.path), input, signal)));
+    }
+    const built = buildAttachmentBlocks(converted, mementoConfig.attachmentTextMaxChars);
+    return { kind: 'ingested', body: built.body, origin: built.origin, summaries: built.summaries };
+  }, signal);
+}
+
+interface ClassifiedInput {
+  opened: OpenedInboxAttachment;
+  /** 소리면 사본 확장자, 아니면 null(그림, PDF, 모르는 형식은 끝까지 읽은 바이트로 다시 판별한다) */
+  audio: SpoolExt | null;
+}
+
+/** 두 상한 가운데 큰 값으로 열고 앞 바이트로 갈래를 고른 뒤 종류별 크기 상한을 건다(19.4) */
+async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> {
+  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes) });
+  try {
+    const head = await readAttachmentHead(opened.handle);
+    const audio = detectAttachmentKind(head) ? null : detectAudioFormat(head);
+    const limit = audio ? mementoConfig.sttMaxBytes : mementoConfig.attachmentMaxBytes;
+    if (opened.size > limit) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
+    return { opened, audio };
+  } catch (error) {
+    await opened.handle.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+function audioParts(index: number, input: AttachmentInput, relPath: string, spooled: SpooledAudio, converter: string) {
+  const description = describedOrUndefined(input);
+  const block = buildAudioBlock(index, { sha256: spooled.sha256, description });
+  const origin: OriginAudioAttachment = {
+    kind: 'audio',
+    sha256: spooled.sha256,
+    size_bytes: spooled.sizeBytes,
+    path: relPath,
+    duration_ms: spooled.durationMs,
+    converter,
+    caller_description: !!description,
+    transcription: 'queued',
+  };
+  const summary: AudioSummary = {
+    index,
+    kind: 'audio',
+    sha256: spooled.sha256,
+    size_bytes: spooled.sizeBytes,
+    duration_ms: spooled.durationMs,
+    converter,
+    transcription: 'queued',
+    description_chars: description?.length ?? 0,
+  };
+  return { block, origin, summary, descriptionChars: description?.length ?? 0 };
+}
+
+function byIndex<T extends { index: number }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.index - b.index);
+}
+
+/**
+ * 받아쓰기 일꾼이 있는 설치의 길(19.1 규칙 2, 3). 모두 열어 갈래를 고르고, 소리는 대기열을 본 뒤 사본, sha256, 길이를 구해 같은 소리를 찾는다.
+ * 걸리면 사본을 지우고 그림과 PDF 는 바꾸지 않는다. 소리 받기는 변환 뮤텍스를 잡지 않는다(19.4)
+ */
+async function ingestWithAudio(
+  inputs: AttachmentInput[],
+  context: ToolContext,
+  scope: Omit<SameAudioKey, 'sha256'>,
+  converter: string,
+  signal: AbortSignal,
+): Promise<IngestedAttachments | SameAudioFound> {
+  const classified: ClassifiedInput[] = [];
+  let spooled: SpooledAudio | undefined;
+  try {
+    let audioAt = -1;
+    for (const [i, input] of inputs.entries()) {
+      classified.push(await atIndex(i, () => openClassified(input)));
+      if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1 });
+      if (classified[i]!.audio) audioAt = i;
+    }
+    if (audioAt >= 0) {
+      const ext = classified[audioAt]!.audio!;
+      spooled = await atIndex(audioAt, async () => {
+        // 대기열이 차 있으면 사본을 뜨기 전에 거절한다. 가득 찬 때 최대 200MB 를 읽고 쓰지 않으려는 순서다
+        assertQueueRoom(context.db);
+        return spoolInboxAudio(classified[audioAt]!.opened.handle, ext, {
+          maxBytes: mementoConfig.sttMaxBytes,
+          maxSeconds: mementoConfig.sttMaxSeconds,
+          signal,
+        });
+      });
+      const sha256 = spooled.sha256;
+      // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
+      const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
+      if (hit) {
+        discardSpooledAudio(spooled);
+        spooled = undefined;
+        return { kind: 'same_audio', hit };
+      }
+    }
+    const imageAt = classified.flatMap((c, i) => (c.audio ? [] : [i]));
+    const converted = imageAt.length === 0 ? [] : await withConversionSlot(async () => {
+      await sweepStaleTemp().catch(() => undefined);
+      const out: ConvertedAttachment[] = [];
+      for (const i of imageAt) out.push(await atIndex(i, () => convertOpened(classified[i]!.opened, inputs[i]!, signal)));
+      return out;
+    }, signal);
+    const audio = spooled && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, spooled, converter);
+    const budget = mementoConfig.attachmentTextMaxChars - (audio?.descriptionChars ?? 0);
+    const built = buildAttachmentBlocks(converted, budget, imageAt.map((i) => i + 1));
+    const blocks = byIndex([
+      ...built.blocks.map((block, k) => ({ index: imageAt[k]! + 1, block })),
+      ...(audio ? [{ index: audioAt + 1, block: audio.block }] : []),
+    ]);
+    const origin = byIndex([
+      ...built.origin.map((item, k) => ({ index: imageAt[k]! + 1, item })),
+      ...(audio ? [{ index: audioAt + 1, item: audio.origin }] : []),
+    ]).map((entry) => entry.item);
+    const used = built.summaries.reduce((sum, s) => sum + s.description_chars + s.text_chars, 0);
+    const result: IngestedAttachments = {
+      kind: 'ingested',
+      body: blocks.map((b) => b.block).join('\n\n'),
+      origin,
+      summaries: byIndex<AttachmentSummary | AudioSummary>([...built.summaries, ...(audio ? [audio.summary] : [])]),
+      ...(spooled ? { audio: { spooled, textBudget: Math.max(0, budget - used) } } : {}),
+    };
+    spooled = undefined;
+    return result;
+  } finally {
+    if (spooled) discardSpooledAudio(spooled);
+    await Promise.all(classified.map((c) => c.opened.handle.close().catch(() => undefined)));
+  }
+}
+
+/** 받아쓰기를 받는 설치면 넣을 때의 변환기 값. 일꾼이 떠 있고(기능 켜짐, 명령 기동 검사 통과) 명령이 있을 때만 */
+function sttConverterFor(context: ToolContext): string | null {
+  const command = mementoConfig.sttCommand;
+  return context.services.attachmentTranscription && command ? sttConverterOf(command) : null;
+}
+
+export async function ingestAttachments(
+  inputs: AttachmentInput[],
+  context: ToolContext,
+  scope: Omit<SameAudioKey, 'sha256'>,
+): Promise<IngestedAttachments | SameAudioFound> {
   assertAttachmentsAllowed(context);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CALL_DEADLINE_MS);
   try {
-    return await withConversionSlot(async () => {
-      await sweepStaleTemp().catch(() => undefined);
-      const converted: ConvertedAttachment[] = [];
-      for (const [i, input] of inputs.entries()) converted.push(await convertOne(input, i, controller.signal));
-      return buildAttachmentBlocks(converted, mementoConfig.attachmentTextMaxChars);
-    }, controller.signal);
+    const converter = sttConverterFor(context);
+    return converter
+      ? await ingestWithAudio(inputs, context, scope, converter, controller.signal)
+      : await ingestConvertOnly(inputs, controller.signal);
   } finally {
     clearTimeout(timer);
   }
