@@ -1,6 +1,7 @@
 # 받아쓰기 사이드카 예시(#1937 단계 4, spec 19.6). 기본 compose 에는 없고, 소리 첨부를 켤 때만 함께 읽는다.
-# 첨부 받는 폴더(docker-compose.override.example.yml 의 첨부 블록)를 먼저 켠 뒤:
-#   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml up -d --build
+# 첨부 받는 폴더(docker-compose.override.example.yml 의 첨부 블록)를 먼저 켜고, 저장소 루트 .env 에 한 줄을 둔다:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.stt.example.yml
+# -f 로 한 번만 띄우면 다음 npm run deploy:docker, npm run docker:up 이 이 파일 없이 Memento 를 다시 만들어 받아쓰기가 꺼진다.
 # 절차와 메모리: docs/examples/stt/README.md 「docker」
 services:
   stt:
@@ -12,7 +13,8 @@ services:
     networks:
       - stt
     environment:
-      # Memento 의 소리 크기 상한과 같은 값이어야 큰 소리가 사이드카에서 413 으로 떨어지지 않는다
+      # Memento 의 소리 크기 상한과 같은 값이어야 큰 소리가 사이드카에서 413 으로 떨어지지 않는다.
+      # 그래서 MEMENTO_STT_MAX_BYTES 는 서비스 environment 가 아니라 .env 에 둔다(이 보간은 .env 와 셸만 본다)
       STT_MAX_BYTES: ${MEMENTO_STT_MAX_BYTES:-209715200}
     # 기본 예시(large-v3)의 받아쓰기 자식이 4.1~6.0GB 다(spec 12.5)
     mem_limit: 7g
@@ -23,6 +25,7 @@ services:
       - default
       - stt
     environment:
+      # 사이드카의 모델이나 옵션을 바꾸면 주소도 바꾼다(가벼운 대안은 /transcribe?light=1). 기억의 converter 값이 이 인자로 정해진다
       MEMENTO_STT_COMMAND: '["/usr/local/bin/node", "/app/scripts/stt-http-client.mjs", "http://stt:8000/transcribe"]'
 
 networks:

@@ -658,7 +658,8 @@ CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment(sha256
 
 - 클라이언트: 사본 바이트가 `Content-Length` 와 함께 POST 로 가고 받은 글이 표준 출력에 그대로 나옴. `200` 밖(500, 302)은 0 아닌 끝 코드이고 리다이렉트 대상에 요청이 가지 않음. 응답 1MB 초과, 응답이 `Content-Length` 보다 먼저 끊김, 연결 실패, 틀린 인자(소리 경로 없음, http 가 아닌 주소, 없는 파일)는 표준 출력 없이 실패. 모든 실패의 표준 오류에 응답 본문, 받아쓴 글, 경로가 없음. 클라이언트를 SIGTERM 으로 끝내면 사이드카 쪽 연결이 닫힘. 300MB 파일을 보내도 클라이언트 최대 RSS 가 150MB 아래(흘려 보냄).
 - 사이드카: 가짜 명령의 글을 돌려주고 받은 소리 파일과 임시 폴더가 비고 그 이름에 사본 이름이 없음. 명령 실패는 500 이고 사이드카 출력에 명령의 표준 오류와 요청 줄이 없음. `Content-Length` 없으면 411, 상한 초과는 받지 않고 413(명령이 돌지 않음). 받아쓰는 중 클라이언트를 끝내면 받아쓰는 자식이 끝나고 임시 폴더가 빔. 동시에 온 두 요청이 겹치지 않고 하나씩 돎.
-- compose: `docker compose config` 로 읽은 사이드카에 호스트 포트가 없고 `internal` 망 하나에만 있으며 `mem_limit` 7g. Memento 서비스의 `MEMENTO_STT_COMMAND` 가 `/usr/local/bin/node`, `/app/scripts/stt-http-client.mjs`, 사이드카 서비스 이름의 주소 셋이고 그 클라이언트가 저장소에 있음. 기존 compose 파일과 `Dockerfile` 은 글자 그대로.
+- compose: `docker compose config` 로 읽은 사이드카에 호스트 포트가 없고 `internal` 망 하나에만 있으며 `mem_limit` 7g. Memento 서비스의 `MEMENTO_STT_COMMAND` 가 `/usr/local/bin/node`, `/app/scripts/stt-http-client.mjs`, 사이드카 서비스 이름의 주소 셋이고 그 클라이언트가 저장소에 있음. 기존 compose 파일과 `Dockerfile` 이 글자 그대로인지는 PR 에서 `git diff` 로 확인.
+- 사이드카 설정: `?light=1` 이면 명령에 `--light` 가 붙고 아니면 붙지 않음(설정이 Memento 쪽 인자에 들어가 `converter` 값이 갈림, 19.1). 자식이 SIGKILL 로 끝나면 507 과 사이드카 로그 한 줄. 정수가 아닌 상한 설정은 경고 뒤 기본값.
 - 꾸러미: npm 꾸러미에 `scripts/stt-http-client.mjs` 가 들고(`npm-pack-scripts-allowlist`), Memento 이미지에 `scripts/` 째 복사됨.
 - 로컬 끝에서 끝(PR 에 적음): 사이드카 이미지를 실제로 지어 합성 한국어 표본 하나를 Memento 이미지의 node 와 클라이언트로 받아씀. 걸린 시간과 사이드카 최대 메모리.
 
@@ -955,8 +956,8 @@ END;
 - 사이드카 클라이언트도 명령 계약(19.5)의 한 예라 계약은 하나다. 측정 때 떠올린 `MEMENTO_STT_URL` 같은 새 키는 두지 않는다.
 - 클라이언트는 내장 `fetch` 를 쓰지 않는다. `fetch`(undici)는 응답 머리를 300초까지만 기다린다(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`). 받아쓰기는 응답 머리 전에 수십 분 걸리므로 서버 시간 상한(19.4)보다 먼저 끊긴다. `node:http` 는 이 기본 상한이 없다. 클라이언트 자신의 상한은 연결 10초와, 서버 상한이 가질 수 있는 최댓값(14,400초 × 20 + 120초)의 뒷받침뿐이라 서버 상한보다 먼저 끊지 않는다.
 - 클라이언트: 사본을 `Content-Length` 와 함께 흘려 보낸다(메모리에 다 올리지 않음). 리다이렉트를 따라가지 않는다. 응답 1MB 상한(19.4 의 출력 상한과 같다). `200` 이고 응답이 끝까지 왔을 때만 표준 출력에 쓴다. 실패하면 0 아닌 끝 코드와 고정 문구만 표준 오류에 쓴다(받아쓴 글, 경로, 응답 본문을 쓰지 않는다).
-- 사이드카(`docs/examples/stt/stt_sidecar.py`, 표준 라이브러리만): 요청마다 `stt.py` 를 자식으로 돌려 받아쓰기 옵션을 한 곳에 둔다. 받아쓰기는 한 번에 하나, 다음 요청은 기다린다(거절하면 자동 재시도가 없어 실패로 굳는다, 19.3). 클라이언트 연결이 끊기면(서버의 시간 상한, 기억 삭제) 받아쓰는 자식 묶음을 끝낸다. 요청 크기 상한 `STT_MAX_BYTES`(compose 예시는 `MEMENTO_STT_MAX_BYTES` 와 같은 값), 받은 소리는 0600 임시 파일에 쓰고 받아쓴 뒤 지우며, 기동 때 남은 파일을 지운다. 로그에 받아쓴 글과 요청을 남기지 않는다.
-- compose 예시 `docker-compose.stt.example.yml` 은 기본 compose 에 넣지 않고 켤 때만 함께 읽는다. 사이드카는 `ports` 없이 `internal: true` 망에만 붙어 바깥으로도 나가지 못한다. 모델은 이미지를 지을 때 받고 돌 때는 `HF_HUB_OFFLINE=1` 이다.
+- 사이드카(`docs/examples/stt/stt_sidecar.py`, 표준 라이브러리만): 요청마다 `stt.py` 를 자식으로 돌려 받아쓰기 옵션을 한 곳에 둔다. 받아쓰기는 한 번에 하나, 다음 요청은 기다린다(거절하면 자동 재시도가 없어 실패로 굳는다, 19.3). 클라이언트 연결이 끊기면(서버의 시간 상한, 기억 삭제) 받아쓰는 자식 묶음을 끝낸다. 모델과 옵션은 사이드카 env 가 아니라 주소로 고른다(`/transcribe?light=1`). `converter` 값(19.1)이 Memento 쪽 명령 인자에서 나오므로 사이드카 안에서만 바꾸면 다른 모델로 받아쓴 기억을 가를 수 없다. 요청 크기 상한 `STT_MAX_BYTES`(compose 예시는 `.env` 의 `MEMENTO_STT_MAX_BYTES` 와 같은 값), 받은 소리는 0600 임시 파일에 쓰고 받아쓴 뒤 지우며, 기동 때 남은 파일을 지운다. 로그에 받아쓴 글과 요청을 남기지 않는다.
+- compose 예시 `docker-compose.stt.example.yml` 은 기본 compose 에 넣지 않고 켤 때만 함께 읽는다. 켤 때는 `.env` 의 `COMPOSE_FILE` 에 넣는다. `npm run deploy:docker` 와 `npm run docker:up` 은 `-f` 없이 돌아 `COMPOSE_FILE` 만 따른다. 사이드카는 `ports` 없이 `internal: true` 망에만 붙어 바깥으로도 나가지 못한다. 포트를 열지 않아도 같은 기계의 프로세스는 브리지의 컨테이너 주소로 닿으므로(2026-12-11 확인) 여러 사람이 쓰는 기계에서는 켜지 않는다고 사용 문서에 적는다. 모델은 이미지를 지을 때 받고 돌 때는 `HF_HUB_OFFLINE=1` 이다.
 
 ### 19.7 보안과 개인정보
 

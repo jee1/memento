@@ -63,28 +63,36 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 
 1. 첨부 받는 폴더를 먼저 켠다(`docker-compose.override.example.yml` 의 첨부 블록, `MEMENTO_ATTACHMENTS_ENABLED=true`).
 2. 기계에 8GB 이상 여유가 있는지 본다. 사이드카 `mem_limit` 은 7g 다(기본 예시 자식 4.1~6.0GB). Memento 컨테이너의 `mem_limit` 은 그대로 둔다. 클라이언트는 작다.
-3. 사이드카 이미지를 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다.
+3. 저장소 루트 `.env` 에 compose 파일 목록을 둔다. `-f` 로 한 번만 띄우면 다음 `npm run deploy:docker` 나 `npm run docker:up` 이 이 파일 없이 Memento 컨테이너를 다시 만들어 받아쓰기가 조용히 꺼진다. 두 명령 모두 `COMPOSE_FILE` 을 따른다.
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml build stt
+   COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.stt.example.yml
    ```
 
-4. 함께 띄운다. Memento 컨테이너가 새 망에 붙느라 다시 만들어진다.
+4. 사이드카 이미지를 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 다시 지으므로 사이드카는 이 명령으로 따로 짓는다.
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml up -d
+   docker compose build stt
    ```
 
-5. 기동 로그에 `[CONFIG WARN]` 이 없고, 소리를 붙인 `remember` 응답이 `transcription: 'queued'` 인지 본다.
+5. 함께 띄운다. Memento 컨테이너가 새 망에 붙느라 다시 만들어진다.
+
+   ```bash
+   docker compose up -d
+   ```
+
+6. 기동 로그에 `[CONFIG WARN]` 이 없고, 소리를 붙인 `remember` 응답이 `transcription: 'queued'` 인지 본다.
 
 알아 둘 것:
 
 - 사이드카 포트를 호스트나 밖에 열지 않는다. 사이드카에는 인증이 없어, 닿는 누구나 녹음을 보내 받아쓰게 하거나 받아쓰는 일을 붙잡아 둘 수 있다. compose 예시는 `ports` 가 없고 사이드카를 `internal` 망에만 붙인다. Memento 컨테이너만 그 망에 함께 붙는다.
+- 포트를 열지 않아도 같은 기계의 프로세스는 docker 브리지의 컨테이너 주소로 사이드카에 닿는다(2026-12-11 이 PC 에서 호스트가 internal 망 컨테이너에 응답을 받음). 다른 사람이 로그인하는 기계에서는 받아쓰기 사이드카를 켜지 않는다. 닿은 사람이 얻는 것은 자기가 보낸 소리의 글뿐이고, 다른 요청의 글은 받지 못한다.
 - `internal` 망이라 사이드카에서 바깥으로 나가는 길이 없다. 그래서 모델은 지을 때 받고 돌 때는 `HF_HUB_OFFLINE=1` 이다. 녹음 바이트도 사이드카 밖으로 나가지 않는다.
 - 사이드카는 받은 소리를 임시 파일(0600)에 쓰고 받아쓴 뒤 바로 지운다. 받아쓰는 도중 메모리 부족으로 죽으면 다시 뜰 때 남은 파일을 지운다. 받아쓴 글, 요청, 받아쓰기 자식의 표준 오류를 로그에 남기지 않는다.
-- 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 따로 바꾸면 큰 소리가 사이드카에서 413 으로 실패한다.
+- 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
+- 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
 - 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.
-- 가벼운 대안(`--light`)은 사이드카 env 에 `STT_COMMAND: '["python", "/app/stt.py", "--light"]'` 를 두고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다.
+- 가벼운 대안(`--light`)은 `MEMENTO_STT_COMMAND` 의 주소를 `http://stt:8000/transcribe?light=1` 로 바꾸고, 이미지를 `--build-arg STT_MODELS=large-v3-turbo` 로 짓는다. 사이드카 env 가 아니라 주소로 고르는 까닭은, Memento 가 받아쓰기 명령 인자로 기억의 `converter` 값을 만들기 때문이다. 사이드카 안의 설정만 바꾸면 다른 모델로 받아쓴 기억도 같은 값을 가져 나중에 골라 다시 받아쓰지 못한다. 사이드카 명령(`STT_COMMAND`)을 직접 바꿀 때도 주소에 표시(쿼리)를 하나 더해 값을 바꾼다.
 - 로컬 확인(2026-12-11, 이 PC): 합성 한국어 30.5초 표본이 클라이언트에서 사이드카까지 23.8초에 받아써졌고(모델 올리기 포함), 사이드카 최대 메모리는 5.85GiB 였다. 받아쓴 글 끝에 녹음에 없는 자막 문구(「한글자막 by …」) 한 줄이 붙었다. VAD 를 끈 기본 설정은 끝 무음에 이런 줄을 지어내기도 한다.
 
 ## 쓰기 전에 알아 둘 것

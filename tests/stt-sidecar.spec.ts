@@ -25,6 +25,10 @@ if mode == "echo":
     sys.stdout.write("글 %d바이트 %s\n" % (len(data), data.decode("utf-8", "replace")))
 elif mode == "fail":
     sys.stderr.write("${SECRET_TEXT}\n"); sys.exit(3)
+elif mode == "argv":
+    print(" ".join(sys.argv[1:-1]) or "(없음)")
+elif mode == "oom":
+    os.kill(os.getpid(), 9)
 elif mode == "hang":
     time.sleep(60)
 elif mode == "exclusive":
@@ -75,9 +79,14 @@ async function startSidecar(mode: string, env: Record<string, string> = {}): Pro
   });
 }
 
-function post(port: number, body: Buffer, headers: Record<string, string | number> = { 'content-length': body.length }): Promise<{ status: number; text: string }> {
+function post(
+  port: number,
+  body: Buffer,
+  headers: Record<string, string | number> = { 'content-length': body.length },
+  path = '/transcribe',
+): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path: '/transcribe', method: 'POST', headers }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'POST', headers }, (res) => {
       let text = '';
       res.on('data', (c: Buffer) => (text += c.toString()));
       res.on('end', () => resolve({ status: res.statusCode!, text }));
@@ -144,6 +153,25 @@ describe.skipIf(!hasPython)('stt_sidecar.py', () => {
     client.kill('SIGTERM');
     await expect.poll(() => processAlive(pid), { timeout: 10_000 }).toBe(false);
     await expect.poll(() => readdirSync(join(dir, 'stt-sidecar')), { timeout: 5_000 }).toEqual([]);
+  });
+
+  it('?light=1 이면 명령에 --light 를 붙이고, 없으면 붙이지 않는다', async () => {
+    const port = await startSidecar('argv');
+    expect(await post(port, Buffer.from('x'))).toEqual({ status: 200, text: '(없음)\n' });
+    expect(await post(port, Buffer.from('x'), undefined, '/transcribe?light=1')).toEqual({ status: 200, text: '--light\n' });
+    expect((await post(port, Buffer.from('x'), undefined, '/other')).status).toBe(404);
+  });
+
+  it('명령이 SIGKILL 로 끝나면(메모리 부족) 507 이고 사이드카 로그에 한 줄을 남긴다', async () => {
+    const port = await startSidecar('oom');
+    expect(await post(port, Buffer.from('x'))).toEqual({ status: 507, text: '' });
+    expect(sidecarOutput).toContain('SIGKILL');
+  });
+
+  it('정수가 아닌 상한 설정은 경고 뒤 기본값으로 뜬다', async () => {
+    const port = await startSidecar('echo', { STT_MAX_BYTES: '200MB' });
+    expect((await post(port, Buffer.from('x'))).status).toBe(200);
+    expect(sidecarOutput).toContain('[CONFIG WARN] STT_MAX_BYTES');
   });
 
   it('동시에 온 요청은 하나씩 받아쓴다', async () => {
