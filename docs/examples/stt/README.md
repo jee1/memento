@@ -63,7 +63,7 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 
 1. 첨부 받는 폴더를 먼저 켠다(`docker-compose.override.example.yml` 의 첨부 블록, `MEMENTO_ATTACHMENTS_ENABLED=true`).
 2. 기계에 8GB 이상 여유가 있는지 본다. 사이드카 `mem_limit` 은 7g 다(기본 예시 자식 4.1~6.0GB). Memento 컨테이너의 `mem_limit` 은 그대로 둔다. 클라이언트는 작다.
-3. 사이드카 이미지를 먼저 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 지으므로 사이드카는 이 명령으로 따로 짓는다. 다음 단계보다 먼저 짓는다. 이미지 없이 `COMPOSE_FILE` 만 두면 `npm run deploy:docker` 가 사이드카를 띄우지 못해 받아쓰기가 연결 실패로 굳는다.
+3. 사이드카 이미지를 먼저 짓는다. 이때 모델(large-v3, 약 3GB)을 받는다. 이미지는 모델을 빼고 약 750MB 다. `npm run deploy:docker` 는 Memento 이미지만 지으므로 사이드카는 이 명령으로 따로 짓는다. 다음 단계보다 먼저 짓는다.
 
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stt.example.yml build stt
@@ -92,6 +92,7 @@ MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 - 사이드카의 크기 상한 `STT_MAX_BYTES` 는 compose 예시에서 `MEMENTO_STT_MAX_BYTES` 와 같은 값을 쓴다. 이 값은 compose 보간이라 `.env` 와 셸만 본다. 사이드카도 Memento 와 같이 1~1,024MB 로 자른다. `MEMENTO_STT_MAX_BYTES` 를 override 의 서비스 `environment` 에 두면 사이드카는 기본 200MB 그대로라, 그보다 큰 소리가 413 으로 실패한다. `.env` 에 둔다.
 - 받아쓰기 자식이 메모리 부족으로 죽으면 사이드카가 507 을 주고 자기 로그(`docker compose logs stt`)에 SIGKILL 한 줄을 남긴다. Memento 쪽에는 `attachment_conversion_failed` 만 보인다.
 - 사이드카에 연결하지 못하면(아직 뜨지 않았거나 다시 만들어지는 중) 클라이언트가 첫 시도부터 120초까지 2초 간격으로 다시 시도한다. 연결된 뒤의 실패(받아쓰는 도중 사이드카를 다시 만듦 등)는 다시 보내지 않는다. 실패한 기억은 다시 받아쓰지 않으므로 같은 파일로 `remember` 를 다시 부른다.
+- `npm run deploy:docker` 는 Memento 만 다시 띄우고 사이드카는 건드리지 않는다. 사이드카를 멈췄거나 지웠으면 `docker compose up -d stt` 로 띄운다. 꺼진 채 두면 소리 작업마다 120초 재시도 뒤 실패로 굳는다. compose 예시가 `depends_on` 을 두지 않는 까닭은, 두면 사이드카 이미지가 없을 때 배포가 Memento 를 멈춘 채 남기기 때문이다.
 - 주소는 서비스 이름(`stt`)이 아니라 고정 IP(`10.237.37.2`)다. 사이드카가 내려가 있으면 docker DNS 가 이름을 호스트의 DNS 로 넘겨, 같은 LAN 의 `stt` 기기나 위조 응답이 녹음을 받고 지어낸 글을 돌려주기도 한다. IP 는 internal 망 안으로만 간다. 서브넷 `10.237.37.0/28` 는 docker 가 저절로 나눠 주는 대역 밖이다. 사내 망이나 VPN 과 겹치면(`ip route` 로 본다) 서브넷, `ip_range`, 사이드카 `ipv4_address`, 주소를 함께 바꾼다(주소가 바뀌면 `converter` 값도 바뀐다).
 - 사이드카를 멈추면(SIGTERM) 받던 소리와 받아쓰던 자식을 치우고 끝난다.
 - 시간 상한은 Memento 쪽(`MEMENTO_STT_TIME_FACTOR`)이 정한다. 상한이 지나거나 기억을 지우면 서버가 클라이언트를 끝내고, 사이드카는 끊긴 연결을 보고 받아쓰기를 멈춘다. 내장 `fetch` 는 응답 머리를 300초까지만 기다려(2026-12-11 Node 24 에서 300.7초에 `UND_ERR_HEADERS_TIMEOUT`) 긴 녹음이 상한 전에 끊겨, 클라이언트는 `node:http` 를 쓴다.

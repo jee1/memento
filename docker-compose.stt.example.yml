@@ -24,8 +24,9 @@ services:
     memswap_limit: 7g
 
   memento-mcp-server:
-    # depends_on 을 두지 않는다. 두면 사이드카 이미지가 없을 때 deploy:docker 의 up --no-build 가 Memento 를 다시 띄우지 못한다.
-    # 기동 순서는 클라이언트의 연결 재시도(120초)가 덮는다
+    # depends_on 을 두지 않는다. 두면 사이드카 이미지가 없을 때 deploy:docker 의 up --no-build 가 Memento 를 멈춘 채 남긴다
+    # (required: false 여도 같다, compose 5.8.1 확인). 기동 순서는 클라이언트의 연결 재시도(120초)가 덮는다.
+    # deploy:docker 는 Memento 만 다시 띄운다. 사이드카를 멈췄거나 지웠으면 docker compose up -d stt
     networks:
       - default
       - stt

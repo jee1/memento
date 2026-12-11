@@ -56,7 +56,7 @@ MAX_BYTES = min(max(int_env("STT_MAX_BYTES", 200 * 1024 * 1024), 1024 * 1024), 1
 PORT = int_env("STT_PORT", 8000)
 MAX_OUTPUT = 1024 * 1024
 CHUNK = 1024 * 1024
-SPOOL = Path(tempfile.gettempdir()) / "stt-sidecar"
+SPOOL = Path(tempfile.gettempdir()) / "stt-sidecar"  # 컨테이너 하나에 사이드카 하나라 고정 이름이다. 기동 때 통째로 지운다
 
 job_lock = threading.Lock()
 running: list = []  # 받아쓰는 자식(락 때문에 많아야 하나)

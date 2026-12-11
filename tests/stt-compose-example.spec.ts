@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
  * #1937 단계 4 PR 4: 받아쓰기 사이드카 compose 예시(spec 19.6). docker compose 가 읽은 결과로 본다.
  * 사이드카는 인증이 없어 호스트 포트가 없고 internal 망에만 있어야 한다.
  */
-const hasCompose = spawnSync('docker', ['compose', 'version']).status === 0;
+// 바깥 env(.env 보간용 MEMENTO_*)가 결과에 섞이지 않게 최소 env 로 돌린다. 건너뛸지도 같은 env 로 정한다
+const composeEnv = { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG };
+const hasCompose = spawnSync('docker', ['compose', 'version'], { env: composeEnv }).status === 0;
 
 function renderConfig(): {
   services: Record<string, { ports?: unknown; networks?: Record<string, { ipv4_address?: string } | null>; mem_limit?: string; environment?: Record<string, string> }>;
@@ -21,7 +23,7 @@ function renderConfig(): {
     const result = spawnSync(
       'docker',
       ['compose', '--env-file', emptyEnv, '-f', 'docker-compose.yml', '-f', 'docker-compose.stt.example.yml', 'config', '--format', 'json'],
-      { env: { PATH: process.env.PATH, HOME: process.env.HOME }, encoding: 'utf8' },
+      { env: composeEnv, encoding: 'utf8' },
     );
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout);
