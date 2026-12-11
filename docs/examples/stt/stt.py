@@ -17,7 +17,8 @@ import unicodedata
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 # 한국어 꼴이다. 다른 언어로 쓰려면 낱말을 따로 맞춘다
-STRONG_FORM = re.compile(r"자막|by[가-힣a-z]{2,}|시청해주셔서|구독|좋아요|다음영상|(mbc|kbs|sbs|ytn|jtbc)뉴스")
+# 구독, 좋아요는 일상 대화에 흔해 끝 segment 에서만 지운다(KNOWN_FORM)
+STRONG_FORM = re.compile(r"자막|by[가-힣a-z]{2,}|시청해주셔서|다음영상|(mbc|kbs|sbs|ytn|jtbc)뉴스")
 KNOWN_FORM = re.compile(
     r"자막|번역|제작|구독|시청|좋아요|다음영상|영상제공|영상편집|광고를포함|후원|알림설정|(mbc|kbs|sbs|ytn|jtbc)뉴스|by[가-힣a-z]{2,}"
 )
@@ -32,26 +33,24 @@ def drop_tail_hallucinations(segments):
     """끝에 지어낸 줄(「한글자막 by …」, 「감사합니다」)을 거른다(spec 12.5 의 Z3b).
 
     segment 는 start, end, text 를 가진 것의 목록이고 남길 segment 의 목록을 돌려준다. 말이 빈 segment 는 버린다.
-    segment 마다 아래 중 하나면 지운다.
-    1. 길이 25초 이상이고 글자가 초당 0.8자 미만(30초 창 하나를 지어낸 줄로 채운 꼴)
-    2. 15자 이하이고 강한 자막꼴
-    3. 맨 끝 segment 이고 15자 이하이며 알려진 꼴(「감사합니다」 한마디 포함)
+    1. 길이 25초 이상이고 글자가 초당 0.8자 미만(30초 창 하나를 지어낸 줄로 채운 꼴)이면 지운다.
+    2. 15자 이하이고 강한 자막꼴이면 지운다.
+    3. 1, 2 를 거치고 남은 맨 끝 segment 가 15자 이하이고 알려진 꼴(「감사합니다」 한마디 포함)이면 지운다.
     """
-    spoken = [segment for segment in segments if segment.text.strip()]
     kept = []
-    for index, segment in enumerate(spoken):
+    for segment in segments:
+        if not segment.text.strip():
+            continue
         plain = _plain(segment.text)
         duration = segment.end - segment.start
-        short = len(plain) <= 15
         thin_window = duration >= 25 and len(plain) / duration < 0.8
-        subtitle = short and STRONG_FORM.search(plain) is not None
-        known_tail = (
-            index == len(spoken) - 1
-            and short
-            and (KNOWN_FORM.search(plain) is not None or plain in THANKS)
-        )
-        if not (thin_window or subtitle or known_tail):
+        subtitle = len(plain) <= 15 and STRONG_FORM.search(plain) is not None
+        if not (thin_window or subtitle):
             kept.append(segment)
+    if kept:
+        tail = _plain(kept[-1].text)
+        if len(tail) <= 15 and (KNOWN_FORM.search(tail) is not None or tail in THANKS):
+            kept.pop()
     return kept
 
 

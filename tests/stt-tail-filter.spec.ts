@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -52,7 +52,8 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
   });
 
   it('규칙 2: 15자 이하이고 강한 자막꼴이면 끝이 아닌 자리에서도 지운다', () => {
-    expect(filter([[0, 3, '구독과 좋아요 부탁드립니다'], speech(1)])).toEqual([speech(1)[2]]);
+    expect(filter([[0, 3, 'By 홍길동 제공'], speech(1)])).toEqual([speech(1)[2]]);
+    expect(filter([[0, 3, '한글자막 by 홍길동'.normalize('NFD')], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, '시청해주셔서 감사합니다'], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, 'MBC 뉴스 김아무개입니다'], speech(1)])).toEqual([speech(1)[2]]);
   });
@@ -60,6 +61,16 @@ describe.skipIf(!hasPython)('drop_tail_hallucinations', () => {
   it('규칙 2 경계: 정확히 15자는 지우고 16자는 남긴다', () => {
     expect(filter([[0, 3, `자막${'가'.repeat(13)}`], speech(1)])).toEqual([speech(1)[2]]);
     expect(filter([[0, 3, `자막${'가'.repeat(14)}`], speech(1)])).toEqual([`자막${'가'.repeat(14)}`, speech(1)[2]]);
+  });
+
+  it('「좋아요」, 「구독」은 일상 말이라 끝이 아닌 자리에서는 남기고, 끝에서는 지운다', () => {
+    expect(filter([[0, 2, '네, 좋아요.'], speech(1)])).toEqual(['네, 좋아요.', speech(1)[2]]);
+    expect(filter([[0, 2, '구독료가 얼마예요'], speech(1)])).toEqual(['구독료가 얼마예요', speech(1)[2]]);
+    expect(filter([speech(0), [5, 8, '구독과 좋아요 부탁드립니다']])).toEqual([speech(0)[2]]);
+  });
+
+  it('끝에 지어낸 줄이 둘이면 앞 줄도 끝 줄로 본다', () => {
+    expect(filter([speech(0), [5, 7, '감사합니다.'], [7, 37, '한글자막 by 홍길동']])).toEqual([speech(0)[2]]);
   });
 
   it('15자를 넘는 문장에 든 자막 낱말은 남긴다', () => {
@@ -114,11 +125,10 @@ describe.skipIf(!hasPython)('stt.py 끝에서 끝까지(가짜 faster_whisper)',
     writeFileSync(
       join(dir, 'faster_whisper', '__init__.py'),
       String.raw`
-import types
-LOG = []
+import os, types
 class WhisperModel:
     def __init__(self, name, **kwargs):
-        LOG.append(name)
+        open(os.path.join(os.path.dirname(__file__), "..", "model.txt"), "a").write(name + "\n")
     def transcribe(self, path, **options):
         segments = (types.SimpleNamespace(start=a, end=b, text=t) for a, b, t in [
             (0, 4, " 오늘 일정을 정했습니다. "),
@@ -145,6 +155,7 @@ class WhisperModel:
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toBe('오늘 일정을 정했습니다.\n');
     }
+    expect(readFileSync(join(dir, 'model.txt'), 'utf-8')).toBe('large-v3\nlarge-v3-turbo\n');
   });
 
   it('--no-tail-filter 면 거르지 않는다(기본과 --light 모두)', () => {
