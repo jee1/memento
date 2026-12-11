@@ -732,6 +732,7 @@ A 의 규칙:
    - 그 항목을 찾지 못하면(그 사이 갱신으로 첨부 기록이 바뀜) 본문을 쓰지 않고, 작업 행은 `done` 표지로 남기지 않고 지우고, 사본을 지우고, `job_run` 에 실패로 남긴다. 배열 자리로 찾지 않는다. 병합(`mergeOriginAttachments`)이 새 첨부를 앞에 두어 자리가 밀린다.
    - 본문이 바뀌면 FTS 는 트리거가 고치고, 옛 임베딩은 내용 변경 트리거(`memory_item_embedding_content_update`)가 지운다. 커밋 뒤 `remember` 뒤처리(`launchBackgroundAugmentation`: 임베딩, 이웃, 관계 추출)를 한 번 더 부른다. 지금 이 함수는 `ToolContext.services` 와 `RememberToolHost` 를 받아 일꾼이 부를 수 없다. PR 3 이 서비스만 받는 함수로 나눈다. 놓치면 `embedding_reconciliation` 잡이 임베딩을 채운다.
 6. 받아쓰는 동안 그 기억은 다른 기억처럼 검색, 갱신, 삭제된다. `origin_source.attachments` 가 있어 대체 자동 적용에서는 빠진다(4.5).
+7. 소리도 4.2 의 갈래를 그대로 따른다. `memory_id`, `update_mode`(replace, incremental, versioned), `expected_version` 중 하나라도 든 호출에 소리를 붙이면 검증 오류이고, 소리를 받기(사본 뜨기) 전에 끝난다. 그래서 작업 행은 새 기억 행을 넣는 트랜잭션에서만 생기고, 제자리 갱신 길에는 작업을 넣는 자리가 없다. 이 규칙을 풀어 갱신에 소리를 붙이려면 갱신 트랜잭션에서도 작업을 넣고 같은 소리 확인과 대기열 상한을 다시 봐야 한다(`remember-tool-audio.spec.ts` 의 「갱신에는 붙지 않는다」 시험이 지금 규칙을 고정한다).
 
 `origin_source.attachments[i]`(소리):
 
