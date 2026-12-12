@@ -101,6 +101,8 @@ MEMENTO_API_TOKENS='[{"id":"codex","secret":"<hex>","scopes":["tools:invoke"],"a
 
 strict recall 필터·감사 로그가 이 값을 쓴다. owner 경계는 이 토큰 바인딩이 있을 때만 걸린다(#1285): 기억 id 를 받는 도구(`forget`·`pin`·`feedback`·`get_relations` 등)는 그 agent 의 기억만 다루고 남의 기억은 없는 기억처럼 응답하며, 이웃·관계 결과에서도 빠진다. 도구 인자 `owner_id`·`agent_id` 로 다른 agent 를 지정하면 거부된다. `/api/v1/agent` 도 같다: 남의 세션은 없는 세션처럼 보이고, 모든 agent 에 걸친 운영 경로(집계·운영 상태·provenance·승격 후보·retention·transcript import)는 403 이다. 헤더나 `MEMENTO_HTTP_DEFAULT_AGENT_ID` 로만 정한 agent 에는 이 경계가 걸리지 않으므로, 에이전트마다 토큰을 따로 발급할 때 함께 설정한다.
 
+앵커 슬롯과 core, vault 기억은 agent 별로 나뉜다. agent 가 묶인 토큰은 자기 agent 의 슬롯과 core, vault 만 쓰고 읽는다. 앵커 조회는 토큰 범위 안 기억을 가리키는 슬롯만 보인다. 묶이지 않은 토큰과 stdio 는 요청한 agent 와 운영자 기본 칸 `default` 를 쓴다.
+
 ### 토큰에 project 묶기 (#1094)
 
 헤더 값은 클라이언트가 마음대로 정한다. 토큰 항목에 `project_id` 를 두면 요청의 프로젝트가 고정된다.
@@ -113,6 +115,7 @@ MEMENTO_API_TOKENS='[{"id":"memento-dev","secret":"<hex>","scopes":["tools:invok
 - `X-Memento-Project-Id`·`X-Project-Id` 가 다른 값이면 **403** (`PROJECT_ID_MISMATCH`)
 - 도구 호출 시 인자 `project_id` 가 다르면 거절되고, 비어 있으면 토큰의 `project_id` 가 기본 주입된다
 - `project_id` 가 없는 토큰은 기존 헤더 동작을 유지한다
+- agent 없이 `project_id` 만 묶인 토큰은 앵커 슬롯과 core, vault 기억을 다루지 않는다. 이 저장소는 agent 별로만 나뉘어 project 칸이 없다. 조회는 비어 있을 때와 같은 답이고 저장은 거절된다(-32003)
 
 도구 레지스트리의 결과 캐시는 기본으로 꺼집니다. `ToolRegistry`에서 `enableCaching: true`로 켜면 호출자의 agent·project와 토큰 바인딩별로 결과를 분리하고, 같은 호출자가 같은 도구·인자로 다시 호출하면 캐시를 재사용합니다.
 

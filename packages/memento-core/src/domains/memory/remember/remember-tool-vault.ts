@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import { requireRepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 import { KnowledgeVaultService } from '../services/knowledge-vault-service.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
+import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
 import type { RememberToolHost } from './remember-tool-host.js';
 
 interface VaultMemoryParams {
@@ -27,7 +28,8 @@ export async function handleVaultMemory(
   const knowledgeVaultRepository = requireRepositoryProvider(context.services.repositories).knowledgeVault(context.db);
   const knowledgeVaultService = new KnowledgeVaultService(knowledgeVaultRepository);
 
-  const agent_id = 'default';
+  // 묶인 토큰은 자기 agent 칸에 둔다. 묶이지 않은 호출은 운영자 기본 칸
+  const agent_id = resolveCallerAgentId(context, 'default');
   const ch = createHash('sha256').update(`${key}:${value}`).digest('hex').slice(0, 16);
   const since24h = new Date(Date.now() - 86_400_000).toISOString();
   const isDuplicate =

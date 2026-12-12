@@ -10,6 +10,7 @@ import {
   MemoryVersionConflictError,
   mementoConfig,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
+  ToolScopeForbiddenError,
   type ServerServices,
 } from '@memento/core';
 import * as auditDispatch from './audit-tool-dispatch.js';
@@ -233,6 +234,28 @@ describe('tool dispatch audit', () => {
       expected_version: 1,
       actual_version: 2,
     });
+  });
+
+  it('maps a token scope refusal from a tool to JSON-RPC -32003', () => {
+    const mapped = auditDispatch.mapToolDispatchError(new ToolScopeForbiddenError('not for this token'));
+
+    expect(mapped.code).toBe(-32003);
+    expect(mapped.protocolMessage).toBe('not for this token');
+    expect(auditDispatch.ToolScopeForbiddenError).toBe(ToolScopeForbiddenError);
+  });
+
+  it('answers a tool refusal for a project-only token with -32003 through the dispatcher', async () => {
+    const dispatch = auditDispatch.createToolDispatcher({ maxConcurrency: 1 });
+
+    const error = await dispatch(
+      'remember',
+      { type: 'core', key: 'k', value: 'v' },
+      db,
+      {} as ServerServices,
+      { transport: 'mcp_http', scopes: ['tools:invoke'], boundProjectId: 'proj-1' } as auditDispatch.ToolAuditContext,
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ code: -32003 });
   });
 
   it('maps validation failures once and records the failed dispatch', async () => {

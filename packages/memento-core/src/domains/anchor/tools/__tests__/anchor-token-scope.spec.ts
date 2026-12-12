@@ -8,6 +8,7 @@ import { SearchLocalTool } from '../search-local-tool.js';
 import { RecallTool } from '../../../memory/recall/recall-tool.js';
 import { RememberTool } from '../../../memory/remember/remember-tool.js';
 import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
+import { ToolScopeForbiddenError } from '../../../../shared/errors/tool-scope-forbidden-error.js';
 import type { AnchorManager } from '../../services/anchor/anchor-manager.js';
 
 type Binding = Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
@@ -85,6 +86,7 @@ describe('agent slots follow the token scope', () => {
       const remember = await settle(new RememberTool().handle({ type: 'core', key: 'k2', value: 'v2' }, as(PROJECT_ONLY)));
 
       expect(set).toMatch(/^error:/);
+      await expect(new SetAnchorTool().handle({ agent_id: 'agent-b', memory_id: 'm-a1', slot: 'A' }, as(PROJECT_ONLY))).rejects.toBeInstanceOf(ToolScopeForbiddenError);
       expect(remember).toMatch(/^error:/);
       expect(slotOf('agent-b')).toEqual({ memory_id: 'm-b2' });
       expect(slotOf('default')).toEqual({ memory_id: 'm-a2' });

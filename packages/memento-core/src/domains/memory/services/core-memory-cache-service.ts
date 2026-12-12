@@ -252,6 +252,11 @@ export class CoreMemoryCacheService implements CoreMemoryCache {
   }
 }
 
+/** Cache key for one agent's core key. `:` and `\` in the agent id are escaped so two slots never share a key. */
+export function coreMemoryCacheKey(agentId: string, key: string): string {
+  return `${agentId.replace(/[\\:]/g, (c) => `\\${c}`)}:${key}`;
+}
+
 // 싱글톤 인스턴스
 let cacheInstance: CoreMemoryCacheService | null = null;
 

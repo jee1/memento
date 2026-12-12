@@ -9,6 +9,7 @@
  */
 
 import type { CoreMemoryRecord,CoreMemoryRepository } from '../../../shared/ports/core-memory-repository.interface.js';
+import { coreMemoryCacheKey } from './core-memory-cache-service.js';
 
 export interface CoreMemoryCache {
   /**
@@ -367,7 +368,7 @@ export class CoreMemoryService {
    * 캐시 키 생성
    */
   private getCacheKey(agent_id: string, key: string): string {
-    return `${agent_id}:${key}`;
+    return coreMemoryCacheKey(agent_id, key);
   }
 
   /**

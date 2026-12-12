@@ -10,6 +10,7 @@
 
 import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
+import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
 import { validateSource } from '../../../shared/validation/source-uri.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
@@ -349,7 +350,7 @@ export class RememberTool extends BaseTool {
 
       if (type === 'core' || type === 'vault') {
         if (!key || !value) throw new ToolInputValidationError(`type='${type}'일 때는 key와 value가 필수입니다`);
-        if (!callerHasAgentSlots(context)) throw new ToolInputValidationError(`이 토큰으로는 type='${type}' 기억을 저장하지 않습니다`);
+        if (!callerHasAgentSlots(context)) throw new ToolScopeForbiddenError(`이 토큰으로는 type='${type}' 기억을 저장하지 않습니다`);
         return type === 'core'
           ? await handleCoreMemory({ key, value, always_load, origin_source, ownerId, startTime }, context, this.host)
           : await handleVaultMemory({ key, value, immutable, origin_source, ownerId, startTime }, context, this.host);

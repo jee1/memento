@@ -17,6 +17,7 @@ import {
   type ToolContext,
   type ToolResult,
   ToolInputValidationError,
+  ToolScopeForbiddenError,
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
@@ -72,12 +73,7 @@ class ToolDispatchError extends McpError {
   }
 }
 
-export class ToolScopeForbiddenError extends McpError {
-  constructor(message: string) {
-    super(-32003, message, message);
-    this.name = 'ToolScopeForbiddenError';
-  }
-}
+export { ToolScopeForbiddenError };
 
 class Semaphore {
   private available: number;
