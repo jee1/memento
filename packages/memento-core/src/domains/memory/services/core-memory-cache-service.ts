@@ -252,6 +252,11 @@ export class CoreMemoryCacheService implements CoreMemoryCache {
   }
 }
 
+/** Cache key for one agent's core key. `:` and `\` in the agent id are escaped so two slots never share a key. */
+export function coreMemoryCacheKey(agentId: string, key: string): string {
+  return `${agentId.replace(/[\\:]/g, (c) => `\\${c}`)}:${key}`;
+}
+
 // 싱글톤 인스턴스
 let cacheInstance: CoreMemoryCacheService | null = null;
 
@@ -259,11 +264,6 @@ let cacheInstance: CoreMemoryCacheService | null = null;
  * 전역 Core Memory Cache 인스턴스 가져오기
  * 서버 초기화 시 생성된 캐시를 공유합니다.
  */
-/** Cache key for one agent's core key. `:` and `\` in the agent id are escaped so two slots never share a key. */
-export function coreMemoryCacheKey(agentId: string, key: string): string {
-  return `${agentId.replace(/[\\:]/g, (c) => `\\${c}`)}:${key}`;
-}
-
 export function getCoreMemoryCache(): CoreMemoryCacheService {
   if (!cacheInstance) {
     cacheInstance = new CoreMemoryCacheService();
