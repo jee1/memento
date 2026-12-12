@@ -48,8 +48,31 @@ export function toNfcJsonText(value: string): string {
   } catch {
     return toNfc(value);
   }
-  // JSON 이 맞으면 따옴표는 문자열 안에만 있어 왼쪽부터 잡은 토큰이 문자열 토큰과 같다
-  return value.replace(/"(?:[^"\\]|\\[\s\S])*"/g, nfcStringToken);
+  return replaceStringTokens(value);
+}
+
+/**
+ * JSON 이 맞으면 따옴표는 문자열 안에만 있어 왼쪽부터 잡은 토큰이 문자열 토큰과 같다. 정규식은 아주 긴 토큰
+ * (약 1000만 글자)에서 RangeError 를 던져 080 이 롤백되고 서버가 못 떠서, 스택을 쓰지 않는 반복으로 훑는다.
+ */
+function replaceStringTokens(value: string): string {
+  const parts: string[] = [];
+  let copied = 0;
+  let start = value.indexOf('"');
+  while (start !== -1) {
+    let end = start + 1;
+    while (end < value.length && value.charCodeAt(end) !== 0x22) end += value.charCodeAt(end) === 0x5c ? 2 : 1;
+    const literal = value.slice(start, end + 1);
+    const fixed = nfcStringToken(literal);
+    if (fixed !== literal) {
+      parts.push(value.slice(copied, start), fixed);
+      copied = end + 1;
+    }
+    start = value.indexOf('"', end + 1);
+  }
+  if (copied === 0) return value;
+  parts.push(value.slice(copied));
+  return parts.join('');
 }
 
 /** 문자열 토큰 하나. 글자가 바뀌지 않으면 그대로, 글자 단계 NFC 가 이스케이프를 깨지 않으면 그 꼴, 아니면 다시 쓴다 */

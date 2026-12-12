@@ -115,6 +115,16 @@ describe('080 nfc rewrite of legacy NFD rows', () => {
     expect(row.steps).toBe(deep('가'));
   });
 
+  it('finishes on a row whose JSON column holds a 16M-character string token and keeps the bytes outside it', async () => {
+    const long = 'a'.repeat(16_000_000);
+    const steps = (inner: string) => `[ 1e400 , "${long}${inner}" ]`;
+    insertLegacy(db, 'long', '긴 단계', { steps: steps(nfd('가')) });
+    await migration.up(db);
+    await migration.validateAfter(db);
+    const row = db.prepare("SELECT steps FROM memory_item WHERE id = 'long'").get() as { steps: string };
+    expect(row.steps === steps('가')).toBe(true);
+  }, 60_000);
+
   it('turns secure_delete on only while rewriting and restores the connection setting', async () => {
     const before = db.pragma('secure_delete', { simple: true });
     insertLegacy(db, 'a', nfd('한글'));

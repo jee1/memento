@@ -87,6 +87,12 @@ describe('toNfcInput', () => {
     expect(toNfcJsonText(text('가', '나'))).toBe(text('가', '나'));
   });
 
+  it('fixes a 16M-character string token without a RangeError and keeps the bytes outside it', () => {
+    const long = 'a'.repeat(16_000_000);
+    const text = (inner: string) => `{ "n" : 12345678901234567890, "s":"${long}${inner}" }`;
+    expect(toNfcJsonText(text(nfd('가')))).toBe(text('가'));
+  }, 60_000);
+
   it('leaves an invalid or too deep JSON string argument as text NFC', () => {
     const deep = `${'['.repeat(6000)}"x"${']'.repeat(6000)}`;
     expect(toNfcJsonText(deep)).toBe(deep);
