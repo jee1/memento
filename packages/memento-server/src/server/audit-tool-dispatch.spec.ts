@@ -10,6 +10,7 @@ import {
   MemoryVersionConflictError,
   mementoConfig,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
+  ToolScopeForbiddenError,
   type ServerServices,
 } from '@memento/core';
 import * as auditDispatch from './audit-tool-dispatch.js';
@@ -233,6 +234,14 @@ describe('tool dispatch audit', () => {
       expected_version: 1,
       actual_version: 2,
     });
+  });
+
+  it('maps a token scope refusal from a tool to JSON-RPC -32003', () => {
+    const mapped = auditDispatch.mapToolDispatchError(new ToolScopeForbiddenError('not for this token'));
+
+    expect(mapped.code).toBe(-32003);
+    expect(mapped.protocolMessage).toBe('not for this token');
+    expect(auditDispatch.ToolScopeForbiddenError).toBe(ToolScopeForbiddenError);
   });
 
   it('maps validation failures once and records the failed dispatch', async () => {

@@ -180,6 +180,7 @@ export type { IErrorLoggingService } from './shared/interfaces/error-logging.int
 export { ErrorSeverity, ErrorCategory } from './shared/types/error-types.js';
 export type { AppErrorContract } from './shared/types/error-types.js';
 export { ToolInputValidationError } from './shared/errors/tool-input-validation-error.js';
+export { ToolScopeForbiddenError } from './shared/errors/tool-scope-forbidden-error.js';
 export {
   MemoryVersionConflictError,
   MEMORY_VERSION_CONFLICT,
