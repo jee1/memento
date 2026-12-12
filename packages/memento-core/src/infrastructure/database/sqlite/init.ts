@@ -83,7 +83,7 @@ export async function initializeDatabase(
     try {
       log('[MIG] Core Memory 자동 로드 중...');
       const coreMemoryRepository = createCoreMemoryRepository(db);
-      const { getCoreMemoryCache, setCoreMemoryCache } = await import('../../../domains/memory/services/core-memory-cache-service.js');
+      const { coreMemoryCacheKey, getCoreMemoryCache, setCoreMemoryCache } = await import('../../../domains/memory/services/core-memory-cache-service.js');
 
       const coreMemoryCache = getCoreMemoryCache();
       setCoreMemoryCache(coreMemoryCache);
@@ -96,7 +96,7 @@ export async function initializeDatabase(
         log(`[PKG] Core Memory 자동 로드: ${alwaysLoadItems.length}개 항목`);
 
         for (const item of alwaysLoadItems) {
-          const cacheKey = `${item.agent_id}:${item.key}`;
+          const cacheKey = coreMemoryCacheKey(item.agent_id, item.key);
           coreMemoryCache.set(cacheKey, item);
         }
 

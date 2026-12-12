@@ -244,6 +244,20 @@ describe('tool dispatch audit', () => {
     expect(auditDispatch.ToolScopeForbiddenError).toBe(ToolScopeForbiddenError);
   });
 
+  it('answers a tool refusal for a project-only token with -32003 through the dispatcher', async () => {
+    const dispatch = auditDispatch.createToolDispatcher({ maxConcurrency: 1 });
+
+    const error = await dispatch(
+      'remember',
+      { type: 'core', key: 'k', value: 'v' },
+      db,
+      {} as ServerServices,
+      { transport: 'mcp_http', scopes: ['tools:invoke'], boundProjectId: 'proj-1' } as auditDispatch.ToolAuditContext,
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ code: -32003 });
+  });
+
   it('maps validation failures once and records the failed dispatch', async () => {
     const { z } = await import('zod');
     const dispatch = auditDispatch.createToolDispatcher({

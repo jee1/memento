@@ -101,7 +101,7 @@ MEMENTO_API_TOKENS='[{"id":"codex","secret":"<hex>","scopes":["tools:invoke"],"a
 
 strict recall 필터·감사 로그가 이 값을 쓴다. owner 경계는 이 토큰 바인딩이 있을 때만 걸린다(#1285): 기억 id 를 받는 도구(`forget`·`pin`·`feedback`·`get_relations` 등)는 그 agent 의 기억만 다루고 남의 기억은 없는 기억처럼 응답하며, 이웃·관계 결과에서도 빠진다. 도구 인자 `owner_id`·`agent_id` 로 다른 agent 를 지정하면 거부된다. `/api/v1/agent` 도 같다: 남의 세션은 없는 세션처럼 보이고, 모든 agent 에 걸친 운영 경로(집계·운영 상태·provenance·승격 후보·retention·transcript import)는 403 이다. 헤더나 `MEMENTO_HTTP_DEFAULT_AGENT_ID` 로만 정한 agent 에는 이 경계가 걸리지 않으므로, 에이전트마다 토큰을 따로 발급할 때 함께 설정한다.
 
-앵커 슬롯과 core, vault 기억은 agent 별로 나뉜다. agent 가 묶인 토큰은 자기 agent 의 슬롯과 core, vault 만 쓰고 읽는다(`agent_id` 인자 `default` 도 그 agent 로 읽힌다). 앵커 조회는 토큰 범위 안 기억을 가리키는 슬롯만 보인다. 묶이지 않은 토큰과 stdio 는 요청한 agent 와 운영자 기본 칸 `default` 를 쓴다.
+앵커 슬롯과 core, vault 기억은 agent 별로 나뉜다. agent 가 묶인 토큰은 자기 agent 의 슬롯과 core, vault 만 쓰고 읽는다. 앵커 조회는 토큰 범위 안 기억을 가리키는 슬롯만 보인다. 묶이지 않은 토큰과 stdio 는 요청한 agent 와 운영자 기본 칸 `default` 를 쓴다.
 
 ### 토큰에 project 묶기 (#1094)
 

@@ -101,7 +101,7 @@ MEMENTO_API_TOKENS='[{"id":"codex","secret":"<hex>","scopes":["tools:invoke"],"a
 
 The strict recall filter and the audit log use this value. Owner boundaries apply only with this token binding (#1285): tools that take a memory id (`forget`, `pin`, `feedback`, `get_relations`, …) touch only that agent's memories, answer for another owner's memory exactly as for a missing one, and drop other owners' memories from neighbor/relation results. An `owner_id` or `agent_id` argument naming another agent is rejected. `/api/v1/agent` follows the same rule: another owner's session looks missing, and operator routes spanning all agents (aggregates, operations status, provenance, promotion candidates, retention, transcript import) return 403. An agent set only by header or `MEMENTO_HTTP_DEFAULT_AGENT_ID` gets no such boundary, so set `agent_id` whenever you issue one token per agent.
 
-Anchor slots and core/vault memory are kept per agent. A token with a bound agent writes and reads only its own agent's slots and core/vault entries (an `agent_id` argument of `default` also means that agent), and anchor reads show only slots that point at memories inside the token's scope. Unbound tokens and stdio keep using the requested agent and the operator's `default` slot.
+Anchor slots and core/vault memory are kept per agent. A token with a bound agent writes and reads only its own agent's slots and core/vault entries, and anchor reads show only slots that point at memories inside the token's scope. Unbound tokens and stdio keep using the requested agent and the operator's `default` slot.
 
 ### Binding a project to a token (#1094)
 

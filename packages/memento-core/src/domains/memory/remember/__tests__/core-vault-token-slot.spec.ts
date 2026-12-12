@@ -64,7 +64,7 @@ describe('core and vault memory follow the token agent', () => {
       expect(rows(table)).toEqual([{ agent_id: 'agent-a', key: 'k', value: `${type} value` }, ...operator]);
     });
 
-    it.each(['core', 'vault'] as const)('answers a %s key used elsewhere like a fresh key', async (type) => {
+    it.each(['core', 'vault'] as const)('keeps its %s keys apart from the operator slot', async (type) => {
       const table = type === 'core' ? 'core_memory' : 'knowledge_vault';
       const fresh = await remember(type, 'fresh', 'mine', binding);
       const shared = await remember(type, 'shared', 'mine', binding);
@@ -76,6 +76,15 @@ describe('core and vault memory follow the token agent', () => {
       expect(rows(table)).toContainEqual({ agent_id: 'default', key: 'shared', value: `operator ${type}` });
       expect(rows(table).filter((row) => (row as { agent_id: string }).agent_id === 'default')).toHaveLength(1);
     });
+  });
+
+  it('keeps core keys of agents whose ids contain a colon apart', async () => {
+    await settle(new RememberTool().handle({ type: 'core', key: 'c', value: 'value of a:b', always_load: true }, as({ boundAgentId: 'a:b' })));
+    await settle(new RememberTool().handle({ type: 'core', key: 'b:c', value: 'value of a', always_load: true }, as({ boundAgentId: 'a' })));
+
+    expect(await recall('core', 'b:c', { boundAgentId: 'a' })).toContain('value of a');
+    expect(await recall('core', 'c', { boundAgentId: 'a:b' })).toContain('value of a:b');
+    expect(await recall('core', 'b:c', { boundAgentId: 'a' })).not.toContain('value of a:b');
   });
 
   describe('a token bound only to a project', () => {
