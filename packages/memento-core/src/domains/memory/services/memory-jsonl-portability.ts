@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { backfillSoftDeletedRows, normalizeMemoryItemTimestamps } from '../../../shared/utils/memory-item-row-invariants.js';
+import { rewriteLegacyNfdMemoryRows } from '../../../shared/utils/legacy-nfd-rewrite.js';
 
 const MEMORY_JSONL_FORMAT_VERSION = 1;
 
@@ -118,7 +119,7 @@ export interface MemoryImportResult {
   /** 옛 export 에서 마이그레이션이 지운 컬럼이라 버린 것(`표.컬럼`). 없으면 빈 배열. */
   droppedColumns: string[];
   /** 가져온 행에 047, 068 의 행 불변식을 맞추며 고친 수(시각 값, 삭제 시각 채움, 삭제 행 핀 풂) (#1872). */
-  correctedRows: { timestamps: number; softDeleted: number; unpinned: number };
+  correctedRows: { timestamps: number; softDeleted: number; unpinned: number; nfc: number };
 }
 
 export class MemoryJsonlSchemaError extends Error {
@@ -462,18 +463,20 @@ export function importMemoryJsonl(
   const writeMemory = createRowWriter(db, 'memory_item');
   const writeRelation = createRowWriter(db, 'memory_relation', ['id']);
   const importedIds = memoryRecords.map(({ row }) => String(row['id']));
-  let correctedRows: MemoryImportResult['correctedRows'] = { timestamps: 0, softDeleted: 0, unpinned: 0 };
+  let correctedRows: MemoryImportResult['correctedRows'] = { timestamps: 0, softDeleted: 0, unpinned: 0, nfc: 0 };
   const importTx = db.transaction(() => {
     for (const record of memoryRecords) writeMemory(record.row);
     for (const record of relationRecords) writeRelation(record.row);
-    // 번호 마이그레이션을 거치지 않은 행에 데이터 마이그레이션 047, 068 의 불변식을 맞춘다 (#1872).
+    // 번호 마이그레이션을 거치지 않은 행에 데이터 마이그레이션 047, 068, 080 의 불변식을 맞춘다 (#1872, #2028).
     // 048, 049 는 050 이 지운 triple 컬럼에 기대어 지금 스키마에서 다시 돌릴 수 없다.
     const timestamps = normalizeMemoryItemTimestamps(db, importedIds);
     const softDeleted = backfillSoftDeletedRows(db, importedIds);
+    const nfc = rewriteLegacyNfdMemoryRows(db, importedIds, { countPairs: false });
     correctedRows = {
       timestamps: timestamps.createdAt + timestamps.lastAccessedAt,
       softDeleted: softDeleted.deletedAt,
       unpinned: softDeleted.unpinned,
+      nfc: nfc.rows,
     };
   });
 

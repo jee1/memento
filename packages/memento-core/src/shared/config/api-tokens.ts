@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.js';
+import { toNfc } from '../utils/unicode-nfc.js';
 import type { ApiScope, ApiTokenEntry } from '../types/api-token.js';
 import { API_SCOPES } from '../types/api-token.js';
 import { getRawEnvValue } from './environment.js';
@@ -64,7 +65,8 @@ function parseTokenEntry(raw: unknown, index: number): ApiTokenEntry | null {
   if (projectIdRaw === undefined) {
     projectId = undefined;
   } else if (typeof projectIdRaw === 'string' && projectIdRaw.trim() !== '') {
-    projectId = projectIdRaw.trim();
+    // 도구 입력의 project_id 처럼 NFC 로 맞춰 저장된 행과 같은 값으로 비교한다 (#2028)
+    projectId = toNfc(projectIdRaw.trim());
   } else {
     logger.warn('MEMENTO_API_TOKENS entry ignored: project_id must be a non-empty string', { index, id });
     return null;

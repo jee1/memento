@@ -56,7 +56,7 @@ Import는:
   - export 가 대상 DB 보다 새 버전이면 `--allow-legacy` 가 있어도 거부합니다. 대상에 없는 컬럼이 조용히 버려지기 때문입니다. 더 새 Memento 에서 만든 export 이니 Memento 를 올린 뒤 가져옵니다.
   - 버전이 같아도 export 의 컬럼이 대상 표에 없으면 거부합니다. 오류에는 컬럼 이름만 나옵니다.
 - 비교하는 버전은 대상 DB 에 적용된 가장 높은 번호 마이그레이션입니다.
-- 가져온 행에는 데이터 마이그레이션의 행 보정을 맞춥니다(#1872): 047(공백 형식 시각을 ISO-8601 UTC 로), 068(삭제됐는데 `deleted_at` 이 빈 행에 삭제 시각을 채우고 핀을 풂). 048, 049(중복 semantic 정리, triple 문장 복구)는 050 이 지운 triple 컬럼에 기대어 다시 돌릴 수 없습니다. 모든 import 에 적용하고, 고친 수를 결과의 `corrected_rows` 에 적습니다. 048, 049 까지 반영하려면 구 환경 DB 를 `db:backup` 파일로 옮겨 신 환경에서 기동합니다.
+- 가져온 행에는 데이터 마이그레이션의 행 보정을 맞춥니다(#1872): 047(공백 형식 시각을 ISO-8601 UTC 로), 068(삭제됐는데 `deleted_at` 이 빈 행에 삭제 시각을 채우고 핀을 풂), 080(#2026 전에 NFD 로 저장된 본문, tags, project_id 등을 NFC 로, `nfc`. 같은 글 쌍은 세지 않음). 048, 049(중복 semantic 정리, triple 문장 복구)는 050 이 지운 triple 컬럼에 기대어 다시 돌릴 수 없습니다. 모든 import 에 적용하고, 고친 수를 결과의 `corrected_rows` 에 적습니다. 048, 049 까지 반영하려면 구 환경 DB 를 `db:backup` 파일로 옮겨 신 환경에서 기동합니다.
 - 옛 export 의 컬럼 가운데 번호 마이그레이션이 지운 것(050 의 triple 컬럼 6개, 051 의 `consolidation_score`, `g_value`)은 그 마이그레이션보다 옛 export 일 때만 버리고 결과의 `dropped_columns` 에 적습니다. 목록에 없는 컬럼은 거부합니다.
 - 옛 export 는 그 기억이 아직 없는 DB 에만 넣습니다. 같은 id 가 하나라도 있으면 거부합니다. 옛 export 에 없는 컬럼(`deleted_at`, `superseded_by` 등)이 대상 값으로 남아 두 시점이 섞인 행이 되기 때문입니다.
 - `memory_item` → `memory_relation` 순으로 넣습니다. 같은 버전 export 를 같은 DB 에 다시 넣으면, 같은 id 의 기억과 같은 (source, target, type) 관계는 지우지 않고 export 의 값으로 고칩니다(#1872). 조회수 같은 카운터도 export 시점 값으로 돌아갑니다. 그 기억에 딸린 링크, 태그, 피드백, 임베딩은 남습니다.

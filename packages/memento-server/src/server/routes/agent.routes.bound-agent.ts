@@ -1,4 +1,4 @@
-import { AgentIntegrationError } from '@memento/core';
+import { AgentIntegrationError, toNfc } from '@memento/core';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { writeError } from './agent.routes.utils.js';
@@ -71,6 +71,35 @@ function assertSessionOwned(ctx: AgentRouterCtx, sessionId: unknown, binding: To
   if (!session) return;
   if (binding.agentId && session.ownerId !== binding.agentId) throw sessionNotFound();
   if (binding.projectId && session.projectId !== binding.projectId) throw sessionNotFound();
+}
+
+const PROJECT_KEYS = ['project_id', 'projectId'] as const;
+
+function nfcProjectFields(target: Record<string, unknown>): void {
+  for (const key of PROJECT_KEYS) {
+    const value = target[key];
+    if (typeof value === 'string') target[key] = toNfc(value);
+  }
+}
+
+/**
+ * 요청의 project_id 를 NFC 로 맞춘다. 도구 입력과 토큰의 project_id 처럼 맞춰야 저장된 행(마이그레이션 080 이
+ * NFC 로 고쳐 씀)과 세션, 기억 필터가 같은 값으로 비교된다 (#2028). 토큰 바인딩 비교보다 먼저 돈다.
+ */
+export function nfcAgentProjectIds(req: Request, _res: Response, next: NextFunction): void {
+  if (isRecord(req.query) && PROJECT_KEYS.some((key) => typeof req.query[key] === 'string')) {
+    const query = { ...req.query } as Record<string, unknown>;
+    nfcProjectFields(query);
+    Object.defineProperty(req, 'query', { value: query, configurable: true, writable: true });
+  }
+  if (isRecord(req.body)) {
+    nfcProjectFields(req.body);
+    if (isRecord(req.body.scope)) nfcProjectFields(req.body.scope);
+    if (Array.isArray(req.body.events)) {
+      for (const event of req.body.events) if (isRecord(event) && isRecord(event.scope)) nfcProjectFields(event.scope);
+    }
+  }
+  next();
 }
 
 /** 요청의 owner·project 인자와 본문이 가리키는 세션을 토큰 바인딩으로 묶는다. */

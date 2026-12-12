@@ -79,15 +79,6 @@ describe('applyRanking FTS5 BM25 contract (#787)', () => {
     expect(items[0]?.score ?? 0).toBeGreaterThan(items[1]?.score ?? 0);
   });
 
-  it('scores LIKE fallback rows saved as NFD like their NFC form (#2026)', () => {
-    const ranking = new SearchRanking();
-    const nfdRow = { ...row('nfd', 0, '배나무 가지치기 일지'.normalize('NFD')), tags: JSON.stringify(['배나무'.normalize('NFD')]) };
-    const nfcRow = { ...row('nfc', 0, '배나무 가지치기 일지'), tags: JSON.stringify(['배나무']) };
-    const [nfd, nfc] = [applyRanking(ranking, [nfdRow], '배나무')[0], applyRanking(ranking, [nfcRow], '배나무')[0]];
-    expect(nfd.score).toBeGreaterThan(0);
-    expect(nfd.score).toBe(nfc.score);
-  });
-
   it('preserves BM25 order when converting signed rank to relevance', () => {
     const ranking = new SearchRanking();
     const items = applyRanking(

@@ -168,6 +168,17 @@ describe('resolveApiTokens', () => {
     ]);
   });
 
+  it('stores a Hangul project_id in NFC like tool inputs (#2028)', () => {
+    vi.stubEnv(
+      'MEMENTO_API_TOKENS',
+      JSON.stringify([
+        { id: 'bound-ko', secret: 'secret-k-0123456789012345678901234', scopes: ['tools:invoke'], project_id: '프로젝트'.normalize('NFD') },
+      ]),
+    );
+
+    expect(resolveApiTokens(undefined)?.[0]?.projectId).toBe('프로젝트'.normalize('NFC'));
+  });
+
   it('omits projectId when absent', () => {
     vi.stubEnv(
       'MEMENTO_API_TOKENS',

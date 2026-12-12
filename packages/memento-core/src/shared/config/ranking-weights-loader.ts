@@ -333,8 +333,11 @@ export function getRankingVersionPayload(configPath?: string): {
   lane_backfill: 'text_and_vector';
   /** FTS 질의에 낱말마다 조사를 뗀 꼴을 OR 로 더한다. 후보 집합이 바뀌어 점수 분포가 달라진다 (#1821). */
   fts_query_particles: 'original_or_stripped';
-  /** FTS 질의 끝에 한글 항의 NFD 꼴을 OR 로 더한다. NFD 로 저장된 행이 있으면 후보 집합과 BM25 가 바뀐다 (#2026). */
-  fts_query_unicode_forms: 'nfc_and_nfd';
+  /**
+   * FTS 질의가 보는 글자 꼴. #2026 은 NFD 항을 더했고(nfc_and_nfd), #2028 은 옛 행을 NFC 로 고쳐 쓰고 그 항을 지웠다.
+   * #2026 전과 값이 같아도 옛 NFD 행의 보임이 달라 같은 버전으로 섞지 않는다.
+   */
+  fts_query_unicode_forms: 'nfc_only';
   /** 모델이나 사상 계수가 바뀌면 점수 분포가 바뀐다. 전환 전후 텔레메트리가 같은 버전으로 섞이지 않게 넣는다 (#1729). */
   local_embedding_model: string;
   query_score_mapping: { a: number; b: number };
@@ -351,7 +354,7 @@ export function getRankingVersionPayload(configPath?: string): {
     text_lane_score: 'relevance_only',
     lane_backfill: 'text_and_vector',
     fts_query_particles: 'original_or_stripped',
-    fts_query_unicode_forms: 'nfc_and_nfd',
+    fts_query_unicode_forms: 'nfc_only',
     local_embedding_model: LOCAL_EMBEDDING_MODEL.storedName,
     query_score_mapping: { ...LOCAL_EMBEDDING_MODEL.queryScoreMapping },
   };

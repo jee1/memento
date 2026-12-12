@@ -8,7 +8,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import type { ExtractedProceduralMemory } from './procedural-memory-extractor.types.js';
-import { toNfc, toNfcJson, toNfd } from '../../../shared/utils/unicode-nfc.js';
+import { toNfc, toNfcJson } from '../../../shared/utils/unicode-nfc.js';
 
 /**
  * 유사도 기반 병합 결과
@@ -57,14 +57,13 @@ function scopeParams(scope: ProceduralMergeScope): (string | null)[] {
 function buildExactMatchQuery(extracted: ExtractedProceduralMemory): { conditions: string[]; params: (string | number)[] } {
   const conditions: string[] = [];
   const params: (string | number)[] = [];
-  // workflow_name, skill_name 은 받은 그대로 저장된다. 추출값(NFC 본문에서 나옴)과 NFD 로 저장된 값도 맞도록 두 꼴로 찾는다 (#2026)
   if (extracted.workflow_name) {
-    conditions.push('workflow_name IN (?, ?)');
-    params.push(toNfc(extracted.workflow_name), toNfd(extracted.workflow_name));
+    conditions.push('workflow_name = ?');
+    params.push(extracted.workflow_name);
   }
   if (extracted.skill_name) {
-    conditions.push('skill_name IN (?, ?)');
-    params.push(toNfc(extracted.skill_name), toNfd(extracted.skill_name));
+    conditions.push('skill_name = ?');
+    params.push(extracted.skill_name);
   }
   return { conditions, params };
 }
@@ -78,12 +77,12 @@ function runFallbackSearchAnd(
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
   if (extracted.workflow_name) {
-    fallbackConditions.push('(LOWER(workflow_name) LIKE LOWER(?) OR LOWER(workflow_name) LIKE LOWER(?))');
-    fallbackParams.push(`%${toNfc(extracted.workflow_name)}%`, `%${toNfd(extracted.workflow_name)}%`);
+    fallbackConditions.push('LOWER(workflow_name) LIKE LOWER(?)');
+    fallbackParams.push(`%${extracted.workflow_name}%`);
   }
   if (extracted.skill_name) {
-    fallbackConditions.push('(LOWER(skill_name) LIKE LOWER(?) OR LOWER(skill_name) LIKE LOWER(?))');
-    fallbackParams.push(`%${toNfc(extracted.skill_name)}%`, `%${toNfd(extracted.skill_name)}%`);
+    fallbackConditions.push('LOWER(skill_name) LIKE LOWER(?)');
+    fallbackParams.push(`%${extracted.skill_name}%`);
   }
   if (fallbackConditions.length === 0) return [];
   const query = `${EXISTING_MEMORY_SELECT}
@@ -102,12 +101,12 @@ function runFallbackSearchOr(
   const fallbackConditions: string[] = [];
   const fallbackParams: (string | number)[] = [];
   if (extracted.workflow_name) {
-    fallbackConditions.push('(LOWER(workflow_name) LIKE LOWER(?) OR LOWER(workflow_name) LIKE LOWER(?))');
-    fallbackParams.push(`%${toNfc(extracted.workflow_name)}%`, `%${toNfd(extracted.workflow_name)}%`);
+    fallbackConditions.push('LOWER(workflow_name) LIKE LOWER(?)');
+    fallbackParams.push(`%${extracted.workflow_name}%`);
   }
   if (extracted.skill_name) {
-    fallbackConditions.push('(LOWER(skill_name) LIKE LOWER(?) OR LOWER(skill_name) LIKE LOWER(?))');
-    fallbackParams.push(`%${toNfc(extracted.skill_name)}%`, `%${toNfd(extracted.skill_name)}%`);
+    fallbackConditions.push('LOWER(skill_name) LIKE LOWER(?)');
+    fallbackParams.push(`%${extracted.skill_name}%`);
   }
   if (fallbackConditions.length === 0) return [];
   const query = `${EXISTING_MEMORY_SELECT}

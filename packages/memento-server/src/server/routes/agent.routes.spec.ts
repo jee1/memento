@@ -1051,7 +1051,7 @@ describe('agent integration routes', () => {
       // programmatic-auth 미들웨어가 토큰 바인딩에서만 채우는 값을 테스트 헤더로 흉내 낸다.
       app.use((req, _res, next) => {
         const agentId = req.get('x-test-bound-agent');
-        const projectId = req.get('x-test-bound-project');
+        const projectId = req.get('x-test-bound-project') && decodeURIComponent(req.get('x-test-bound-project')!);
         if (agentId) req.programmaticAuth = { keyId: 'test', scopes: ['tools:invoke'], agentId };
         if (projectId) req.programmaticAuth = { keyId: 'test', scopes: ['tools:invoke'], projectId };
         next();
@@ -1068,7 +1068,7 @@ describe('agent integration routes', () => {
             headers: {
               'content-type': 'application/json',
               ...(typeof bound === 'object'
-                ? { 'x-test-bound-project': bound.projectId }
+                ? { 'x-test-bound-project': encodeURIComponent(bound.projectId) }
                 : bound ? { 'x-test-bound-agent': bound } : {}),
             },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -1206,6 +1206,20 @@ describe('agent integration routes', () => {
           expect(res.body.aggregate).toBeUndefined();
           expect((await call('GET', '/sessions?project_id=project-b', undefined, projectA)).status).toBe(403);
           expect((await call('POST', '/sessions', inProject('project-b', 'session-x', 'evt-x'), projectA)).status).toBe(403);
+        });
+      });
+
+      it('stores and matches a Hangul project_id in NFC whatever form the request uses (#2028)', async () => {
+        await withBoundApp(async (call) => {
+          const nfcProject = '프로젝트';
+          // 토큰은 NFC, 요청은 NFD: 바인딩 비교보다 먼저 맞춰야 403 이 나지 않는다
+          const bound = { projectId: nfcProject };
+          const started = await call('POST', '/sessions', inProject(nfcProject.normalize('NFD'), 'session-k', 'evt-k'), bound);
+          expect(started.status).toBe(201);
+          const own = await call('GET', `/sessions?project_id=${encodeURIComponent(nfcProject.normalize('NFD'))}`, undefined, bound);
+          expect(own.status).toBe(200);
+          expect((own.body.sessions as Array<{ session: { id: string; project_id: string } }>).map((s) => s.session))
+            .toEqual([expect.objectContaining({ id: 'session-k', project_id: nfcProject })]);
         });
       });
 

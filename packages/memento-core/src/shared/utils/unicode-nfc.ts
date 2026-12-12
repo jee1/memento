@@ -8,21 +8,12 @@
  */
 const KEPT_AS_GIVEN = /([\u{2000}-\u{2FFF}\u{F900}-\u{FAFF}\u{2F800}-\u{2FAFF}]+)/u;
 
-function normalizeKeepingCompat(text: string, form: 'NFC' | 'NFD'): string {
-  const whole = text.normalize(form);
+export function toNfc(text: string): string {
+  const whole = text.normalize('NFC');
   // 이미 그 꼴이면(대부분) 통째로 맞춘 결과가 같다. 그대로 두는 구간이 없을 때도 통째 결과를 쓴다
   if (whole === text || !KEPT_AS_GIVEN.test(text)) return whole;
   // split 의 잡는 괄호로 홀수 자리가 그대로 두는 구간이다
-  return text.split(KEPT_AS_GIVEN).map((part, i) => (i % 2 === 1 ? part : part.normalize(form))).join('');
-}
-
-export function toNfc(text: string): string {
-  return normalizeKeepingCompat(text, 'NFC');
-}
-
-/** 이 변경 전에 NFD 로 저장된 옛 행과 바이트로 맞춰 볼 때 쓴다. toNfc 와 같은 구간을 그대로 둔다(macOS 도 분해하지 않는다). */
-export function toNfd(text: string): string {
-  return normalizeKeepingCompat(text, 'NFD');
+  return text.split(KEPT_AS_GIVEN).map((part, i) => (i % 2 === 1 ? part : part.normalize('NFC'))).join('');
 }
 
 /** 도구 인자와 trigger 값의 정상 깊이는 한 자리 수다. 이보다 깊은 값은 맞추지 않는다 */
@@ -46,27 +37,73 @@ function nfcJsonAt<T>(value: T, depth: number): T {
 }
 
 /**
+ * JSON 을 직렬화한 글을 NFC 로 맞춘다. 문자열 토큰만 고치고 숫자, 키 순서, 중복 키, 공백은 바이트 그대로 둔다
+ * (다시 직렬화하면 큰 정수와 1e400 이 바뀌고 중복 키가 합쳐진다). 글 전체에 글자 단계 NFC 를 걸지 않는 것은
+ * `\n` 같은 이스케이프와 뒤 결합 부호를 합쳐 JSON 을 깨뜨리기 때문이다. JSON 이 아니면 글자 단계로 맞춘다.
+ */
+export function toNfcJsonText(value: string): string {
+  if (toNfc(value) === value && !value.includes('\\u')) return value;
+  try {
+    JSON.parse(value);
+  } catch {
+    return toNfc(value);
+  }
+  return replaceStringTokens(value);
+}
+
+/**
+ * JSON 이 맞으면 따옴표는 문자열 안에만 있어 왼쪽부터 잡은 토큰이 문자열 토큰과 같다. 정규식은 아주 긴 토큰
+ * (약 1000만 글자)에서 RangeError 를 던져 080 이 롤백되고 서버가 못 떠서, 스택을 쓰지 않는 반복으로 훑는다.
+ */
+function replaceStringTokens(value: string): string {
+  const parts: string[] = [];
+  let copied = 0;
+  let start = value.indexOf('"');
+  while (start !== -1) {
+    let end = start + 1;
+    while (end < value.length && value.charCodeAt(end) !== 0x22) end += value.charCodeAt(end) === 0x5c ? 2 : 1;
+    const literal = value.slice(start, end + 1);
+    const fixed = nfcStringToken(literal);
+    if (fixed !== literal) {
+      parts.push(value.slice(copied, start), fixed);
+      copied = end + 1;
+    }
+    start = value.indexOf('"', end + 1);
+  }
+  if (copied === 0) return value;
+  parts.push(value.slice(copied));
+  return parts.join('');
+}
+
+/** 문자열 토큰 하나. 글자가 바뀌지 않으면 그대로, 글자 단계 NFC 가 이스케이프를 깨지 않으면 그 꼴, 아니면 다시 쓴다 */
+function nfcStringToken(token: string): string {
+  const decoded = JSON.parse(token) as string;
+  const fixed = toNfc(decoded);
+  if (fixed === decoded) return token;
+  const raw = toNfc(token);
+  try {
+    if (JSON.parse(raw) === fixed) return raw;
+  } catch {
+    // 이스케이프가 깨진 꼴은 쓰지 않는다
+  }
+  return JSON.stringify(fixed);
+}
+
+/** JSON 을 직렬화한 글로 받는 키. toNfcJsonText 로 맞춘다 */
+const JSON_TEXT_KEYS = new Set(['steps', 'trigger_conditions', 'reflection_notes']);
+
+/**
  * 받은 바이트 그대로 두는 키. 파일을 여는 경로(Linux 에서 NFD 이름은 NFC 이름으로 안 열린다)와
- * 저장된 행과 같음(=)으로 맞추는 값이다. 같음 비교 값은 옛 행을 NFC 로 고쳐 쓰는 일과 함께 바꿔야
- * 옛 NFD 행이 필터에서 빠지지 않는다.
- * JSON 을 직렬화한 글로 받는 값(steps, trigger_conditions, reflection_notes)도 그대로 둔다. 글자 단계 NFC 는
- * \n 같은 이스케이프의 글자와 뒤 결합 부호를 합쳐 JSON 을 깨뜨린다. 읽는 쪽이 파싱한 뒤 toNfcJson 으로 맞춘다.
+ * 다른 표의 행과 같음(=)으로 맞추는 식별자다. 식별자는 마이그레이션 080 이 고쳐 쓰지 않는 표에도 있다.
+ * project_id, key, tags, workflow_name, skill_name 은 080 이 옛 행을 NFC 로 고쳐 써서 NFC 로 맞춘다 (#2028).
  */
 const AS_GIVEN_KEYS = new Set([
   'path',
-  'project_id',
   'owner_id',
   'agent_id',
   'session_id',
   'source_session_id',
   'process_id',
-  'key',
-  'tags',
-  'workflow_name',
-  'skill_name',
-  'steps',
-  'trigger_conditions',
-  'reflection_notes',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -88,6 +125,12 @@ function nfcInputAt<T>(value: T, depth: number): T {
   if (!isPlainObject(value)) return value;
   // fromEntries 는 자기 속성으로 만든다. JSON 의 "__proto__" 키를 대입하면 새 객체의 원형이 바뀐다
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, AS_GIVEN_KEYS.has(key) ? item : nfcInputAt(item, depth + 1)]),
+    Object.entries(value).map(([key, item]) => [key, nfcInputValue(key, item, depth)]),
   ) as T;
+}
+
+function nfcInputValue(key: string, item: unknown, depth: number): unknown {
+  if (AS_GIVEN_KEYS.has(key)) return item;
+  if (JSON_TEXT_KEYS.has(key) && typeof item === 'string') return toNfcJsonText(item);
+  return nfcInputAt(item, depth + 1);
 }

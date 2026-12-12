@@ -204,7 +204,7 @@ describe('memory export/import JSONL round-trip', () => {
 
     const result = importMemoryJsonl(target, jsonl, { allowLegacySchema: true });
 
-    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 1, unpinned: 1 });
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 1, unpinned: 1, nfc: 0 });
     const row = (id: string) =>
       DatabaseUtils.get(target, 'SELECT is_deleted, deleted_at, pinned FROM memory_item WHERE id = ?', [id]) as {
         is_deleted: number;
@@ -249,7 +249,7 @@ describe('memory export/import JSONL round-trip', () => {
 
     const result = importMemoryJsonl(target, await exportMemoryJsonl(source));
 
-    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 0, unpinned: 1 });
+    expect(result.correctedRows).toEqual({ timestamps: 0, softDeleted: 0, unpinned: 1, nfc: 0 });
     expect(DatabaseUtils.get(target, `SELECT deleted_at, pinned FROM memory_item WHERE id = 'pinned-deleted'`)).toEqual({
       deleted_at: '2026-11-01T00:00:00.000Z',
       pinned: 0,
