@@ -1,4 +1,5 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- DB·백업 경로는 env 설정과 운영자 스크립트 인자에서 온다. HTTP·MCP 입력이 닿지 않는다. */
+import { capTimerMs } from '../../../shared/utils/timer-delay.js';
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -312,12 +313,11 @@ function workerFailureMessage(error: unknown): string {
  */
 export const DEFAULT_PRECHECK_TIMEOUT_MS = 60_000;
 
-// setTimeout 이 받는 가장 큰 값. 넘기면 Node 가 1ms 로 바꿔 곧바로 시간 초과가 난다.
-const MAX_TIMER_MS = 2_147_483_647;
-
 export function resolvePrecheckTimeoutMs(raw: string | undefined = process.env.MEMENTO_DB_PRECHECK_TIMEOUT_MS): number {
   const value = Number(raw);
-  return Number.isInteger(value) && value > 0 ? Math.min(value, MAX_TIMER_MS) : DEFAULT_PRECHECK_TIMEOUT_MS;
+  return Number.isInteger(value) && value > 0
+    ? capTimerMs(value, 'MEMENTO_DB_PRECHECK_TIMEOUT_MS')
+    : DEFAULT_PRECHECK_TIMEOUT_MS;
 }
 
 class PrecheckTimeoutError extends Error {

@@ -114,6 +114,7 @@ export interface PerformanceMonitor {
   incrementCounter(name: string): void;
 }
 
+import { MAX_TIMER_MS } from '../../shared/utils/timer-delay.js';
 import Database from 'better-sqlite3';
 import type { RuntimeDiagnosticsLogger } from '../../domains/monitoring/services/runtime-diagnostics-logger.js';
 
@@ -355,7 +356,8 @@ export class WalCheckpointScheduler {
    * @param ms 대기 시간 (밀리초)
    */
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    // 설정한 백오프에 2^n 을 곱한 값이라 여기서도 상한을 둔다 (#2005)
+    return new Promise(resolve => setTimeout(resolve, Math.min(ms, MAX_TIMER_MS)));
   }
 
   /**

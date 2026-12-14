@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_TIMER_MS } from '../../packages/memento-core/src/shared/utils/timer-delay.js';
 import type { MonitorConfig } from './types.js';
 
 const defaultLogsRoot = (): string => join(homedir(), '.memento', 'logs');
@@ -37,7 +38,10 @@ export function loadMonitorConfig(env: NodeJS.ProcessEnv = process.env): Monitor
     stateDir: optionalString(env.LOG_ISSUE_MONITOR_STATE_DIR) ?? `${logsRoot}/log-issue-monitor`,
     githubToken: optionalString(env.GITHUB_TOKEN),
     githubRepository: optionalString(env.GITHUB_REPOSITORY) ?? 'jee1/memento',
-    intervalSeconds: numberFromEnv(env.LOG_ISSUE_MONITOR_INTERVAL_SECONDS, 30),
+    intervalSeconds: Math.min(
+      numberFromEnv(env.LOG_ISSUE_MONITOR_INTERVAL_SECONDS, 30),
+      Math.floor(MAX_TIMER_MS / 1000),
+    ),
     warnThreshold: numberFromEnv(env.LOG_ISSUE_MONITOR_WARN_THRESHOLD, 3),
     warnWindowSeconds: numberFromEnv(env.LOG_ISSUE_MONITOR_WARN_WINDOW_SECONDS, 600),
     dryRun: booleanFromEnv(env.LOG_ISSUE_MONITOR_DRY_RUN, true),

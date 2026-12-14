@@ -1,4 +1,16 @@
+import { capTimerMs } from '../../../shared/utils/timer-delay.js';
 import type { BatchJobConfig } from './batch-scheduler-types.js';
+
+/** 타이머에 들어가는 설정 값(*Interval, jobTimeout, retryDelay)을 상한으로 맞춘다 (#2005). */
+export function capBatchTimerConfig(config: BatchJobConfig): BatchJobConfig {
+  const capped: Record<string, unknown> = { ...config };
+  for (const [key, value] of Object.entries(capped)) {
+    if (typeof value === 'number' && /Interval$|^jobTimeout$|^retryDelay$/.test(key)) {
+      capped[key] = capTimerMs(value, key);
+    }
+  }
+  return capped as unknown as BatchJobConfig;
+}
 
 /**
  * `BatchScheduler` 생성·갱신 시 설정 일관성 검증.

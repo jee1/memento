@@ -141,6 +141,15 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     expect(delayFor(new Date(Date.now() - 3_600_000))).toBe(82_800_000);
   });
 
+  it('정리는 시계가 뒤로 가 마지막 성공이 미래여도 주기보다 오래 미루지 않는다 (#2005)', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T00:00:00Z') });
+    const scheduleJob = vi.fn();
+    const { ctx } = createFakeContext({ scheduleJob, lastCompletedRunAt: () => new Date(Date.now() + 5 * 86_400_000) });
+    scheduleCleanupJob({ ...ctx, config: { ...ctx.config, cleanupInterval: 86_400_000 } });
+    expect(scheduleJob.mock.calls[0]![4]).toEqual({ firstRunDelayMs: 86_400_000 });
+    vi.useRealTimers();
+  });
+
   it('registers embedding reconciliation on its configured recurring interval', async () => {
     const scheduleJob = vi.fn();
     const runEmbeddingReconciliation = vi.fn().mockResolvedValue({ success: true });

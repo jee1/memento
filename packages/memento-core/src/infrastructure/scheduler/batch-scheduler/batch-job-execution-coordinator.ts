@@ -3,6 +3,7 @@ import type { BatchJobConfig } from './batch-scheduler-types.js';
 import { JobQueue } from '../job-queue.js';
 import { RetryManager } from '../../../shared/utils/retry-manager.js';
 import { resolveValidatedNumber } from '../../../shared/config/environment.js';
+import { capTimerMs } from '../../../shared/utils/timer-delay.js';
 import type { JobRunRepository } from '../repositories/job-run-repository.js';
 import { JobRunLogBuffer, flushJobRunLogBufferSafe } from '../job-run-log-buffer.js';
 import { resolveBatchJobTimeout } from './batch-job-timeout-resolver.js';
@@ -98,7 +99,10 @@ export class BatchJobExecutionCoordinator {
 
     return setInterval(
       processQueue,
-      resolveValidatedNumber('BATCH_JOB_PROCESSOR_INTERVAL_MS', 1000, n => n >= 100, '최솟값 100')
+      capTimerMs(
+        resolveValidatedNumber('BATCH_JOB_PROCESSOR_INTERVAL_MS', 1000, n => n >= 100, '최솟값 100'),
+        'BATCH_JOB_PROCESSOR_INTERVAL_MS'
+      )
     );
   }
 

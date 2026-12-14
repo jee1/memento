@@ -4,6 +4,7 @@
  * 명령 출력은 믿지 못할 글이라 크기 상한, 제어 문자 지우기, 공백 정리를 거친다(서버 머리 줄 막기는 본문을 쓸 때 renderTranscribedLines 가 한다).
  * 받아쓰기를 켠 설치에서만 boot 가 동적으로 불러온다.
  */
+import { MAX_TIMER_MS } from '../../../shared/utils/timer-delay.js';
 import { spawn } from 'node:child_process';
 import { accessSync, constants, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -138,7 +139,7 @@ export function createSttRunner(options: SttRunnerOptions): TranscriptionRunner 
           }, killGraceMs);
           killTimer.unref();
         };
-        const timer = setTimeout(() => terminate('timeout'), options.timeLimitMs(job));
+        const timer = setTimeout(() => terminate('timeout'), Math.min(options.timeLimitMs(job), MAX_TIMER_MS));
         timer.unref();
         child.stdout!.on('data', (chunk: Buffer) => {
           stdoutBytes += chunk.length;

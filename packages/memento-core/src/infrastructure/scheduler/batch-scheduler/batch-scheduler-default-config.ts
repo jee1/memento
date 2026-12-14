@@ -4,10 +4,11 @@ import { resolveBoolean, resolveValidatedNumber } from '../../../shared/config/e
 import { mementoConfig, readSupersedeDailyBudgetAtBoot } from '../../../shared/config/index.js';
 import { DAY_MS, HOUR_MS } from '../../../shared/utils/date.js';
 import type { BatchJobConfig } from './batch-scheduler-types.js';
+import { capBatchTimerConfig } from './batch-scheduler-validate-config.js';
 
 export function mergeBatchSchedulerJobConfig(overrides?: Partial<BatchJobConfig>): BatchJobConfig {
   const supersedeDailyBudgetUsd = readSupersedeDailyBudgetAtBoot();
-  return {
+  return capBatchTimerConfig({
     cleanupInterval: resolveValidatedNumber(
       'FORGETTING_CLEANUP_INTERVAL_MS',
       DAY_MS,
@@ -92,5 +93,5 @@ export function mergeBatchSchedulerJobConfig(overrides?: Partial<BatchJobConfig>
     retryAttempts: 3,
     retryDelay: 1000,                   // 1초
     ...overrides
-  };
+  });
 }
