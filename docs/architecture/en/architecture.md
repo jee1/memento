@@ -120,7 +120,7 @@ The `rejection_gate_drift_check` job records whether the rejection gate threshol
 
 Baselines accumulate in the append-only `rejection_gate_baseline` table (migration 066). `search_quality.gate_drift` in `get_telemetry_summary` shows the latest verdict and the active baseline. Baselines and verdicts are global, so `gate_drift` appears only in a global (not owner-scoped) summary.
 
-After a deploy that changes the judge input or model, rebaseline with `POST /api/v1/maintenance/rejection-gate-baseline` (threshold unchanged, operator token only). The reference fills 7 days later; until then the verdict is `reference_pending`. A rebaselined row has `source` `measurement` with an empty `label_set_id`, which tells it apart from a label-pack measurement.
+After a deploy that changes the judge input or model, rebaseline with `POST /api/v1/maintenance/rejection-gate-baseline` (threshold unchanged, operator token only). The reference fills 7 days later; until then the verdict is `reference_pending`. A rebaselined row has `source` `measurement` with an empty `label_set_id`, which tells it apart from a label-pack measurement. Each call adds a row and reopens the reference window, replacing a reference that was already filled.
 
 ---
 
