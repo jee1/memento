@@ -530,8 +530,13 @@ describe('bound tokens see only their own scope in every tool', () => {
       `INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
        VALUES ('mem_legacy_p', 'semantic', 'legacy probe', 0.8, 'private', ?, 'proj-a', CURRENT_TIMESTAMP, 0)`,
     ).run(HEADER_AGENT);
-    const update = rpcPayload((await mcp({ type: 'semantic', content: 'legacy probe updated', memory_id: 'mem_legacy_p', update_mode: 'replace' })).body);
-    expect(update.error?.message).toMatch(/memory_id/);
+    for (const update_mode of ['replace', 'incremental', 'versioned']) {
+      const answer = async (memory_id: string) =>
+        (await mcp({ type: 'semantic', content: 'legacy probe updated', memory_id, update_mode })).body.replaceAll(memory_id, '<id>');
+      const refused = await answer('mem_legacy_p');
+      expect(refused, update_mode).toContain('error');
+      expect(refused, update_mode).toBe(await answer('mem_none_legacy'));
+    }
     expect(ctx!.db.prepare(`SELECT content, owner_id FROM memory_item WHERE id = 'mem_legacy_p'`).get()).toEqual({ content: 'legacy probe', owner_id: HEADER_AGENT });
     // owner 없이 쓴 자기 기억은 agent 헤더만 준 /tools 조회에도 나온다
     const own = await postJson(port, { query: 'owner probe rest', type: 'semantic' }, SECRET_PROJECT, HEADER_AGENT, '/tools/recall');

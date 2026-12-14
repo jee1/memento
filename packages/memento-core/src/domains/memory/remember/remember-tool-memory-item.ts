@@ -414,7 +414,11 @@ async function applyExplicitTarget(
     );
   }
   if (String(loaded.owner_id ?? '') !== String(ctx.ownerId ?? '')) {
-    throw new ToolInputValidationError(`memory_id에 접근할 수 없습니다: ${memoryId}`);
+    // project 에만 묶인 토큰은 owner 가 없다. 다른 owner 의 행은 갱신하지 않고 없는 기억과 같은 답을 준다
+    const projectOnly = scope.project_id !== undefined && scope.owner_id === undefined;
+    throw new ToolInputValidationError(
+      projectOnly ? `memory_id를 찾을 수 없습니다: ${memoryId}` : `memory_id에 접근할 수 없습니다: ${memoryId}`,
+    );
   }
   // project_id 를 명시하지 않은 갱신은 대상의 project_id 를 잇는다 (#1281). 접근 경계는 위 owner 검증이다.
   if (ctx.project_id_param === undefined) {
