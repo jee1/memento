@@ -143,7 +143,7 @@ claude mcp add --scope local --transport http memento http://localhost:9001/mcp 
   --header "X-API-Key: <key>" --header "X-Memento-Project-Id: memento"
 ```
 
-Run `memento connect project` inside a repository to write this header to the Claude Code (local scope), Codex (`.codex/config.toml`) and Cursor (`.cursor/mcp.json`) configs at once. The project name comes from `--project-id`, then `MEMENTO_PROJECT_ID`, then the repository folder name. URL and API key are copied from each client's global memento config; a client with no global config is reported as `skipped`. Repo files hold the API key, so they are added to `.git/info/exclude` unless git already ignores them. `--dry-run` writes nothing.
+Run `memento connect project` inside a repository to write this header to the Claude Code (local scope), Codex (`.codex/config.toml`) and Cursor (`.cursor/mcp.json`) configs at once. The project name comes from `--project-id`, then `MEMENTO_PROJECT_ID`, then the repository folder name. URL and API key are copied from each client's global memento config; a client with no global config is reported as `skipped`. Repo files hold the API key, so they are added to `.git/info/exclude` unless git already ignores them. `--dry-run` writes nothing. Non-ASCII names (for example Korean) are written percent-encoded. The server decodes them, normalizes to NFC and applies the 200-character limit to the decoded value. If you write the header by hand, percent-encode non-ASCII names.
 If `.cursor/mcp.json` or `.codex/config.toml` is already tracked by git, it is reported as `skipped` and left untouched so an API token is not staged for commit.
 
 ```bash

@@ -6,6 +6,7 @@ import {
   hasScope,
   type ApiTokenRegistry,
 } from '../auth/api-token-registry.js';
+import { decodeProjectIdHeader } from '../utils/project-id-header.js';
 
 declare global {
   namespace Express {
@@ -146,7 +147,7 @@ function readAgentIdHeader(req: Request): string | null {
 function readProjectIdHeader(req: Request): string | null {
   for (const name of ['x-memento-project-id', 'x-project-id']) {
     const value = req.headers[name];
-    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    if (typeof value === 'string' && value.trim() !== '') return decodeProjectIdHeader(value.trim());
   }
   return null;
 }

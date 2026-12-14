@@ -1,5 +1,8 @@
 import http from 'node:http';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +12,8 @@ import {
   setupTestDatabase,
   type TestDatabaseContext,
 } from './test/helpers/test-database.js';
-import { readProjectIdHeader } from './utils/project-id-header.js';
+import { runProjectConnect } from '../cli/project-connect.js';
+import { decodeProjectIdHeader, readProjectIdHeader } from './utils/project-id-header.js';
 import * as auditDispatch from './audit-tool-dispatch.js';
 
 type HttpResponse = {
@@ -75,6 +79,36 @@ describe('readProjectIdHeader', () => {
     expect(readProjectIdHeader(mockRequest({ 'x-memento-project-id': '   ' }))).toBeUndefined();
     expect(readProjectIdHeader(mockRequest({ 'x-memento-project-id': 'x'.repeat(201) }))).toBeUndefined();
     expect(readProjectIdHeader(mockRequest())).toBeUndefined();
+  });
+});
+
+describe('percent-encoded project id (#2037)', () => {
+  it('decodes NFC and NFD to the same id', () => {
+    for (const name of ['한글'.normalize('NFC'), '한글'.normalize('NFD'), 'a% 한글']) {
+      expect(decodeProjectIdHeader(encodeURIComponent(name))).toBe(name.normalize('NFC'));
+    }
+  });
+
+  it('trims the decoded value', () => {
+    expect(decodeProjectIdHeader('%20%ED%95%9C%20')).toBe('한');
+  });
+
+  it('keeps ASCII, raw non-ASCII, broken and control-character values as sent', () => {
+    const asSent = [
+      'memento', 'a%20b', '100%', '%41', '%zz', '%ED%95', '%ED%95%9C%0A', '%ED%A0%80',
+      // raw UTF-8 bytes from an old client, read as latin1
+      'caf\u00c3\u00a9%41', 'caf\u00c3\u00a9%20x',
+      // ASCII or empty once trimmed
+      '%E3%80%80memento', '%E3%80%80',
+    ];
+    expect(asSent.map(decodeProjectIdHeader)).toEqual(asSent);
+  });
+
+  it('applies the 200 character limit to the decoded value', () => {
+    const read = (name: string) =>
+      readProjectIdHeader(mockRequest({ 'x-memento-project-id': encodeURIComponent(name) }));
+    expect(read('한'.repeat(200))).toBe('한'.repeat(200));
+    expect(read('한'.repeat(201))).toBeUndefined();
   });
 });
 
@@ -185,6 +219,35 @@ describe('X-Memento-Project-Id integration', () => {
 
     expect(response.statusCode).toBe(200);
     expect(projectIdForContent('header project memory')).toBe('memento');
+  });
+
+  it('stores one readable project_id for NFC and NFD Korean folder names written by connect project (#2037)', async () => {
+    const port = await startRealHttpServer();
+
+    for (const [label, folder] of [['nfc', '한글-저장소'.normalize('NFC')], ['nfd', '한글-저장소'.normalize('NFD')]] as const) {
+      const home = await mkdtemp(join(tmpdir(), 'memento-2037-home-'));
+      const root = join(await mkdtemp(join(tmpdir(), 'memento-2037-')), folder);
+      await mkdir(root);
+      await mkdir(join(home, '.cursor'));
+      await writeFile(join(home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { memento: { url: 'x' } } }));
+      await runProjectConnect([], { cwd: root, env: { HOME: home }, git: () => undefined, claude: () => 0, write: () => {} });
+      const written = JSON.parse(await readFile(join(root, '.cursor', 'mcp.json'), 'utf8'));
+      const value: string = written.mcpServers.memento.headers['X-Memento-Project-Id'];
+
+      const response = await postJson(
+        port,
+        '/tools/remember',
+        { content: `korean folder ${label}`, type: 'semantic' },
+        {
+          Authorization: 'Bearer secret-u-0123456789012345678901234',
+          // HTTP clients put UTF-8 bytes on the wire; Node reads them back as latin1.
+          'X-Memento-Project-Id': Buffer.from(value, 'utf8').toString('latin1'),
+        },
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(projectIdForContent(`korean folder ${label}`)).toBe('한글-저장소');
+    }
   });
 
   it('stores NULL project_id when header is absent', async () => {
