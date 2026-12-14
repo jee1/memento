@@ -26,7 +26,7 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { filterCallerOwnedIds } from '../../../tools/caller-scope.js';
+import { callerMemoryScope, filterCallerOwnedIds } from '../../../tools/caller-scope.js';
 import type { GetMetaMemoryStatsParams, MetaMemoryStatsResult } from '../../../shared/types/memory.types.js';
 import { buildIntrospectionHint } from '../../../shared/constants/introspection-constants.js';
 import type { MetaMemoryService } from '../../memory/index.js';
@@ -129,13 +129,13 @@ export class GetMetaMemoryStatsTool extends BaseTool {
       const paramsWithDefaults: GetMetaMemoryStatsParams = {
         ...validatedParams,
         limit: validatedParams.limit ?? 100,
-        ...(context.boundAgentId ? { owner_id: context.boundAgentId } : {})
+        ...callerMemoryScope(context)
       };
 
       // MetaMemoryService.getStats 호출
       const metaMemoryService = context.services.metaMemoryService as MetaMemoryService;
       const result: MetaMemoryStatsResult = await metaMemoryService.getStats(paramsWithDefaults);
-      // getStats already scopes rows by owner; kept as a boundary guard.
+      // getStats already scopes rows to the caller; kept as a boundary guard.
       const owned = filterCallerOwnedIds(context, result.items.map((item) => item.memory_id));
       const items = result.items.filter((item) => owned.has(item.memory_id));
 

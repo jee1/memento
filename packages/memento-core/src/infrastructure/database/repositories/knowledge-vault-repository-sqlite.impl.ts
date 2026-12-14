@@ -407,46 +407,6 @@ export class KnowledgeVaultRepositorySqlite implements IKnowledgeVaultRepository
   }
 
   /**
-   * 활성 Knowledge Vault만 조회 (deleted_at IS NULL)
-   */
-  async findAllActive(): Promise<KnowledgeVaultRecord[]> {
-    const results = this.db.prepare(`
-      SELECT 
-        vault_id,
-        agent_id,
-        key,
-        value,
-        immutable,
-        version,
-        previous_version_id,
-        admin_override,
-        deleted_at,
-        origin_source,
-        created_at,
-        updated_at
-      FROM knowledge_vault
-      WHERE deleted_at IS NULL
-      ORDER BY agent_id, key, version DESC
-    `).all() as KnowledgeVaultRecord[];
-
-    // 각 (agent_id, key) 조합별 최신 버전만 반환
-    const latestByKey = new Map<string, KnowledgeVaultRecord>();
-    for (const result of results) {
-      const mapKey = `${result.agent_id}:${result.key}`;
-      const existing = latestByKey.get(mapKey);
-      if (!existing || result.version > existing.version) {
-        latestByKey.set(mapKey, result);
-      }
-    }
-
-    return Array.from(latestByKey.values()).map(result => ({
-      ...result,
-      immutable: Boolean(result.immutable),
-      admin_override: Boolean(result.admin_override)
-    }));
-  }
-
-  /**
    * Knowledge Vault 개수 조회
    */
   async count(agent_id?: string, activeOnly: boolean = true): Promise<number> {

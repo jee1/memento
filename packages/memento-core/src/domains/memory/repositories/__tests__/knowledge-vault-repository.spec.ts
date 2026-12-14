@@ -404,44 +404,6 @@ describe('KnowledgeVaultRepository', () => {
     });
   });
 
-  describe('findAllActive', () => {
-    it('should return only active versions (latest per key)', async () => {
-      await repository.create({
-        vault_id: 'vault_1',
-        agent_id: 'agent1',
-        key: 'rules',
-        value: 'Version 1',
-        version: 1
-      });
-
-      await repository.create({
-        vault_id: 'vault_2',
-        agent_id: 'agent1',
-        key: 'rules',
-        value: 'Version 2',
-        version: 2
-      });
-
-      await repository.create({
-        vault_id: 'vault_3',
-        agent_id: 'agent2',
-        key: 'rules',
-        value: 'Version 1',
-        version: 1
-      });
-
-      // immutable이므로 admin_override 필요
-      await repository.update('vault_1', { admin_override: true });
-      await repository.delete('vault_1'); // Version 1 삭제
-
-      const results = await repository.findAllActive();
-
-      expect(results).toHaveLength(2); // 각 (agent_id, key) 조합별 최신 버전만
-      expect(results.find(r => r.agent_id === 'agent1' && r.key === 'rules')?.version).toBe(2);
-      expect(results.find(r => r.agent_id === 'agent2' && r.key === 'rules')?.version).toBe(1);
-    });
-  });
-
   describe('count', () => {
     it('should return count of all knowledge vaults', async () => {
       await repository.create({

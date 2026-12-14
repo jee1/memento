@@ -54,7 +54,6 @@ export interface IKnowledgeVaultRepository {
   deleteActiveByKey(agent_id: string, key: string): Promise<boolean>;
   hardDelete(vault_id: string): Promise<boolean>;
   findAll(): Promise<KnowledgeVaultRecord[]>;
-  findAllActive(): Promise<KnowledgeVaultRecord[]>;
   count(agent_id?: string, activeOnly?: boolean): Promise<number>;
   getNextVersion(agent_id: string, key: string): Promise<number>;
 }
