@@ -22,6 +22,7 @@ import type { RejectionGateDriftSummary } from '../gate-drift/types.js';
 import { queryFeedbackQuality } from './telemetry-feedback-quality-query.js';
 import { querySystemMetrics } from './telemetry-system-metrics-query.js';
 import { rolling24hCutoffIso } from './telemetry-repository-utils.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 export { percentile95Sorted } from './telemetry-repository-utils.js';
 
 export interface SearchQualityResult {
@@ -244,25 +245,25 @@ export class TelemetryRepository {
     return Boolean(row);
   }
 
-  querySearchQuality(period: TelemetryPeriod, ownerId?: string | null): SearchQualityResult {
-    return querySearchQuality(this.db, period, ownerId);
+  querySearchQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): SearchQualityResult {
+    return querySearchQuality(this.db, period, scope);
   }
 
   queryRejectionGateDriftSummary(): RejectionGateDriftSummary {
     return queryRejectionGateDriftSummary(this.db);
   }
 
-  queryMemoryQuality(period: TelemetryPeriod, ownerId?: string | null): MemoryQualityResult {
-    return queryMemoryQuality(this.db, period, ownerId);
+  queryMemoryQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): MemoryQualityResult {
+    return queryMemoryQuality(this.db, period, scope);
   }
 
   /** Sleep 공고화·트리플 추출 등 구조화 파이프라인 품질 지표 (기간·owner 선택) */
-  queryConsolidationQuality(period: TelemetryPeriod, ownerId?: string | null): ConsolidationQualityResult {
-    return queryConsolidationQuality(this.db, period, ownerId);
+  queryConsolidationQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): ConsolidationQualityResult {
+    return queryConsolidationQuality(this.db, period, scope);
   }
 
-  queryFeedbackQuality(period: TelemetryPeriod, ownerId?: string | null): FeedbackQualityResult {
-    return queryFeedbackQuality(this.db, period, ownerId);
+  queryFeedbackQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): FeedbackQualityResult {
+    return queryFeedbackQuality(this.db, period, scope);
   }
 
   querySystemMetrics(

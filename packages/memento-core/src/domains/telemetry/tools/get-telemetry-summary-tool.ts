@@ -9,6 +9,7 @@
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { TelemetryPeriod } from '../types/telemetry.types.js';
+import { callerAggregateScope, unboundOnly } from '../../../tools/caller-scope.js';
 
 const ALLOWED_PERIODS: TelemetryPeriod[] = ['24h', '7d', '30d'];
 
@@ -46,8 +47,8 @@ export class GetTelemetrySummaryTool extends BaseTool {
       return this.createErrorResult('Invalid period. Allowed: 24h, 7d, 30d');
     }
 
-    // ALS context에서 ownerId 추출
-    const ownerId = context.services.telemetryService?.getContext()?.ownerId ?? null;
+    // 묶인 호출은 묶인 owner, project 로만 센다. 묶이지 않은 호출은 ALS context 의 owner(없으면 전체)
+    const scope = callerAggregateScope(context, context.services.telemetryService?.getContext()?.ownerId);
 
     try {
       const telemetryService = context.services.telemetryService;
@@ -55,24 +56,25 @@ export class GetTelemetrySummaryTool extends BaseTool {
         return this.createErrorResult('TelemetryService가 초기화되지 않았습니다');
       }
 
-      const searchResult = telemetryService.getSearchQuality(period, ownerId);
+      const searchResult = telemetryService.getSearchQuality(period, scope);
       // 기준 기록과 판정은 owner 로 나누지 않는 전역 값이라 전역 범위 요약에만 싣는다.
-      const gateDrift = ownerId === null ? telemetryService.getRejectionGateDrift() : null;
-      const memoryResult = telemetryService.getMemoryQuality(period, ownerId);
-      const consolidationQuality = telemetryService.getConsolidationQuality(period, ownerId);
-      const feedbackQuality = telemetryService.getFeedbackQuality(period, ownerId);
-      const performanceAlerts = context.services.performanceMonitor?.getAlertStats() ?? {
+      const gateDrift = Object.keys(scope).length === 0 ? telemetryService.getRejectionGateDrift() : null;
+      const memoryResult = telemetryService.getMemoryQuality(period, scope);
+      const consolidationQuality = telemetryService.getConsolidationQuality(period, scope);
+      const feedbackQuality = telemetryService.getFeedbackQuality(period, scope);
+      // 성능 알림은 서버 전체 값이라 묶인 호출에는 싣지 않는다
+      const performanceAlerts = unboundOnly(context, () => context.services.performanceMonitor?.getAlertStats() ?? {
         total: 0,
         active: 0,
         resolved: 0,
         byType: {},
         bySeverity: {},
         recent: [],
-      };
+      });
 
       const result = {
         period,
-        owner_id: ownerId,
+        owner_id: scope.owner_id ?? null,
         search_quality: {
           search_count: searchResult.search_count,
           avg_latency_ms: searchResult.avg_latency_ms,
@@ -117,14 +119,16 @@ export class GetTelemetrySummaryTool extends BaseTool {
           recall_count: feedbackQuality.recall_count,
           recall_without_feedback_rate: feedbackQuality.recall_without_feedback_rate,
         },
-        performance_alerts: {
-          total: performanceAlerts.total,
-          active: performanceAlerts.active,
-          resolved: performanceAlerts.resolved,
-          by_type: performanceAlerts.byType,
-          by_severity: performanceAlerts.bySeverity,
-          recent: performanceAlerts.recent,
-        },
+        ...(performanceAlerts && {
+          performance_alerts: {
+            total: performanceAlerts.total,
+            active: performanceAlerts.active,
+            resolved: performanceAlerts.resolved,
+            by_type: performanceAlerts.byType,
+            by_severity: performanceAlerts.bySeverity,
+            recent: performanceAlerts.recent,
+          },
+        }),
         timestamp: new Date().toISOString(),
       };
 

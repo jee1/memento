@@ -6,6 +6,7 @@ import type { Request, Response, Router } from 'express';
 import type Database from 'better-sqlite3';
 import {
   logger,
+  ownerScope,
   queryMemoryCountsByTypeStats,
   queryMemoryForgettingStatsByType,
 } from '@memento/core';
@@ -108,7 +109,7 @@ function getConsolidationStats(db: Database.Database | null, serverServices: Ser
       const rawOwner = req.query.owner_id;
       const ownerId =
         typeof rawOwner === 'string' && rawOwner.length > 0 ? rawOwner : null;
-      const consolidation_quality = telemetry.getConsolidationQuality('7d', ownerId);
+      const consolidation_quality = telemetry.getConsolidationQuality('7d', ownerScope(ownerId));
       return res.json({
         message: 'Consolidation stats',
         consolidation_quality,

@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3';
 import {
   getBatchScheduler,
   mementoConfig,
+  ownerScope,
   querySupersedeCandidates,
   readCurrentSchemaVersion,
 } from '@memento/core';
@@ -381,7 +382,7 @@ function readTelemetrySignals(
     };
   }
   try {
-    const feedback = tel.getFeedbackQuality(window.period, ownerId);
+    const feedback = tel.getFeedbackQuality(window.period, ownerScope(ownerId));
     feedbackPositive = feedback.positive_count ?? 0;
     feedbackNegative = feedback.negative_count ?? 0;
     feedbackAsOf = generatedAt;
@@ -389,7 +390,7 @@ function readTelemetrySignals(
     /* zeros */
   }
   try {
-    searchCount = tel.getSearchQuality(window.period, ownerId).search_count;
+    searchCount = tel.getSearchQuality(window.period, ownerScope(ownerId)).search_count;
   } catch {
     searchCount = null;
   }

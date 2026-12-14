@@ -14,6 +14,11 @@ export interface CallerMemoryScope {
   readonly project_id?: string;
 }
 
+/** Scope of one requested owner; `{}` (every owner) when none is requested. For unbound callers such as operator routes. */
+export function ownerScope(ownerId: string | null | undefined): CallerMemoryScope {
+  return ownerId ? { owner_id: ownerId } : {};
+}
+
 /** `AND owner_id IS ? AND project_id IS ?` for the set fields of `scope`. */
 export function callerMemoryScopeSql(scope: CallerMemoryScope): { sql: string; params: string[] } {
   const sql: string[] = [];
