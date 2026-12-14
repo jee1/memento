@@ -53,6 +53,7 @@ for (const [file, digest] of Object.entries(expected)) {
 }
 console.log(`[smoke] model package files match sha256: ${Object.keys(expected).length}`);
 
+process.env.ORT_DISABLE_TELEMETRY ??= '1'; // 이미지 확인이 통계를 보내지 않게
 const { pipeline, env } = await import('@huggingface/transformers');
 env.localModelPath = packageDir;
 env.allowLocalModels = true;
