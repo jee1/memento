@@ -150,6 +150,14 @@ describe('#2003 판정기에 넘기는 글', () => {
     expect(text.length).toBeLessThanOrEqual(300);
   });
 
+  it('자른 경계에 이모지 반쪽을 남기지 않는다', async () => {
+    const doc = `${'a'.repeat(149)}😀${'b'.repeat(149)}😀${'채움 '.repeat(100)}${ANSWER}`;
+
+    for (const query of [ANSWER, 'zzz']) {
+      expect(await sentText(query, doc)).not.toMatch(/\p{Surrogate}/u);
+    }
+  });
+
   it('한 창에 들어가는 두 낱말은 함께 넘긴다', async () => {
     const doc = `${'채움 '.repeat(300)}주황고래 ${'사이 '.repeat(38)}화요일 ${'뒤 '.repeat(100)}`;
 

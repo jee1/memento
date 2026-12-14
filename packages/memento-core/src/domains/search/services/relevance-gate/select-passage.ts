@@ -18,6 +18,11 @@ interface TermHits {
   at: number[];
 }
 
+/** UTF-16 단위로 자르면 경계의 이모지가 반쪽이 된다. 짝 없는 반쪽은 버린다 */
+function dropLoneSurrogates(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, '');
+}
+
 /** FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다 */
 function findHits(text: string, term: string): TermHits {
   const at: number[] = [];
@@ -35,7 +40,7 @@ function findHits(text: string, term: string): TermHits {
  */
 export function selectPassage(query: string, doc: string, maxChars: number): string {
   const text = toNfc(doc);
-  const head = text.slice(0, maxChars);
+  const head = dropLoneSurrogates(text.slice(0, maxChars));
   const headEnd = Math.floor(maxChars / 2);
   const size = maxChars - headEnd - GAP.length;
   if (text.length <= maxChars || size <= 0) return head;
@@ -68,5 +73,5 @@ export function selectPassage(query: string, doc: string, maxChars: number): str
       }
     }
   }
-  return best === undefined ? head : text.slice(0, headEnd) + GAP + text.slice(best, best + size);
+  return best === undefined ? head : dropLoneSurrogates(text.slice(0, headEnd) + GAP + text.slice(best, best + size));
 }
