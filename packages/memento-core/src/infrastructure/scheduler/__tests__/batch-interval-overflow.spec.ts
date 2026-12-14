@@ -38,6 +38,11 @@ describe('타이머 상한을 넘는 주기 (#2005)', () => {
     expect(await countQueued(cleanupInterval, cleanupInterval)).toBe(0);
   });
 
+  it('Infinity 주기는 거부한다', () => {
+    expect(() => updateBatchSchedulerConfig(mergeBatchSchedulerJobConfig(), { cleanupInterval: Infinity }, () => {}))
+      .toThrow('cleanupInterval must be a positive finite number');
+  });
+
   it('updateConfig 로 넣은 값도 상한으로 맞춘다', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const updated = updateBatchSchedulerConfig(

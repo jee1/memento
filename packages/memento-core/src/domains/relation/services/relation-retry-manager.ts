@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from '../../../shared/utils/timer-delay.js';
 import type { IRetryManager, IRetryOptions } from '../../../shared/interfaces/retry-manager.interface.js';
 
 type RetryConfig = {
@@ -25,7 +26,7 @@ export class RelationRetryManager implements IRetryManager {
           throw lastError;
         }
 
-        const delay = baseDelay * Math.pow(2, attempt);
+        const delay = Math.min(baseDelay * Math.pow(2, attempt), MAX_TIMER_MS);
         options.onRetry?.(lastError, attempt + 1, delay);
         await new Promise((resolve) => setTimeout(resolve, delay));
       }

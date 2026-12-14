@@ -47,6 +47,7 @@
  * - 최대 재시도 횟수: 기본값은 RetryConfig의 maxAttempts, 옵션으로 오버라이드 가능
  */
 
+import { MAX_TIMER_MS } from './timer-delay.js';
 import type { IRetryManager } from '../interfaces/retry-manager.interface.js';
 
 export interface RetryConfig {
@@ -139,7 +140,7 @@ export class RetryManager implements IRetryManager {
 
     // 지수 백오프 계산
     const nextRetryDelay = shouldRetry 
-      ? this.config.baseDelay * Math.pow(2, currentRetryCount)
+      ? Math.min(this.config.baseDelay * Math.pow(2, currentRetryCount), MAX_TIMER_MS)
       : 0;
 
     return {
@@ -241,7 +242,7 @@ export class RetryManager implements IRetryManager {
         }
 
         // 지수 백오프 계산
-        const delay = baseDelay * Math.pow(2, attempt);
+        const delay = Math.min(baseDelay * Math.pow(2, attempt), MAX_TIMER_MS);
 
         // onRetry 콜백 호출
         if (onRetry) {

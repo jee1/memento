@@ -440,4 +440,4 @@ soft-delete는 기존 `ForgettingPolicyService`와 동일한 가역적 메커니
 
 망각 정리(`cleanup` 잡, `cleanup_memory`, 관리자 정리 라우트)는 한 번에 `FORGETTING_MAX_SOFT_DELETES_PER_RUN`(기본 100)건까지만
 소프트 삭제합니다(working TTL 삭제 제외). 남은 후보 수는 결과 `summary.remainingCandidates` 와 `job_run` 상세에 남습니다(관리자 정리 라우트는 응답의 `remaining_candidates`).
-`cleanup` 잡의 첫 실행은 마지막 성공 + 주기(기본 24시간)로 미뤄 재기동만으로는 돌지 않습니다. 성공 기록이 없으면 기동 때 돌고, 배치 잡 수동 실행(`POST /admin/batch/run`)은 마지막 성공으로 세고, `cleanup_memory` 와 `POST /admin/memory/cleanup` 은 세지 않습니다. 상한은 실행마다 적용하므로 하루 삭제 수는 상한보다 클 수 있습니다. 배치 주기와 타임아웃의 ms 환경 변수는 타이머 상한 2147483647(약 24.8일)을 넘으면 경고하고 상한으로 맞춥니다.
+`cleanup` 잡의 첫 실행은 마지막 성공 + 주기(기본 24시간)로 미뤄 재기동만으로는 돌지 않습니다. 성공 기록이 없으면 기동 때 돌고, 마지막 성공은 기동 때만 읽습니다. 그때 배치 잡 수동 실행(`POST /admin/batch/run`)은 마지막 성공으로 세고, `cleanup_memory` 와 `POST /admin/memory/cleanup` 은 세지 않습니다. 상한은 실행마다 적용하므로 하루 삭제 수는 상한보다 크기도 합니다. 배치 주기와 타임아웃의 ms 환경 변수는 타이머 상한 2147483647(약 24.8일)을 넘으면 경고하고 상한으로 맞춥니다.
