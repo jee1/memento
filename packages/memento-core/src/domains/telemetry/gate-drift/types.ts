@@ -3,6 +3,7 @@
  * 드리프트 판정은 재측정 알림이지 임계값 변경이 아니다.
  */
 
+/** measurement 에 label_set_id 가 없으면 운영자가 다시 잡은 기준(#2054), 있으면 라벨 팩으로 임계값을 잰 기록이다 */
 export type RejectionGateBaselineSource = 'measurement' | 'setting_change' | 'startup' | 'reference_fill';
 
 export type RejectionGateReference = {

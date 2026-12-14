@@ -9,6 +9,8 @@ import {
   fillReferenceIfDue,
   judgeRejectionBand,
   lastCompletedIsoWeek,
+  REBASELINE_SOURCE,
+  rebaselineRejectionGate,
 } from '../gate-drift-monitor.js';
 import { createGateDriftDb, insertRerankedEvents, seedActiveMemoryItems } from './gate-drift-test-support.js';
 
@@ -231,5 +233,97 @@ describe('reference fill and scale rule', () => {
     const fresh = await createGateDriftDb({ freshInstall: true });
     expect(checkRejectionGateDrift(fresh, measuredAt, countActiveMemoryItems)).toBeNull();
     fresh.close();
+  });
+});
+
+describe('rebaselineRejectionGate', () => {
+  const saved = {
+    gate: mementoConfig.searchRejectionGate,
+    threshold: mementoConfig.searchRejectionGateThreshold,
+    model: mementoConfig.typesafeModel,
+  };
+  const now = new Date('2026-11-12T00:00:00.000Z');
+  const dayMs = 86_400_000;
+  let db: Database.Database;
+
+  beforeEach(async () => {
+    db = await createGateDriftDb();
+    mementoConfig.searchRejectionGate = 'typesafe';
+    mementoConfig.searchRejectionGateThreshold = 0.4;
+    mementoConfig.typesafeModel = '';
+  });
+
+  afterEach(() => {
+    mementoConfig.searchRejectionGate = saved.gate;
+    mementoConfig.searchRejectionGateThreshold = saved.threshold;
+    mementoConfig.typesafeModel = saved.model;
+    db.close();
+  });
+
+  it('appends a row at the unchanged threshold that the comparison path would not', () => {
+    seedActiveMemoryItems(db, 3);
+    const row = rebaselineRejectionGate(db, countActiveMemoryItems, now);
+
+    expect(row).not.toBeNull();
+    expect(baselineCount(db)).toBe(3);
+    expect(readActiveBaseline(db)).toMatchObject({
+      threshold: 0.4,
+      n_items: 11121,
+      measured_at: now.toISOString(),
+      captured_at: now.toISOString(),
+      judge_model: 'jev-latest',
+      label_set_id: null,
+      source: REBASELINE_SOURCE,
+      reference: null,
+    });
+    expect(captureRejectionGateBaselineIfChanged(db, 'startup', countActiveMemoryItems, now)).toBeNull();
+    expect(baselineCount(db)).toBe(3);
+  });
+
+  it('keeps the scale alert as it was: the new row carries the N of the row before it', () => {
+    const grown = () => 23_000;
+    const before = readActiveBaseline(db)!;
+    const scaleBefore = checkRejectionGateDrift(db, now, grown)?.scale;
+    expect(scaleBefore).toMatchObject({ baseline_n_items: before.n_items, alert: true });
+
+    rebaselineRejectionGate(db, grown, now);
+
+    expect(readActiveBaseline(db)!.n_items).toBe(before.n_items);
+    expect(checkRejectionGateDrift(db, now, grown)?.scale).toEqual(scaleBefore);
+  });
+
+  it('counts the active items when there is no measured N at this threshold to carry', () => {
+    mementoConfig.searchRejectionGateThreshold = 0.5;
+    rebaselineRejectionGate(db, () => 7, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.5, n_items: 7 });
+
+    captureRejectionGateBaselineIfChanged(db, 'setting_change', () => 0, now);
+    mementoConfig.searchRejectionGateThreshold = 0.4;
+    captureRejectionGateBaselineIfChanged(db, 'setting_change', () => 0, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.4, n_items: 0 });
+    rebaselineRejectionGate(db, () => 9, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.4, n_items: 9 });
+  });
+
+  it('leaves the band pending until the new window fills from the new distribution', () => {
+    rebaselineRejectionGate(db, countActiveMemoryItems, now);
+    const inWindow = new Date(now.getTime() + dayMs).toISOString();
+    insertRerankedEvents(db, inWindow, 'rejected', 70, 0.1);
+    insertRerankedEvents(db, inWindow, 'passed', 30, 0.9);
+
+    const early = checkRejectionGateDrift(db, new Date(now.getTime() + dayMs), countActiveMemoryItems);
+    expect(early?.band).toMatchObject({ outcome: 'reference_pending', reference_window_closed: false });
+    expect(early?.alert).toBe(false);
+
+    checkRejectionGateDrift(db, new Date(now.getTime() + 7 * dayMs), countActiveMemoryItems);
+    const active = readActiveBaseline(db)!;
+    expect(active.reference).toMatchObject({ window_start: now.toISOString(), decided_n: 100 });
+    expect(active.reference!.rejection_rate).toBeCloseTo(0.7, 10);
+  });
+
+  it('records nothing while the gate is off', () => {
+    mementoConfig.searchRejectionGate = 'off';
+    expect(rebaselineRejectionGate(db, countActiveMemoryItems, now)).toBeNull();
+    expect(baselineCount(db)).toBe(2);
   });
 });

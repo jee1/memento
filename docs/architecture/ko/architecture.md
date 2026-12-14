@@ -122,6 +122,8 @@ A/B/C 세 슬롯의 컨텍스트 앵커. 현재 작업과 밀접한 기억을 �
 
 기준은 `rejection_gate_baseline` 테이블(migration 066, append-only)에 쌓이고 `get_telemetry_summary` 의 `search_quality.gate_drift` 가 최신 판정과 활성 기준을 보여 준다. 기준과 판정은 전역 값이라 `gate_drift` 는 owner 범위가 아닌 전역 범위 요약에만 실린다.
 
+판정기 입력이나 모델을 바꾼 배포 뒤에는 `POST /api/v1/maintenance/rejection-gate-baseline` 로 기준을 다시 잡는다(임계값은 그대로, operator 토큰만 허용). 참조는 7일 뒤 채워지고 그 전 판정은 `reference_pending` 이다. 다시 잡은 행은 `source` 가 `measurement` 이고 `label_set_id` 가 비어 있어 라벨 팩 측정 기록과 구분된다. 부를 때마다 행이 하나 생기고 참조 창이 다시 열리며, 이미 채운 참조도 새 창으로 바뀐다. 규모 알림 기준(N)은 바뀌지 않는다(같은 임계값의 앞 기준 N 을 이어받는다). 임계값을 다시 쟀으면 임계값을 바꿔 새 기준을 남긴다. 주 중간에 다시 잡으면 그 주의 주별 판정에는 다시 잡기 전 판정도 섞인다.
+
 ---
 
 ## MCP 도구 목록
