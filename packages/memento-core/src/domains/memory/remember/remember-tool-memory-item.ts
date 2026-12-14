@@ -43,7 +43,7 @@ import {
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
 import { reconfirmSameContentMemory, type MemoryReconfirmResult } from '../repositories/memory-item-repository.js';
 import { transcribingMemoryIds } from '../attachment/attachment-transcription-scope.js';
-import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerMemoryScope, projectWriteBinding } from '../../../tools/caller-scope.js';
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { enqueueAudioJob, persistAudioMemory, type AudioJobPlan } from './remember-tool-audio.js';
 
@@ -408,17 +408,18 @@ async function applyExplicitTarget(
   if (!loaded) {
     throw new ToolInputValidationError(`memory_id를 찾을 수 없습니다: ${memoryId}`);
   }
+  const ownerDiffers = String(loaded.owner_id ?? '') !== String(ctx.ownerId ?? '');
+  // project 에만 묶인 토큰은 owner 가 없다. 다른 owner 의 행은 갱신하지 않고, type 을 보기 전에 없는 기억과 같은 답을 준다
+  if (ownerDiffers && projectWriteBinding(scope.project_id) && scope.owner_id === undefined) {
+    throw new ToolInputValidationError(`memory_id를 찾을 수 없습니다: ${memoryId}`);
+  }
   if (loaded.type !== ctx.type) {
     throw new ToolInputValidationError(
       `memory_id의 type(${loaded.type})이 요청 type(${ctx.type})과 다릅니다`,
     );
   }
-  if (String(loaded.owner_id ?? '') !== String(ctx.ownerId ?? '')) {
-    // project 에만 묶인 토큰은 owner 가 없다. 다른 owner 의 행은 갱신하지 않고 없는 기억과 같은 답을 준다
-    const projectOnly = scope.project_id !== undefined && scope.owner_id === undefined;
-    throw new ToolInputValidationError(
-      projectOnly ? `memory_id를 찾을 수 없습니다: ${memoryId}` : `memory_id에 접근할 수 없습니다: ${memoryId}`,
-    );
+  if (ownerDiffers) {
+    throw new ToolInputValidationError(`memory_id에 접근할 수 없습니다: ${memoryId}`);
   }
   // project_id 를 명시하지 않은 갱신은 대상의 project_id 를 잇는다 (#1281). 접근 경계는 위 owner 검증이다.
   if (ctx.project_id_param === undefined) {

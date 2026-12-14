@@ -11,7 +11,11 @@ import {
 import type { CaptureReason } from '@memento/agent-integration';
 import { statusForValidationReason } from './agent.routes.utils.js';
 
-export function prepareEvent(input: unknown): PersistedAgentEventInput {
+/** `recordOwner` 는 이벤트 scope 의 owner 를 기록할 값으로 바꾼다(토큰 바인딩, agent.routes.bound-agent recordOwnerOf). */
+export function prepareEvent(
+  input: unknown,
+  recordOwner: (requested: string | undefined) => string | undefined = (requested) => requested,
+): PersistedAgentEventInput {
   let normalized;
   try {
     normalized = normalizeAgentEvent(asAgentEvent(input));
@@ -43,7 +47,7 @@ export function prepareEvent(input: unknown): PersistedAgentEventInput {
     sessionId: normalized.session_id,
     sequenceNo: normalized.sequence_no,
     scope: {
-      ownerId: normalized.scope.owner_id,
+      ownerId: recordOwner(normalized.scope.owner_id),
       projectId: normalized.scope.project_id,
       processId: normalized.scope.process_id,
     },
@@ -69,7 +73,7 @@ export function prepareEvent(input: unknown): PersistedAgentEventInput {
     sessionId: sized.event.session_id,
     sequenceNo: sized.event.sequence_no,
     scope: {
-      ownerId: sized.event.scope.owner_id,
+      ownerId: recordOwner(sized.event.scope.owner_id),
       projectId: sized.event.scope.project_id,
       processId: sized.event.scope.process_id,
     },

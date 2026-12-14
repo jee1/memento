@@ -170,7 +170,7 @@ const CALLS: Record<string, Plan> = {
   wipe_memory: { args: [() => ({ dry_run: true }), ({ other }) => ({ id: other, dry_run: true })] },
 };
 
-function postJson(port: number, body: Record<string, unknown>, token: string, headerAgent?: string, path = '/mcp') {
+function postJson(port: number, body: Record<string, unknown>, token: string, headerAgent?: string, path = '/mcp', method = 'POST') {
   const payload = JSON.stringify(body);
   return new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
     const req = http.request(
@@ -178,7 +178,7 @@ function postJson(port: number, body: Record<string, unknown>, token: string, he
         hostname: '127.0.0.1',
         port,
         path,
-        method: 'POST',
+        method,
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
@@ -433,6 +433,102 @@ async function seed(ctx: TestDatabaseContext): Promise<void> {
 /** Tools whose reads go through embeddings; each must find the caller's own memory with the probe vector. */
 const VECTOR_READS = new Set(['get_memory_neighbors', 'remember']);
 
+const WRITE_METHODS = ['post', 'put', 'patch', 'delete'];
+type RouteLayer = { route?: { path: string; methods: Record<string, boolean> }; handle?: { stack?: RouteLayer[] } };
+
+/**
+ * Records where every router is mounted, so the REST write routes can be read from the registrations.
+ * Express keeps no mount path on a layer, only its matcher.
+ */
+async function recordRouterMounts(): Promise<{ mounts: WeakMap<object, string[]>; restore: () => void }> {
+  const express = (await import('express')).default;
+  const proto = express.Router.prototype as unknown as { use: (...args: unknown[]) => unknown };
+  const original = proto.use;
+  const mounts = new WeakMap<object, string[]>();
+  proto.use = function use(this: unknown, ...args: unknown[]) {
+    const paths = typeof args[0] === 'function' ? ['/'] : ([args[0]].flat() as string[]);
+    for (const handle of args.flat()) {
+      if (typeof handle === 'function' && Array.isArray((handle as { stack?: unknown }).stack)) {
+        mounts.set(handle, [...(mounts.get(handle) ?? []), ...paths]);
+      }
+    }
+    return original.apply(this, args);
+  };
+  return { mounts, restore: () => void (proto.use = original) };
+}
+
+/** `METHOD /path` of every write route under /api and /tools, walking the routers from the app down. */
+function restWriteRoutes(stack: RouteLayer[], mounts: WeakMap<object, string[]>, prefix = ''): string[] {
+  const found = new Set<string>();
+  for (const layer of stack) {
+    if (layer.route) {
+      for (const method of Object.keys(layer.route.methods).filter((m) => WRITE_METHODS.includes(m))) {
+        found.add(`${method.toUpperCase()} ${prefix}${layer.route.path}`);
+      }
+    } else if (layer.handle?.stack) {
+      for (const mount of mounts.get(layer.handle) ?? []) {
+        for (const route of restWriteRoutes(layer.handle.stack, mounts, `${prefix}${mount === '/' ? '' : mount}`)) found.add(route);
+      }
+    }
+  }
+  return [...found].filter((route) => /^\S+ \/(api|tools)\//.test(route)).sort();
+}
+
+/** What a bound token's call to a REST write route must do: write inside its scope, be refused, or either. */
+type RestPlan = { path?: (session: string) => string; bodies: (c: { label: string; session: string; seq: () => number }) => Array<Record<string, unknown>>; expect: 'write' | 'refused' | 'either'; order?: number };
+const CLAIMED = 'agent-w';
+const agentEvent = (type: string, c: { label: string; session: string; seq: () => number }, scope: Record<string, unknown> = {}) => {
+  const n = c.seq();
+  return {
+    contract_version: 1,
+    event_id: `evt-${c.label}-${n}`,
+    event_type: type,
+    occurred_at: new Date().toISOString(),
+    adapter_name: 'codex',
+    adapter_version: '1.0.0',
+    session_id: c.session,
+    sequence_no: n,
+    scope,
+    payload: {
+      SESSION_START: { client_version: '1.0.0', initial_context: 'ready' },
+      USER_PROMPT: { content: PROBE_TEXT, content_format: 'text' },
+      PRE_COMPACT: { context_summary: 'Implementation context', token_budget: 4096 },
+      STOP: { outcome: 'completed', summary: 'Done' },
+    }[type],
+  };
+};
+const withAndWithoutOwner = (make: (scope: Record<string, unknown>) => Record<string, unknown>) => [make({ owner_id: CLAIMED }), make({})];
+const candidate = { id: 'kc_scope', category: 'learning', content: PROBE_TEXT, reason: 'probe', suggestedMemoryType: 'semantic', tags: [], importance: 0.5, confidence: 0.9 };
+const OPERATOR_ONLY: RestPlan = { bodies: () => [{}], expect: 'refused' };
+const REST_CALLS: Record<string, RestPlan> = {
+  'POST /api/v1/agent/sessions': { order: 0, expect: 'write', bodies: (c) => withAndWithoutOwner((scope) => agentEvent('SESSION_START', c, scope)) },
+  'POST /api/v1/agent/observations:ingest': { order: 1, expect: 'write', bodies: (c) => withAndWithoutOwner((scope) => ({ events: [agentEvent('USER_PROMPT', c, scope)] })) },
+  'POST /api/v1/agent/sessions/:id\\:pre-compact': { order: 2, expect: 'write', path: (s) => `/api/v1/agent/sessions/${s}:pre-compact`, bodies: (c) => withAndWithoutOwner((scope) => agentEvent('PRE_COMPACT', c, scope)) },
+  'POST /api/v1/agent/sessions/:id/injections/:injectionId/usage': { order: 3, expect: 'either', path: (s) => `/api/v1/agent/sessions/${s}/injections/inj_none/usage`, bodies: () => [{ owner_id: CLAIMED }, {}] },
+  'POST /api/v1/agent/sessions/:id\\:stop': { order: 4, expect: 'write', path: (s) => `/api/v1/agent/sessions/${s}:stop`, bodies: (c) => withAndWithoutOwner((scope) => agentEvent('STOP', c, scope)) },
+  'DELETE /api/v1/agent/sessions/:id': { order: 5, expect: 'write', path: (s) => `/api/v1/agent/sessions/${s}`, bodies: () => [{}] },
+  'POST /api/v1/agent/personal\\:persist-approved': {
+    expect: 'write',
+    path: () => '/api/v1/agent/personal:persist-approved',
+    bodies: () => withAndWithoutOwner((scope) => ({ candidates: [candidate], approved_candidate_ids: [candidate.id], ...scope })),
+  },
+  'POST /api/v1/agent/personal\\:run': { expect: 'either', path: () => '/api/v1/agent/personal:run', bodies: () => [{ user_message: 'scope probe', owner_id: CLAIMED }] },
+  'POST /api/v1/agent/transcripts/import': OPERATOR_ONLY,
+  'POST /api/v1/agent/provenance': OPERATOR_ONLY,
+  'POST /api/v1/agent/memory/promotion-candidates/:candidateId\\:approve': { ...OPERATOR_ONLY, path: () => '/api/v1/agent/memory/promotion-candidates/pc_none:approve' },
+  'POST /api/v1/agent/memory/promotion-candidates/:candidateId\\:reject': { ...OPERATOR_ONLY, path: () => '/api/v1/agent/memory/promotion-candidates/pc_none:reject' },
+  'POST /api/v1/agent/retention:enforce': OPERATOR_ONLY,
+  // 운영자 경로(관리 키)와 브라우저 세션 경로: 묶인 토큰은 통과하지 못해야 한다
+  'POST /api/anchors/search': { expect: 'refused', bodies: () => [{ query: 'scope probe', owner_id: CLAIMED }] },
+  'POST /api/v1/maintenance/reindex': OPERATOR_ONLY,
+  'POST /api/v1/maintenance/backfill-relation-endpoints': OPERATOR_ONLY,
+  'POST /api/v1/quality/measure': OPERATOR_ONLY,
+  'POST /api/v1/quality/thresholds/init': OPERATOR_ONLY,
+  'PUT /api/v1/quality/thresholds/:namespace/:key': { ...OPERATOR_ONLY, path: () => '/api/v1/quality/thresholds/scope/probe' },
+  'DELETE /api/v1/quality/thresholds/:namespace/:key': { ...OPERATOR_ONLY, path: () => '/api/v1/quality/thresholds/scope/probe' },
+  'POST /tools/:name': { expect: 'write', path: () => '/tools/remember', bodies: () => [{ type: 'semantic', content: PROBE_TEXT, owner_id: CLAIMED }, { type: 'semantic', content: PROBE_TEXT }] },
+};
+
 describe('bound tokens see only their own scope in every tool', () => {
   let ctx: TestDatabaseContext | null = null;
   let closeServer: (() => Promise<void>) | null = null;
@@ -530,12 +626,15 @@ describe('bound tokens see only their own scope in every tool', () => {
       `INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
        VALUES ('mem_legacy_p', 'semantic', 'legacy probe', 0.8, 'private', ?, 'proj-a', CURRENT_TIMESTAMP, 0)`,
     ).run(HEADER_AGENT);
-    for (const update_mode of ['replace', 'incremental', 'versioned']) {
-      const answer = async (memory_id: string) =>
-        (await mcp({ type: 'semantic', content: 'legacy probe updated', memory_id, update_mode })).body.replaceAll(memory_id, '<id>');
-      const refused = await answer('mem_legacy_p');
-      expect(refused, update_mode).toContain('error');
-      expect(refused, update_mode).toBe(await answer('mem_none_legacy'));
+    // 거부는 없는 기억과 글자 그대로 같은 답이다. 대상과 다른 type 을 보내도 type 을 드러내지 않는다
+    for (const type of ['semantic', 'procedural']) {
+      for (const update_mode of ['replace', 'incremental', 'versioned']) {
+        const answer = async (memory_id: string) =>
+          (await mcp({ type, content: 'legacy probe updated', memory_id, update_mode })).body.replaceAll(memory_id, '<id>');
+        const refused = await answer('mem_legacy_p');
+        expect(refused, `${type} ${update_mode}`).toContain('error');
+        expect(refused, `${type} ${update_mode}`).toBe(await answer('mem_none_legacy'));
+      }
     }
     expect(ctx!.db.prepare(`SELECT content, owner_id FROM memory_item WHERE id = 'mem_legacy_p'`).get()).toEqual({ content: 'legacy probe', owner_id: HEADER_AGENT });
     // owner 없이 쓴 자기 기억은 agent 헤더만 준 /tools 조회에도 나온다
@@ -543,6 +642,83 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(own.statusCode, own.body).toBe(200);
     expect(own.body).toContain('owner probe rest');
   }, 60_000);
+
+  it('keeps the writes of a project token unchanged when project scope is off, over /mcp, /tools and WebSocket', async () => {
+    // 꺼진 설치에서 project 바인딩은 없다: 요청 owner 와 헤더 agent 를 전처럼 적는다
+    vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
+    vi.resetModules();
+    const port = await startRealHttpServer();
+    const remember = (content: string, owner?: string) => ({ type: 'semantic', content, ...(owner ? { owner_id: owner } : {}) });
+    const mcp = (args: Record<string, unknown>) =>
+      postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remember', arguments: args } }, SECRET_PROJECT, HEADER_AGENT);
+    expect(rpcPayload((await mcp(remember('flag off mcp', 'agent-w'))).body).error).toBeUndefined();
+    expect(rpcPayload((await mcp(remember('flag off mcp header'))).body).error).toBeUndefined();
+    expect((await postJson(port, remember('flag off tools', 'agent-w'), SECRET_PROJECT, HEADER_AGENT, '/tools/remember')).statusCode).toBe(200);
+    const { default: WebSocket } = await import('ws');
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { headers: { Authorization: `Bearer ${SECRET_PROJECT}` } });
+    const reply = await new Promise<string>((resolve, reject) => {
+      ws.on('error', reject);
+      ws.on('open', () => ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remember', arguments: remember('flag off ws', 'agent-w') } })));
+      ws.on('message', (data) => resolve(data.toString()));
+    });
+    ws.close();
+    expect(reply).not.toContain('"error"');
+    const owners = ctx!.db.prepare(`SELECT content, owner_id FROM memory_item WHERE content LIKE 'flag off %' ORDER BY content`).all();
+    expect(owners).toEqual([
+      { content: 'flag off mcp', owner_id: 'agent-w' },
+      { content: 'flag off mcp header', owner_id: HEADER_AGENT },
+      { content: 'flag off tools', owner_id: 'agent-w' },
+      { content: 'flag off ws', owner_id: 'agent-w' },
+    ]);
+  }, 60_000);
+
+  it('calls every REST write route the server registers with every kind of bound token', async () => {
+    const recorder = await recordRouterMounts();
+    let port: number;
+    try {
+      port = await startRealHttpServer();
+    } finally {
+      recorder.restore();
+    }
+    const { __test } = await import('./http-server.js');
+    const routes = restWriteRoutes((__test.getApp() as unknown as { router: { stack: RouteLayer[] } }).router.stack, recorder.mounts);
+    expect(routes).toEqual(expect.arrayContaining(['POST /api/v1/agent/sessions', 'POST /tools/:name']));
+    // 새 쓰기 라우트는 REST_CALLS 에 부르는 법이 생길 때까지 여기서 실패한다
+    expect(Object.keys(REST_CALLS).sort()).toEqual(routes);
+    const tables = scopedTables(ctx!.db);
+    const problems: string[] = [];
+    const order = [...routes].sort((a, b) => (REST_CALLS[a]!.order ?? 9) - (REST_CALLS[b]!.order ?? 9));
+    for (const caller of CALLERS) {
+      let sequence = 0;
+      const c = { label: caller.label, session: `ses-${caller.label.replace('+', '-')}`, seq: () => ++sequence };
+      for (const route of order) {
+        const plan = REST_CALLS[route]!;
+        const [method, path] = route.split(' ') as [string, string];
+        let succeeded = 0;
+        let last = '';
+        for (const body of plan.bodies(c)) {
+          const where = `${caller.label} ${route} ${JSON.stringify(body)}`;
+          const before = snapshot(ctx!.db, tables);
+          const response = await postJson(port, body, caller.token, caller.writes.owner === null ? HEADER_AGENT : undefined, plan.path?.(c.session) ?? path, method);
+          for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+          if (response.statusCode < 300) succeeded++;
+          last = `${response.statusCode} ${response.body.slice(0, 200)}`;
+          if (plan.expect === 'refused' && response.statusCode < 300) problems.push(`${where}: not refused`);
+          // 묶인 토큰은 다른 owner 를 고를 수 없다: 조용히 바꿔 저장하지 않고 거절한다
+          if (plan.expect === 'write' && JSON.stringify(body).includes(`"owner_id":"${CLAIMED}"`) && response.statusCode < 300) {
+            problems.push(`${where}: accepted a claimed owner`);
+          }
+        }
+        if (plan.expect === 'write' && succeeded === 0) problems.push(`${caller.label} ${route}: no successful call, last ${last}`);
+      }
+    }
+    expect(problems).toEqual([]);
+    // 쓰기 검사가 모두 거부돼서 통과한 것이 아니다: 묶인 토큰마다 자기 범위에 기억을 만들었다(세션은 DELETE 로 지웠다)
+    const probes = ctx!.db.prepare(`SELECT DISTINCT owner_id, project_id FROM memory_item WHERE content = ?`).all(PROBE_TEXT);
+    expect(probes).toEqual(
+      expect.arrayContaining(CALLERS.map((c) => expect.objectContaining({ owner_id: c.writes.owner, project_id: c.writes.project ?? null }))),
+    );
+  }, 180_000);
 
   it('calls every tool the server registers with every kind of bound token', async () => {
     const port = await startRealHttpServer();

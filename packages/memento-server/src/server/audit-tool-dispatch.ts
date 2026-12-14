@@ -222,9 +222,8 @@ export function scopeArgsToBoundAgent(
   let result = args;
   const record = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
 
-  const projectBound = boundProjectId && mementoConfig.projectScopeEnabled ? boundProjectId : null;
   const access = toolAccess(name);
-  const mismatch = boundOwnerArgumentMismatch({ boundAgentId, boundProjectId: projectBound }, record, access.writes || access.deletes);
+  const mismatch = boundOwnerArgumentMismatch({ boundAgentId, boundProjectId }, record, access.writes || access.deletes);
   if (mismatch) {
     throw new ToolInputValidationError(
       boundAgentId
