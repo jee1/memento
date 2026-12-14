@@ -10,7 +10,7 @@ const MAX_PROJECT_ID_LENGTH = 200;
 export function decodeProjectIdHeader(value: string): string {
   try {
     const decoded = decodeURIComponent(value);
-    return /\P{ASCII}/u.test(decoded) && !/\p{Cc}/u.test(decoded) ? toNfc(decoded) : value;
+    return /\P{ASCII}/u.test(decoded) && !/\p{Cc}/u.test(decoded) ? toNfc(decoded.trim()) : value;
   } catch {
     return value;
   }

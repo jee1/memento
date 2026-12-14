@@ -147,7 +147,8 @@ function readAgentIdHeader(req: Request): string | null {
 function readProjectIdHeader(req: Request): string | null {
   for (const name of ['x-memento-project-id', 'x-project-id']) {
     const value = req.headers[name];
-    if (typeof value === 'string' && value.trim() !== '') return decodeProjectIdHeader(value.trim());
+    const id = typeof value === 'string' ? decodeProjectIdHeader(value.trim()) : '';
+    if (id !== '') return id;
   }
   return null;
 }

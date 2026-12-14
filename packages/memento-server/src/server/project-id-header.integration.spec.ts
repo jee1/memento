@@ -89,6 +89,11 @@ describe('percent-encoded project id (#2037)', () => {
     }
   });
 
+  it('trims the decoded value and ignores one that is only whitespace', () => {
+    expect(decodeProjectIdHeader('%20%ED%95%9C%20')).toBe('한');
+    expect(readProjectIdHeader(mockRequest({ 'x-memento-project-id': '%E3%80%80' }))).toBeUndefined();
+  });
+
   it('keeps ASCII values, broken sequences and control characters as sent', () => {
     const asSent = ['memento', 'a%20b', '100%', '%41', '%zz', '%ED%95', '%ED%95%9C%0A', '%ED%A0%80'];
     expect(asSent.map(decodeProjectIdHeader)).toEqual(asSent);
