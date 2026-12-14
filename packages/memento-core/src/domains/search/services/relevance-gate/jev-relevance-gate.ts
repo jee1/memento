@@ -14,6 +14,7 @@ import {
 import { logger } from '../../../../shared/utils/logger.js';
 import { runWithLlmUsageLogicalContext } from '../../../../shared/services/llm-usage/llm-usage-logical-context.js';
 import { recordSystemOneUsageAttempt } from '../../../../shared/services/llm-usage/llm-usage-systemone-attempt.js';
+import { selectPassage } from './select-passage.js';
 
 function nanScores(length: number): number[] {
   return Array.from({ length }, () => Number.NaN);
@@ -75,7 +76,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
     const state: Record<string, string> = { query };
     for (const [index, doc] of docs.entries()) {
       const text = neutralizeFences ? neutralizeCodeFences(doc) : doc;
-      state[`c${index}`] = text.slice(0, this.docChars);
+      state[`c${index}`] = selectPassage(query, text, this.docChars);
     }
     return state;
   }

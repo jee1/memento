@@ -68,6 +68,9 @@ export type {
   IVectorSearchEngine,
 } from './hybrid-search-types.js';
 
+/** 판정기가 채점하는 후보 수. 임계값을 이 조건(상위 10건)에서 맞췄다. */
+const GATE_WINDOW = 10;
+
 export class HybridSearchEngine {
   private readonly defaultVectorWeight = 0.6;
   private readonly defaultTextWeight = 0.4;
@@ -177,8 +180,12 @@ export class HybridSearchEngine {
       this.logger.logSearchStep(searchId, '적응형 가중치 계산 완료', weights);
       this.logRankingExperimentIfApplicable(searchId, query, weights);
 
-      const vectorPromise = this.vectorExecutor.execute(db, query, searchId);
-      const textPromise = this.executeTextSearch(db, query, searchId);
+      const outputLimit = query.limit || 10;
+      // #2003 판정기는 융합 상위 10건을 본다. limit 이 작아도 10건 기준으로 뽑고 판정 뒤에 limit 으로 자른다.
+      const retrievalQuery = this.rejectionGate && outputLimit < GATE_WINDOW ? { ...query, limit: GATE_WINDOW } : query;
+
+      const vectorPromise = this.vectorExecutor.execute(db, retrievalQuery, searchId);
+      const textPromise = this.executeTextSearch(db, retrievalQuery, searchId);
       const [textOut, vectorOut] = await Promise.all([textPromise, vectorPromise]);
       const textResults = textOut.items;
       const unionCount = new Set(
@@ -206,12 +213,11 @@ export class HybridSearchEngine {
       const textResultsForCombine = backfilledText.length > 0
         ? [...textResults, ...backfilledText]
         : textResults;
-      const outputLimit = query.limit || 10;
       let finalResults: HybridSearchResult[] = await this.resultRanker.combineAndSortResults(
         textResultsForCombine,
         vectorResultsForCombine,
         weights,
-        outputLimit,
+        retrievalQuery.limit || 10,
         db,
         query.includeRelations || false,
         query
@@ -227,7 +233,7 @@ export class HybridSearchEngine {
       if (this.rejectionGate && finalResults.length > 0) {
         // 임계값은 top-10 안의 최고 점수로 교정한다. 후보를 더 넣으면 최고 점수가
         // 올라가기만 해서 기각이 느슨해진다. 측정한 조건 그대로 상위 10건만 본다.
-        const gateCandidates = finalResults.slice(0, 10);
+        const gateCandidates = finalResults.slice(0, GATE_WINDOW);
         const gateDocs = gateCandidates.map((item) => item.content ?? '');
         const gateStart = process.hrtime.bigint();
         const gateScores = await this.rejectionGate.score(query.query, gateDocs);
@@ -285,6 +291,8 @@ export class HybridSearchEngine {
         }
       }
 
+      finalResults = finalResults.slice(0, outputLimit);
+
       this.updateSearchStats(query.query, textResults.length, vectorOut.results.length);
       const queryTime = this.calculateQueryTime(startTime);
       const logData: { items: unknown[]; total_count: number; experiment_id?: string } = {
@@ -330,7 +338,7 @@ export class HybridSearchEngine {
           union: unionIds,
           final_top10: finalIds,
           vector_threshold: HYBRID_SEARCH.HYBRID_VECTOR_THRESHOLD,
-          vector_prefetch: resolveHybridVectorPrefetchLimit(query.limit),
+          vector_prefetch: resolveHybridVectorPrefetchLimit(retrievalQuery.limit),
           text_weight: weights.textWeight,
           vector_weight: weights.vectorWeight,
         },

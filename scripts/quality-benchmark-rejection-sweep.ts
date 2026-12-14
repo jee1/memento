@@ -9,6 +9,7 @@ import { dirname, resolve } from 'path';
 import { sqliteRepositoryProvider, mementoConfig } from '@memento/core';
 import { HybridSearchFactory } from '@memento/core/domains/search/factories/hybrid-search.factory.js';
 import { createRelevanceGate } from '../packages/memento-core/src/domains/search/services/relevance-gate/create-relevance-gate.js';
+import { PASSAGE_RULE } from '../packages/memento-core/src/domains/search/services/relevance-gate/select-passage.js';
 import { getBenchmarkVectorProviderFilter } from '@memento/core/shared/types/benchmark.types.js';
 import { loadBenchmarkManifest } from '@memento/core/domains/monitoring/services/quality-assurance/search-quality-benchmark-fixtures.js';
 import { isMain, parseArgs } from './lib/cli.js';
@@ -40,6 +41,7 @@ function currentCacheKey(): Pick<GateScoreCache, 'benchmark_version' | 'gate'> {
       provider: 'typesafe',
       model: mementoConfig.typesafeModel,
       doc_chars: mementoConfig.searchRejectionGateDocChars,
+      passage: PASSAGE_RULE,
     },
   };
 }
