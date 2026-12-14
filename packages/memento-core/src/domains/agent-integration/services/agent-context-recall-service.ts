@@ -1,6 +1,7 @@
 import type { MemoryType, PrivacyScope } from '../../../shared/types/memory.types.js';
 import { clamp01 } from '../../../shared/utils/clamp.js';
 import { DAY_MS } from '../../../shared/utils/date.js';
+import { inCallerMemoryScope, inInjectableScope, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 
 export type AgentContextScopeLevel = 'session' | 'process' | 'project' | 'owner';
 export type AgentContextStatus = 'ok' | 'empty' | 'degraded';
@@ -34,6 +35,8 @@ export interface AgentContextRecallSource {
     query: string;
     scope: AgentContextScope;
     limit: number;
+    /** 검색 필터가 좁힐 범위. owner 가 있으면 project 안 공유도 그 owner 의 것만 찾는다. */
+    itemScope?: CallerMemoryScope;
   }): Promise<AgentContextSourceResult>;
 }
 
@@ -55,6 +58,8 @@ export interface AgentContextRecallRequest {
   tokenBudget: number;
   maxItems?: number;
   now?: string;
+  /** 토큰에 묶인 범위(caller-scope callerMemoryScope). 묶이지 않은 호출은 이 칸을 주지 않는다. */
+  callerScope?: CallerMemoryScope;
 }
 
 export interface SelectedAgentContextItem extends AgentContextCandidate {
@@ -121,12 +126,14 @@ export class AgentContextRecallService {
   async buildContext(request: AgentContextRecallRequest): Promise<AgentContextRecallResult> {
     const budget = nonNegativeInteger(request.tokenBudget);
     const maxItems = nonNegativeInteger(request.maxItems ?? 8);
+    const callerScope = request.callerScope ?? {};
     const sourceResults = await Promise.allSettled(
       this.sources.map((item) =>
         item.recall({
           query: request.query,
           scope: request.scope,
           limit: Math.max(maxItems * 4, 20),
+          itemScope: searchScope(callerScope),
         }),
       ),
     );
@@ -151,11 +158,13 @@ export class AgentContextRecallService {
       });
     });
 
+    // 고를 수 없는 후보는 호출 범위 안의 것만 제외 항목에 싣는다. 고를 수 있는 후보는 고른 항목과 같은 규칙이라 그대로 싣는다
     const excluded: ExcludedAgentContextItem[] = [];
+    const reportable = (item: AgentContextCandidate) => inCallerMemoryScope(callerScope, item.ownerId, item.projectId);
     const eligible = candidates.flatMap((item) => {
       const privacyReason = getPrivacyExclusionReason(item, request.scope);
       if (privacyReason) {
-        excluded.push({
+        if (reportable(item)) excluded.push({
           id: item.id,
           reason: privacyReason,
           score: 0,
@@ -164,9 +173,9 @@ export class AgentContextRecallService {
         return [];
       }
 
-      const scopeLevel = classifyScope(item, request.scope);
+      const scopeLevel = classifyScope(item, request.scope, callerScope);
       if (!scopeLevel) {
-        excluded.push({
+        if (reportable(item)) excluded.push({
           id: item.id,
           reason: 'scope_mismatch',
           score: 0,
@@ -302,10 +311,22 @@ function getPrivacyExclusionReason(
   return null;
 }
 
+/**
+ * 검색 필터가 좁힐 범위. agent 에만 묶인 호출은 자기 owner 로 좁힌다. project 에 묶인 호출은 project 안 공유를 받으므로
+ * owner 로 좁히지 않는다(project 밖 행은 classifyScope 가 뺀다).
+ */
+function searchScope(callerScope: CallerMemoryScope): CallerMemoryScope {
+  return callerScope.project_id === undefined ? callerScope : {};
+}
+
 function classifyScope(
   candidate: AgentContextCandidate,
   scope: AgentContextScope,
+  callerScope: CallerMemoryScope,
 ): AgentContextScopeLevel | null {
+  if (!inInjectableScope(callerScope, candidate.ownerId, candidate.projectId)) {
+    return null;
+  }
   if (scope.sessionId && candidate.sessionId === scope.sessionId) {
     return 'session';
   }

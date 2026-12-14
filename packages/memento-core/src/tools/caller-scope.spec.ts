@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundOwnerArgumentMismatch, callerRecordOwnerId } from './caller-scope.js';
+import { boundOwnerArgumentMismatch, callerRecordOwnerId, pinnedBoundValue } from './caller-scope.js';
 
 const AGENT = { boundAgentId: 'agent-a' };
 const PROJECT = { boundProjectId: 'proj-a' };
@@ -38,5 +38,21 @@ describe('boundOwnerArgumentMismatch', () => {
 
   it('leaves unbound callers alone', () => {
     expect(boundOwnerArgumentMismatch(UNBOUND, { owner_id: 'anyone', agent_id: 'other' }, true)).toBeNull();
+  });
+});
+
+describe('pinnedBoundValue', () => {
+  it('pins every shape that holds only the bound value to that one value', () => {
+    for (const value of [undefined, null, 'proj-a', [], ['proj-a'], ['proj-a', 'proj-a']]) {
+      expect(pinnedBoundValue(value, 'proj-a')).toBe('proj-a');
+    }
+  });
+
+  it('refuses any shape that holds another value', () => {
+    for (const value of ['proj-b', ' proj-a', 'PROJ-A', ['proj-b'], ['proj-a', 'proj-b'], [['proj-a']], 1, '']) {
+      expect(pinnedBoundValue(value, 'proj-a')).toBeUndefined();
+    }
+    expect(pinnedBoundValue('agent-w', null)).toBeUndefined();
+    expect(pinnedBoundValue([], null)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { AgentIntegrationError, boundOwnerArgumentMismatch, callerRecordOwnerId, toNfc, type ToolAccess } from '@memento/core';
+import { AgentIntegrationError, boundOwnerArgumentMismatch, callerRecordOwnerId, pinnedBoundValue, toNfc, type ToolAccess } from '@memento/core';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { writeError } from './agent.routes.utils.js';
@@ -67,19 +67,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** 필드가 있으면 바인딩 값과 같아야 하고, 없으면 바인딩 값으로 채운다. */
+/** 모든 철자의 필드가 바인딩 값과 같아야 한다. 검사를 지나면 처리기가 먼저 읽는 정식 키를 바인딩 값 하나로 덮어쓴다. */
 function pinField(target: Record<string, unknown>, keys: readonly [string, ...string[]], bound: string, what: string): void {
-  let present = false;
   for (const key of keys) {
-    const value = target[key];
-    if (value === undefined || value === null) continue;
-    present = true;
-    const values: unknown[] = Array.isArray(value) ? value : [value];
-    if (values.some((v) => v !== bound)) {
+    if (pinnedBoundValue(target[key], bound) === undefined) {
       throw forbidden(`${keys[0]} must match the ${what} bound to this API token.`);
     }
   }
-  if (!present) target[keys[0]] = bound;
+  target[keys[0]] = bound;
 }
 
 function pinBinding(

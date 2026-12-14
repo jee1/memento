@@ -18,6 +18,7 @@ export interface AgentContextInjectionRequest {
   scope: AgentContextScope;
   tokenBudget: number;
   maxItems?: number;
+  callerScope?: AgentContextRecallRequest['callerScope'];
 }
 
 export interface AgentContextInjectionBundle {
@@ -237,6 +238,7 @@ function toRecallRequest(
     scope: request.scope,
     tokenBudget: request.tokenBudget,
     maxItems: request.maxItems,
+    callerScope: request.callerScope,
   };
 }
 

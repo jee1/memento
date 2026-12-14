@@ -1,4 +1,4 @@
-import { AgentIntegrationError } from '@memento/core';
+import { AgentIntegrationError, callerMemoryScope } from '@memento/core';
 import type { Request, Response } from 'express';
 import {
   exportObservationDto,
@@ -7,7 +7,7 @@ import {
   sessionDto,
 } from './agent.routes.dto.js';
 import { buildInjectionDetails } from './agent.routes.injection.js';
-import { isBoundToken, recordOwnerOf } from './agent.routes.bound-agent.js';
+import { isBoundToken, recordOwnerOf, toolBindingOf } from './agent.routes.bound-agent.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { average, percentile, requireString, writeError } from './agent.routes.utils.js';
 
@@ -168,7 +168,7 @@ export function handleGetSessionInjections(req: Request, res: Response, ctx: Age
     if (!service.getSession(sessionId)) {
       throw new AgentIntegrationError('Agent session not found', 'SESSION_NOT_STARTED', 404);
     }
-    return res.json(buildInjectionDetails(db, sessionId));
+    return res.json(buildInjectionDetails(db, sessionId, callerMemoryScope(toolBindingOf(req))));
   } catch (error) {
     return writeError(res, error);
   }

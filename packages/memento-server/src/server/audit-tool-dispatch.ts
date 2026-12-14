@@ -2,6 +2,7 @@ import {
   AuditHashChainService,
   assertAuditCoverage,
   boundOwnerArgumentMismatch,
+  pinnedBoundValue,
   callerRecordOwnerId,
   createToolContext,
   executeTool,
@@ -232,7 +233,8 @@ export function scopeArgsToBoundAgent(
     );
   }
 
-  if (boundAgentId && OWNER_FILTER_TOOLS.has(name) && record.owner_id == null) {
+  // 검사를 지난 owner_id 는 꼴과 무관하게 묶인 agent 하나로 덮어쓴다
+  if (boundAgentId && OWNER_FILTER_TOOLS.has(name)) {
     result = { ...record, owner_id: boundAgentId };
   }
 
@@ -241,17 +243,11 @@ export function scopeArgsToBoundAgent(
       ? result
       : record) as Record<string, unknown>;
 
-    const projectIdVal = current.project_id;
-    if (projectIdVal !== undefined && projectIdVal !== null) {
-      const values: unknown[] = Array.isArray(projectIdVal) ? projectIdVal : [projectIdVal];
-      if (values.some((v) => v !== boundProjectId)) {
-        throw new ToolInputValidationError('project_id must match the project bound to this API token.');
-      }
+    const projectId = pinnedBoundValue(current.project_id, boundProjectId);
+    if (projectId === undefined) {
+      throw new ToolInputValidationError('project_id must match the project bound to this API token.');
     }
-
-    if (current.project_id == null) {
-      result = { ...current, project_id: boundProjectId };
-    }
+    result = { ...current, project_id: projectId };
   }
 
   return result;

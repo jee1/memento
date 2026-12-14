@@ -1,14 +1,15 @@
 import {
   AgentIntegrationError,
   AgentLifecycleService,
+  callerMemoryScope,
   SqliteAgentIntegrationRepository,
 } from '@memento/core';
-import type { AgentContextInjectionBundle } from '@memento/core';
+import type { AgentContextInjectionBundle, CallerMemoryScope } from '@memento/core';
 import type { Request, Response } from 'express';
 import { BATCH_EVENTS, BATCH_PAYLOAD_BYTES } from './agent.routes.constants.js';
 import { injectionDto, observationDto } from './agent.routes.dto.js';
 import { prepareEvent } from './agent.routes.events.js';
-import { recordOwnerOf } from './agent.routes.bound-agent.js';
+import { recordOwnerOf, toolBindingOf } from './agent.routes.bound-agent.js';
 import { callerCanReadMemories, injectionWithheld, sessionForCaller } from './agent.routes.access.js';
 import { initialInjectionQuery, injectionScope } from './agent.routes.injection.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
@@ -34,6 +35,7 @@ export async function handlePostSessions(
           query: initialInjectionQuery(prepared),
           scope: injectionScope(prepared),
           tokenBudget: initialInjectionTokenBudget,
+          callerScope: callerMemoryScope(toolBindingOf(req)),
         })
       : null;
     if (injection) {
@@ -109,6 +111,7 @@ async function maybePreCompactInjection(
   prepared: ReturnType<typeof prepareEvent>,
   payload: Record<string, unknown>,
   tokenBudget: number,
+  callerScope: CallerMemoryScope,
 ): Promise<AgentContextInjectionBundle | null> {
   if (!ctx.injectionService) return null;
   return ctx.buildInjection({
@@ -116,6 +119,7 @@ async function maybePreCompactInjection(
     query: typeof payload.context_summary === 'string' ? payload.context_summary : '',
     scope: injectionScope(prepared),
     tokenBudget,
+    callerScope,
   });
 }
 
@@ -198,7 +202,7 @@ export async function handleCaptureSessionEvent(
       ? payload.token_budget
       : initialInjectionTokenBudget;
     const injection = expectedType === 'PRE_COMPACT' && callerCanReadMemories(req)
-      ? await maybePreCompactInjection(ctx, prepared, payload, tokenBudget)
+      ? await maybePreCompactInjection(ctx, prepared, payload, tokenBudget, callerMemoryScope(toolBindingOf(req)))
       : null;
     if (injection) {
       recordInjection(injection, session.ownerId, session.id);

@@ -34,6 +34,23 @@ export function callerMemoryScopeSql(scope: CallerMemoryScope): { sql: string; p
   return { sql: sql.join(''), params };
 }
 
+/** Whether a row with this owner and project lies inside `scope`; the in-memory form of callerMemoryScopeSql. */
+export function inCallerMemoryScope(scope: CallerMemoryScope, ownerId: string | null, projectId: string | null): boolean {
+  return (scope.owner_id === undefined || ownerId === scope.owner_id)
+    && (scope.project_id === undefined || projectId === scope.project_id);
+}
+
+/**
+ * Whether a session injection for `scope` may pick a row. A caller bound to a project takes rows of that project,
+ * of any owner, and its own owner's rows of no project (none when bound to no owner); any other caller takes the
+ * rows inside its scope.
+ */
+export function inInjectableScope(scope: CallerMemoryScope, ownerId: string | null, projectId: string | null): boolean {
+  if (scope.project_id === undefined) return inCallerMemoryScope(scope, ownerId, projectId);
+  if (projectId === null) return scope.owner_id !== undefined && ownerId === scope.owner_id;
+  return projectId === scope.project_id;
+}
+
 /** The subset of `ids` that are live (not soft-deleted) and inside `scope`. */
 export function selectIdsInScope(db: Database.Database, scope: CallerMemoryScope, ids: readonly string[]): Set<string> {
   const unique = [...new Set(ids)];
