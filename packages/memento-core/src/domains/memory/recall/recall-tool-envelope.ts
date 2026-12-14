@@ -3,13 +3,12 @@
  */
 
 import { mementoConfig } from '../../../shared/config/index.js';
-import { buildIntrospectionHint } from '../../../shared/constants/introspection-constants.js';
 import type { EmbeddingProvider } from '../../../shared/types/embedding.types.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { emitTfidfFallbackWarningIfNeeded } from '../../../shared/utils/embedding-provider-diagnostics.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { NeighborMemory } from '../services/memory-neighbor-service.js';
-import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerIntrospectionHint, callerMemoryScope } from '../../../tools/caller-scope.js';
 import { buildResponseRelatedMemories } from '../related/related-memories.js';
 import { findPartialSupersedeNotes } from '../supersede/supersede-partial-notes.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
@@ -299,7 +298,7 @@ export async function finalizeMemoryItemRecallEnvelope(
     resultObj.metadata = recallMetadata.metadata;
     if (recallMetadata.metaStats !== undefined) resultObj.meta_stats = recallMetadata.metaStats;
   }
-  const introspectionHint = buildIntrospectionHint(context.services.introspectionScanCache?.get());
+  const introspectionHint = callerIntrospectionHint(context);
   if (introspectionHint) {
     resultObj.introspection_hint = introspectionHint;
   }

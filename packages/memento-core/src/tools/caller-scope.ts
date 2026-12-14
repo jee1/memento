@@ -9,6 +9,7 @@
 
 import type { ToolContext } from './types.js';
 import { buildMemoryFilterSql } from '../shared/utils/memory-filter-sql.js';
+import { buildIntrospectionHint } from '../shared/constants/introspection-constants.js';
 import {
   callerMemoryScopeSql,
   selectIdsInScope,
@@ -41,6 +42,14 @@ export function callerMemoryScope(context: {
 }
 
 type VisibleScopeContext = Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
+
+/** 인트로스펙션 스캔은 범위로 나뉘지 않은 값이라 묶이지 않은 호출에만 힌트로 싣는다. */
+export function callerIntrospectionHint(
+  context: VisibleScopeContext & Pick<ToolContext, 'services'>,
+): ReturnType<typeof buildIntrospectionHint> {
+  if (Object.keys(callerMemoryScope(context)).length > 0) return undefined;
+  return buildIntrospectionHint(context.services.introspectionScanCache?.get());
+}
 
 /** `AND owner_id IS ? AND project_id IS ?` for the caller's bound owner and project, empty for unbound callers. Deleted rows stay visible. */
 export function callerScopeClause(context: VisibleScopeContext): { sql: string; params: string[] } {
