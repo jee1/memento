@@ -82,12 +82,14 @@ export function captureRejectionGateBaselineIfChanged(
 ): RejectionGateBaseline | null {
   if (mementoConfig.searchRejectionGate === 'off') return null;
   if (readActiveBaseline(db)?.threshold === mementoConfig.searchRejectionGateThreshold) return null;
-  return appendEffectiveBaseline(db, source, countActiveItems, now);
+  return appendEffectiveBaseline(db, source, countActiveItems(db), now);
 }
 
 /**
  * 판정기 입력이나 모델이 바뀌어 옛 참조가 맞지 않을 때 운영자가 부른다. 임계값이 같아도 항상 새 행을 덧붙이고
  * 참조 창을 다시 연다. 참조는 `fillReferenceIfDue` 가 7일 창이 닫힌 뒤 채운다. 게이트가 꺼져 있으면 null.
+ * 임계값을 다시 잰 것이 아니므로 규모 알림 기준 N 은 활성 기준의 값을 이어받는다. 활성 기준이 실효 임계값과
+ * 다르거나 N 이 0 이면 이어받을 측정이 없어 지금 활성 기억 수를 쓴다.
  */
 export function rebaselineRejectionGate(
   db: Database.Database,
@@ -95,19 +97,21 @@ export function rebaselineRejectionGate(
   now: Date = new Date(),
 ): RejectionGateBaseline | null {
   if (mementoConfig.searchRejectionGate === 'off') return null;
-  return appendEffectiveBaseline(db, REBASELINE_SOURCE, countActiveItems, now);
+  const active = readActiveBaseline(db);
+  const inherits = active !== null && active.threshold === mementoConfig.searchRejectionGateThreshold && active.n_items > 0;
+  return appendEffectiveBaseline(db, REBASELINE_SOURCE, inherits ? active.n_items : countActiveItems(db), now);
 }
 
 function appendEffectiveBaseline(
   db: Database.Database,
   source: RejectionGateBaselineSource,
-  countActiveItems: ActiveItemCounter,
+  nItems: number,
   now: Date,
 ): RejectionGateBaseline {
   const stamp = now.toISOString();
   return appendBaseline(db, {
     threshold: mementoConfig.searchRejectionGateThreshold,
-    n_items: countActiveItems(db),
+    n_items: nItems,
     measured_at: stamp,
     judge_model: mementoConfig.typesafeModel || FALLBACK_JUDGE_MODEL,
     label_set_id: null,

@@ -268,7 +268,7 @@ describe('rebaselineRejectionGate', () => {
     expect(baselineCount(db)).toBe(3);
     expect(readActiveBaseline(db)).toMatchObject({
       threshold: 0.4,
-      n_items: 3,
+      n_items: 11121,
       measured_at: now.toISOString(),
       captured_at: now.toISOString(),
       judge_model: 'jev-latest',
@@ -278,6 +278,31 @@ describe('rebaselineRejectionGate', () => {
     });
     expect(captureRejectionGateBaselineIfChanged(db, 'startup', countActiveMemoryItems, now)).toBeNull();
     expect(baselineCount(db)).toBe(3);
+  });
+
+  it('keeps the scale alert as it was: the new row carries the N of the row before it', () => {
+    const grown = () => 23_000;
+    const before = readActiveBaseline(db)!;
+    const scaleBefore = checkRejectionGateDrift(db, now, grown)?.scale;
+    expect(scaleBefore).toMatchObject({ baseline_n_items: before.n_items, alert: true });
+
+    rebaselineRejectionGate(db, grown, now);
+
+    expect(readActiveBaseline(db)!.n_items).toBe(before.n_items);
+    expect(checkRejectionGateDrift(db, now, grown)?.scale).toEqual(scaleBefore);
+  });
+
+  it('counts the active items when there is no measured N at this threshold to carry', () => {
+    mementoConfig.searchRejectionGateThreshold = 0.5;
+    rebaselineRejectionGate(db, () => 7, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.5, n_items: 7 });
+
+    captureRejectionGateBaselineIfChanged(db, 'setting_change', () => 0, now);
+    mementoConfig.searchRejectionGateThreshold = 0.4;
+    captureRejectionGateBaselineIfChanged(db, 'setting_change', () => 0, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.4, n_items: 0 });
+    rebaselineRejectionGate(db, () => 9, now);
+    expect(readActiveBaseline(db)).toMatchObject({ threshold: 0.4, n_items: 9 });
   });
 
   it('leaves the band pending until the new window fills from the new distribution', () => {
