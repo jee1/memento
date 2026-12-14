@@ -100,6 +100,7 @@ function collectCodeKeys(): Set<string> {
 
 // #1136: keys the server code reads but env.example deliberately does not document. Every entry needs a reason.
 const NOT_DOCUMENTED: Record<string, string> = {
+  ORT_DISABLE_TELEMETRY: 'onnxruntime 이 읽는 값. 서버가 실리기 전에 1 로 두며 사용자가 조정하는 설정이 아니다',
   // 플랫폼·런타임이 주는 값
   HOME: '운영체제가 주는 홈 디렉터리. CLI 가 ~/.claude·~/.codex 설정 경로를 찾을 때 읽는다.',
   HOSTNAME: '운영체제·컨테이너가 주는 호스트 이름. 리뷰 후보 relay 의 instance_id 로 쓴다.',
