@@ -522,6 +522,7 @@ const REST_CALLS: Record<string, RestPlan> = {
   'POST /api/anchors/search': { expect: 'refused', bodies: () => [{ query: 'scope probe', owner_id: CLAIMED }] },
   'POST /api/v1/maintenance/reindex': OPERATOR_ONLY,
   'POST /api/v1/maintenance/backfill-relation-endpoints': OPERATOR_ONLY,
+  'POST /api/v1/maintenance/rejection-gate-baseline': OPERATOR_ONLY,
   'POST /api/v1/quality/measure': OPERATOR_ONLY,
   'POST /api/v1/quality/thresholds/init': OPERATOR_ONLY,
   'PUT /api/v1/quality/thresholds/:namespace/:key': { ...OPERATOR_ONLY, path: () => '/api/v1/quality/thresholds/scope/probe' },
