@@ -643,6 +643,102 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(own.body).toContain('owner probe rest');
   }, 60_000);
 
+  it('personal:run reads only the project of a project-bound token', async () => {
+    const port = await startRealHttpServer();
+    const message = 'prun probe note';
+    const unified = ctx!.services.embeddingService!.getUnifiedEmbeddingService();
+    const probe = await unified.generateEmbedding(message);
+    const provider = unified.getCurrentProviderName()!;
+    const vector = encodeFloat32Embedding(probe!.embedding);
+    const insertMemory = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 0.8, 'private', 'agent-w', ?, CURRENT_TIMESTAMP, 0)
+    `);
+    const insertEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding
+        (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      VALUES (?, ?, 'native', ?, ?, ?, ?, 32, 1, 1, 'test')
+    `);
+    ctx!.db.transaction(() => {
+      for (const [mark, project] of [['PRUNINSIDE', 'proj-a'], ['PRUNOUTSIDE', 'proj-b']] as const) {
+        for (let i = 0; i < 2; i += 1) {
+          const id = `mem_prun_${mark}_${i}`;
+          insertMemory.run(id, `${mark} ${message} ${i}`, project);
+          insertEmbedding.run(id, provider, vector, probe!.embedding.length, getEmbeddingModelFilter(provider), probe!.embedding.length);
+        }
+      }
+    })();
+    const run = (token: string) => postJson(port, { user_message: message, owner_id: 'agent-w' }, token, undefined, '/api/v1/agent/personal:run');
+    const touched = () =>
+      (ctx!.db.prepare(`SELECT memory_id FROM meta_memory_stats WHERE memory_id LIKE 'mem_prun_%' ORDER BY memory_id`).all() as Array<{ memory_id: string }>).map((r) => r.memory_id);
+    expect(touched()).toEqual([]);
+    const bound = await run(SECRET_PROJECT);
+    expect(bound.statusCode, bound.body).toBe(200);
+    const boundBody = JSON.parse(bound.body) as { knowledgeContext: { itemCount: number } };
+    // 읽기 흔적(meta_memory_stats)이 범위 안 행에만 남는다: 범위 안 2건, 범위 밖 2건 중 안쪽만 읽었다
+    expect(boundBody.knowledgeContext.itemCount).toBe(2);
+    expect(bound.body).not.toContain('PRUNOUTSIDE');
+    expect(touched()).toEqual(['mem_prun_PRUNINSIDE_0', 'mem_prun_PRUNINSIDE_1']);
+    // 같은 호출이 묶이지 않은 토큰에는 범위 밖 행까지 읽힌다: 위 단언이 빈 통과가 아니다
+    const unbound = await run(SECRET_UNBOUND);
+    expect(unbound.statusCode, unbound.body).toBe(200);
+    expect((JSON.parse(unbound.body) as { knowledgeContext: { itemCount: number } }).knowledgeContext.itemCount).toBe(4);
+    expect(touched()).toEqual(['PRUNINSIDE_0', 'PRUNINSIDE_1', 'PRUNOUTSIDE_0', 'PRUNOUTSIDE_1'].map((k) => `mem_prun_${k}`));
+  }, 60_000);
+
+  it('refuses every spelling of an owner from a project-only token on writes, over /mcp, /tools and /api/v1/agent', async () => {
+    const port = await startRealHttpServer();
+    const SPELLINGS = ['owner_id', 'ownerId', 'agent_id', 'agentId'] as const;
+    const ownerArgs = (key: string, nested: boolean): Record<string, unknown> => (nested ? { context: { [key]: 'agent-w' } } : { [key]: 'agent-w' });
+    const variants = SPELLINGS.flatMap((key) => [
+      { key, nested: false, label: key },
+      { key, nested: true, label: `context.${key}` },
+    ]);
+    const count = (sql: string) => (ctx!.db.prepare(sql).get() as { c: number }).c;
+    const stored = () => ({
+      sessions: count(`SELECT COUNT(*) AS c FROM agent_session`),
+      spell: count(`SELECT COUNT(*) AS c FROM memory_item WHERE content LIKE 'spell probe%'`),
+      claimed: count(`SELECT COUNT(*) AS c FROM memory_item WHERE owner_id = 'agent-w'`),
+    });
+    expect(stored()).toEqual({ sessions: 0, spell: 0, claimed: 0 });
+
+    for (const { key, nested, label } of variants) {
+      const args = { type: 'semantic', content: `spell probe ${label}`, ...ownerArgs(key, nested) };
+      const mcp = await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remember', arguments: args } }, SECRET_PROJECT, HEADER_AGENT);
+      const error = rpcPayload(mcp.body).error?.message ?? '';
+      expect(error, `mcp ${label}`).toContain(key);
+      const rest = await postJson(port, args, SECRET_PROJECT, HEADER_AGENT, '/tools/remember');
+      expect(rest.statusCode, `/tools ${label}: ${rest.body}`).toBe(400);
+      expect(rest.body, `/tools ${label}`).toContain(key);
+    }
+    expect(stored()).toEqual({ sessions: 0, spell: 0, claimed: 0 });
+
+    let sequence = 0;
+    const c = (name: string) => ({ label: name, session: `ses-spell-${name}`, seq: () => ++sequence });
+    const post = (path: string, body: Record<string, unknown>) => postJson(port, body, SECRET_PROJECT, HEADER_AGENT, path);
+    for (const { key, nested, label } of variants) {
+      const owner = ownerArgs(key, nested);
+      const sessionBodies: Array<[string, Record<string, unknown>]> = [
+        ['top level', { ...agentEvent('SESSION_START', c(`top-${label}`)), ...owner }],
+        ['scope', agentEvent('SESSION_START', c(`scope-${label}`), owner)],
+      ];
+      for (const [place, body] of sessionBodies) {
+        const response = await post('/api/v1/agent/sessions', body);
+        expect(response.statusCode, `sessions ${place} ${label}: ${response.body}`).toBe(403);
+        expect(response.body, `sessions ${place} ${label}`).toContain(key);
+      }
+      const ingest = await post('/api/v1/agent/observations:ingest', { events: [agentEvent('USER_PROMPT', c(`ingest-${label}`), owner)] });
+      expect(ingest.statusCode, `ingest ${label}: ${ingest.body}`).toBe(403);
+      expect(ingest.body, `ingest ${label}`).toContain(key);
+    }
+    expect(stored()).toEqual({ sessions: 0, spell: 0, claimed: 0 });
+
+    // 대조: owner 없이는 같은 라우트가 통과해 위 거절이 다른 이유가 아니다
+    const control = await post('/api/v1/agent/sessions', agentEvent('SESSION_START', c('control')));
+    expect(control.statusCode, control.body).toBeLessThan(300);
+    expect(ctx!.db.prepare(`SELECT owner_id, project_id FROM agent_session`).all()).toEqual([{ owner_id: null, project_id: 'proj-a' }]);
+  }, 60_000);
+
   it('keeps the writes of a project token unchanged when project scope is off, over /mcp, /tools and WebSocket', async () => {
     // 꺼진 설치에서 project 바인딩은 없다: 요청 owner 와 헤더 agent 를 전처럼 적는다
     vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
