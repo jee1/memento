@@ -8,7 +8,7 @@ import { formatValidationErrors,validateReflectionNotes } from '../../../shared/
 import { validateProceduralMemoryFields } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext,ToolResult } from '../../../tools/types.js';
-import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import { RememberTool } from '../remember/remember-tool.js';
 
 export class RememberProcedureTool extends BaseTool {
@@ -87,7 +87,7 @@ export class RememberProcedureTool extends BaseTool {
       skill_name: raw.skill_name ?? null,
     });
 
-    // resolveCallerAgentId 의 owner 불일치 throw 는 save_failed 로 바꾸지 않는다 (#1285).
+    // callerRecordOwnerId 의 owner 불일치 throw 는 save_failed 로 바꾸지 않는다 (#1285).
     const rememberParams = buildRememberParams(raw, context);
 
     try {
@@ -153,7 +153,7 @@ function buildRememberParams(raw: Record<string, unknown>, context: ToolContext)
     content: String(raw.content),
     importance,
     privacy_scope,
-    owner_id: resolveCallerAgentId(context, trimmedOr(raw.owner_id, undefined)) ?? context.agentId ?? undefined,
+    owner_id: callerRecordOwnerId(context, trimmedOr(raw.owner_id, undefined), context.agentId) ?? undefined,
     process_id: trimmedOr(raw.process_id, context.processId ?? undefined),
     session_id: trimmedOr(raw.session_id, context.sessionId ?? undefined),
   };

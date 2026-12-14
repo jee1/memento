@@ -46,12 +46,16 @@ function createDefaultPersonalAgentLlm(): ILLMPort {
   });
 }
 
-export function createPersonalKnowledgeAgent(ctx: AgentRouterCtx): PersonalKnowledgeAgentService {
+/** `binding` 은 토큰 바인딩(toolBindingOf). 도구 경로처럼 읽기 범위와 기록 owner 가 바인딩을 따른다. */
+export function createPersonalKnowledgeAgent(
+  ctx: AgentRouterCtx,
+  binding: { boundAgentId?: string; boundProjectId?: string } = {},
+): PersonalKnowledgeAgentService {
   if (!ctx.db || !ctx.options.serverServices) {
     throw new AgentIntegrationError('Personal knowledge agent runtime is not initialized', 'SERVER_UNAVAILABLE', 503, true);
   }
   try {
-    const toolContext = createToolContext(ctx.db, ctx.options.serverServices);
+    const toolContext = { ...createToolContext(ctx.db, ctx.options.serverServices), ...binding };
     return new PersonalKnowledgeAgentService({
       llm: ctx.options.personalAgentLlm ?? createDefaultPersonalAgentLlm(),
       context: new ToolContextKnowledgeContextAdapter(toolContext),

@@ -127,4 +127,13 @@ describe('BaseTool.handleFailure validation skip (#856)', () => {
       owner_id: 'bound-owner', project_id: 'bound-project', process_id: 'process-1', session_id: 'session-1',
     } }));
   });
+
+  it('attaches no owner for a token bound only to a project, whatever agent the client claims', async () => {
+    mementoConfig.reflexionObservationOnly = true;
+    Object.assign(context, { agentId: 'self-reported-owner', boundProjectId: 'bound-project', processId: 'process-1', sessionId: 'session-1' });
+    await tool.fail(new Error('database timeout'), { owner_id: 'other-owner' }, context);
+    expect(queueFailureEvent).toHaveBeenCalledWith(expect.objectContaining({ scope: {
+      owner_id: undefined, project_id: 'bound-project', process_id: 'process-1', session_id: 'session-1',
+    } }));
+  });
 });

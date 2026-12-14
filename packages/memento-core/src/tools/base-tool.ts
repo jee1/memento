@@ -7,6 +7,7 @@ import type { ToolDefinition, ToolContext, ToolResult } from './types.js';
 import type { FailureDetector } from '../domains/monitoring/services/failure-detector.js';
 import type { IReflexionWorker } from '../shared/interfaces/reflexion-worker.interface.js';
 import { ToolInputValidationError } from '../shared/errors/tool-input-validation-error.js';
+import { callerRecordOwnerId } from './caller-scope.js';
 import { logger } from '../shared/utils/logger.js';
 import { DatabaseUtils } from '../shared/utils/database.js';
 import { PIIMasker } from '../shared/utils/pii-masker.js';
@@ -269,7 +270,7 @@ export abstract class BaseTool {
 
       if (detectionResult.detected && detectionResult.event) {
         detectionResult.event.scope = {
-          owner_id: context.boundAgentId ?? context.agentId,
+          owner_id: callerRecordOwnerId(context, undefined, context.agentId) ?? undefined,
           project_id: context.boundProjectId ?? context.projectId,
           process_id: context.processId,
           session_id: context.sessionId,

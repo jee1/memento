@@ -235,6 +235,13 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
     }
 
     const boundProjectId = mementoConfig.projectScopeEnabled ? resolved.projectId : undefined;
+    req.programmaticAuth = {
+      keyId: resolved.id,
+      scopes: [...resolved.scopes],
+      ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
+      ...(boundProjectId ? { projectId: boundProjectId } : {}),
+    };
+    // 거절해도 신원은 남긴다: 감사 행이 헤더가 주장한 agent 대신 토큰의 바인딩을 적는다
     if (config.operatorOnly && (resolved.agentId || boundProjectId)) {
       res.status(403).json({
         error: 'Forbidden',
@@ -243,12 +250,6 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
       });
       return;
     }
-    req.programmaticAuth = {
-      keyId: resolved.id,
-      scopes: [...resolved.scopes],
-      ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
-      ...(boundProjectId ? { projectId: boundProjectId } : {}),
-    };
     next();
   };
 }

@@ -9,7 +9,7 @@ import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
 import { BaseTool } from '../../../tools/base-tool.js';
-import { callerMemoryScope, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerMemoryScope, callerRecordOwnerId, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 import { CommonSchemas, type ToolContext, type ToolResult } from '../../../tools/types.js';
 import {
   buildKnowledgeContextBundle,
@@ -50,6 +50,7 @@ function recordItemFilteredTelemetry(input: {
   caller: ToolContext['caller'];
   bundle: KnowledgeContextBundle;
   itemFilter: ItemFilterMeta;
+  scope: Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
   ownerId: string | string[] | undefined;
   startedAt: number;
 }): void {
@@ -59,7 +60,7 @@ function recordItemFilteredTelemetry(input: {
     eventType: 'memory.injection.item_filtered',
     outcome: input.bundle.itemCount === 0 ? 'empty' : 'success',
     latencyMs: Date.now() - input.startedAt,
-    ownerId: Array.isArray(owner) ? (owner[0] ?? null) : (owner ?? null),
+    ownerId: callerRecordOwnerId(input.scope, undefined, Array.isArray(owner) ? owner[0] : owner),
     extraData: {
       ...rejectionGateTelemetryExtra(gate),
       ...searchCallerExtra('memory_injection', input.caller),
@@ -288,6 +289,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         caller: context.caller,
         bundle,
         itemFilter,
+        scope: context,
         ownerId: owner_id,
         startedAt: injectionStartedAt,
       });

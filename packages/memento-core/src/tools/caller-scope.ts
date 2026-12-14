@@ -8,6 +8,7 @@
  */
 
 import type { ToolContext } from './types.js';
+import { mementoConfig } from '../shared/config/index.js';
 import { buildMemoryFilterSql } from '../shared/utils/memory-filter-sql.js';
 import { buildIntrospectionHint } from '../shared/constants/introspection-constants.js';
 import {
@@ -43,6 +44,16 @@ export function callerMemoryScope(context: {
 }
 
 type VisibleScopeContext = Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
+/** 토큰에 묶인 agent, project. 서버 경계(감사 기록, 인자 검사)는 ToolContext 없이 이 둘만 넘긴다. */
+type BoundScope = { boundAgentId?: string | null; boundProjectId?: string | null };
+
+/**
+ * 쓰기 규칙(owner 를 비우고 고르지 못하게 함)이 따르는 project 바인딩. project 범위를 끈 설치
+ * (MEMENTO_PROJECT_SCOPE_ENABLED=false)에서는 없다: 그 설치의 쓰기는 묶이지 않은 호출과 같다.
+ */
+export function projectWriteBinding(boundProjectId: string | null | undefined): string | null {
+  return boundProjectId && mementoConfig.projectScopeEnabled ? boundProjectId : null;
+}
 
 /**
  * 통계, 집계 조회가 받는 범위. 묶인 호출은 묶인 owner, project 이고 클라이언트가 보낸 owner 는 보지 않는다.
@@ -141,6 +152,49 @@ export function resolveCallerAgentId(context: ScopeContext, requested: string | 
     throw new Error(`agent_id '${requested}' does not match the token-bound agent`);
   }
   return context.boundAgentId;
+}
+
+/**
+ * 새 행과 이벤트(기억, telemetry, audit, feedback)에 적는 owner. 묶인 호출은 묶인 범위에서만 정한다:
+ * agent 에 묶이면 그 agent, project 에만 묶이면 owner 가 없다(null). 클라이언트가 고른 값(인자, agent 헤더)은
+ * 묶이지 않은 호출에만 쓴다. `requested` 가 묶인 agent 와 다르면 resolveCallerAgentId 처럼 던진다.
+ */
+export function callerRecordOwnerId(
+  context: BoundScope,
+  requested: string | null | undefined,
+  fallback?: string | null,
+): string | null {
+  const boundAgentId = context.boundAgentId;
+  if (boundAgentId) return resolveCallerAgentId({ boundAgentId }, requested ?? 'default');
+  if (projectWriteBinding(context.boundProjectId)) return null;
+  return requested ?? fallback ?? null;
+}
+
+const OWNER_ARGUMENTS = ['owner_id', 'agent_id', 'ownerId', 'agentId'] as const;
+
+/**
+ * 묶인 호출이 인자(최상위와 `context`)로 고른 owner 가 그 호출이 쓸 수 있는 owner 와 다르면 그 인자 이름.
+ * agent 에 묶인 토큰은 모든 도구에서 자기 agent 만 고를 수 있다. project 에만 묶인 토큰은 owner 가 없어
+ * 쓰는 도구에서 owner 를 고를 수 없다. 읽는 도구의 owner 필터는 project 안을 좁힐 뿐이라 그대로 둔다.
+ */
+export function boundOwnerArgumentMismatch(
+  context: BoundScope,
+  args: Record<string, unknown>,
+  writes: boolean,
+): string | null {
+  if (!context.boundAgentId && !(projectWriteBinding(context.boundProjectId) && writes)) return null;
+  const allowed = context.boundAgentId ?? null;
+  const nested = args.context && typeof args.context === 'object' && !Array.isArray(args.context)
+    ? (args.context as Record<string, unknown>)
+    : {};
+  for (const record of [args, nested]) {
+    for (const key of OWNER_ARGUMENTS) {
+      const value = record[key];
+      if (value === undefined || value === null) continue;
+      if ((Array.isArray(value) ? value : [value]).some((v) => v !== allowed)) return key;
+    }
+  }
+  return null;
 }
 
 /**

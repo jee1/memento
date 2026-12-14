@@ -29,6 +29,7 @@ import { ExportMemoriesTool } from '../domains/memory/tools/export-memories-tool
 import { WipeMemoryTool } from '../domains/memory/tools/wipe-memory-tool.js';
 import { flattenNestedToolFilters } from './flatten-tool-params.js';
 import { toNfcInput } from '../shared/utils/unicode-nfc.js';
+import { callerRecordOwnerId } from './caller-scope.js';
 
 
 const coreTools = [
@@ -135,9 +136,12 @@ function telemetryParamsContext(params: unknown): Record<string, unknown> | null
   return null;
 }
 
-/** 스펙 순서: params.owner_id → params.ownerId → input.context?.owner_id → input.context?.agent_id → ToolContext.agentId */
+/** 묶인 호출은 묶인 범위의 owner. 그 밖은 params.owner_id → params.ownerId → input.context?.owner_id → input.context?.agent_id → ToolContext.agentId */
 function resolveTelemetryOwnerId(context: ToolContext, params: unknown): string | null {
-  if (context.boundAgentId) return context.boundAgentId;
+  return callerRecordOwnerId(context, undefined, requestedTelemetryOwnerId(context, params));
+}
+
+function requestedTelemetryOwnerId(context: ToolContext, params: unknown): string | null {
   if (params && typeof params === 'object' && !Array.isArray(params)) {
     const p = params as Record<string, unknown>;
     const top = p.owner_id ?? p.ownerId;

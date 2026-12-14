@@ -8,6 +8,7 @@ import type { Request, Response } from 'express';
 import { BATCH_EVENTS, BATCH_PAYLOAD_BYTES } from './agent.routes.constants.js';
 import { injectionDto, observationDto } from './agent.routes.dto.js';
 import { prepareEvent } from './agent.routes.events.js';
+import { recordOwnerOf } from './agent.routes.bound-agent.js';
 import { callerCanReadMemories, injectionWithheld, sessionForCaller } from './agent.routes.access.js';
 import { initialInjectionQuery, injectionScope } from './agent.routes.injection.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
@@ -21,7 +22,7 @@ export async function handlePostSessions(
   try {
     const { service, db, injectionService, buildInjection, recordInjection, initialInjectionTokenBudget } = ctx;
     if (!service || !db) throw new AgentIntegrationError('Database unavailable', 'SCHEMA_NOT_READY', 503, true);
-    const prepared = prepareEvent(req.body);
+    const prepared = prepareEvent(req.body, (owner) => recordOwnerOf(req, owner));
     if (prepared.eventType !== 'SESSION_START') {
       throw new AgentIntegrationError('SESSION_START is required', 'INTERNAL_ERROR', 400);
     }
@@ -63,9 +64,9 @@ interface BatchPrepResult {
   errorResult?: { event_id: string; status: string; reason_code: string; late_arrival: boolean };
 }
 
-function prepareBatchEvent(item: unknown): BatchPrepResult {
+function prepareBatchEvent(item: unknown, recordOwner: (owner: string | undefined) => string | undefined): BatchPrepResult {
   try {
-    return { prepared: prepareEvent(item) };
+    return { prepared: prepareEvent(item, recordOwner) };
   } catch (error) {
     const eventId =
       item && typeof item === 'object' && 'event_id' in item
@@ -126,7 +127,7 @@ export function handlePostObservationsIngest(req: Request, res: Response, ctx: A
     if (events.length > BATCH_EVENTS) {
       throw new AgentIntegrationError('Agent event batch exceeds configured limits', 'BATCH_TOO_LARGE', 413);
     }
-    const preparedEvents: BatchPrepResult[] = events.map((item: unknown) => prepareBatchEvent(item));
+    const preparedEvents: BatchPrepResult[] = events.map((item: unknown) => prepareBatchEvent(item, (owner) => recordOwnerOf(req, owner)));
     const safeBatchBytes = Buffer.byteLength(
       JSON.stringify(preparedEvents.flatMap(item => item.prepared ? [item.prepared] : [])),
       'utf8',
@@ -186,7 +187,7 @@ export async function handleCaptureSessionEvent(
   try {
     const { service, recordInjection, initialInjectionTokenBudget } = ctx;
     if (!service) throw new AgentIntegrationError('Database unavailable', 'SCHEMA_NOT_READY', 503, true);
-    const prepared = prepareEvent({ ...req.body, session_id: req.params.id });
+    const prepared = prepareEvent({ ...req.body, session_id: req.params.id }, (owner) => recordOwnerOf(req, owner));
     if (prepared.eventType !== expectedType) {
       throw new AgentIntegrationError(`${expectedType} is required`, 'INTERNAL_ERROR', 400);
     }

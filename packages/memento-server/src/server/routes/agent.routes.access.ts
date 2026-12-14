@@ -2,6 +2,7 @@ import { AgentIntegrationError, type AgentSession, type ToolAccess } from '@meme
 import type { Request, RequestHandler } from 'express';
 import { memoryResourceDenial, scopeAccessDenial } from '../audit-tool-dispatch.js';
 import { sessionDto } from './agent.routes.dto.js';
+import { projectTokenOwnerArgument } from './agent.routes.bound-agent.js';
 import { writeError } from './agent.routes.utils.js';
 
 /**
@@ -14,6 +15,12 @@ export function requireAccess(access: ToolAccess): RequestHandler {
   const handler: RequestHandler = (req, res, next) => {
     const denial = scopeAccessDenial(access, req.programmaticAuth?.scopes);
     if (denial) return void writeError(res, new AgentIntegrationError(denial, 'AUTH_FAILED', 403));
+    // 쓰기는 도구와 같은 규칙이다: project 에만 묶인 토큰은 owner 를 고르지 못한다
+    const ownerKey = access.writes || access.deletes ? projectTokenOwnerArgument(req) : null;
+    if (ownerKey) {
+      const message = `${ownerKey} cannot be set with an API token bound only to a project.`;
+      return void writeError(res, new AgentIntegrationError(message, 'AUTH_FAILED', 403));
+    }
     next();
   };
   declarations.add(handler);

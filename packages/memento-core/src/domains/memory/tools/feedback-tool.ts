@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
-import { callerScopeClause, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerRecordOwnerId, callerScopeClause } from '../../../tools/caller-scope.js';
 import { requireRepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 import { logger } from '../../../shared/utils/logger.js';
 import {
@@ -144,7 +144,7 @@ export class FeedbackTool extends BaseTool {
     const parsed = FeedbackSchema.parse(params);
     this.validateDatabase(context);
     const repositories = requireRepositoryProvider(context.services.repositories);
-    const agentId = resolveCallerAgentId(context, parsed.agent_id);
+    const agentId = callerRecordOwnerId(context, parsed.agent_id) ?? undefined;
     const ownerScope = callerScopeClause(context);
 
     try {
@@ -172,7 +172,7 @@ export class FeedbackTool extends BaseTool {
         score_breakdown_json: scoreBreakdownJson
       });
 
-      const ownerForTel = agentId ?? context.agentId ?? null;
+      const ownerForTel = callerRecordOwnerId(context, agentId, context.agentId);
       context.services.telemetryService?.record({
         eventType: parsed.helpful ? 'memory.feedback.positive' : 'memory.feedback.negative',
         outcome: 'success',

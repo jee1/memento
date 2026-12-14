@@ -1,6 +1,7 @@
 import { AgentIntegrationError } from '@memento/core';
 import type { Request, Response } from 'express';
 import { createPersonalKnowledgeAgent } from './agent.routes.context.js';
+import { recordOwnerOf, toolBindingOf } from './agent.routes.bound-agent.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { requireString, writeError } from './agent.routes.utils.js';
 import {
@@ -26,7 +27,7 @@ function parsePersonalRunBody(body: Record<string, unknown>) {
 
 export async function handlePostPersonalRun(req: Request, res: Response, ctx: AgentRouterCtx): Promise<Response | void> {
   try {
-    const agent = createPersonalKnowledgeAgent(ctx);
+    const agent = createPersonalKnowledgeAgent(ctx, toolBindingOf(req));
     const result = await agent.runOneTurn(parsePersonalRunBody(req.body ?? {}));
     return res.json({
       ok: true,
@@ -58,12 +59,12 @@ export async function handlePostPersonalPersistApproved(req: Request, res: Respo
       throw new AgentIntegrationError('approved_candidate_ids is required', 'INVALID_PAYLOAD', 400);
     }
 
-    const service = createPersonalKnowledgeAgent(ctx);
+    const service = createPersonalKnowledgeAgent(ctx, toolBindingOf(req));
     const result = await service.persistApprovedCandidates({
       candidates: requireCandidates(body.candidates),
       approvedCandidateIds,
       projectId: optionalString(body.project_id ?? body.projectId, 'project_id'),
-      ownerId: optionalOwnerId(body.owner_id ?? body.ownerId),
+      ownerId: recordOwnerOf(req, optionalOwnerId(body.owner_id ?? body.ownerId)),
       sessionId: optionalString(body.session_id ?? body.sessionId, 'session_id'),
       processId: optionalString(body.process_id ?? body.processId, 'process_id'),
     });

@@ -1,4 +1,4 @@
-import { AgentIntegrationError, toNfc } from '@memento/core';
+import { AgentIntegrationError, boundOwnerArgumentMismatch, callerRecordOwnerId, toNfc } from '@memento/core';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { writeError } from './agent.routes.utils.js';
@@ -17,8 +17,41 @@ function bindingOf(req: Request): TokenBinding | undefined {
   return { ...(agentId ? { agentId } : {}), ...(projectId ? { projectId } : {}) };
 }
 
+/** 토큰 바인딩을 ToolContext 칸 이름으로. 묶이지 않은 토큰은 빈 객체다. */
+export function toolBindingOf(req: Request): { boundAgentId?: string; boundProjectId?: string } {
+  const binding = bindingOf(req);
+  return {
+    ...(binding?.agentId ? { boundAgentId: binding.agentId } : {}),
+    ...(binding?.projectId ? { boundProjectId: binding.projectId } : {}),
+  };
+}
+
 export function isBoundToken(req: Request): boolean {
   return bindingOf(req) !== undefined;
+}
+
+/**
+ * 요청이 새 행에 적을 owner. 도구와 같은 규칙(caller-scope)이다: 묶인 agent, project 에만 묶이면 없음, 묶이지 않으면 요청 값.
+ * 묶인 토큰이 고른 다른 owner 는 createBoundAgentScope 와 requireAccess 가 먼저 거절한다.
+ */
+export function recordOwnerOf<T>(req: Request, requested: T): T | string | undefined {
+  const binding = bindingOf(req);
+  if (!binding) return requested;
+  return callerRecordOwnerId({ boundAgentId: binding.agentId, boundProjectId: binding.projectId }, undefined) ?? undefined;
+}
+
+/** project 에만 묶인 토큰이 쓰기 요청 본문(최상위, scope, 이벤트 scope)에 owner 를 넣었으면 그 키를 돌려준다. */
+export function projectTokenOwnerArgument(req: Request): string | null {
+  const binding = bindingOf(req);
+  if (!binding?.projectId || binding.agentId || !isRecord(req.body)) return null;
+  const events: unknown[] = Array.isArray(req.body.events) ? req.body.events : [];
+  const targets = [req.body, req.body.scope, ...events.map((event) => (isRecord(event) ? event.scope : undefined))];
+  for (const target of targets) {
+    if (!isRecord(target)) continue;
+    const key = boundOwnerArgumentMismatch({ boundProjectId: binding.projectId }, target, true);
+    if (key) return key;
+  }
+  return null;
 }
 
 function forbidden(message: string): AgentIntegrationError {

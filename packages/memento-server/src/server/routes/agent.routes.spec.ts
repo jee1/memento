@@ -1176,7 +1176,7 @@ describe('agent integration routes', () => {
     describe('project-bound API token', () => {
       const projectA = { projectId: 'project-a' };
       const inProject = (projectId: string, sessionId: string, eventId: string) =>
-        event({ session_id: sessionId, event_id: eventId, scope: { owner_id: 'owner-1', project_id: projectId } });
+        event({ session_id: sessionId, event_id: eventId, scope: { project_id: projectId } });
 
       it('hides another project session as not found and keeps it', async () => {
         await withBoundApp(async (call) => {
@@ -1225,11 +1225,17 @@ describe('agent integration routes', () => {
 
       it('pins a session started without a project to the bound project', async () => {
         await withBoundApp(async (call) => {
-          const start = event({ session_id: 'session-a', event_id: 'evt-a', scope: { owner_id: 'owner-1' } });
+          // project 에만 묶인 토큰은 owner 를 고르지 못한다(도구와 같은 규칙). 세션 owner 는 비어 있다
+          const claimed = event({ session_id: 'session-a', event_id: 'evt-a', scope: { owner_id: 'owner-1' } });
+          const refused = await call('POST', '/sessions', claimed, projectA);
+          expect(refused.status).toBe(403);
+          expect(refused.body.message).toBe('owner_id cannot be set with an API token bound only to a project.');
+          const start = event({ session_id: 'session-a', event_id: 'evt-a', scope: {} });
           expect((await call('POST', '/sessions', start, projectA)).status).toBe(201);
           const own = await call('GET', '/sessions/session-a', undefined, projectA);
           expect(own.status).toBe(200);
           expect((own.body.session as { project_id: string }).project_id).toBe('project-a');
+          expect((own.body.session as { owner_id: string | null }).owner_id ?? null).toBeNull();
         });
       });
 
