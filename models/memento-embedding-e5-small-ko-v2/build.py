@@ -14,10 +14,59 @@ import sys
 import tempfile
 from pathlib import Path
 
+# 전제: 아래 revision 의 INPUT_FILES 는 사람이 읽고 확인한 것이다. 고정한 transformers 는 이 파일들의 내용을 믿고 읽는다.
+# REPO 나 REVISION 을 바꾸면 새 revision 의 INPUT_FILES 를 다시 읽고, input_problems() 가 멈추면 그 필드가
+# 무엇인지 확인한 뒤에 CONFIG_KEYS 를 고친다. 변환은 받은 폴더에서만 읽는다. hub 이름을 넘기면 optimum 이
+# 토크나이저를 revision 없이(main 에서) 다시 받는다.
 REPO = 'dragonkue/multilingual-e5-small-ko-v2'
 REVISION = 'fcfc26bf355882620c48df58be112275bd756f50'
+INPUT_FILES = ['config.json', 'tokenizer_config.json', 'tokenizer.json', 'special_tokens_map.json', 'model.safetensors']
+CONFIG_KEYS = {
+    'architectures', 'attention_probs_dropout_prob', 'classifier_dropout', 'hidden_act', 'hidden_dropout_prob',
+    'hidden_size', 'initializer_range', 'intermediate_size', 'layer_norm_eps', 'max_position_embeddings',
+    'model_type', 'num_attention_heads', 'num_hidden_layers', 'pad_token_id', 'position_embedding_type',
+    'tokenizer_class', 'torch_dtype', 'transformers_version', 'type_vocab_size', 'use_cache', 'vocab_size',
+}
 HERE = Path(__file__).resolve().parent
 MODEL_DIR = 'multilingual-e5-small-ko-v2'
+
+
+def input_problems(config: dict, tokenizer_config: dict) -> list[str]:
+    """받은 설정 파일이 transformers 에 넘겨도 되는 꼴인지 본다. 문제 목록을 돌려준다."""
+    problems = [f'config.json: 확인하지 않은 필드 {key}' for key in sorted(set(config) - CONFIG_KEYS)]
+    if 'auto_map' in tokenizer_config:
+        problems.append('tokenizer_config.json: auto_map')
+    # 이 필드가 없으면 transformers 가 special_tokens_map.json 의 모든 키를 토크나이저 인자로 합친다
+    if 'added_tokens_decoder' not in tokenizer_config:
+        problems.append('tokenizer_config.json: added_tokens_decoder 가 없다')
+    template = tokenizer_config.get('chat_template')
+    if template is not None and not isinstance(template, str):
+        problems.append(f'tokenizer_config.json: chat_template 이 문자열이 아니다({type(template).__name__})')
+    return problems
+
+
+assert input_problems({'model_type': 'bert'}, {'added_tokens_decoder': {}, 'chat_template': 'x'}) == []
+assert input_problems({'_attn_implementation_internal': 'x', 'attribute_map': {}}, {'chat_template': {'a': 'b'}, 'auto_map': {}}) == [
+    'config.json: 확인하지 않은 필드 _attn_implementation_internal',
+    'config.json: 확인하지 않은 필드 attribute_map',
+    'tokenizer_config.json: auto_map',
+    'tokenizer_config.json: added_tokens_decoder 가 없다',
+    'tokenizer_config.json: chat_template 이 문자열이 아니다(dict)',
+]
+
+
+def fetch_inputs(to: Path) -> Path:
+    """고정 revision 의 INPUT_FILES 만 빈 폴더에 받아 검사하고 그 폴더를 돌려준다."""
+    from huggingface_hub import snapshot_download
+
+    source = Path(snapshot_download(REPO, revision=REVISION, allow_patterns=INPUT_FILES, local_dir=to))
+    config, tokenizer_config = (
+        json.loads((source / name).read_text(encoding='utf-8')) for name in ('config.json', 'tokenizer_config.json')
+    )
+    problems = input_problems(config, tokenizer_config)
+    if problems:
+        sys.exit('입력 검증 실패, 변환하지 않는다:\n' + '\n'.join(problems))
+    return source
 
 
 def build(out: Path) -> None:
@@ -29,9 +78,10 @@ def build(out: Path) -> None:
         shutil.rmtree(out)
     (out / 'onnx').mkdir(parents=True)
     with tempfile.TemporaryDirectory() as tmp:
-        exported = Path(tmp)
-        ORTModelForFeatureExtraction.from_pretrained(REPO, revision=REVISION, export=True).save_pretrained(exported)
-        AutoTokenizer.from_pretrained(REPO, revision=REVISION).save_pretrained(out)
+        source = fetch_inputs(Path(tmp) / 'source')
+        exported = Path(tmp) / 'exported'
+        ORTModelForFeatureExtraction.from_pretrained(source, export=True).save_pretrained(exported)
+        AutoTokenizer.from_pretrained(source).save_pretrained(out)
         shutil.copy(exported / 'config.json', out / 'config.json')
         quantize_dynamic(
             str(exported / 'model.onnx'),
