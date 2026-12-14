@@ -4,13 +4,16 @@ import type { Request } from 'express';
 const MAX_PROJECT_ID_LENGTH = 200;
 
 /**
- * `connect project` percent-encodes only non-ASCII names (#2037). A decode that yields plain ASCII, control
- * characters or invalid UTF-8 is not ours, so the value stays as sent (old clients may send `%` literally).
+ * `connect project` percent-encodes only non-ASCII names (#2037) and so sends plain ASCII. A value that already
+ * has non-ASCII bytes, or decodes to trimmed plain ASCII, control characters or invalid UTF-8, is not ours and
+ * stays as sent (old clients may send `%` literally).
  */
 export function decodeProjectIdHeader(value: string): string {
+  if (/\P{ASCII}/u.test(value)) return value;
   try {
     const decoded = decodeURIComponent(value);
-    return /\P{ASCII}/u.test(decoded) && !/\p{Cc}/u.test(decoded) ? toNfc(decoded.trim()) : value;
+    const id = decoded.trim();
+    return /\P{ASCII}/u.test(id) && !/\p{Cc}/u.test(decoded) ? toNfc(id) : value;
   } catch {
     return value;
   }
