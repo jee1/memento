@@ -5,6 +5,7 @@ import { z } from 'zod';
 import packageJson from '../../package.json' with { type: 'json' };
 import { dispatchTool } from './audit-tool-dispatch.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from './mcp-instructions.js';
+import { settleDetached } from './utils/settle-detached.js';
 import { mcpLogger } from './mcp-logger.js';
 import { getSkill, isSkillUri, listSkills, readSkillFile, SKILLS_CAPABILITY } from './mcp-skills.js';
 import { countConnectionSignal, stdioUsageConnection } from './usage-recording.js';
@@ -32,13 +33,13 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
   // 옛 방식 클라이언트의 initialize 완료(#1768). 새 방식에는 initialize 가 없어 이 훅이 불리지 않는다.
   server.oninitialized = () => {
     const connection = stdioUsageConnection(undefined, () => server.getClientVersion());
-    void deps.readyPromise.then(
+    settleDetached(() => deps.readyPromise.then(
       () => {
         const db = deps.getDb();
         if (db) countConnectionSignal(db, connection, 'initialize');
       },
       () => mcpLogger.logServer('warn', '사용 집계 연결 신호를 세지 못했다: 서버 초기화가 실패했다'),
-    );
+    ), '사용 집계 연결 신호 기록 실패');
   };
 
   // getExposedTools()는 registry 항목을 그대로 반환하며 handler·Zod inputSchema가 남아 있다.
@@ -48,13 +49,13 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
     // 연결 신호(#1768). 새 방식 클라이언트는 연결 직후 tools/list 를 먼저 보내는데 그때 DB 는 아직 준비 중일 수 있다.
     // 응답은 늦추지 않고, 준비되는 대로 백그라운드에서 센다. 연결 정보는 지금 읽어 둬야 한다(ctx 는 요청이 끝나면 쓸 수 없다).
     const connection = stdioUsageConnection(ctx.mcpReq.envelope, () => server.getClientVersion());
-    void deps.readyPromise.then(
+    settleDetached(() => deps.readyPromise.then(
       () => {
         const db = deps.getDb();
         if (db) countConnectionSignal(db, connection, 'tools/list');
       },
       () => mcpLogger.logServer('warn', '사용 집계 연결 신호를 세지 못했다: 서버 초기화가 실패했다'),
-    );
+    ), '사용 집계 연결 신호 기록 실패');
     return { tools: getExposedTools() as unknown as ListToolsResult['tools'] };
   });
 

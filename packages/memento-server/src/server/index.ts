@@ -31,6 +31,7 @@ ReadResourceRequestSchema,
 import Database from 'better-sqlite3';
 import type { Server as HttpServer } from 'node:http';
 import packageJson from '../../package.json' with { type: 'json' };
+import { settleDetached } from './utils/settle-detached.js';
 import { mcpLogger } from './mcp-logger.js';
 import { deleteServerInfo, isServerAlive, readServerInfo, resolveServerInfoConfigDir } from './server-info.js';
 import { ServerState } from './server-state.js';
@@ -132,12 +133,12 @@ function registerHandlers() {
     // 연결 신호(#1768). 이 옛 경로는 항상 legacy 이고 클라이언트 정보는 initialize 때 받은 값이다.
     // DB 가 준비 중일 수 있으므로 응답은 늦추지 않고 준비되는 대로 센다.
     const connection = stdioUsageConnection(undefined, () => server.getClientVersion());
-    void initPromise.then(
+    settleDetached(() => initPromise.then(
       () => {
         if (db) countConnectionSignal(db, connection, 'tools/list');
       },
       () => mcpLogger.logServer('warn', '사용 집계 연결 신호를 세지 못했다: 서버 초기화가 실패했다'),
-    );
+    ), '사용 집계 연결 신호 기록 실패');
     return { tools: getExposedTools() };
   });
 
@@ -194,12 +195,12 @@ export async function startServer() {
       // 옛 방식 클라이언트의 initialize 완료(#1768). DB 가 준비 중일 수 있어 준비되는 대로 센다.
       server.oninitialized = () => {
         const connection = stdioUsageConnection(undefined, () => server.getClientVersion());
-        void initPromise.then(
+        settleDetached(() => initPromise.then(
           () => {
             if (db) countConnectionSignal(db, connection, 'initialize');
           },
           () => mcpLogger.logServer('warn', '사용 집계 연결 신호를 세지 못했다: 서버 초기화가 실패했다'),
-        );
+        ), '사용 집계 연결 신호 기록 실패');
       };
       registerHandlers();
       await server.connect(transport);

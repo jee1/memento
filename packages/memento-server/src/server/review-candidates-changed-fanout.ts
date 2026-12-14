@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { notifyReviewCandidatesChanged } from './review-candidates-sse-hub.js';
 import { logger } from '@memento/core';
+import { settleDetached } from './utils/settle-detached.js';
 
 const RELAY_ENV = 'MEMENTO_REVIEW_CANDIDATES_CHANGED_RELAY_URLS';
 const RELAY_SECRET_ENV = 'MEMENTO_REVIEW_CANDIDATES_CHANGED_RELAY_SECRET';
@@ -125,5 +126,5 @@ export function broadcastReviewCandidatesChanged(opts: {
   const envelope = buildReviewCandidatesChangedEnvelope(reason, correlationId);
   const secret = process.env[RELAY_SECRET_ENV]?.trim() || undefined;
 
-  void Promise.all(urls.map(u => relayPost(u, envelope, secret)));
+  settleDetached(() => Promise.all(urls.map(u => relayPost(u, envelope, secret))), 'review candidates relay failed');
 }

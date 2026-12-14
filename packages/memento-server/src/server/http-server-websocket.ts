@@ -5,6 +5,7 @@ import {
   type ApiScope,
   type ServerServices,
 } from '@memento/core';
+import { settleDetached } from './utils/settle-detached.js';
 import type Database from 'better-sqlite3';
 import type { IncomingMessage } from 'http';
 import type { VerifyClientCallbackAsync, WebSocket } from 'ws';
@@ -86,7 +87,7 @@ export function setupWebSocketServer(
     const connectionDb = getDb();
     if (connectionDb) recordWebSocketRequestAudit(connectionDb);
 
-    ws.on('message', async (data) => {
+    ws.on('message', (data) => settleDetached(async () => {
       let message: WebSocketMessage;
       try {
         message = JSON.parse(data.toString()) as WebSocketMessage;
@@ -197,7 +198,7 @@ export function setupWebSocketServer(
           },
         }));
       }
-    });
+    }, 'WebSocket 메시지 응답 실패'));
 
     ws.on('close', () => {
       logger.info('WebSocket 클라이언트 연결 해제됨');

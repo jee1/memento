@@ -297,4 +297,30 @@ describe('extractHttpAuditToolName', () => {
 
     expect(extractHttpAuditToolName(req)).toBe('recall');
   });
+
+  it('records a malformed percent escape as sent', () => {
+    const mounted = { baseUrl: '/tools', path: '/%E0%A4%A', originalUrl: '/tools/%E0%A4%A' } as Request;
+    const unmounted = { baseUrl: '', path: '/tools/%E0%A4%A', originalUrl: '/tools/%E0%A4%A' } as Request;
+
+    expect(extractHttpAuditToolName(mounted)).toBe('%E0%A4%A');
+    expect(extractHttpAuditToolName(unmounted)).toBe('%E0%A4%A');
+    expect(extractHttpAuditToolName({ baseUrl: '/tools', path: '/rec%61ll' } as Request)).toBe('recall');
+  });
+});
+
+describe('createHttpAuditMiddleware finish listener', () => {
+  it('writes a failed audit record to stderr and lets the response finish', () => {
+    const middleware = createHttpAuditMiddleware({ logPath: join(tmpdir(), `audit-finish-${process.pid}.jsonl`) });
+    const req = { baseUrl: '/tools', path: '/recall', originalUrl: '/tools/recall', method: 'POST', headers: {} } as Request;
+    Object.defineProperty(req, 'body', { get: () => { throw new Error('body unreadable'); } });
+    const res = createMockResponse();
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      middleware(req, res, vi.fn());
+      expect(() => res.emit('finish')).not.toThrow();
+      expect(stderr.mock.calls.map((c) => String(c[0])).join('')).toContain('failed to record request');
+    } finally {
+      stderr.mockRestore();
+    }
+  });
 });
