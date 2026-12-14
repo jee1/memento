@@ -13,10 +13,10 @@
     "apps/*"
   ],
   "bin": {
-    "memento": "./dist/cli.js",
-    "memento-mcp-server": "./dist/server/index.js",
-    "memento-dev": "./dist/server/http-server.js",
-    "memento-setup": "./scripts/auto-setup.js"
+    "memento": "dist/cli.js",
+    "memento-mcp-server": "dist/server/index.js",
+    "memento-dev": "dist/server/http-server.js",
+    "memento-setup": "scripts/auto-setup.js"
   },
   "scripts": {
     "telemetry": "tsx packages/memento-server/src/telemetry-cli.ts",

@@ -20,13 +20,13 @@ function readBin(packageJsonPath: string): Record<string, string> {
 describe('CLI bin brand (#766)', () => {
   it('root package.json keeps memento-mcp-server and drops memento-mcp alias', () => {
     const bin = readBin(join(root, 'package.json'));
-    expect(bin['memento-mcp-server']).toBe('./dist/server/index.js');
+    expect(bin['memento-mcp-server']).toBe('dist/server/index.js');
     expect(bin).not.toHaveProperty('memento-mcp');
   });
 
   it('memento-server package.json keeps memento-mcp-server and drops memento-mcp alias', () => {
     const bin = readBin(join(root, 'packages/memento-server/package.json'));
-    expect(bin['memento-mcp-server']).toBe('./dist/server/index.js');
+    expect(bin['memento-mcp-server']).toBe('dist/server/index.js');
     expect(bin).not.toHaveProperty('memento-mcp');
   });
 
