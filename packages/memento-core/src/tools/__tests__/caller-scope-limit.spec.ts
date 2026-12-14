@@ -77,6 +77,17 @@ describe('bound caller gets limit results (#1342)', () => {
     expect(ids).toHaveLength(2);
     expect(ids.every((id) => id.startsWith('in_'))).toBe(true);
     expect(body.total_count).toBe(3);
+
+    // unflushed buffer entries follow the same scope
+    memory.run('pending_other', 'proj-b', 0);
+    memory.run('pending_deleted', 'proj-a', 1);
+    memory.run('pending_in', 'proj-a', 0);
+    await service.recordRecall(['pending_other', 'pending_deleted', 'pending_in'].map((id) => ({ id })) as never);
+    const projectOnly = { ...context, boundAgentId: undefined };
+    const all = payload(await new GetMetaMemoryStatsTool().handle({}, projectOnly));
+    expect((all.items as Array<{ memory_id: string }>).map((i) => i.memory_id).sort())
+      .toEqual(['in_1', 'in_2', 'in_3', 'pending_in']);
+    expect(all.total_count).toBe(4);
   });
 
   it('searchLocal scopes hop results by owner before slicing to limit', async () => {
