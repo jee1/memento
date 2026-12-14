@@ -1,6 +1,8 @@
 import {
   AuditHashChainService,
   assertAuditCoverage,
+  boundOwnerArgumentMismatch,
+  callerRecordOwnerId,
   createToolContext,
   executeTool,
   formatMementoResourceUri,
@@ -188,8 +190,8 @@ function targetUriFromArgs(args: unknown): string | null {
 function coverageInput(name: string, args: unknown, context: ToolAuditContext) {
   return {
     actorId: context.actorId ?? null,
-    ownerId: stringArgument(args, 'owner_id'),
-    agentId: context.agentId ?? stringArgument(args, 'agent_id'),
+    ownerId: callerRecordOwnerId(context, undefined, stringArgument(args, 'owner_id')),
+    agentId: callerRecordOwnerId(context, undefined, context.agentId ?? stringArgument(args, 'agent_id')),
     transport: context.transport,
     toolOrEndpoint: name,
     action: auditActionForTool(name),
@@ -203,20 +205,10 @@ function coverageInput(name: string, args: unknown, context: ToolAuditContext) {
   };
 }
 
-function assertBoundAgentFields(record: Record<string, unknown>, boundAgentId: string): void {
-  for (const key of ['owner_id', 'agent_id', 'ownerId', 'agentId']) {
-    const value = record[key];
-    if (value === undefined || value === null) continue;
-    const values: unknown[] = Array.isArray(value) ? value : [value];
-    if (values.some((v) => v !== boundAgentId)) {
-      throw new ToolInputValidationError(`${key} must match the agent bound to this API token.`);
-    }
-  }
-}
-
 /**
  * 토큰에 묶인 agent 는 owner_id·agent_id 인자로 다른 agent 를 지정할 수 없고,
- * owner_id 를 비우면 자기 기억만 읽는다. 모든 transport 가 이 경계를 지난다.
+ * owner_id 를 비우면 자기 기억만 읽는다. project 에만 묶인 토큰은 쓰는 도구에서 owner 를 고를 수 없다.
+ * 모든 transport 가 이 경계를 지난다.
  */
 export function scopeArgsToBoundAgent(
   name: string,
@@ -230,14 +222,19 @@ export function scopeArgsToBoundAgent(
   let result = args;
   const record = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
 
-  if (boundAgentId) {
-    assertBoundAgentFields(record, boundAgentId);
-    if (record.context && typeof record.context === 'object' && !Array.isArray(record.context)) {
-      assertBoundAgentFields(record.context as Record<string, unknown>, boundAgentId);
-    }
-    if (OWNER_FILTER_TOOLS.has(name) && record.owner_id == null) {
-      result = { ...record, owner_id: boundAgentId };
-    }
+  const projectBound = boundProjectId && mementoConfig.projectScopeEnabled ? boundProjectId : null;
+  const access = toolAccess(name);
+  const mismatch = boundOwnerArgumentMismatch({ boundAgentId, boundProjectId: projectBound }, record, access.writes || access.deletes);
+  if (mismatch) {
+    throw new ToolInputValidationError(
+      boundAgentId
+        ? `${mismatch} must match the agent bound to this API token.`
+        : `${mismatch} cannot be set with an API token bound only to a project.`,
+    );
+  }
+
+  if (boundAgentId && OWNER_FILTER_TOOLS.has(name) && record.owner_id == null) {
+    result = { ...record, owner_id: boundAgentId };
   }
 
   if (boundProjectId && mementoConfig.projectScopeEnabled) {

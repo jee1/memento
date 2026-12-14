@@ -116,6 +116,7 @@ MEMENTO_API_TOKENS='[{"id":"memento-dev","secret":"<hex>","scopes":["tools:invok
 - 도구 호출 시 인자 `project_id` 가 다르면 거절되고, 비어 있으면 토큰의 `project_id` 가 기본 주입된다
 - `project_id` 가 없는 토큰은 기존 헤더 동작을 유지한다
 - agent 없이 `project_id` 만 묶인 토큰은 앵커 슬롯과 core, vault 기억을 다루지 않는다. 이 저장소는 agent 별로만 나뉘어 project 칸이 없다. 조회는 비어 있을 때와 같은 답이고 저장은 거절된다(-32003)
+- agent 없이 `project_id` 만 묶인 토큰은 owner 가 없다. 쓰는 도구(remember, feedback, forget 등)에 `owner_id`, `agent_id` 를 주면 400 이다. 이 토큰이 만든 기억과 telemetry, 감사 기록에는 owner 와 agent 가 비어 있고, `X-Memento-Agent-Id` 헤더는 owner 로 쓰지 않는다. 조회 도구의 `owner_id` 필터는 그대로 쓴다
 
 도구 레지스트리의 결과 캐시는 기본으로 꺼집니다. `ToolRegistry`에서 `enableCaching: true`로 켜면 호출자의 agent·project와 토큰 바인딩별로 결과를 분리하고, 같은 호출자가 같은 도구·인자로 다시 호출하면 캐시를 재사용합니다.
 

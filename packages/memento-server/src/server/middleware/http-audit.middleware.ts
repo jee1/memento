@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   AuditHashChainService,
   assertAuditCoverage,
+  callerRecordOwnerId,
   getAuditMode,
   isStrictAuditAction,
   type AuditAction,
@@ -210,13 +211,14 @@ export function createHttpAuditMiddleware(config: HttpAuditMiddlewareConfig = {}
 
     res.on('finish', () => {
       const elapsedNs = process.hrtime.bigint() - startedAt;
+      const bound = { boundAgentId: req.programmaticAuth?.agentId, boundProjectId: req.programmaticAuth?.projectId };
       const entry: HttpAuditEntry = {
         ts: new Date().toISOString(),
         key_id: resolveHttpAuditKeyId(req),
         route: extractRoute(req),
         tool: extractHttpAuditToolName(req),
-        owner_id: extractOwnerId(req),
-        agent_id: extractAgentId(req),
+        owner_id: callerRecordOwnerId(bound, undefined, extractOwnerId(req)),
+        agent_id: callerRecordOwnerId(bound, undefined, extractAgentId(req)),
         latency_ms: Number(elapsedNs / 1_000_000n),
         status: res.statusCode,
       };

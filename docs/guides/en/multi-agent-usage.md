@@ -116,6 +116,7 @@ MEMENTO_API_TOKENS='[{"id":"memento-dev","secret":"<hex>","scopes":["tools:invok
 - Tool dispatch with a conflicting `project_id` parameter is rejected; omitting `project_id` injects the bound project by default
 - Tokens without `project_id` keep the header-based behavior
 - A token bound only to a `project_id` (no agent) does not use anchor slots or core/vault memory, which are kept per agent and have no project. Reads answer as if empty and writes are rejected (-32003)
+- A token bound only to a `project_id` (no agent) has no owner. Write tools (remember, feedback, forget, and so on) answer 400 when given `owner_id` or `agent_id`. Memories, telemetry, and audit records this token creates have no owner and no agent, and the `X-Memento-Agent-Id` header is not used as the owner. The `owner_id` filter of read tools still works
 
 ### Legacy NULL-data opt-out
 

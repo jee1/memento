@@ -15,7 +15,7 @@ import { validateSource } from '../../../shared/validation/source-uri.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { callerHasAgentSlots, resolveCallerAgentId } from '../../../tools/caller-scope.js';
+import { callerHasAgentSlots, callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import { RememberSchema } from './remember-tool-schema.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import type { RememberToolHost } from './remember-tool-host.js';
@@ -315,7 +315,7 @@ export class RememberTool extends BaseTool {
         return this.host.createErrorResult('attachments_disabled', new AttachmentError('attachments_disabled').message);
       }
       const parsedParams = RememberSchema.parse(params);
-      const ownerId = resolveCallerAgentId(context, parsedParams.owner_id ?? undefined) ?? context.agentId ?? null;
+      const ownerId = callerRecordOwnerId(context, parsedParams.owner_id, context.agentId);
       const type = this.validateInput(parsedParams);
       this.validateDatabase(context);
 

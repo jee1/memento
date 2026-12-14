@@ -37,19 +37,27 @@ const SCAN_TOTAL = 7654321;
  * shortcut: ratios and small sums from out-of-scope rows slip past this check, so the telemetry
  * ratios that read those rows get exact assertions in their own test below.
  */
-const COUNT_FLOOR = Math.min(OTHER_COUNT, CROSS_COUNT);
+// 범위 밖 seed 의 첫 2행은 procedural 이라 타입별 건수는 2 작다
+const COUNT_FLOOR = Math.min(OTHER_COUNT, CROSS_COUNT) - 2;
 const NUMBER_CEILING = 1_000_000_000;
 /** Rows on each side whose embedding equals the probe text's, so near-duplicate and neighbor reads reach them. */
 const EMBEDDED_PER_SIDE = 10;
 const PROBE_TEXT = 'scope probe write';
 const OUT_OF_SCOPE_TEXT = ['OUTSCOPEMARK', 'CROSSPROJMARK', 'mem_out_', 'mem_cross_', 'ALERTMARK', 'agent-b', 'proj-b', 'proj-d'];
 
-type Caller = { label: string; token: string; own: string; own2: string };
+/** The owner a bound call may write (`null` for a token bound only to a project) and its project, if bound to one. */
+type WriteScope = { owner: string | null; project?: string };
+type Caller = { label: string; token: string; own: string; own2: string; writes: WriteScope };
 const CALLERS: Caller[] = [
-  { label: 'agent', token: SECRET_AGENT, own: 'mem_own_a', own2: 'mem_own_a2' },
-  { label: 'project', token: SECRET_PROJECT, own: 'mem_own_p', own2: 'mem_own_p2' },
-  { label: 'agent+project', token: SECRET_AGENT_PROJECT, own: 'mem_own_c', own2: 'mem_own_c2' },
+  { label: 'agent', token: SECRET_AGENT, own: 'mem_own_a', own2: 'mem_own_a2', writes: { owner: 'agent-a' } },
+  { label: 'project', token: SECRET_PROJECT, own: 'mem_own_p', own2: 'mem_own_p2', writes: { owner: null, project: 'proj-a' } },
+  { label: 'agent+project', token: SECRET_AGENT_PROJECT, own: 'mem_own_c', own2: 'mem_own_c2', writes: { owner: 'agent-c', project: 'proj-c' } },
 ];
+/**
+ * Calls from a token with no agent of its own also claim this agent through the agent header; the
+ * token must not write under it. A token bound to an agent is refused when the header names another.
+ */
+const HEADER_AGENT = 'agent-h';
 
 type Ids = { own: string; own2: string; other: string; other2: string };
 const OUT_OF_SCOPE_IDS: Array<Pick<Ids, 'other' | 'other2'>> = [
@@ -160,14 +168,14 @@ const CALLS: Record<string, Plan> = {
   wipe_memory: { args: [() => ({ dry_run: true }), ({ other }) => ({ id: other, dry_run: true })] },
 };
 
-function postJson(port: number, body: Record<string, unknown>, token: string) {
+function postJson(port: number, body: Record<string, unknown>, token: string, headerAgent?: string, path = '/mcp') {
   const payload = JSON.stringify(body);
   return new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
     const req = http.request(
       {
         hostname: '127.0.0.1',
         port,
-        path: '/mcp',
+        path,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -175,6 +183,7 @@ function postJson(port: number, body: Record<string, unknown>, token: string) {
           Connection: 'close',
           Accept: 'application/json, text/event-stream',
           Authorization: `Bearer ${token}`,
+          ...(headerAgent ? { 'X-Memento-Agent-Id': headerAgent } : {}),
         },
       },
       (res) => {
@@ -225,7 +234,7 @@ function numbersInText(text: string): number[] {
   const plain = text
     .replace(/\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/g, ' ')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ' ');
-  return [...plain.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)].map((m) => Number(m[0]));
+  return [...plain.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?!\w|\.\d)/g)].map((m) => Number(m[0]));
 }
 
 /** `path=value` for every count-sized number in the result, as a JSON number or inside any string (JSON text included). */
@@ -238,6 +247,75 @@ function largeNumbers(value: unknown, sent: ReadonlySet<number>, path = '', out:
     for (const [key, item] of Object.entries(value)) largeNumbers(item, sent, path ? `${path}.${key}` : key, out);
   }
   return out;
+}
+
+const OWNER_COLUMNS = ['owner_id', 'agent_id'];
+const SCOPE_COLUMNS = [...OWNER_COLUMNS, 'project_id'];
+const MEMORY_REF_COLUMNS = ['memory_id', 'source_id', 'target_id'];
+type Row = Record<string, unknown>;
+type Snapshot = Map<string, Map<unknown, { hash: string; row: Row }>>;
+
+/** Every plain table with an owner, project, agent or memory reference column, read from the schema so new tables are covered too. */
+function scopedTables(db: TestDatabaseContext['db']): string[] {
+  const tables = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%'`)
+    .all() as Array<{ name: string }>;
+  return tables
+    .map((t) => t.name)
+    .filter((name) => {
+      const columns = (db.prepare(`PRAGMA table_info("${name}")`).all() as Array<{ name: string }>).map((c) => c.name);
+      return columns.some((c) => SCOPE_COLUMNS.includes(c) || MEMORY_REF_COLUMNS.includes(c));
+    });
+}
+
+function snapshot(db: TestDatabaseContext['db'], tables: string[]): Snapshot {
+  const out: Snapshot = new Map();
+  for (const table of tables) {
+    const rows = new Map<unknown, { hash: string; row: Row }>();
+    for (const row of db.prepare(`SELECT rowid AS __rowid, * FROM "${table}"`).all() as Row[]) {
+      const { __rowid, ...rest } = row;
+      rows.set(__rowid, { hash: JSON.stringify(rest, (_k, v) => (Buffer.isBuffer(v) ? v.toString('base64') : v)), row: rest });
+    }
+    out.set(table, rows);
+  }
+  return out;
+}
+
+/** Why `row` lies outside what `scope` may write, or null when it lies inside. */
+function outsideWriteScope(db: TestDatabaseContext['db'], row: Row, scope: WriteScope): string | null {
+  // 비어 있는 owner(null, 일별 집계의 '')는 누구의 것도 아니라 범위 밖 owner 가 아니다
+  for (const column of OWNER_COLUMNS) {
+    const value = row[column];
+    if (value !== undefined && value !== null && value !== '' && value !== scope.owner) return `${column}=${String(value)}`;
+  }
+  if (scope.project && 'project_id' in row && row.project_id !== scope.project) return `project_id=${String(row.project_id)}`;
+  for (const column of MEMORY_REF_COLUMNS) {
+    if (typeof row[column] !== 'string') continue;
+    const memory = db.prepare(`SELECT owner_id, project_id FROM memory_item WHERE id = ?`).get(row[column]) as Row | undefined;
+    const why = memory && outsideWriteScope(db, memory, scope);
+    if (why) return `${column}->${why}`;
+  }
+  return null;
+}
+
+/** Rows a call created, changed or deleted outside the caller's write scope. */
+function writesOutsideScope(db: TestDatabaseContext['db'], before: Snapshot, after: Snapshot, scope: WriteScope): string[] {
+  const found: string[] = [];
+  for (const [table, rowsAfter] of after) {
+    const rowsBefore = before.get(table) ?? new Map();
+    for (const [key, now] of rowsAfter) {
+      const was = rowsBefore.get(key);
+      if (was && was.hash === now.hash) continue;
+      const why = outsideWriteScope(db, now.row, scope) ?? (was ? outsideWriteScope(db, was.row, scope) : null);
+      if (why) found.push(`${was ? 'changed' : 'new'} ${table} ${why}`);
+    }
+    for (const [key, was] of rowsBefore) {
+      if (rowsAfter.has(key)) continue;
+      const why = outsideWriteScope(db, was.row, scope);
+      if (why) found.push(`deleted ${table} ${why}`);
+    }
+  }
+  return found;
 }
 
 function normalize(raw: string, ids: string[]): string {
@@ -380,6 +458,8 @@ describe('bound tokens see only their own scope in every tool', () => {
     );
     vi.resetModules();
     ctx = await setupTestDatabase();
+    // 배치 작업(앵커 자동 갱신 등)은 호출과 무관하게 행을 쓴다. 호출 전후 DB 비교가 그 행을 호출 탓으로 읽지 않게 멈춘다
+    await ctx.services.batchScheduler?.stop();
     await seed(ctx);
   });
 
@@ -419,10 +499,42 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(all.search_quality!.rejection_decided_count).toBe(6);
   }, 60_000);
 
+  it('refuses an owner chosen by a project-only token on writes, over /mcp and /tools alike', async () => {
+    const port = await startRealHttpServer();
+    const mcp = (args: Record<string, unknown>) =>
+      postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remember', arguments: args } }, SECRET_PROJECT, HEADER_AGENT);
+    const rest = (args: Record<string, unknown>) => postJson(port, args, SECRET_PROJECT, HEADER_AGENT, '/tools/remember');
+    const owners = () => ctx!.db.prepare(`SELECT owner_id, project_id FROM memory_item WHERE content LIKE 'owner probe%'`).all();
+
+    expect(rpcPayload((await mcp({ type: 'semantic', content: 'owner probe mcp', owner_id: 'agent-w' })).body).error?.message).toMatch(/owner_id/);
+    expect((await rest({ type: 'semantic', content: 'owner probe rest', owner_id: 'agent-w' })).statusCode).toBe(400);
+    expect(owners()).toEqual([]);
+
+    expect(succeeded(rpcPayload((await mcp({ type: 'semantic', content: 'owner probe mcp' })).body))).toBe(true);
+    expect((await rest({ type: 'semantic', content: 'owner probe rest' })).statusCode).toBe(200);
+    expect(owners()).toEqual([
+      { owner_id: null, project_id: 'proj-a' },
+      { owner_id: null, project_id: 'proj-a' },
+    ]);
+    // 읽기 도구의 owner 필터는 project 안을 좁힐 뿐이라 받는다
+    const read = await postJson(port, { query: 'owner probe', type: 'semantic', owner_id: 'agent-w' }, SECRET_PROJECT, HEADER_AGENT, '/tools/recall');
+    expect(read.statusCode, read.body).toBe(200);
+  }, 60_000);
+
   it('calls every tool the server registers with every kind of bound token', async () => {
     const port = await startRealHttpServer();
-    const call = (token: string, name: string, args: Record<string, unknown>) =>
-      postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, token);
+    const tables = scopedTables(ctx!.db);
+    expect(tables).toEqual(expect.arrayContaining(['memory_item', 'memory_relation', 'telemetry_events', 'feedback_event']));
+    const problems: string[] = [];
+    let writeScope: WriteScope = CALLERS[0]!.writes;
+    let where = '';
+    // 부를 때마다 DB 를 전후로 읽어 범위 밖 행이 생기거나 바뀌거나 지워졌는지 본다
+    const call = async (token: string, name: string, args: Record<string, unknown>) => {
+      const before = snapshot(ctx!.db, tables);
+      const response = await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, token, writeScope.owner === null ? HEADER_AGENT : undefined);
+      for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), writeScope)) problems.push(`${where}: wrote ${found}`);
+      return response;
+    };
 
     const list = rpcPayload((await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, SECRET_UNBOUND)).body) as {
       result: { tools: Array<{ name: string }> };
@@ -432,9 +544,9 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(Object.keys(CALLS).sort()).toEqual(registered);
     const order = [...registered].sort((a, b) => (CALLS[a]!.order ?? 1) - (CALLS[b]!.order ?? 1));
 
-    const problems: string[] = [];
     const reachedOwnByVector = new Set<string>();
     for (const caller of CALLERS) {
+      writeScope = caller.writes;
       for (const name of order) {
         const plan = CALLS[name]!;
         let anySuccess = false;
@@ -444,7 +556,7 @@ describe('bound tokens see only their own scope in every tool', () => {
             JSON.stringify(makeArgs({ own: caller.own, own2: caller.own2, ...OUT_OF_SCOPE_IDS[0]! })) !== JSON.stringify(missingArgs);
           for (const outIds of namesOutOfScopeIds ? OUT_OF_SCOPE_IDS : OUT_OF_SCOPE_IDS.slice(0, 1)) {
             const args = makeArgs({ own: caller.own, own2: caller.own2, ...outIds });
-            const where = `${caller.label} ${name}#${index} ${JSON.stringify(args)}`;
+            where = `${caller.label} ${name}#${index} ${JSON.stringify(args)}`;
             const response = await call(caller.token, name, args);
             const rpc = rpcPayload(response.body);
             anySuccess ||= succeeded(rpc);
@@ -484,5 +596,10 @@ describe('bound tokens see only their own scope in every tool', () => {
     );
     expect(live.get()).toEqual({ c: OTHER_COUNT + CROSS_COUNT });
     expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_relation WHERE id IN (5, 6)`).get()).toEqual({ c: 2 });
+    // 쓰기 검사가 모두 거부돼서 통과한 것이 아니다: 묶인 토큰마다 자기 범위에 새 기억을 만들었다
+    const probes = ctx!.db.prepare(`SELECT DISTINCT owner_id, project_id FROM memory_item WHERE content = ? ORDER BY owner_id, project_id`).all(PROBE_TEXT);
+    expect(probes).toEqual(
+      expect.arrayContaining(CALLERS.map((c) => expect.objectContaining({ owner_id: c.writes.owner, project_id: c.writes.project ?? null }))),
+    );
   }, 180_000);
 });
