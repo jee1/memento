@@ -1,5 +1,5 @@
 import type { BatchJobConfig, SchedulerStatus } from './batch-scheduler-types.js';
-import { validateBatchJobConfig } from './batch-scheduler-validate-config.js';
+import { capBatchTimerConfig, validateBatchJobConfig } from './batch-scheduler-validate-config.js';
 import type { JobQueue } from '../job-queue.js';
 import type { RetryManager } from '../../../shared/utils/retry-manager.js';
 import type { HealthChecker } from '../health-checker.js';
@@ -47,7 +47,7 @@ export function updateBatchSchedulerConfig(
   newConfig: Partial<BatchJobConfig>,
   log: BatchSchedulerLogMethod
 ): BatchJobConfig {
-  const updated = { ...config, ...newConfig };
+  const updated = capBatchTimerConfig({ ...config, ...newConfig });
   validateBatchJobConfig(updated);
   log('Configuration updated', { config: updated });
   return updated;

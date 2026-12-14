@@ -221,7 +221,7 @@ const DEFINITIONS: readonly RuntimeSettingDefinition[] = [
   },
   {
     key: 'FORGETTING_MAX_SOFT_DELETES_PER_RUN',
-    description: '망각 정리 한 번에 소프트 삭제하는 기억의 최대 수. 망각 점수가 높은 순으로 지우고 남은 후보는 다음 정리가 이어서 지운다. 48시간이 지난 작업 기억 삭제는 세지 않는다. 정리는 마지막 성공 뒤 하루가 지나면 돌고, 재기동만으로는 돌지 않는다(성공 기록이 없으면 기동 때 돈다). 수동 실행 때도 돈다.',
+    description: '망각 정리 한 번에 소프트 삭제하는 기억의 최대 수. 망각 점수가 높은 순으로 지우고 남은 후보는 다음 정리가 이어서 지운다. 48시간이 지난 작업 기억 삭제는 세지 않는다. 자동 정리는 정리 주기(기본 24시간)마다 돈다. 재기동만으로는 돌지 않고, 재기동 뒤 첫 실행은 마지막 성공에서 주기가 지난 때다(성공 기록이 없으면 기동 때). 이때 배치 작업 탭의 수동 실행도 마지막 성공으로 세고, 정리 도구나 관리자 정리 요청은 세지 않는다. 상한은 한 번 실행마다 따로 센다.',
     kind: 'number',
     pattern: FORGETTING_MAX_SOFT_DELETES_PATTERN,
     defaultValue: String(FORGETTING_DEFAULT_MAX_SOFT_DELETES_PER_RUN),

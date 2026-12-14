@@ -2,6 +2,7 @@
  * Memento MCP Server 설정 관리
  */
 
+import { capTimerMs } from '../utils/timer-delay.js';
 import { config } from 'dotenv';
 import type { EmbeddingProvider } from '../types/embedding.types.js';
 import type { LLMProvider, MementoConfig } from '../types/memory.types.js';
@@ -196,6 +197,11 @@ export function resolveProceduralExtractionStrategy(): MementoConfig['procedural
 
 const adminApiKey = resolveCredentialEnv('ADMIN_API_KEY');
 
+/** 타이머에 들어가는 ms 환경 변수. 상한을 넘으면 경고하고 맞춘다 (#2005). */
+function resolveTimerMs(key: string, options?: Parameters<typeof resolveNumber>[1]): number {
+  return capTimerMs(resolveNumber(key, options), key);
+}
+
 export const mementoConfig: MementoConfig = {
   // 데이터베이스 설정
   dbPath: expandHomeDirPath(resolveString('DB_PATH')),
@@ -231,7 +237,7 @@ export const mementoConfig: MementoConfig = {
   // #1095 검색 기각 게이트
   searchRejectionGate: resolveRejectionGateProvider(),
   searchRejectionGateThreshold: resolveRejectionGateThreshold(),
-  searchRejectionGateTimeoutMs: resolveNumber('SEARCH_REJECTION_GATE_TIMEOUT_MS'),
+  searchRejectionGateTimeoutMs: resolveTimerMs('SEARCH_REJECTION_GATE_TIMEOUT_MS'),
   searchRejectionGateDocChars: resolveNumber('SEARCH_REJECTION_GATE_DOC_CHARS'),
   searchRejectionGateOnError: resolveRejectionGateOnError(),
   memoryInjectionItemScoreMin: resolveMemoryInjectionItemScoreMin(),
@@ -250,20 +256,20 @@ export const mementoConfig: MementoConfig = {
   fts5MigrationStatus: 'pending' as 'pending' | 'in_progress' | 'completed' | 'failed',
 
   // WAL 체크포인트 스케줄러 설정
-  walCheckpointIntervalMs: resolveNumber('WAL_CHECKPOINT_INTERVAL_MS', { defaultValue: 300000 }),
+  walCheckpointIntervalMs: resolveTimerMs('WAL_CHECKPOINT_INTERVAL_MS', { defaultValue: 300000 }),
   walSizeWarningThreshold: resolveNumber('WAL_SIZE_WARNING_THRESHOLD', { defaultValue: 16777216 }),
   walSizeDangerThreshold: resolveNumber('WAL_SIZE_DANGER_THRESHOLD', { defaultValue: 25165824 }),
   walCheckpointUseDedicatedConnection: resolveBoolean('WAL_CHECKPOINT_USE_DEDICATED_CONNECTION', { defaultValue: true }),
   walCheckpointMaxRetries: resolveNumber('WAL_CHECKPOINT_MAX_RETRIES', { defaultValue: 3 }),
-  walCheckpointRetryBackoffMs: resolveNumber('WAL_CHECKPOINT_RETRY_BACKOFF_MS', { defaultValue: 1000 }),
+  walCheckpointRetryBackoffMs: resolveTimerMs('WAL_CHECKPOINT_RETRY_BACKOFF_MS', { defaultValue: 1000 }),
   diagnosticsEnabled: resolveBoolean('DIAGNOSTICS_ENABLED', { defaultValue: false }),
-  diagnosticsIntervalMs: resolveNumber('DIAGNOSTICS_INTERVAL_MS', { defaultValue: 15000 }),
+  diagnosticsIntervalMs: resolveTimerMs('DIAGNOSTICS_INTERVAL_MS', { defaultValue: 15000 }),
   diagnosticsLogDir: resolveString('DIAGNOSTICS_LOG_DIR', { defaultValue: '/app/logs/diagnostics' }),
   diagnosticsJsonlMaxBytes: resolveNumber('DIAGNOSTICS_JSONL_MAX_BYTES', { defaultValue: 64 * 1024 * 1024 }),
   diagnosticsJsonlRetainFiles: resolveNumber('DIAGNOSTICS_JSONL_RETAIN_FILES', { defaultValue: 3 }),
 
   // 데이터베이스 락 모니터 설정
-  lockMonitorIntervalMs: resolveNumber('LOCK_MONITOR_INTERVAL_MS', { defaultValue: 60000 }),
+  lockMonitorIntervalMs: resolveTimerMs('LOCK_MONITOR_INTERVAL_MS', { defaultValue: 60000 }),
   lockMonitorWarningThresholdMs: resolveNumber('LOCK_MONITOR_WARNING_THRESHOLD_MS', { defaultValue: 5000 }),
   lockMonitorDangerThresholdMs: resolveNumber('LOCK_MONITOR_DANGER_THRESHOLD_MS', { defaultValue: 30000 }),
   lockMonitorCriticalThresholdMs: resolveNumber('LOCK_MONITOR_CRITICAL_THRESHOLD_MS', { defaultValue: 60000 }),
@@ -278,7 +284,7 @@ export const mementoConfig: MementoConfig = {
   /** Issue #1550: 절차 실행 증거 기록. 채택 게이트는 판정만 하고 기억을 바꾸지 않는다. */
   proceduralExecutionEvidenceEnabled: resolveBoolean('PROCEDURAL_EXECUTION_EVIDENCE_ENABLED', { defaultValue: false }),
   proceduralExtractionStrategy: resolveProceduralExtractionStrategy(),
-  proceduralLlmExtractorTimeoutMs: resolveNumber('PROCEDURAL_LLM_EXTRACTOR_TIMEOUT_MS', { defaultValue: 10000 }),
+  proceduralLlmExtractorTimeoutMs: resolveTimerMs('PROCEDURAL_LLM_EXTRACTOR_TIMEOUT_MS', { defaultValue: 10000 }),
 
   // CORS: 허용 오리진 목록 (환경 변수 CORS_ALLOWED_ORIGINS 쉼표 구분, 비어 있으면 크로스 오리진 미허용)
   corsAllowedOrigins: (resolveOptionalString('CORS_ALLOWED_ORIGINS') ?? '')
