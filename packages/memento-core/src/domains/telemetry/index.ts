@@ -27,6 +27,7 @@ export {
 export {
   captureRejectionGateBaselineIfChanged,
   checkRejectionGateDrift,
+  rebaselineRejectionGate,
   recordRejectionGateDriftVerdict,
 } from './gate-drift/index.js';
 export type {

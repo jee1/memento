@@ -1,4 +1,10 @@
-import { EmbeddingReindexService, getBatchScheduler, type EmbeddingProvider } from '@memento/core';
+import {
+  countActiveMemoryItems,
+  EmbeddingReindexService,
+  getBatchScheduler,
+  rebaselineRejectionGate,
+  type EmbeddingProvider,
+} from '@memento/core';
 import { randomUUID } from 'crypto';
 import type Database from 'better-sqlite3';
 import { Router } from 'express';
@@ -116,6 +122,15 @@ export function createMaintenanceRouter(db: Database.Database, serverServices: S
     });
 
     return res.status(202).json({ jobId: job.id, status: job.status, statusUrl: `/api/v1/maintenance/reindex/${job.id}` });
+  });
+
+  /** #2054: 임계값을 바꾸지 않고 기각률 드리프트 기준(참조 창)을 다시 잡는다. */
+  router.post('/rejection-gate-baseline', (_req, res) => {
+    const baseline = rebaselineRejectionGate(db, countActiveMemoryItems);
+    if (!baseline) {
+      return res.status(409).json({ error: 'Conflict', message: 'Rejection gate is off; there is no threshold to rebaseline.' });
+    }
+    return res.status(201).json({ baseline });
   });
 
   router.get('/reindex/:jobId', (req, res) => {

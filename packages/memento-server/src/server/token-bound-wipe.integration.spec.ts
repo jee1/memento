@@ -48,6 +48,7 @@ function request(
 const SECRET_BOUND = 'secret-bound-admin-0123456789012345';
 const SECRET_OPERATOR = 'secret-operator-0123456789012345678';
 const SECRET_PROJECT = 'secret-project-bound-01234567890123';
+const SECRET_BOTH = 'secret-agent-project-bound-0123456789';
 
 function seed(ctx: TestDatabaseContext): void {
   const insert = ctx.db.prepare(`
@@ -92,10 +93,12 @@ describe('wipe_memory and admin APIs keep the token-bound owner boundary', () =>
         { id: 'bound', secret: SECRET_BOUND, scopes: ['tools:invoke', 'admin:destructive'], agent_id: 'agent-a' },
         { id: 'operator', secret: SECRET_OPERATOR, scopes: ['tools:invoke', 'admin:destructive'] },
         { id: 'project', secret: SECRET_PROJECT, scopes: ['tools:invoke', 'admin:destructive'], project_id: 'project-p' },
+        { id: 'both', secret: SECRET_BOTH, scopes: ['tools:invoke', 'admin:destructive'], agent_id: 'agent-a', project_id: 'project-p' },
       ]),
     );
     vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'true');
     vi.stubEnv('MEMENTO_WIPE_MEMORY_ENABLED', 'true');
+    vi.stubEnv('SEARCH_REJECTION_GATE', 'typesafe');
     vi.resetModules();
     ctx = await setupTestDatabase();
     seed(ctx);
@@ -203,5 +206,34 @@ describe('wipe_memory and admin APIs keep the token-bound owner boundary', () =>
     const own = await request(port, 'POST', '/tools/wipe_memory', SECRET_PROJECT, { id: 'mem-project-in' });
     expect(own.statusCode).toBe(200);
     expect(rowExists(ctx!, 'mem-project-in')).toBe(false);
+  });
+
+  it('rejection gate rebaseline: operator-only, appends a row at the effective threshold', async () => {
+    const port = await startServer();
+    const path = '/api/v1/maintenance/rejection-gate-baseline';
+    const count = () => (ctx!.db.prepare('SELECT COUNT(*) AS n FROM rejection_gate_baseline').get() as { n: number }).n;
+    const before = count();
+
+    for (const secret of [SECRET_BOUND, SECRET_PROJECT, SECRET_BOTH]) {
+      expect((await request(port, 'POST', path, secret)).statusCode).toBe(403);
+    }
+    expect(count()).toBe(before);
+
+    const operator = await request(port, 'POST', path, SECRET_OPERATOR);
+    expect(operator.statusCode).toBe(201);
+    expect(count()).toBe(before + 1);
+    const { mementoConfig } = await import('@memento/core');
+    const { baseline } = JSON.parse(operator.body);
+    expect(baseline.threshold).toBe(mementoConfig.searchRejectionGateThreshold);
+    expect(baseline.reference).toBeNull();
+
+    const savedGate = mementoConfig.searchRejectionGate;
+    mementoConfig.searchRejectionGate = 'off';
+    try {
+      expect((await request(port, 'POST', path, SECRET_OPERATOR)).statusCode).toBe(409);
+      expect(count()).toBe(before + 1);
+    } finally {
+      mementoConfig.searchRejectionGate = savedGate;
+    }
   });
 });

@@ -327,6 +327,7 @@ export {
 export type { UsageReport, UsageReportInput, IssueDraft } from './domains/telemetry/usage/usage-report.js';
 export { readUsageRows } from './domains/telemetry/usage/usage-report-reader.js';
 export { countActiveMemoryItems } from './domains/memory/repositories/memory-item-repository.js';
+export { rebaselineRejectionGate } from './domains/telemetry/index.js';
 export {
   normalizeClientName,
   normalizeClientVersion,
