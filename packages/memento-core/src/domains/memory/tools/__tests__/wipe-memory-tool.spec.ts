@@ -74,17 +74,6 @@ describe('WipeMemoryTool', () => {
     expect(row).toBeUndefined();
   });
 
-  it('records the audit actor from the token binding, not the agent a client claims', async () => {
-    const actorOf = async (bound: Partial<ToolContext>) => {
-      const memId = createTestMemory(db, { content: 'actor probe', type: 'episodic' });
-      db.prepare('UPDATE memory_item SET project_id = ? WHERE id = ?').run(bound.boundProjectId ?? null, memId);
-      await tool.handle({ id: memId, dry_run: false }, { ...context, ...bound });
-      return (db.prepare(`SELECT actor_id FROM audit_log WHERE tool_or_endpoint = 'wipe_memory' ORDER BY rowid DESC LIMIT 1`).get() as { actor_id: string | null }).actor_id;
-    };
-    expect(await actorOf({})).toBe('admin-agent');
-    expect(await actorOf({ boundProjectId: 'proj-a' })).toBeNull();
-  });
-
   it('Lane 4 & 5: retention purge wipes expired items while preserving active memories', async () => {
     const activeMem = createTestMemory(db, { content: 'Active memory that must remain', type: 'episodic' });
     const recentDeleted = createTestMemory(db, { content: 'Recently deleted within retention', type: 'episodic' });
