@@ -826,6 +826,43 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(read.statusCode, read.body).toBe(200);
   }, 60_000);
 
+  it('checks a session id padded with spaces as the handler reads it, trimmed', async () => {
+    const port = await startRealHttpServer();
+    insertSession(ctx!.db, 'ses-other', 'agent-b', 'proj-b');
+    insertSession(ctx!.db, 'ses-legacy-pad', 'agent-w', 'proj-a');
+    const exists = (id: string) => ctx!.db.prepare(`SELECT 1 FROM agent_session WHERE id = ?`).get(id) !== undefined;
+    const call = (token: string, method: string, path: string, body: Record<string, unknown> = {}) =>
+      postJson(port, body, token, token === SECRET_PROJECT ? HEADER_AGENT : undefined, `/api/v1/agent${path}`, method);
+    for (const token of [SECRET_AGENT, SECRET_PROJECT, SECRET_AGENT_PROJECT]) {
+      for (const padded of ['%20ses-other', 'ses-other%20']) {
+        for (const [method, path] of [['GET', `/sessions/${padded}`], ['GET', `/sessions/${padded}/export`], ['GET', `/sessions/${padded}/observations`], ['DELETE', `/sessions/${padded}`]]) {
+          const response = await call(token, method!, path!);
+          expect(response.statusCode, `${method} ${path}: ${response.body.slice(0, 160)}`).toBe(404);
+        }
+      }
+    }
+    expect(exists('ses-other')).toBe(true);
+    const usage = await call(SECRET_PROJECT, 'POST', '/sessions/ses-legacy-pad%20/injections/inj_pad/usage');
+    expect(usage.statusCode, usage.body).toBe(409);
+    expect(usageOwners(ctx!.db, 'inj_pad')).toEqual([]);
+    const persist = await call(SECRET_PROJECT, 'POST', '/personal:persist-approved', {
+      candidates: [candidate], approved_candidate_ids: [candidate.id], session_id: ' ses-legacy-pad',
+    });
+    expect(persist.statusCode, persist.body).toBe(409);
+    // 읽기 라우트는 쓰지 않으니 예전 세션 id 를 실어도 409 가 아니다
+    const run = await call(SECRET_PROJECT, 'POST', '/personal:run', { user_message: 'scope probe', session_id: 'ses-legacy-pad' });
+    expect(run.statusCode, run.body).toBe(200);
+  }, 60_000);
+
+  it('refuses operator routes to a project-only token as before, even with an old session id in the body', async () => {
+    const port = await startRealHttpServer();
+    insertSession(ctx!.db, 'ses-legacy-op', 'agent-w', 'proj-a');
+    for (const path of ['/provenance', '/memory/promotion-candidates/cand_none:approve', '/memory/promotion-candidates/cand_none:reject']) {
+      const response = await postJson(port, { session_id: 'ses-legacy-op' }, SECRET_PROJECT, HEADER_AGENT, `/api/v1/agent${path}`);
+      expect(response.statusCode, `${path}: ${response.body.slice(0, 160)}`).toBe(403);
+    }
+  }, 60_000);
+
   it('calls every REST write route the server registers with every kind of bound token', async () => {
     const recorder = await recordRouterMounts();
     let port: number;
