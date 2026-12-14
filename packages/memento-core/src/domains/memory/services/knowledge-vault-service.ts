@@ -270,13 +270,6 @@ export class KnowledgeVaultService {
   }
 
   /**
-   * 모든 활성 Knowledge Vault 조회
-   */
-  async findAllActive(): Promise<KnowledgeVaultRecord[]> {
-    return this.repository.findAllActive();
-  }
-
-  /**
    * 모든 Knowledge Vault 조회 (삭제된 것 포함)
    */
   async findAll(): Promise<KnowledgeVaultRecord[]> {

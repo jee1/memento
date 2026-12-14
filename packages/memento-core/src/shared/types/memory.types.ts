@@ -240,6 +240,8 @@ export interface GetMetaMemoryStatsParams {
   limit?: number;
   /** Only stats of memories this owner owns. Set by the tool from the token binding, never from client params (#1342). */
   owner_id?: string;
+  /** Only stats of memories in this project. Set by the tool from the token binding, never from client params (#2038). */
+  project_id?: string;
 }
 
 export interface MetaMemoryStatsResult {

@@ -10,7 +10,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
 import type { RecallResultItem } from '../recall/recall-tool.js';
 import type { MetaMemoryStats, GetMetaMemoryStatsParams, MetaMemoryStatsResult } from '../../../shared/types/memory.types.js';
-import { selectIdsOwnedBy } from '../../../shared/utils/owned-ids.js';
+import { selectIdsInScope } from '../../../shared/utils/owned-ids.js';
 
 /**
  * Meta Memory Statistics 업데이트를 위한 CoalescedWrite 확장
@@ -370,18 +370,18 @@ export class MetaMemoryService {
     });
   }
 
-  /** Unflushed stat ids the getStats call may add, limited to the requested ids and owner. */
-  private pendingIdsInScope({ memory_id, memory_ids, owner_id }: GetMetaMemoryStatsParams): string[] {
+  /** Unflushed stat ids the getStats call may add, limited to the requested ids and caller scope. */
+  private pendingIdsInScope({ memory_id, memory_ids, owner_id, project_id }: GetMetaMemoryStatsParams): string[] {
     const requested = memory_ids && memory_ids.length > 0
       ? memory_ids
       : memory_id
         ? [memory_id]
         : Array.from(this.statsBuffer.keys());
-    if (!owner_id) {
+    if (!owner_id && !project_id) {
       return requested;
     }
-    const owned = selectIdsOwnedBy(this.db, owner_id, requested);
-    return requested.filter((id) => owned.has(id));
+    const visible = selectIdsInScope(this.db, { owner_id, project_id }, requested);
+    return requested.filter((id) => visible.has(id));
   }
 
   private buildGetStatsWhereClause(params: GetMetaMemoryStatsParams): {
@@ -393,7 +393,8 @@ export class MetaMemoryService {
       memory_ids,
       min_recall_count,
       min_confidence,
-      owner_id
+      owner_id,
+      project_id
     } = params;
     const conditions: string[] = [];
     const queryParams: (string | number)[] = [];
@@ -431,9 +432,14 @@ export class MetaMemoryService {
       queryParams.push(min_confidence);
     }
 
+    // bound callers only: scope before LIMIT and COUNT, same predicate as selectIdsInScope
     if (owner_id) {
-      conditions.push('memory_id IN (SELECT id FROM memory_item WHERE owner_id IS ?)');
+      conditions.push('memory_id IN (SELECT id FROM memory_item WHERE owner_id IS ? AND COALESCE(is_deleted, 0) = 0)');
       queryParams.push(owner_id);
+    }
+    if (project_id) {
+      conditions.push('memory_id IN (SELECT id FROM memory_item WHERE project_id IS ? AND COALESCE(is_deleted, 0) = 0)');
+      queryParams.push(project_id);
     }
 
     return {
