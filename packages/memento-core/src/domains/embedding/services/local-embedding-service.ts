@@ -8,6 +8,8 @@
  * - 개방-폐쇄: 확장에는 열려있고 수정에는 닫혀있음
  */
 
+// 맨 앞에 둔다: onnxruntime 이 실리기 전에 통계 전송을 끈다
+import './ort-telemetry-off.js';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { pipeline, env } from '@huggingface/transformers';
