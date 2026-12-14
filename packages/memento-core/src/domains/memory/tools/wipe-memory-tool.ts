@@ -6,7 +6,7 @@
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
-import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import { callerMemoryScope, callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AuditHashChainService } from '../../telemetry/index.js';
@@ -260,7 +260,7 @@ export class WipeMemoryTool extends BaseTool {
       // FTS5 의 행 삭제는 용어를 색인 조각에 남기므로, 조각을 합쳐 지운 기억의 용어를 없앤다
       if (zero_fill) context.db.prepare(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('optimize')`).run();
       new AuditHashChainService(context.db).append({
-        actorId: context.agentId ?? 'admin',
+        actorId: callerRecordOwnerId(context, undefined, context.agentId ?? 'admin'),
         transport: 'http_admin',
         toolOrEndpoint: 'wipe_memory',
         action: 'delete',

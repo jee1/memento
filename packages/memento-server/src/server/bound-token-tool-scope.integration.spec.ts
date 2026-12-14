@@ -58,6 +58,8 @@ const CALLERS: Caller[] = [
  * token must not write under it. A token bound to an agent is refused when the header names another.
  */
 const HEADER_AGENT = 'agent-h';
+/** Owners only a client claims (header, arguments); no bound call may write them into any column of any row. */
+const CLAIMED_OWNERS = [HEADER_AGENT, 'agent-w'];
 
 type Ids = { own: string; own2: string; other: string; other2: string };
 const OUT_OF_SCOPE_IDS: Array<Pick<Ids, 'other' | 'other2'>> = [
@@ -306,7 +308,11 @@ function writesOutsideScope(db: TestDatabaseContext['db'], before: Snapshot, aft
     for (const [key, now] of rowsAfter) {
       const was = rowsBefore.get(key);
       if (was && was.hash === now.hash) continue;
-      const why = outsideWriteScope(db, now.row, scope) ?? (was ? outsideWriteScope(db, was.row, scope) : null);
+      const claimed = CLAIMED_OWNERS.find((value) => now.hash.includes(value));
+      const why =
+        outsideWriteScope(db, now.row, scope) ??
+        (was ? outsideWriteScope(db, was.row, scope) : null) ??
+        (claimed ? `text ${claimed}` : null);
       if (why) found.push(`${was ? 'changed' : 'new'} ${table} ${why}`);
     }
     for (const [key, was] of rowsBefore) {
@@ -519,6 +525,18 @@ describe('bound tokens see only their own scope in every tool', () => {
     // 읽기 도구의 owner 필터는 project 안을 좁힐 뿐이라 받는다
     const read = await postJson(port, { query: 'owner probe', type: 'semantic', owner_id: 'agent-w' }, SECRET_PROJECT, HEADER_AGENT, '/tools/recall');
     expect(read.statusCode, read.body).toBe(200);
+    // 전에 헤더 agent 를 owner 로 적은 행은 owner 가 달라 이 토큰이 고치지 않는다(owner 를 바꾸지도 않는다)
+    ctx!.db.prepare(
+      `INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+       VALUES ('mem_legacy_p', 'semantic', 'legacy probe', 0.8, 'private', ?, 'proj-a', CURRENT_TIMESTAMP, 0)`,
+    ).run(HEADER_AGENT);
+    const update = rpcPayload((await mcp({ type: 'semantic', content: 'legacy probe updated', memory_id: 'mem_legacy_p', update_mode: 'replace' })).body);
+    expect(update.error?.message).toMatch(/memory_id/);
+    expect(ctx!.db.prepare(`SELECT content, owner_id FROM memory_item WHERE id = 'mem_legacy_p'`).get()).toEqual({ content: 'legacy probe', owner_id: HEADER_AGENT });
+    // owner 없이 쓴 자기 기억은 agent 헤더만 준 /tools 조회에도 나온다
+    const own = await postJson(port, { query: 'owner probe rest', type: 'semantic' }, SECRET_PROJECT, HEADER_AGENT, '/tools/recall');
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.body).toContain('owner probe rest');
   }, 60_000);
 
   it('calls every tool the server registers with every kind of bound token', async () => {

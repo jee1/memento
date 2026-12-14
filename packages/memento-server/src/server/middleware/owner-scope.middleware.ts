@@ -43,6 +43,13 @@ export function createOwnerScopeMiddleware() {
       return;
     }
 
+    // project 에만 묶인 토큰은 owner 가 없다. 범위는 묶인 project 가 정하므로 헤더 agent 로 거르지 않는다
+    const auth = req.programmaticAuth;
+    if (auth?.projectId && !auth.agentId) {
+      next();
+      return;
+    }
+
     const mode = mementoConfig.ownerScopeMode;
     if (mode === 'off') {
       next();
