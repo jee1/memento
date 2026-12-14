@@ -22,7 +22,8 @@ const ENV_BY_KEY: Record<string, string> = {
 export function capBatchTimerConfig(config: BatchJobConfig): BatchJobConfig {
   const capped: Record<string, unknown> = { ...config };
   for (const [key, value] of Object.entries(capped)) {
-    if (typeof value === 'number' && TIMER_KEY.test(key)) {
+    // Infinity 는 상한으로 바꾸지 않고 validateBatchJobConfig 가 거부하게 둔다
+    if (typeof value === 'number' && value !== Infinity && TIMER_KEY.test(key)) {
       const env = ENV_BY_KEY[key];
       capped[key] = capTimerMs(value, env ? `${key}(${env})` : key);
     }
@@ -45,7 +46,7 @@ export function validateBatchJobConfig(config: BatchJobConfig): void {
     }
   }
 
-  // Infinity 는 상한 맞춤을 지나오고 Node 는 1ms 로 바꾼다
+  // Node 는 Infinity 지연을 1ms 로 바꾼다
   for (const [name, value] of Object.entries(config)) {
     if (value === Infinity && TIMER_KEY.test(name)) {
       throw new Error(`${name} must be a positive finite number`);

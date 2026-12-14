@@ -40,7 +40,7 @@ export function loadMonitorConfig(env: NodeJS.ProcessEnv = process.env): Monitor
     githubRepository: optionalString(env.GITHUB_REPOSITORY) ?? 'jee1/memento',
     intervalSeconds: capTimerMs(
       numberFromEnv(env.LOG_ISSUE_MONITOR_INTERVAL_SECONDS, 30) * 1000,
-      'LOG_ISSUE_MONITOR_INTERVAL_SECONDS',
+      'LOG_ISSUE_MONITOR_INTERVAL_SECONDS×1000',
     ) / 1000,
     warnThreshold: numberFromEnv(env.LOG_ISSUE_MONITOR_WARN_THRESHOLD, 3),
     warnWindowSeconds: numberFromEnv(env.LOG_ISSUE_MONITOR_WARN_WINDOW_SECONDS, 600),

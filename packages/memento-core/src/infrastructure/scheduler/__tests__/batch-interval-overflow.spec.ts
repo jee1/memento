@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scheduleBatchJob } from '../batch-scheduler/batch-scheduler-interval.js';
 import { mergeBatchSchedulerJobConfig } from '../batch-scheduler/batch-scheduler-default-config.js';
 import { updateBatchSchedulerConfig } from '../batch-scheduler/batch-scheduler-status.js';
+import { capTimerMs } from '../../../shared/utils/timer-delay.js';
 
 // fake timer 는 상한 초과를 1ms 로 바꾸지 않아 실제 타이머로 잰다 (#2005)
 const TOO_LONG = 2_147_483_648;
@@ -36,6 +37,12 @@ describe('타이머 상한을 넘는 주기 (#2005)', () => {
     const { cleanupInterval } = mergeBatchSchedulerJobConfig({ cleanupInterval: TOO_LONG });
 
     expect(await countQueued(cleanupInterval, cleanupInterval)).toBe(0);
+  });
+
+  it('capTimerMs 는 +Infinity 도 상한으로 맞춘다', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(capTimerMs(Infinity, 'X')).toBe(2_147_483_647);
   });
 
   it('Infinity 주기는 거부한다', () => {
