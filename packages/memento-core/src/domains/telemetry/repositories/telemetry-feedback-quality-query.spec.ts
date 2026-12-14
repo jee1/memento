@@ -63,7 +63,7 @@ describe('queryFeedbackQuality', () => {
     for (let i = 0; i < 8; i++) insertSearchRequested(db, 'agent-a');
     for (let i = 0; i < 2; i++) insertSearchRequested(db, 'agent-b');
 
-    const all = queryFeedbackQuality(db, '24h', null);
+    const all = queryFeedbackQuality(db, '24h', {});
     expect(all.positive_count).toBe(3);
     expect(all.negative_count).toBe(1);
     expect(all.helpful_rate).toBeCloseTo(0.75);
@@ -71,7 +71,7 @@ describe('queryFeedbackQuality', () => {
     expect(all.recall_count).toBe(10);
     expect(all.recall_without_feedback_rate).toBeCloseTo(0.6);
 
-    const filtered = queryFeedbackQuality(db, '24h', 'agent-a');
+    const filtered = queryFeedbackQuality(db, '24h', { owner_id: 'agent-a' });
     expect(filtered.positive_count).toBe(2);
     expect(filtered.negative_count).toBe(1);
     expect(filtered.helpful_rate).toBeCloseTo(2 / 3);
@@ -86,7 +86,7 @@ describe('queryFeedbackQuality', () => {
     const db = new Database(':memory:');
     createFeedbackEventTable(db);
     createTelemetryEventsTable(db);
-    const result = queryFeedbackQuality(db, '7d', null);
+    const result = queryFeedbackQuality(db, '7d', {});
     expect(result.positive_count).toBe(0);
     expect(result.negative_count).toBe(0);
     expect(result.helpful_rate).toBeNull();
@@ -102,7 +102,7 @@ describe('queryFeedbackQuality', () => {
     createTelemetryEventsTable(db);
     insertSearchRequested(db, null);
     insertSearchRequested(db, null);
-    const result = queryFeedbackQuality(db, '24h', null);
+    const result = queryFeedbackQuality(db, '24h', {});
     expect(result.recall_count).toBe(2);
     expect(result.recall_without_feedback_rate).toBe(1);
     db.close();

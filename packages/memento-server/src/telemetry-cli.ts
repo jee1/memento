@@ -9,6 +9,7 @@
 import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import { loadEnv } from './cli/env-loader.js';
 import type {
+  CallerMemoryScope,
   SearchQualityResult,
   MemoryQualityResult,
   FeedbackQualityResult
@@ -110,10 +111,10 @@ export function parseCliOptions(argv: string[]): CliOptions {
 // ---------------------------------------------------------------------------
 
 export interface TelemetryRunner {
-  getSearchQuality(period: TelemetryPeriod, ownerId: string | null): SearchQualityResult;
-  getMemoryQuality(period: TelemetryPeriod, ownerId: string | null): MemoryQualityResult;
+  getSearchQuality(period: TelemetryPeriod, scope: CallerMemoryScope): SearchQualityResult;
+  getMemoryQuality(period: TelemetryPeriod, scope: CallerMemoryScope): MemoryQualityResult;
   getSystemMetrics(period: TelemetryPeriod, ownerId: string | null): SystemMetricsResult;
-  getFeedbackQuality(period: TelemetryPeriod, ownerId: string | null): FeedbackQualityResult;
+  getFeedbackQuality(period: TelemetryPeriod, scope: CallerMemoryScope): FeedbackQualityResult;
 }
 
 export interface TelemetryRunResult {
@@ -150,20 +151,20 @@ function defineSection<T>(
 const TELEMETRY_SECTIONS: TelemetrySection[] = [
   defineSection(
     'search-quality',
-    (runner, period) => runner.getSearchQuality(period, null),
+    (runner, period) => runner.getSearchQuality(period, {}),
     (r) => r.search_count === null && r.avg_latency_ms === null
       && r.p95_latency_ms === null && r.empty_retrieval_rate === null,
     (r) => formatSearchQuality(r)
   ),
   defineSection(
     'memory-quality',
-    (runner, period) => runner.getMemoryQuality(period, null),
+    (runner, period) => runner.getMemoryQuality(period, {}),
     (r) => r.total_memories === null && r.duplicate_write_rate_24h === null,
     (r) => formatMemoryQuality(r)
   ),
   defineSection(
     'feedback-quality',
-    (runner, period) => runner.getFeedbackQuality(period, null),
+    (runner, period) => runner.getFeedbackQuality(period, {}),
     (r) => r.recall_count === 0 && r.positive_count === 0 && r.negative_count === 0,
     (r) => formatFeedbackQuality(r)
   ),

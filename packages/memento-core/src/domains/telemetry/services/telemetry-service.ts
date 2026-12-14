@@ -24,6 +24,7 @@ import type {
 } from '../types/telemetry.types.js';
 import type { RejectionGateDriftSummary } from '../gate-drift/types.js';
 import { logger } from '../../../shared/utils/logger.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 
 interface TelemetryContext {
   requestId: string;
@@ -88,24 +89,24 @@ export class TelemetryService {
     });
   }
 
-  getSearchQuality(period: TelemetryPeriod, ownerId?: string | null): SearchQualityResult {
-    return this.repository.querySearchQuality(period, ownerId);
+  getSearchQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): SearchQualityResult {
+    return this.repository.querySearchQuality(period, scope);
   }
 
   getRejectionGateDrift(): RejectionGateDriftSummary {
     return this.repository.queryRejectionGateDriftSummary();
   }
 
-  getMemoryQuality(period: TelemetryPeriod, ownerId?: string | null): MemoryQualityResult {
-    return this.repository.queryMemoryQuality(period, ownerId);
+  getMemoryQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): MemoryQualityResult {
+    return this.repository.queryMemoryQuality(period, scope);
   }
 
-  getConsolidationQuality(period: TelemetryPeriod, ownerId?: string | null): ConsolidationQualityResult {
-    return this.repository.queryConsolidationQuality(period, ownerId);
+  getConsolidationQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): ConsolidationQualityResult {
+    return this.repository.queryConsolidationQuality(period, scope);
   }
 
-  getFeedbackQuality(period: TelemetryPeriod, ownerId?: string | null): FeedbackQualityResult {
-    return this.repository.queryFeedbackQuality(period, ownerId);
+  getFeedbackQuality(period: TelemetryPeriod, scope: CallerMemoryScope = {}): FeedbackQualityResult {
+    return this.repository.queryFeedbackQuality(period, scope);
   }
 
   getSystemMetrics(period: TelemetryPeriod, ownerId?: string | null): SystemMetricsResult {

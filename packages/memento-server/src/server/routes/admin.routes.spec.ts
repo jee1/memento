@@ -465,7 +465,7 @@ describe('admin.routes telemetry', () => {
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body) as { period: string };
       expect(body.period).toBe('7d');
-      expect(getSearchQuality).toHaveBeenCalledWith('7d', null);
+      expect(getSearchQuality).toHaveBeenCalledWith('7d', {});
     } finally {
       await new Promise<void>(r => server.close(() => r()));
     }
@@ -549,7 +549,7 @@ describe('admin.routes telemetry', () => {
       const body = JSON.parse(res.body) as { period: string; helpful_rate: number };
       expect(body.period).toBe('7d');
       expect(body.helpful_rate).toBe(0.8);
-      expect(getFeedbackQuality).toHaveBeenCalledWith('7d', null);
+      expect(getFeedbackQuality).toHaveBeenCalledWith('7d', {});
     } finally {
       await new Promise<void>(r => server.close(() => r()));
     }

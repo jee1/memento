@@ -134,7 +134,7 @@ describe('TelemetryRepository', () => {
       outcome: 'failure'
     });
 
-    const q = repo.queryConsolidationQuality('7d', 'o1');
+    const q = repo.queryConsolidationQuality('7d', { owner_id: 'o1' });
     expect(q.pipeline_error_count).toBe(1);
   });
 
@@ -152,9 +152,9 @@ describe('TelemetryRepository', () => {
       CREATE TABLE memory_relation (source_id TEXT, target_id TEXT);
     `);
 
-    const result = repo.queryConsolidationQuality('24h', 'o1');
+    const result = repo.queryConsolidationQuality('24h', { owner_id: 'o1' });
     expect(result).not.toHaveProperty('triple_extraction_success_rate');
-    expect(repo.queryConsolidationQuality('7d', 'o1')).not.toHaveProperty('triple_extraction_success_rate');
+    expect(repo.queryConsolidationQuality('7d', { owner_id: 'o1' })).not.toHaveProperty('triple_extraction_success_rate');
   });
 
   it('querySearchQuality는 owner별 ranking funnel item 수를 합산한다', () => {
@@ -184,7 +184,7 @@ describe('TelemetryRepository', () => {
     recordFunnel('o1', 'r1');
     recordFunnel('o2', 'r2', 10);
 
-    const result = repo.querySearchQuality('24h', 'o1');
+    const result = repo.querySearchQuality('24h', { owner_id: 'o1' });
     expect(result).toMatchObject({
       text_candidate_count: 12,
       vector_candidate_count: 14,
@@ -217,12 +217,12 @@ describe('TelemetryRepository', () => {
     record('d-missing', 'o1', { candidate_count: 0, reranked_count: 0 });
     record('d-other', 'o2', { rejection_gate_verdict: 'rejected', rejection_gate_top_score: 0.01 });
 
-    expect(repo.querySearchQuality('24h', 'o1')).toMatchObject({
+    expect(repo.querySearchQuality('24h', { owner_id: 'o1' })).toMatchObject({
       rejection_rate: 1 / 2,
       rejection_decided_count: 2,
       fail_open_count: 1,
     });
-    expect(repo.querySearchQuality('24h', 'o2')).toMatchObject({
+    expect(repo.querySearchQuality('24h', { owner_id: 'o2' })).toMatchObject({
       rejection_rate: 1,
       rejection_decided_count: 1,
       fail_open_count: 0,
@@ -235,7 +235,7 @@ describe('TelemetryRepository', () => {
       outcome: 'success',
       extraData: { rejection_gate_verdict: 'off', rejection_gate_top_score: null },
     });
-    expect(repo.querySearchQuality('24h', 'o3')).toMatchObject({
+    expect(repo.querySearchQuality('24h', { owner_id: 'o3' })).toMatchObject({
       rejection_rate: null,
       rejection_decided_count: 0,
       fail_open_count: 0,
@@ -257,7 +257,7 @@ describe('TelemetryRepository', () => {
       outcome: 'success',
       extraData: { rejection_gate_verdict: 'rejected', rejection_gate_top_score: 0.05 },
     });
-    const before = repo.querySearchQuality('24h', 'inj-o');
+    const before = repo.querySearchQuality('24h', { owner_id: 'inj-o' });
     expect(before).toMatchObject({ rejection_rate: 1 / 2, rejection_decided_count: 2 });
 
     repo.insertEventSync({
@@ -275,7 +275,7 @@ describe('TelemetryRepository', () => {
       },
     });
 
-    expect(repo.querySearchQuality('24h', 'inj-o')).toMatchObject({
+    expect(repo.querySearchQuality('24h', { owner_id: 'inj-o' })).toMatchObject({
       rejection_rate: before.rejection_rate,
       rejection_decided_count: before.rejection_decided_count,
       fail_open_count: before.fail_open_count,

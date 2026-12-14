@@ -43,6 +43,8 @@ import {
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
 import { reconfirmSameContentMemory, type MemoryReconfirmResult } from '../repositories/memory-item-repository.js';
 import { transcribingMemoryIds } from '../attachment/attachment-transcription-scope.js';
+import { callerMemoryScope } from '../../../tools/caller-scope.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { enqueueAudioJob, persistAudioMemory, type AudioJobPlan } from './remember-tool-audio.js';
 
 export interface MemoryItemContext {
@@ -392,6 +394,7 @@ async function applyExplicitTarget(
   memoryId: string,
   ctx: MemoryItemContext,
   host: RememberToolHost,
+  scope: CallerMemoryScope,
 ): Promise<void> {
   const { update_mode } = draft.params;
   if (!update_mode) {
@@ -400,7 +403,8 @@ async function applyExplicitTarget(
     );
   }
 
-  const loaded = await loadMemoryItemById(db, memoryId, host);
+  // 호출 범위 밖 기억은 없는 기억과 같은 답을 받는다. type 비교도 범위 안에서만 한다
+  const loaded = await loadMemoryItemById(db, memoryId, host, scope);
   if (!loaded) {
     throw new ToolInputValidationError(`memory_id를 찾을 수 없습니다: ${memoryId}`);
   }
@@ -434,6 +438,7 @@ async function resolveWriteTarget(
   params: RememberParams,
   ctx: MemoryItemContext,
   host: RememberToolHost,
+  scope: CallerMemoryScope,
 ): Promise<WriteDraft> {
   const draft: WriteDraft = {
     params,
@@ -455,7 +460,7 @@ async function resolveWriteTarget(
   };
 
   if (params.memory_id) {
-    await applyExplicitTarget(db, draft, params.memory_id, ctx, host);
+    await applyExplicitTarget(db, draft, params.memory_id, ctx, host, scope);
   } else if (ctx.type === 'procedural' && params.update_mode) {
     draft.existingMemory = await findExistingProceduralMemory(
       db, params.workflow_name, params.skill_name, ctx.ownerId, draft.projectId, host,
@@ -676,7 +681,7 @@ export async function handleMemoryItem(
   }
 
   const db = context.db;
-  const draft = await resolveWriteTarget(db, params, ctx, host);
+  const draft = await resolveWriteTarget(db, params, ctx, host, callerMemoryScope(context));
   // 이전 reflection_notes 는 이 기억을 쓸 owner, project 에서만 읽는다
   const finalReflectionNotes = type === 'procedural' && reflection_notes != null
     ? await prepareReflectionNotes(db, reflection_notes, task_goal, { ownerId: ctx.ownerId, projectId: draft.projectId }, host)

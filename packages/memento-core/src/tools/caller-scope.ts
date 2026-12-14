@@ -12,6 +12,7 @@ import { buildMemoryFilterSql } from '../shared/utils/memory-filter-sql.js';
 import { buildIntrospectionHint } from '../shared/constants/introspection-constants.js';
 import {
   callerMemoryScopeSql,
+  ownerScope,
   selectIdsInScope,
   selectCurrentIdsInScope,
   type CallerMemoryScope,
@@ -43,12 +44,29 @@ export function callerMemoryScope(context: {
 
 type VisibleScopeContext = Pick<ToolContext, 'boundAgentId' | 'boundProjectId'>;
 
+/**
+ * 통계, 집계 조회가 받는 범위. 묶인 호출은 묶인 owner, project 이고 클라이언트가 보낸 owner 는 보지 않는다.
+ * 묶이지 않은 호출은 요청한 owner, 없으면 전체다.
+ */
+export function callerAggregateScope(
+  context: VisibleScopeContext,
+  requestedOwnerId: string | null | undefined,
+): CallerMemoryScope {
+  const bound = callerMemoryScope(context);
+  if (Object.keys(bound).length > 0) return bound;
+  return ownerScope(requestedOwnerId);
+}
+
+/** 범위로 나눌 수 없는 전역 값(알림, 전역 캐시, 게이트 기준)은 묶이지 않은 호출에만 읽어 준다. */
+export function unboundOnly<T>(context: VisibleScopeContext, read: () => T): T | undefined {
+  return Object.keys(callerMemoryScope(context)).length > 0 ? undefined : read();
+}
+
 /** 인트로스펙션 스캔은 범위로 나뉘지 않은 값이라 묶이지 않은 호출에만 힌트로 싣는다. */
 export function callerIntrospectionHint(
   context: VisibleScopeContext & Pick<ToolContext, 'services'>,
 ): ReturnType<typeof buildIntrospectionHint> {
-  if (Object.keys(callerMemoryScope(context)).length > 0) return undefined;
-  return buildIntrospectionHint(context.services.introspectionScanCache?.get());
+  return unboundOnly(context, () => buildIntrospectionHint(context.services.introspectionScanCache?.get()));
 }
 
 /** `AND owner_id IS ? AND project_id IS ?` for the caller's bound owner and project, empty for unbound callers. Deleted rows stay visible. */

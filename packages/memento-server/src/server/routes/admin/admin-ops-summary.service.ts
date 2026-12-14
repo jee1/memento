@@ -6,6 +6,7 @@ import type Database from 'better-sqlite3';
 import {
   getBatchScheduler,
   JobRunRepository,
+  ownerScope,
   QualityAssuranceService,
   sqliteRepositoryProvider,
   type TelemetryPeriod,
@@ -315,7 +316,7 @@ export async function buildOpsSummary(
 
   if (db && serverServices?.telemetryService) {
     const tel = serverServices.telemetryService;
-    const searchQuality = tel.getSearchQuality(period, ownerId);
+    const searchQuality = tel.getSearchQuality(period, ownerScope(ownerId));
     const system = tel.getSystemMetrics(period, ownerId);
     const failures = countSearchFailures(serverServices, window.since, window.until, ownerId);
     const recallBucket = system.tools.recall;

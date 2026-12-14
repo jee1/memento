@@ -148,7 +148,7 @@ describe('GetTelemetrySummaryTool', () => {
     const result = await tool.handle({}, context);
     const data = JSON.parse(result.content[0].text);
     expect(data.period).toBe('24h');
-    expect(context.services.telemetryService!.getSearchQuality).toHaveBeenCalledWith('24h', null);
+    expect(context.services.telemetryService!.getSearchQuality).toHaveBeenCalledWith('24h', {});
   });
 
   it('2) ALS context의 ownerId로 필터링된 데이터 반환', async () => {
@@ -156,9 +156,9 @@ describe('GetTelemetrySummaryTool', () => {
     const result = await tool.handle({ period: '7d' }, context);
     const data = JSON.parse(result.content[0].text);
     expect(data.owner_id).toBe('agent-123');
-    expect(context.services.telemetryService!.getSearchQuality).toHaveBeenCalledWith('7d', 'agent-123');
-    expect(context.services.telemetryService!.getMemoryQuality).toHaveBeenCalledWith('7d', 'agent-123');
-    expect(context.services.telemetryService!.getConsolidationQuality).toHaveBeenCalledWith('7d', 'agent-123');
+    expect(context.services.telemetryService!.getSearchQuality).toHaveBeenCalledWith('7d', { owner_id: 'agent-123' });
+    expect(context.services.telemetryService!.getMemoryQuality).toHaveBeenCalledWith('7d', { owner_id: 'agent-123' });
+    expect(context.services.telemetryService!.getConsolidationQuality).toHaveBeenCalledWith('7d', { owner_id: 'agent-123' });
   });
 
   it('3) 잘못된 period → createErrorResult() 반환', async () => {
@@ -236,7 +236,7 @@ describe('GetTelemetrySummaryTool', () => {
       recall_count: 20,
       recall_without_feedback_rate: 0.9,
     });
-    expect(context.services.telemetryService!.getFeedbackQuality).toHaveBeenCalledWith('30d', null);
+    expect(context.services.telemetryService!.getFeedbackQuality).toHaveBeenCalledWith('30d', {});
   });
 
   it('7) recall은 있지만 feedback이 전혀 없으면 recall_without_feedback_rate=1을 그대로 노출한다', async () => {
@@ -285,6 +285,30 @@ describe('GetTelemetrySummaryTool', () => {
         context: expect.objectContaining({ component: 'process', operation: 'rss-sample' }),
       }],
     });
+  });
+
+  it('13) 묶인 호출은 묶인 범위로만 세고 서버 전체 알림과 게이트 기준을 싣지 않는다', async () => {
+    const getAlertStats = vi.fn().mockReturnValue({ total: 1, active: 1, resolved: 0, byType: {}, bySeverity: {}, recent: [] });
+    const withAlerts = (context: ToolContext, bound: Partial<ToolContext>): ToolContext => ({
+      ...context,
+      ...bound,
+      services: { ...context.services, performanceMonitor: { getAlertStats } as any },
+    });
+
+    const projectOnly = withAlerts(makeContext({ ownerId: 'agent-other' }), { boundProjectId: 'proj-a' });
+    const projectData = JSON.parse((await tool.handle({}, projectOnly)).content[0].text);
+    expect(projectOnly.services.telemetryService!.getMemoryQuality).toHaveBeenCalledWith('24h', { project_id: 'proj-a' });
+    expect(projectData.owner_id).toBeNull();
+    expect(projectData).not.toHaveProperty('performance_alerts');
+    expect(projectData.search_quality).not.toHaveProperty('gate_drift');
+
+    const agentProject = withAlerts(makeContext({ ownerId: 'agent-c' }), { boundAgentId: 'agent-c', boundProjectId: 'proj-c' });
+    await tool.handle({}, agentProject);
+    expect(agentProject.services.telemetryService!.getSearchQuality).toHaveBeenCalledWith('24h', { owner_id: 'agent-c', project_id: 'proj-c' });
+
+    const unbound = withAlerts(makeContext(), {});
+    expect(JSON.parse((await tool.handle({}, unbound)).content[0].text).performance_alerts.total).toBe(1);
+    expect(getAlertStats).toHaveBeenCalledTimes(1);
   });
 
   it('12) gate_drift 는 전역 범위 요약에만 싣는다', async () => {

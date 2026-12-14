@@ -6,6 +6,7 @@ import type { Request, Response, Router } from 'express';
 import type Database from 'better-sqlite3';
 import {
   logger,
+  ownerScope,
   type TelemetryPeriod,
   type EventType,
   pacificDateFromUtcIso,
@@ -42,7 +43,7 @@ function getSearchQuality(db: Database.Database | null, serverServices: ServerSe
       }
       const data = serverServices.telemetryService.getSearchQuality(
         effectivePeriod as TelemetryPeriod,
-        ownerQuery(req.query.owner_id)
+        ownerScope(ownerQuery(req.query.owner_id))
       );
       return res.json(data);
     } catch (error) {
@@ -62,7 +63,7 @@ function getMemoryQuality(db: Database.Database | null, serverServices: ServerSe
       }
       const data = serverServices.telemetryService.getMemoryQuality(
         '24h',
-        ownerQuery(req.query.owner_id)
+        ownerScope(ownerQuery(req.query.owner_id))
       );
       return res.json(data);
     } catch (error) {
@@ -112,7 +113,7 @@ function getFeedbackTelemetry(db: Database.Database | null, serverServices: Serv
       }
       const data = serverServices.telemetryService.getFeedbackQuality(
         effectivePeriod as TelemetryPeriod,
-        ownerQuery(req.query.owner_id)
+        ownerScope(ownerQuery(req.query.owner_id))
       );
       return res.json(data);
     } catch (error) {

@@ -4,19 +4,18 @@ import type {
   ConsolidationQualityResult,
   MemoryQualityResult
 } from './telemetry-repository.js';
-import { periodCutoffIso } from './telemetry-repository-utils.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { eventScopeSql, memoryScopeSql, periodCutoffIso, scopeParams } from './telemetry-repository-utils.js';
 
 export function queryMemoryQuality(
   db: Database.Database,
   period: TelemetryPeriod,
-  ownerId?: string | null
+  scope: CallerMemoryScope = {}
 ): MemoryQualityResult {
   const now = new Date().toISOString();
   const cutoff = periodCutoffIso(period);
-  const oClause =
-    ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner ';
-  const params: Record<string, unknown> = {};
-  if (ownerId !== undefined && ownerId !== null) params.owner = ownerId;
+  const oClause = memoryScopeSql(scope);
+  const params: Record<string, unknown> = scopeParams(scope);
 
   const total = db
     .prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE 1=1 ${oClause}`)
@@ -34,10 +33,7 @@ export function queryMemoryQuality(
     dist[row.type] = t > 0 ? row.c / t : 0;
   }
 
-  const relOwner =
-    ownerId === undefined || ownerId === null
-      ? ''
-      : ' AND m.owner_id = @owner ';
+  const relOwner = memoryScopeSql(scope, 'm.');
   const withRel = db
     .prepare(
       `SELECT COUNT(DISTINCT m.id) AS c
@@ -53,8 +49,7 @@ export function queryMemoryQuality(
   const orphan = coverage != null ? 1 - coverage : null;
 
   const dupParams = { cutoff, ...params };
-  const dupClause =
-    ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner ';
+  const dupClause = eventScopeSql(scope);
   const completed = db
     .prepare(
       `SELECT COUNT(*) AS c FROM telemetry_events
@@ -71,7 +66,7 @@ export function queryMemoryQuality(
   const dupRate = completed.c > 0 ? dupes.c / completed.c : null;
 
   return {
-    owner_id: ownerId ?? null,
+    owner_id: scope.owner_id ?? null,
     total_memories: t > 0 ? t : 0,
     type_distribution: t > 0 ? dist : null,
     duplicate_write_rate_24h: dupRate,
@@ -84,18 +79,13 @@ export function queryMemoryQuality(
 export function queryConsolidationQuality(
   db: Database.Database,
   period: TelemetryPeriod,
-  ownerId?: string | null
+  scope: CallerMemoryScope = {}
 ): ConsolidationQualityResult {
   const now = new Date().toISOString();
   const cutoff = periodCutoffIso(period);
-  const memOwner =
-    ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner ';
-  const telOwner =
-    ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner ';
-  const params: Record<string, unknown> = { cutoff };
-  if (ownerId !== undefined && ownerId !== null) {
-    params.owner = ownerId;
-  }
+  const memOwner = memoryScopeSql(scope);
+  const telOwner = eventScopeSql(scope);
+  const params: Record<string, unknown> = { cutoff, ...scopeParams(scope) };
 
   const ep = db
     .prepare(

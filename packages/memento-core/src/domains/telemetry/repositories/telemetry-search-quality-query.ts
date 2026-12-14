@@ -3,24 +3,23 @@ import { REJECTION_GATE_DECIDED_VERDICTS } from '../../search/index.js';
 import type { TelemetryPeriod } from '../types/telemetry.types.js';
 import { SEARCH_QUALITY_EXTRA_KEYS } from '../search-quality/extra-keys.js';
 import type { SearchQualityResult } from './telemetry-repository.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import {
+  eventScopeSql,
   percentile95Sorted,
   periodCutoffIso,
-  rolling24hCutoffIso
+  rolling24hCutoffIso,
+  scopeParams
 } from './telemetry-repository-utils.js';
 
 /** candidates_retrieved의 candidate_count 평균 — DB에서 json_extract·AVG로 집계(대량 행 JS 파싱 회피) */
 function avgCandidateCountForPeriod(
   db: Database.Database,
   cutoffIso: string,
-  ownerId: string | null | undefined
+  scope: CallerMemoryScope
 ): number | null {
-  const ownerClause =
-    ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner ';
-  const qParams: Record<string, unknown> = { cutoff: cutoffIso };
-  if (ownerId !== undefined && ownerId !== null) {
-    qParams.owner = ownerId;
-  }
+  const ownerClause = eventScopeSql(scope);
+  const qParams: Record<string, unknown> = { cutoff: cutoffIso, ...scopeParams(scope) };
   const row = db
     .prepare(
       `SELECT AVG(CAST(json_extract(extra_data, '$.candidate_count') AS REAL)) AS a
@@ -121,18 +120,12 @@ export function queryRejectionGateKneeMass(
 export function querySearchQuality(
   db: Database.Database,
   period: TelemetryPeriod,
-  ownerId?: string | null
+  scope: CallerMemoryScope = {}
 ): SearchQualityResult {
   const now = new Date().toISOString();
   const cutoff = periodCutoffIso(period);
-  const ownerClause =
-    ownerId === undefined || ownerId === null
-      ? ''
-      : ' AND owner_id = @owner ';
-  const params: Record<string, unknown> = { cutoff };
-  if (ownerId !== undefined && ownerId !== null) {
-    params.owner = ownerId;
-  }
+  const ownerClause = eventScopeSql(scope);
+  const params: Record<string, unknown> = { cutoff, ...scopeParams(scope) };
 
   const requested = db
     .prepare(
@@ -211,7 +204,7 @@ export function querySearchQuality(
          WHERE event_type IN ('memory.search.selected', 'memory.search.empty')
            AND created_at >= @cutoff
            AND latency_ms IS NOT NULL
-           ${ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner '}
+           ${ownerClause}
          ORDER BY latency_ms ASC`
       )
       .all(params) as { latency_ms: number }[];
@@ -220,7 +213,7 @@ export function querySearchQuality(
     avgLatency =
       lats.length > 0 ? lats.reduce((a, b) => a + b, 0) / lats.length : null;
 
-    avgCand = avgCandidateCountForPeriod(db, cutoff, ownerId);
+    avgCand = avgCandidateCountForPeriod(db, cutoff, scope);
   } else {
     const dateFrom = cutoff.slice(0, 10);
     const daily = db
@@ -229,7 +222,7 @@ export function querySearchQuality(
          FROM telemetry_daily_metrics
          WHERE event_type IN ('memory.search.selected', 'memory.search.empty')
            AND date >= @dateFrom
-           ${ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner '}`
+           ${ownerClause}`
       )
       .get({ ...params, dateFrom }) as { total: number | null; latSum: number | null };
     const t = daily.total ?? 0;
@@ -241,21 +234,24 @@ export function querySearchQuality(
          WHERE event_type IN ('memory.search.selected', 'memory.search.empty')
            AND created_at >= @cutoff24
            AND latency_ms IS NOT NULL
-           ${ownerId === undefined || ownerId === null ? '' : ' AND owner_id = @owner '}
+           ${ownerClause}
          ORDER BY latency_ms ASC`
       )
       .all({ ...params, cutoff24: rolling24hCutoffIso() }) as { latency_ms: number }[];
     const l24 = lat24.map(r => r.latency_ms);
     p95 = percentile95Sorted(l24);
 
-    avgCand = avgCandidateCountForPeriod(db, cutoff, ownerId);
+    avgCand = avgCandidateCountForPeriod(db, cutoff, scope);
   }
 
-  const gate = queryRejectionGateRate(db, { start: cutoff, ownerId });
+  // 게이트 판정도 이벤트 행이라 project 로 묶인 범위에서는 고를 행이 없다
+  const gate = scope.project_id !== undefined
+    ? { rejection_rate: null, rejection_decided_count: 0, fail_open_count: 0, rejected_count: 0 }
+    : queryRejectionGateRate(db, { start: cutoff, ownerId: scope.owner_id ?? null });
 
   return {
     period,
-    owner_id: ownerId ?? null,
+    owner_id: scope.owner_id ?? null,
     search_count: searchCount > 0 ? searchCount : searchCount === 0 ? 0 : null,
     avg_latency_ms: avgLatency,
     p95_latency_ms: p95,

@@ -1,19 +1,18 @@
 import type Database from 'better-sqlite3';
 import type { TelemetryPeriod } from '../types/telemetry.types.js';
 import type { FeedbackQualityResult } from './telemetry-repository.js';
-import { periodCutoffIso } from './telemetry-repository-utils.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { eventScopeSql, periodCutoffIso, scopeParams } from './telemetry-repository-utils.js';
 
 export function queryFeedbackQuality(
   db: Database.Database,
   period: TelemetryPeriod,
-  ownerId?: string | null
+  scope: CallerMemoryScope = {}
 ): FeedbackQualityResult {
   const cutoff = periodCutoffIso(period);
-  const hasOwner = ownerId !== undefined && ownerId !== null;
-  const agentFilter = hasOwner ? ' AND agent_id = @agent ' : '';
-  const ownerClause = hasOwner ? ' AND owner_id = @agent ' : '';
-  const params: Record<string, unknown> = { cutoff };
-  if (hasOwner) params.agent = ownerId;
+  const agentFilter = eventScopeSql(scope, 'agent_id');
+  const ownerClause = eventScopeSql(scope);
+  const params: Record<string, unknown> = { cutoff, ...scopeParams(scope) };
 
   const positiveRow = db
     .prepare(
@@ -62,7 +61,7 @@ export function queryFeedbackQuality(
 
   return {
     period,
-    owner_id: ownerId ?? null,
+    owner_id: scope.owner_id ?? null,
     helpful_rate,
     positive_count,
     negative_count,

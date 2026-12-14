@@ -157,7 +157,7 @@ describe('test-telemetry (SC-004/SC-005)', () => {
       })();
       const svc = new TelemetryService(repo);
       const t0 = Date.now();
-      const q = svc.getSearchQuality('24h', null);
+      const q = svc.getSearchQuality('24h', {});
       expect(Date.now() - t0).toBeLessThan(2000);
       expect(q.search_count).toBe(1000);
       expect(q.p95_latency_ms).not.toBeNull();
@@ -212,8 +212,8 @@ describe('test-telemetry (SC-004/SC-005)', () => {
       outcome: 'empty',
       latencyMs: 5
     });
-    const q1 = repo.querySearchQuality('24h', null);
-    const q2 = repo.querySearchQuality('24h', null);
+    const q1 = repo.querySearchQuality('24h', {});
+    const q2 = repo.querySearchQuality('24h', {});
     expect(q1.search_count).toBe(q2.search_count);
     expect(q1.empty_retrieval_rate).toBe(q2.empty_retrieval_rate);
   });

@@ -19,6 +19,7 @@ import {
   type RelatedMemory,
 } from '../related/related-memories.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
+import { callerMemoryScopeSql, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 
 /** 저장 때 근접 중복 검색이 보는 벡터 후보 수. 대체 후보 스캔의 같은 대상 후보도 이 범위에서 찾는다 (#1939) */
 export const NEAR_DUP_VECTOR_LIMIT = 8;
@@ -274,11 +275,14 @@ export async function findNearDuplicateCandidates(
   }
 }
 
+/** `scope` 밖의 기억은 없는 기억과 같이 null 이다. 묶이지 않은 호출은 빈 범위를 넘긴다. */
 export async function loadMemoryItemById(
   db: Database.Database,
   memoryId: string,
   host: RememberToolHost,
+  scope: CallerMemoryScope = {},
 ): Promise<(ProceduralMemoryItem & { owner_id: string | null; project_id: string | null }) | null> {
+  const inScope = callerMemoryScopeSql(scope);
   try {
     const row = await DatabaseUtils.get(db, `
       SELECT
@@ -290,8 +294,8 @@ export async function loadMemoryItemById(
         version, version_series_id, num_times,
         owner_id, project_id
       FROM memory_item
-      WHERE id = ? AND (COALESCE(is_deleted, 0) = 0)
-    `, [memoryId]);
+      WHERE id = ? AND (COALESCE(is_deleted, 0) = 0)${inScope.sql}
+    `, [memoryId, ...inScope.params]);
 
     if (!row) {
       return null;

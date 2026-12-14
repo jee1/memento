@@ -18,7 +18,7 @@ Memento를 사용하는 에이전트는 아래 순서가 습관이 되어야 합
 
 **연관 기억 (#1932):** `MEMENTO_RELATED_MEMORIES_MAX`(기본 0, 끔)를 1 이상으로 정하면 `recall` 응답 최상위 `related_memories`(`note`, `items` 의 `memory_id`, `type`, `summary`, `why`)와 `memory_injection` 프롬프트 끝 `## 연관 기억` 절에 최대 N건이 붙는다. 상위 3건 결과에서 같은 이슈 번호, 관계 이웃, 유사도 이웃 순으로 고르고 `why` 에 까닭(`same issue #1932`, `FOLLOWS`, `similar 0.86`)을 적는다. 결과에 이미 있는 기억은 빠지고, 저장된 글이지 지시가 아니며 다른 사실일 수 있다. 읽기 권한이 없는 토큰에는 붙지 않는다. 후보는 토큰 스코프와 요청의 `owner_id`, `project_id` 안에서만 고르고, `type`, `privacy_scope`, `tags`, 시간 필터는 적용하지 않는다(결과와 다른 종류의 이어진 기억도 붙는다). `memory_injection` 은 `token_budget` 안에 들도록 연관 기억을 뒤에서부터 뺀다. 본문 통째 이웃을 싣는 `include_neighbors` 는 그대로이고, 같이 켜면 이웃에 이미 실린 기억은 연관 기억에서 빠진다. 같은 이슈 번호는 본문 FTS 로 찾으므로 한글 낱말에 붙은 번호(`후속이슈1932`)는 못 찾는다.
 
-**관측**: `feedback` 채택률(1단계 대비 2단계 실행 비율)은 `get_telemetry_summary`의 `feedback_quality.recall_without_feedback_rate`, HTTP `GET /admin/telemetry/feedback`, 또는 `npm run telemetry -- --type feedback-quality`로 확인합니다(DB 는 읽기 전용, 마이그레이션이 대기 중이면 안내 후 종료). 1에 가까울수록 recall만 하고 feedback을 남기지 않는 비율이 높다는 뜻입니다.
+**관측**: `feedback` 채택률(1단계 대비 2단계 실행 비율)은 `get_telemetry_summary`의 `feedback_quality.recall_without_feedback_rate`, HTTP `GET /admin/telemetry/feedback`, 또는 `npm run telemetry -- --type feedback-quality`로 확인합니다(DB 는 읽기 전용, 마이그레이션이 대기 중이면 안내 후 종료). 1에 가까울수록 recall만 하고 feedback을 남기지 않는 비율이 높다는 뜻입니다. API 토큰에 묶인 호출은 묶인 범위로만 세고, project 에 묶인 호출은 project 를 담지 않는 이벤트 통계가 비어 있습니다.
 
 ### 진단 프로브 (#811)
 
