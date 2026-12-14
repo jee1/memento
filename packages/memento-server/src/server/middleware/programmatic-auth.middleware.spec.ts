@@ -383,6 +383,28 @@ describe('createProgrammaticAuthMiddleware', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
+  it('bound token: percent-encoded Korean X-Memento-Project-Id matches the bound project (#2037)', () => {
+    const middleware = createProgrammaticAuthMiddleware({
+      registry: createApiTokenRegistry([
+        { id: 'proj-tok', secret: 's1', scopes: ['tools:invoke'], projectId: '한글' },
+      ]),
+      requiredScope: 'tools:invoke',
+    });
+    const req = {
+      headers: {
+        authorization: 'Bearer s1',
+        'x-memento-project-id': encodeURIComponent('한글'.normalize('NFD')),
+      },
+    } as Request;
+    const res = createMockResponse();
+    const next = vi.fn<Parameters<NextFunction>, ReturnType<NextFunction>>();
+
+    middleware(req, res, next);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
   it('bound token: mismatched X-Memento-Project-Id returns 403', () => {
     const middleware = createProgrammaticAuthMiddleware({
       registry: createApiTokenRegistry([

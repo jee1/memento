@@ -37,7 +37,7 @@ interface Dependencies {
 interface Context {
   root: string;
   home: string;
-  projectId: string;
+  headerValue: string;
   dryRun: boolean;
   git: NonNullable<Dependencies['git']>;
   claude: NonNullable<Dependencies['claude']>;
@@ -80,8 +80,13 @@ async function writeText(path: string, text: string): Promise<void> {
   await chmod(path, 0o600);
 }
 
-function withHeader(server: McpServer, projectId: string): McpServer {
-  return { ...server, headers: { ...server.headers, [HEADER]: projectId } };
+/** HTTP headers carry ASCII; the server decodes this (#2037). ASCII names are sent as they are. */
+function toHeaderValue(projectId: string): string {
+  return /\P{ASCII}/u.test(projectId) ? encodeURIComponent(projectId) : projectId;
+}
+
+function withHeader(server: McpServer, headerValue: string): McpServer {
+  return { ...server, headers: { ...server.headers, [HEADER]: headerValue } };
 }
 
 function isTracked(ctx: Context, path: string): boolean {
@@ -107,12 +112,12 @@ async function connectClaude(ctx: Context): Promise<ClientResult> {
   const local = config?.projects?.[ctx.root]?.mcpServers?.memento;
   const base = local ?? config?.mcpServers?.memento;
   if (!base) return { client: 'claude-code', path, status: 'skipped', reason: 'memento MCP server not configured' };
-  if (local?.headers?.[HEADER] === ctx.projectId) return { client: 'claude-code', path, status: 'unchanged' };
+  if (local?.headers?.[HEADER] === ctx.headerValue) return { client: 'claude-code', path, status: 'unchanged' };
   if (!ctx.dryRun) {
     // ~/.claude.json 은 실행 중인 Claude Code 가 다시 쓰므로 직접 고치지 않고 CLI 로 local scope 를 바꾼다
     if (local) ctx.claude(['mcp', 'remove', 'memento', '-s', 'local'], ctx.root);
     const status = ctx.claude(
-      ['mcp', 'add-json', 'memento', JSON.stringify(withHeader(base, ctx.projectId)), '-s', 'local'],
+      ['mcp', 'add-json', 'memento', JSON.stringify(withHeader(base, ctx.headerValue)), '-s', 'local'],
       ctx.root,
     );
     if (status !== 0) throw new Error(`claude mcp add-json failed (exit ${status})`);
@@ -126,7 +131,7 @@ async function connectCursor(ctx: Context): Promise<ClientResult> {
   const base = current.mcpServers?.memento
     ?? (await readJson<McpJson>(join(ctx.home, '.cursor', 'mcp.json')))?.mcpServers?.memento;
   if (!base) return { client: 'cursor', path, status: 'skipped', reason: 'memento MCP server not configured' };
-  if (base.headers?.[HEADER] === ctx.projectId) return { client: 'cursor', path, status: 'unchanged' };
+  if (base.headers?.[HEADER] === ctx.headerValue) return { client: 'cursor', path, status: 'unchanged' };
   if (isTracked(ctx, path)) {
     return {
       client: 'cursor',
@@ -136,7 +141,7 @@ async function connectCursor(ctx: Context): Promise<ClientResult> {
     };
   }
   if (!ctx.dryRun) {
-    const next = { ...current, mcpServers: { ...current.mcpServers, memento: withHeader(base, ctx.projectId) } };
+    const next = { ...current, mcpServers: { ...current.mcpServers, memento: withHeader(base, ctx.headerValue) } };
     await writeText(path, `${JSON.stringify(next, null, 2)}\n`);
     await keepLocal(ctx, path);
   }
@@ -188,7 +193,7 @@ async function connectCodex(ctx: Context): Promise<ClientResult> {
     if (!global) return { client: 'codex', path, status: 'skipped', reason: 'memento MCP server not configured' };
     next = current.trim() ? `${current.trimEnd()}\n\n${global}` : global;
   }
-  next = setCodexProjectHeader(next, ctx.projectId);
+  next = setCodexProjectHeader(next, ctx.headerValue);
   if (next === current) return { client: 'codex', path, status: 'unchanged' };
   if (isTracked(ctx, path)) {
     return {
@@ -237,11 +242,11 @@ export async function runProjectConnect(
     const cwd = resolve(dependencies.cwd ?? process.cwd());
     const root = git(['rev-parse', '--show-toplevel'], cwd) ?? cwd;
     const projectId = (args.projectId ?? env.MEMENTO_PROJECT_ID ?? basename(root)).trim();
-    if (!projectId || projectId.length > 200) throw new Error('project id must be 1-200 characters');
+    if (!projectId || projectId.normalize('NFC').length > 200) throw new Error('project id must be 1-200 characters');
     const ctx: Context = {
       root,
       home: env.HOME ?? homedir(),
-      projectId,
+      headerValue: toHeaderValue(projectId),
       dryRun: args.dryRun,
       git,
       claude: dependencies.claude ?? defaultClaude,
