@@ -98,12 +98,20 @@ function pinEventScope(event: unknown, binding: TokenBinding): void {
   event.scope = scope;
 }
 
-function assertSessionOwned(ctx: AgentRouterCtx, sessionId: unknown, binding: TokenBinding): void {
+/**
+ * 세션이 토큰 바인딩 소유인지 본다. 남의 세션은 404 가 먼저다(409 로 세션 있음을 드러내지 않는다).
+ * project 에만 묶인 토큰은 owner 가 없어 기록을 owner 없이 남긴다. 업그레이드 전에 owner 를 주고 시작한
+ * 세션에는 그 owner 를 이어 받는 기록(telemetry 등)이 생기므로 쓰기를 막는다. 읽기와 DELETE 는 된다.
+ */
+function assertSessionOwned(ctx: AgentRouterCtx, sessionId: unknown, binding: TokenBinding, writes: boolean): void {
   if (typeof sessionId !== 'string' || !ctx.service) return;
   const session = ctx.service.getSession(sessionId);
   if (!session) return;
   if (binding.agentId && session.ownerId !== binding.agentId) throw sessionNotFound();
   if (binding.projectId && session.projectId !== binding.projectId) throw sessionNotFound();
+  if (writes && binding.projectId && !binding.agentId && session.ownerId !== null) {
+    throw new AgentIntegrationError('Agent event identity does not match the existing session', 'INVALID_SESSION_STATE', 409);
+  }
 }
 
 const PROJECT_KEYS = ['project_id', 'projectId'] as const;
@@ -153,11 +161,11 @@ export function createBoundAgentScope(ctx: AgentRouterCtx): RequestHandler {
         // 이벤트 envelope 는 owner 를 scope 에만 둔다(최상위 키를 더하면 스키마 검증에 걸린다).
         if ('event_type' in body) pinEventScope(body, binding);
         else pinBinding(body, binding, { owner: ['owner_id', 'ownerId'], project: ['project_id', 'projectId'] });
-        assertSessionOwned(ctx, body.session_id ?? body.sessionId, binding);
+        assertSessionOwned(ctx, body.session_id ?? body.sessionId, binding, true);
         if (Array.isArray(body.events)) {
           for (const event of body.events) {
             pinEventScope(event, binding);
-            if (isRecord(event)) assertSessionOwned(ctx, event.session_id, binding);
+            if (isRecord(event)) assertSessionOwned(ctx, event.session_id, binding, true);
           }
         }
       }
@@ -179,7 +187,7 @@ export function createBoundSessionCheck(ctx: AgentRouterCtx): RequestHandler {
     const sessionId = req.params.id;
     if (!binding || typeof sessionId !== 'string') return next();
     try {
-      assertSessionOwned(ctx, sessionId, binding);
+      assertSessionOwned(ctx, sessionId, binding, req.method !== 'GET' && req.method !== 'DELETE');
       next();
     } catch (error) {
       writeError(res, error);

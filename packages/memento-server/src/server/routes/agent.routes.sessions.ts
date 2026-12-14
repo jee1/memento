@@ -7,7 +7,7 @@ import {
   sessionDto,
 } from './agent.routes.dto.js';
 import { buildInjectionDetails } from './agent.routes.injection.js';
-import { isBoundToken } from './agent.routes.bound-agent.js';
+import { isBoundToken, recordOwnerOf } from './agent.routes.bound-agent.js';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { average, percentile, requireString, writeError } from './agent.routes.utils.js';
 
@@ -98,7 +98,7 @@ export function handlePostInjectionUsage(req: Request, res: Response, ctx: Agent
     telemetryRepository.insertEventSync({
       eventType: 'agent.injection.used',
       requestId: `agent-injection:${injectionId}`,
-      ownerId: session.ownerId,
+      ownerId: recordOwnerOf(req, session.ownerId) ?? null,
       outcome: 'success',
       extraData: {
         injection_id: injectionId,
