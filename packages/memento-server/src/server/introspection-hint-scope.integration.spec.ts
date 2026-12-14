@@ -149,6 +149,17 @@ describe('recall introspection_hint follows the caller scope', () => {
     }
   });
 
+  it.each([
+    ['agent', SECRET_AGENT],
+    ['project', SECRET_PROJECT],
+  ])('%s-bound token cannot read get_introspection_summary', async (_label, token) => {
+    const port = await startRealHttpServer();
+    const raw = await mcpCall(port, token, 'tools/call', { name: 'get_introspection_summary', arguments: {} });
+    expect(raw).toContain('not available to agent- or project-bound API tokens');
+    expect(raw).not.toContain('mem-hint-other');
+    expectNoScanValues(raw);
+  });
+
   it('unbound token keeps the introspection_hint', async () => {
     const port = await startRealHttpServer();
     const { result } = await recallAs(port, SECRET_UNBOUND);
