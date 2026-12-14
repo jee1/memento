@@ -80,12 +80,13 @@ describe('rejection-sweep (#1400)', () => {
     expect(report.notes.length).toBeGreaterThan(0);
   });
 
-  it('detects stale cache by benchmark version, model, and doc_chars', () => {
+  it('detects stale cache by benchmark version, model, doc_chars, and passage rule', () => {
     const cache = loadFixture();
     const key = { benchmark_version: cache.benchmark_version, gate: cache.gate };
     expect(isGateScoreCacheCurrent(cache, key)).toBe(true);
     expect(isGateScoreCacheCurrent(cache, { ...key, benchmark_version: 'v2' })).toBe(false);
     expect(isGateScoreCacheCurrent(cache, { ...key, gate: { ...key.gate, model: 'other' } })).toBe(false);
     expect(isGateScoreCacheCurrent(cache, { ...key, gate: { ...key.gate, doc_chars: 1 } })).toBe(false);
+    expect(isGateScoreCacheCurrent(cache, { ...key, gate: { ...key.gate, passage: 'head' } })).toBe(false);
   });
 });

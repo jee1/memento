@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "benchmark_version": "rejection-baseline-v1",
-  "gate": { "provider": "typesafe", "model": "test-model", "doc_chars": 800 },
+  "gate": { "provider": "typesafe", "model": "test-model", "doc_chars": 800, "passage": "query-window-v1" },
   "rows": [
     { "query_id": "rb_rel_001", "group": "relevant", "top_score": 0.9 },
     { "query_id": "rb_rel_002", "group": "relevant", "top_score": 0.45 },

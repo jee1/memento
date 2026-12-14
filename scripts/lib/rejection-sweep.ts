@@ -11,7 +11,7 @@ export interface ScoredQuery {
 export interface GateScoreCache {
   schema_version: 1;
   benchmark_version: string;
-  gate: { provider: 'typesafe'; model: string; doc_chars: number };
+  gate: { provider: 'typesafe'; model: string; doc_chars: number; passage?: string };
   rows: Array<{ query_id: string; group: SweepGroup; top_score: number | null }>;
 }
 
@@ -158,7 +158,12 @@ export function parseGateScoreCache(raw: unknown): GateScoreCache {
   return {
     schema_version: 1,
     benchmark_version: rec.benchmark_version,
-    gate: { provider: 'typesafe', model: gate.model, doc_chars: gate.doc_chars },
+    gate: {
+      provider: 'typesafe',
+      model: gate.model,
+      doc_chars: gate.doc_chars,
+      ...(typeof gate.passage === 'string' ? { passage: gate.passage } : {}),
+    },
     rows,
   };
 }
@@ -170,6 +175,7 @@ export function isGateScoreCacheCurrent(
   return (
     cache.benchmark_version === current.benchmark_version &&
     cache.gate.model === current.gate.model &&
-    cache.gate.doc_chars === current.gate.doc_chars
+    cache.gate.doc_chars === current.gate.doc_chars &&
+    cache.gate.passage === current.gate.passage
   );
 }

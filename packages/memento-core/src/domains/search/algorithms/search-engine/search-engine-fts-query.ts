@@ -9,7 +9,7 @@ import { getStopWords, KOREAN_ATTACHED_PARTICLES } from '../../../../shared/util
 const MIN_STEM_AFTER_STRIP = 2;
 
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).
-function stripParticle(word: string): string | null {
+export function stripParticle(word: string): string | null {
   if (!/[가-힣]$/.test(word)) return null;
   for (const p of KOREAN_ATTACHED_PARTICLES) {
     if (word.endsWith(p) && word.length - p.length >= MIN_STEM_AFTER_STRIP) {
