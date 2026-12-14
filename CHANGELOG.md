@@ -9,6 +9,63 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
+## [2.3.16] - 2026-12-14
+
+### Added
+
+- `remember` 가 소리 첨부(WAV, FLAC, OGG, MP3, M4A)를 받아 기억을 바로 만들고 받아쓰기 작업을 대기열에 넣는다. 크기와 길이 상한(`MEMENTO_STT_MAX_BYTES`, `MEMENTO_STT_MAX_SECONDS`), 같은 소리 다시 보내기 막기, `recall` 첨부 칸과 주입 줄의 받아쓰기 상태를 더한다. 받아쓰기 명령(`MEMENTO_STT_COMMAND`)을 두지 않은 기본 설치는 소리를 받지 않고, 첨부가 꺼진 설치의 동작은 그대로다 (#1937)
+- docker 설치에서도 소리 첨부를 받아쓴다. 받아쓰기 사이드카 예시(`docs/examples/stt/` 의 `stt_sidecar.py`, `Dockerfile`)와 따로 켜는 compose 예시 `docker-compose.stt.example.yml` 을 더하고, `MEMENTO_STT_COMMAND` 로 쓰는 클라이언트 `scripts/stt-http-client.mjs` 를 꾸러미에 넣는다(새 의존 없음). 사이드카는 호스트 포트 없이 internal 망에만 붙고 `mem_limit` 7g 다. 기본 compose, Dockerfile, 받아쓰기를 켜지 않은 설치의 동작은 그대로다 (#1937)
+- 소리 첨부 받아쓰기의 작업 표와 소리 sha256 표(마이그레이션 079), 기억 삭제 트리거를 더한다. 기능은 아직 꺼졌고, 기존 DB 에는 빈 표 둘만 생긴다 (#1937)
+- 소리 첨부 받아쓰기를 실제로 돌린다. `MEMENTO_STT_COMMAND` 명령을 셸 없이 띄우고(허용한 env 만 넘김, 낮은 우선순위, 시간 상한 `MEMENTO_STT_TIME_FACTOR`), 받아쓴 글을 기억 본문의 「받아쓰는 중」 줄 자리에 넣고 임베딩과 관계 추출을 다시 돈다. 실패하면 본문에 실패 코드 줄이 들어가고 `job_run` 에 `attachment_transcription` 한 줄이 남는다. 명령 예시와 설치 문서는 `docs/examples/stt/` 다. 명령을 두지 않은 설치의 동작은 그대로다 (#1937)
+- 관리자 API 로 유예 중인 소프트 삭제 기억을 보고(`GET /admin/forgetting/soft-deleted`) 한 건씩 되살린다(`POST /admin/forgetting/soft-deleted/{id}/undelete`). 되살릴 때 지금 임베딩 제공자로 다시 임베딩하고 되살린 시각을 쓰임으로 남겨 다음 망각 정리가 곧바로 다시 지우지 않는다. 영구 삭제된 기억은 410 `purged` 로 답한다 (#2004)
+
+### Changed
+
+- Docker Node 기반 이미지를 24.24.0 으로 올린다. Node 보안판 반영 (#1444)
+- 받아쓰기 기본 예시(`docs/examples/stt/stt.py`)가 받아쓴 segment 를 내보내기 전에 끝에 지어낸 줄(「한글자막 by …」, 「감사합니다」 한마디 등)을 거른다. 기본과 `--light` 가 같은 함수(`drop_tail_hallucinations`)를 쓰고 `--no-tail-filter` 로 끈다. 공개 자료 대상 측정에서 기본 예시는 599개 중 16개(2.7%)에 끝 줄이 붙었고 거르기로 새 표본 149개 중 5개가 0개가 됐다. 서버 코드, 받아쓰기 옵션, 명령 계약은 그대로다 (#1937)
+- 망각 정리(`cleanup` 잡)는 서버 재기동 직후 바로 돌지 않는다. 마지막 성공 실행 + 정리 주기(기본 24시간) 시각에 첫 실행을 하므로 하루 여러 번 배포해도 실행당 소프트 삭제 상한이 배포 횟수만큼 곱해지지 않는다. 성공 기록이 없거나 주기가 지났으면 기동 직후 돈다. 수동 정리(`cleanup_memory`, `POST /admin/memory/cleanup`)와 다른 잡은 그대로다 (#2000)
+- 소프트 삭제 상한은 망각 점수가 같으면 `memory_id` 순으로 정한다. `scripts/forgetting-dry-run.ts` 는 환경 변수가 빈 문자열이어도 상한을 해제한다 (#2000)
+- 망각 정리는 한 번에 `FORGETTING_MAX_SOFT_DELETES_PER_RUN`(기본 100)건까지만 망각 점수가 높은 순으로 소프트 삭제한다.
+  working TTL 삭제는 세지 않는다. 남은 후보 수는 `summary.remainingCandidates` 와 `job_run` 상세에 남고 다음 정리가 이어서 지운다.
+  `POST /admin/memory/cleanup` 응답에 `remaining_candidates` 가 붙는다 (#2000)
+- 의존성 보안판 반영(protobufjs)
+- 실패에서 배운 절차 기억(reflexion)의 조회에 owner, project 범위를 건다. reflexion 이 만든 절차 기억은 호출한 owner, project 로 저장하고, 자동 병합은 같은 범위에서 reflexion 이 만든 절차 기억에만 한다. remember 로 저장한 절차 기억은 자동 병합하지 않는다. 이 변경 전에 reflexion 이 만든 절차 기억은 표시가 없어 자동 병합 대상에서 빠지고, 같은 작업의 다음 실패는 새 절차 기억으로 시작한다
+- project 에 묶인 API 토큰은 project 가 비어 있는 기억을 다루지 않는다. 그런 기억은 묶이지 않은 토큰으로 다룬다
+- project 에만 묶인 API 토큰은 앵커와 core, vault 기억을 다루지 않는다. 이 기억은 agent 기준이라 project 칸이 없다
+- agent 에 묶인 API 토큰의 memory_injection 자동 앵커는 그 agent 의 슬롯을 쓴다. 앵커 조회는 토큰 범위 안 기억을 가리키는 슬롯만 보인다
+- agent 에 묶인 API 토큰의 core, vault 기억은 그 agent 칸에 저장하고 거기서 읽는다. 묶이지 않은 토큰과 stdio 는 지금처럼 운영자 기본 칸 `default` 를 쓴다
+- 토큰 범위 밖이라 거절하는 앵커 설정과 core, vault 저장은 -32003(REST 403)으로 답한다. 토큰 범위 거절 문구 앞에 붙던 `MCP error -32003:` 은 뗀다
+- vite 를 8.3.8 로 올린다. vitest 가 끌어오는 개발 도구이며 CVE-2026-140097 대응
+
+### Fixed
+
+- 빈 DB 를 두 프로세스가 거의 동시에 처음 초기화할 때 한쪽이 `duplicate column name: origin_source` 로 기동에 실패하던 문제를 고친다. 새 DB 의 `schema.sql` 적용과 마이그레이션 기준선 기록을 한 쓰기 잠금 안에서 한다 (#1976)
+- 옛 프롬프트 판이 낸 미적용 확정 대체 후보를 자동 적용하지 않고, 자동 적용이 켜진 동안 스캔이 남는 예산 안에서 지금 판으로 다시 판정한다 (#1982)
+- 대체 후보 검토 목록에서 부분 대체(`partial`)로 잘못 내려간 쌍을 사람이 확인하고 통째 대체로 승인할 수 있다. 자동 적용은 그대로 `partial` 을 적용하지 않는다 (#1983)
+- 대체 판정 프롬프트가 v5 가 된다. 새 기억이 옛 사실을 다른 문장으로 다시 적은 쌍을 부분 대체로 내리던 것을 줄인다. 이전 판(v4)의 미기각 부분 대체 판정은 스캔이 남는 예산으로 다시 판정한다 (#1983)
+- 2.3.15 이하가 처음 DB 를 만들다 표만 남기고 마이그레이션 기록을 못 쓴 DB 가 기동할 때마다 `duplicate column name: origin_source` 로 실패하던 문제를 고친다. 그 DB 가 비었으면 `backups` 폴더에 백업한 뒤 새 DB 로 다시 만든다. 행이 있으면 손대지 않고 무엇을 하라는지 오류로 알린다 (#1986)
+- 다시 판정된 쌍의 낡은 대체 후보 행은 사람 승인을 `409` `judged_again` 으로 거절하고, 대시보드는 목록을 새로 읽는다 (#1992)
+- 대체 판정: 자동 적용과 기각도 다시 판정된 쌍의 낡은 후보 행을 `judged_again` 으로 거절하고, 대시보드는 승인 뒤 다음 후보를 자동으로 고르지 않는다 (#1994)
+- `scripts/restore-memory-db-from-corrupt.mjs` 는 FTS 색인을 `delete-all` 로 비우고 정규화한 값으로 다시 넣는다. `reflection_notes` 가 있는 기억이 있어도 복구가 끝까지 간다 (#2011)
+- 같은 글의 NFD 판(macOS 파일 이름, macOS 에서 만든 PDF 글처럼 한글을 자모로, é 를 e 와 결합 부호로 쪼갠 글)이 NFC 판과 다른 기억으로 저장되고 한글은 NFC 검색어로 찾히지 않던 문제를 고쳤다. 도구 인자, 검색어, 첨부 변환 글, 받아쓴 글, 에이전트 승격 글을 NFC 로 맞춰 저장한다. NFKC 는 쓰지 않아 ㈜, 전각 문자는 그대로이고, 한국어 한자 변환이 내는 CJK 호환 한자와 Ω, Å 같은 기호도 macOS 와 같이 그대로 둔다. 첨부 경로는 받은 그대로 둔다. 자기 DB 의 NFD 행 수를 세는 읽기 전용 명령은 `docs/agents/search-ranking.md` 에 둔다 (#2026)
+- #2026 전에 NFD 로 저장된 기억(macOS 파일 이름, macOS PDF 글에서 온 한글 자모)을 마이그레이션 080 이 서버 시작과 설치 때 NFC 로 고쳐 쓴다. 본문, tags, source, project_id, task_goal, workflow_name, skill_name, steps, trigger_conditions, reflection_notes 와 core, vault 의 key, value, 에이전트 승격 후보 본문, 에이전트 세션과 대체 판정 후보의 project_id 가 대상이다. 바꿀 행이 없는 DB 는 아무것도 쓰지 않는다. 고친 행은 NFC 검색어와 같은 글 재확인, project_id, tags, key 필터에 맞고, 본문이 바뀐 행의 임베딩은 임베딩 보정 잡이 다시 만든다. 그 잡이 돌기 전까지 그 행은 벡터 검색에서 빠지고, 유료 임베딩 제공자(openai, gemini)를 쓰는 설치는 본문이 바뀐 행 수(080 로그의 `memory_item_columns.content`)만큼 임베딩 호출 비용이 든다. 자동 병합 이력(`memory_content_history`)의 옛 본문은 NFD 그대로 남는다. 같은 글이 된 두 기억은 둘 다 남긴다. 사람이 내린 대체 판정(숨김 유지, 거절)은 새 본문에도 이어지고, 절차 실행 근거는 새 본문과 맞지 않게 되어 다시 쌓아야 한다. 같은 agent 에 NFC 키가 이미 있는 core, vault 키는 그대로 두고 그 id 를 로그에 남긴다. core, vault 의 수정 시각은 마이그레이션 시각이 된다. `memory:import` 도 가져온 행에 같은 고쳐 쓰기를 하고 수를 `corrected_rows.nfc` 에 적는다. 이 버전을 둔 채 백업만 되살리면 다음 기동에 080 이 다시 돈다. 되돌리려면 이전 버전으로 내린 뒤 마이그레이션 전 자동 백업(DB 파일 옆 `backups` 폴더. npm, CLI 기본은 `~/.memento/backups`, docker 는 마운트한 data 폴더 안)을 되살린다. 이전 버전은 080 뒤 DB 도 그대로 연다 (#2028)
+- 옛 NFD 행을 찾으려고 #2026 이 붙인 두 꼴 검색(FTS 질의의 NFD 항과 정렬, LIKE 의 NFD 꼴, 같은 글 재확인의 두 꼴)을 지워 한글 키워드 검색이 #2026 전 속도로 돌아온다. `project_id`, `tags`, `key`, `workflow_name`, `skill_name` 입력과 JSON 글로 받는 `steps`, `trigger_conditions`, `reflection_notes`(문자열 토큰만, 숫자와 중복 키, 공백은 그대로), 에이전트 경로와 API 토큰의 `project_id` 도 NFC 로 맞춘다. 검색 순위 버전(`ranking_version`)이 바뀐다 (#2028)
+- `procedural_rollback` 이 만든 새 버전이 되돌린 버전의 owner, project 를 잇는다
+
+### Security
+
+- 묶인 API 토큰의 owner 범위 검사를 `wipe_memory` 에서 보강한다
+- agent 나 project 에 묶인 API 토큰은 `admin:destructive` 스코프가 있어도 `/api/v1/quality`, `/api/v1/maintenance`, `/api/v1/audit` 에서 403 을 받는다. 이 경로는 묶이지 않은 운영자 토큰으로 부른다
+- `wipe_memory` 는 기억, 딸린 행, 감사 기록을 한 트랜잭션으로 처리한다. 한 단계라도 실패하면 아무것도 지우지 않고 오류로 답한다
+- `wipe_memory` 결과의 `audit_hash` 는 지운 id 묶음의 SHA-256 요약값이다. 변조 확인은 감사 로그 해시 체인으로 한다
+- `wipe_memory` 의 `zero_fill` 삭제 동작을 강화하고, 응답에 `wal_checkpoint` 결과를 적는다
+- `wipe_memory` 가 지우는 범위에 에이전트 승격 후보를 더한다 (#2013)
+- `wipe_memory` 의 에이전트 승격 후보 정리 범위를 보강한다 (#2015)
+- API 토큰 범위 검사를 보강한다. 묶이지 않은 토큰과 stdio 의 동작은 그대로다
+- 앵커 도구의 API 토큰 범위 검사를 맞춘다. 묶이지 않은 토큰과 stdio 의 동작은 그대로다
+- 묶인 토큰의 core, vault 저장 칸을 바로잡는다. 이 버전 전에는 묶인 토큰의 core, vault 가 기본 칸에 저장됐다. agent 를 묶은 토큰을 써 온 운영자는 기본 칸의 항목을 훑어보고 모르는 항목은 정리한다(읽기 전용):
+  `sqlite3 -readonly "${DB_PATH:-$HOME/.memento/memory.db}" "SELECT 'core', key, updated_at FROM core_memory WHERE agent_id = 'default' UNION ALL SELECT 'vault', key, created_at FROM knowledge_vault WHERE agent_id = 'default' AND deleted_at IS NULL ORDER BY 3 DESC"`
+
 ## [2.3.15] - 2026-12-07
 
 ### Added
