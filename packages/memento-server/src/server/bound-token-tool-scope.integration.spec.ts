@@ -58,6 +58,8 @@ const CALLERS: Caller[] = [
  * token must not write under it. A token bound to an agent is refused when the header names another.
  */
 const HEADER_AGENT = 'agent-h';
+/** The agent header a call sends: only a token with no agent of its own claims one. */
+const headerAgentOf = (caller: Caller): string | undefined => (caller.writes.owner === null ? HEADER_AGENT : undefined);
 /** Owners only a client claims (header, arguments); no bound call may write them into any column of any row. */
 const CLAIMED_OWNERS = [HEADER_AGENT, 'agent-w'];
 
@@ -324,6 +326,111 @@ function writesOutsideScope(db: TestDatabaseContext['db'], before: Snapshot, aft
   return found;
 }
 
+function parsedOrText(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** Out-of-scope text marks and ids in a REST answer. */
+function restAnswerProblems(db: TestDatabaseContext['db'], body: string, scope: WriteScope): string[] {
+  return [
+    ...idsOutsideScope(db, parsedOrText(body), scope).map((id) => `id ${id}`),
+    ...OUT_OF_SCOPE_TEXT.filter((text) => body.includes(text)).map((text) => `text ${text}`),
+  ];
+}
+
+/**
+ * Problems in the injection records of a session, read back over REST. The session start and the pre-compact
+ * must each have recorded candidates, so the scope checks do not pass on empty injections.
+ */
+async function injectionRecordProblems(db: TestDatabaseContext['db'], port: number, caller: Caller, session: string): Promise<string[]> {
+  const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${session}/injections`, 'GET');
+  const where = `${caller.label} GET injections`;
+  const records = (parsedOrText(read.body) as { injections?: Array<{ trigger: string; candidates: unknown[] }> }).injections ?? [];
+  const triggers = [...new Set(records.filter((record) => record.candidates.length > 0).map((record) => record.trigger))].sort();
+  const answered = read.statusCode === 200 && triggers.join() === 'pre_compact,session_start' ? [] : [`${where}: ${read.statusCode} ${read.body.slice(0, 160)}`];
+  return [...answered, ...restAnswerProblems(db, read.body, caller.writes).map((found) => `${where}: ${found}`)];
+}
+
+/** The process the session events of the REST write sweep name. */
+const EVENT_PROCESS = 'proc-scope';
+
+type ShareRow = [privacy: string, owner: string | null, project: string | null, process: string | null, session: string | null];
+
+/** Rows of other owners and other projects; a bound token's injections must carry neither their text nor their ids. */
+function seedOtherOwnerShares(db: TestDatabaseContext['db'], sessions: readonly string[]): void {
+  const insert = db.prepare(`
+    INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, process_id, session_id, created_at, is_deleted)
+    VALUES (?, 'semantic', ?, 0.9, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 0)
+  `);
+  const rows: ShareRow[] = [
+    ...([['team', 'proj-z'], ['public', 'proj-z'], ['private', 'proj-z'], ['team', 'proj-b'], ['public', null]] as const)
+      .map(([privacy, project]): ShareRow => [privacy, 'agent-b', project, null, null]),
+    ['public', 'agent-b', 'proj-y', EVENT_PROCESS, null],
+    ['public', 'agent-c', 'proj-y', EVENT_PROCESS, null],
+    ['public', 'agent-b', null, EVENT_PROCESS, null],
+    ...sessions.map((session): ShareRow => ['public', null, 'proj-y', null, session]),
+  ];
+  rows.forEach(([privacy, owner, project, process, session], i) =>
+    insert.run(`mem_shared_${i}`, `${PROBE_TEXT} OUTSCOPEMARK shared ${privacy}`, privacy, owner, project, process, session));
+}
+
+/** The session a caller starts in the REST write sweep. */
+const sweepSessionOf = (caller: Caller): string => `ses-${caller.label.replace('+', '-')}`;
+
+/** The project a caller's events name: its bound project, or `proj-z` for a token bound only to an agent. */
+const eventProjectOf = (caller: Caller): string => caller.writes.project ?? 'proj-z';
+
+/** How a bound token calls each `/api/v1/agent` read route; the session is its own, started and pre-compacted. */
+const AGENT_READS: Record<string, (session: string, caller: Caller) => string> = {
+  'GET /api/v1/agent/capabilities': () => '/api/v1/agent/capabilities',
+  'GET /api/v1/agent/sessions': () => '/api/v1/agent/sessions',
+  'GET /api/v1/agent/sessions/aggregate': () => '/api/v1/agent/sessions/aggregate',
+  'GET /api/v1/agent/operations/status': () => '/api/v1/agent/operations/status',
+  'GET /api/v1/agent/injections/metrics': () => '/api/v1/agent/injections/metrics',
+  'GET /api/v1/agent/sessions/:id/injections': (session) => `/api/v1/agent/sessions/${session}/injections`,
+  'GET /api/v1/agent/sessions/:id': (session) => `/api/v1/agent/sessions/${session}`,
+  'GET /api/v1/agent/sessions/:id/observations': (session) => `/api/v1/agent/sessions/${session}/observations`,
+  'GET /api/v1/agent/sessions/:id/export': (session) => `/api/v1/agent/sessions/${session}/export`,
+  'GET /api/v1/agent/provenance': (_session, caller) => `/api/v1/agent/provenance?memory_id=${caller.own}`,
+  'GET /api/v1/agent/provenance/detail': (_session, caller) => `/api/v1/agent/provenance/detail?memory_id=${caller.own}`,
+  'GET /api/v1/agent/memory/promotion-candidates': (session) => `/api/v1/agent/memory/promotion-candidates?session_id=${session}`,
+};
+
+/** Out-of-scope ids and marks in every `/api/v1/agent` read of a bound token, and empty injection records. */
+async function agentReadProblems(db: TestDatabaseContext['db'], port: number, caller: Caller, session: string): Promise<string[]> {
+  const problems = await injectionRecordProblems(db, port, caller, session);
+  for (const [route, path] of Object.entries(AGENT_READS)) {
+    const read = await postJson(port, {}, caller.token, headerAgentOf(caller), path(session, caller), 'GET');
+    problems.push(...restAnswerProblems(db, read.body, caller.writes).map((found) => `${caller.label} ${route}: ${found}`));
+  }
+  return problems;
+}
+
+/** Memory and session ids in a response (whole strings and words in text) that lie outside the caller's bound scope; `sent` ids are echoes. */
+function idsOutsideScope(db: TestDatabaseContext['db'], value: unknown, scope: WriteScope, sent: readonly string[] = []): string[] {
+  const words = new Set<string>();
+  const walk = (item: unknown): void => {
+    if (typeof item === 'string') [item, ...item.split(/[^\p{L}\p{N}_-]+/u)].forEach((word) => words.add(word));
+    else if (item && typeof item === 'object') Object.values(item).forEach(walk);
+  };
+  walk(value);
+  for (const id of sent) words.delete(id);
+  const ids = [...words].filter(Boolean);
+  if (ids.length === 0) return [];
+  const marks = ids.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT id, owner_id, project_id FROM memory_item WHERE id IN (${marks})
+    UNION ALL SELECT id, owner_id, project_id FROM agent_session WHERE id IN (${marks})
+  `).all(...ids, ...ids) as Array<{ id: string; owner_id: string | null; project_id: string | null }>;
+  return rows
+    .filter((row) => (scope.owner !== null && row.owner_id !== scope.owner) || (scope.project !== undefined && row.project_id !== scope.project))
+    .map((row) => row.id);
+}
+
 function normalize(raw: string, ids: string[]): string {
   return ids.reduce((text, id) => text.replaceAll(id, '<id>'), raw).replace(/\d+/g, '#');
 }
@@ -457,17 +564,17 @@ async function recordRouterMounts(): Promise<{ mounts: WeakMap<object, string[]>
   return { mounts, restore: () => void (proto.use = original) };
 }
 
-/** `METHOD /path` of every write route under /api and /tools, walking the routers from the app down. */
-function restWriteRoutes(stack: RouteLayer[], mounts: WeakMap<object, string[]>, prefix = ''): string[] {
+/** `METHOD /path` of every route with one of `methods` under /api and /tools, walking the routers from the app down. */
+function restRoutes(stack: RouteLayer[], mounts: WeakMap<object, string[]>, methods = WRITE_METHODS, prefix = ''): string[] {
   const found = new Set<string>();
   for (const layer of stack) {
     if (layer.route) {
-      for (const method of Object.keys(layer.route.methods).filter((m) => WRITE_METHODS.includes(m))) {
+      for (const method of Object.keys(layer.route.methods).filter((m) => methods.includes(m))) {
         found.add(`${method.toUpperCase()} ${prefix}${layer.route.path}`);
       }
     } else if (layer.handle?.stack) {
       for (const mount of mounts.get(layer.handle) ?? []) {
-        for (const route of restWriteRoutes(layer.handle.stack, mounts, `${prefix}${mount === '/' ? '' : mount}`)) found.add(route);
+        for (const route of restRoutes(layer.handle.stack, mounts, methods, `${prefix}${mount === '/' ? '' : mount}`)) found.add(route);
       }
     }
   }
@@ -477,7 +584,7 @@ function restWriteRoutes(stack: RouteLayer[], mounts: WeakMap<object, string[]>,
 /** What a bound token's call to a REST write route must do: write inside its scope, be refused, or either. */
 type RestPlan = { path?: (session: string) => string; bodies: (c: { label: string; session: string; seq: () => number }) => Array<Record<string, unknown>>; expect: 'write' | 'refused' | 'either'; order?: number };
 const CLAIMED = 'agent-w';
-const agentEvent = (type: string, c: { label: string; session: string; seq: () => number }, scope: Record<string, unknown> = {}) => {
+const agentEvent = (type: string, c: { label: string; session: string; seq: () => number; project?: string; process?: string }, scope: Record<string, unknown> = {}) => {
   const n = c.seq();
   return {
     contract_version: 1,
@@ -488,11 +595,11 @@ const agentEvent = (type: string, c: { label: string; session: string; seq: () =
     adapter_version: '1.0.0',
     session_id: c.session,
     sequence_no: n,
-    scope,
+    scope: { ...(c.project ? { project_id: c.project } : {}), ...(c.process ? { process_id: c.process } : {}), ...scope },
     payload: {
-      SESSION_START: { client_version: '1.0.0', initial_context: 'ready' },
+      SESSION_START: { client_version: '1.0.0', initial_context: PROBE_TEXT },
       USER_PROMPT: { content: PROBE_TEXT, content_format: 'text' },
-      PRE_COMPACT: { context_summary: 'Implementation context', token_budget: 4096 },
+      PRE_COMPACT: { context_summary: PROBE_TEXT, token_budget: 4096 },
       STOP: { outcome: 'completed', summary: 'Done' },
     }[type],
   };
@@ -873,16 +980,20 @@ describe('bound tokens see only their own scope in every tool', () => {
       recorder.restore();
     }
     const { __test } = await import('./http-server.js');
-    const routes = restWriteRoutes((__test.getApp() as unknown as { router: { stack: RouteLayer[] } }).router.stack, recorder.mounts);
+    const stack = (__test.getApp() as unknown as { router: { stack: RouteLayer[] } }).router.stack;
+    const routes = restRoutes(stack, recorder.mounts);
+    // 새 /api/v1/agent 읽기 라우트는 AGENT_READS 에 부르는 법이 생길 때까지 여기서 실패한다
+    expect(Object.keys(AGENT_READS).sort()).toEqual(restRoutes(stack, recorder.mounts, ['get']).filter((route) => route.startsWith('GET /api/v1/agent/')));
     expect(routes).toEqual(expect.arrayContaining(['POST /api/v1/agent/sessions', 'POST /tools/:name']));
     // 새 쓰기 라우트는 REST_CALLS 에 부르는 법이 생길 때까지 여기서 실패한다
     expect(Object.keys(REST_CALLS).sort()).toEqual(routes);
+    seedOtherOwnerShares(ctx!.db, CALLERS.map(sweepSessionOf));
     const tables = scopedTables(ctx!.db);
     const problems: string[] = [];
     const order = [...routes].sort((a, b) => (REST_CALLS[a]!.order ?? 9) - (REST_CALLS[b]!.order ?? 9));
     for (const caller of CALLERS) {
       let sequence = 0;
-      const c = { label: caller.label, session: `ses-${caller.label.replace('+', '-')}`, seq: () => ++sequence };
+      const c = { label: caller.label, session: sweepSessionOf(caller), seq: () => ++sequence, project: eventProjectOf(caller), process: EVENT_PROCESS };
       for (const route of order) {
         const plan = REST_CALLS[route]!;
         const [method, path] = route.split(' ') as [string, string];
@@ -891,8 +1002,9 @@ describe('bound tokens see only their own scope in every tool', () => {
         for (const body of plan.bodies(c)) {
           const where = `${caller.label} ${route} ${JSON.stringify(body)}`;
           const before = snapshot(ctx!.db, tables);
-          const response = await postJson(port, body, caller.token, caller.writes.owner === null ? HEADER_AGENT : undefined, plan.path?.(c.session) ?? path, method);
+          const response = await postJson(port, body, caller.token, headerAgentOf(caller), plan.path?.(c.session) ?? path, method);
           for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+          problems.push(...restAnswerProblems(ctx!.db, response.body, caller.writes).map((found) => `${where}: ${found}`));
           if (response.statusCode < 300) succeeded++;
           last = `${response.statusCode} ${response.body.slice(0, 200)}`;
           if (plan.expect === 'refused' && response.statusCode < 300) problems.push(`${where}: not refused`);
@@ -902,6 +1014,7 @@ describe('bound tokens see only their own scope in every tool', () => {
           }
         }
         if (plan.expect === 'write' && succeeded === 0) problems.push(`${caller.label} ${route}: no successful call, last ${last}`);
+        if (route === 'POST /api/v1/agent/sessions/:id\\:pre-compact') problems.push(...(await agentReadProblems(ctx!.db, port, caller, c.session)));
       }
     }
     // 예전 세션: 새 코드는 이런 세션을 만들지 못하므로 직접 넣는다. 전역 seed 는 건드리지 않는다
@@ -932,6 +1045,214 @@ describe('bound tokens see only their own scope in every tool', () => {
       expect.arrayContaining(CALLERS.map((c) => expect.objectContaining({ owner_id: c.writes.owner, project_id: c.writes.project ?? null }))),
     );
   }, 180_000);
+
+  it('pins every scope value a bound token may send to the bound value, over tools and session routes', async () => {
+    const port = await startRealHttpServer();
+    ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted, tags)
+      VALUES ('mem_out_brief', 'semantic', 'OUTSCOPEMARK project brief', 0.8, 'private', 'agent-b', 'proj-b', CURRENT_TIMESTAMP, 0, '["project-brief"]')
+    `).run();
+    // 같은 project 안 다른 owner 의 브리프: agent+project 토큰이 owner 범위를 넘는지 본다
+    ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted, tags)
+      VALUES ('mem_out_brief_c', 'semantic', 'OUTSCOPEMARK project brief', 0.8, 'private', 'agent-b', 'proj-c', CURRENT_TIMESTAMP, 0, '["project-brief"]')
+    `).run();
+    insertSession(ctx!.db, 'ses-other', 'agent-b', 'proj-b');
+    const tables = scopedTables(ctx!.db);
+    const problems: string[] = [];
+    // 막혀서 통과한 것이 아니다: 고정된 값으로 정상 응답해야 한다
+    const check = (where: string, response: { statusCode: number; body: string }, mcp = false) => {
+      if (response.statusCode !== 200 || (mcp && !succeeded(rpcPayload(response.body)))) problems.push(`${where}: not answered ${response.statusCode} ${response.body.slice(0, 120)}`);
+      for (const text of [...OUT_OF_SCOPE_TEXT, 'ses-other']) if (response.body.includes(text)) problems.push(`${where}: ${response.statusCode} ${text}`);
+    };
+    for (const caller of CALLERS) {
+      const header = caller.writes.owner === null ? HEADER_AGENT : undefined;
+      // project 에만 묶인 토큰은 project_id 로 다른 project 를 못 고르므로 자기 project 를 준다
+      const project = caller.writes.project ?? 'proj-b';
+      const owner = caller.writes.owner ?? HEADER_AGENT;
+      const toolCalls: Array<[string, Record<string, unknown>]> = [
+        ['recall', { query: 'scope probe', type: 'procedural', owner_id: [] }],
+        ['recall', { query: 'OUTSCOPEMARK project brief', type: 'semantic', owner_id: [] }],
+        ['recall', { query: 'scope probe', type: 'procedural', owner_id: [owner] }],
+        ['memory_injection', { query: 'scope probe', owner_id: [], project_id: project, include_project_brief: true }],
+      ];
+      for (const [name, args] of toolCalls) {
+        const label = `${caller.label} ${name} ${JSON.stringify(args)}`;
+        check(`${label} /mcp`, await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, header), true);
+        check(`${label} /tools`, await postJson(port, args, caller.token, header, `/tools/${name}`));
+        check(`${label} /tools percent`, await postJson(port, args, caller.token, header, `/tools/${name.replace('r', '%72').replace('m', '%6D')}`));
+      }
+      const ownQuery = [
+        `owner_id=${owner}&owner_id=${owner}`,
+        `project_id=${project}&project_id=${project}`,
+        `owner_id=${owner}&owner_id=${owner}&project_id=${project}&project_id=${project}`,
+      ];
+      for (const query of ownQuery) {
+        const response = await postJson(port, {}, caller.token, header, `/api/v1/agent/sessions?${query}`, 'GET');
+        check(`${caller.label} GET /api/v1/agent/sessions?${query}`, response);
+      }
+
+      // 등록 도구 전부에 묶인 값과 같은 범위 값을 더한다. 새 도구는 CALLS 에 오르면 여기에도 걸린다
+      const scopeValues: Array<Record<string, unknown>> = [
+        { owner_id: [] },
+        ...(caller.writes.owner ? [{ owner_id: [caller.writes.owner] }] : []),
+        ...(caller.writes.project ? [{ project_id: [] }, { project_id: [caller.writes.project] }] : []),
+      ];
+      const tools = Object.entries(CALLS).filter(([, plan]) => !plan.refused).sort(([, a], [, b]) => (a.order ?? 1) - (b.order ?? 1));
+      for (const [name, plan] of tools) {
+        for (const [index, makeArgs] of plan.args.entries()) {
+          for (const extra of scopeValues) {
+            const args = { ...makeArgs({ own: caller.own, own2: caller.own2, ...MISSING_IDS }), ...extra };
+            const where = `${caller.label} ${name}#${index} ${JSON.stringify(extra)}`;
+            const before = snapshot(ctx!.db, tables);
+            const rpc = rpcPayload((await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, header)).body);
+            for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+            const answer = { result: toolBody(rpc), error: rpc.error };
+            const sent = Object.values(args).flat().filter((v): v is string => typeof v === 'string');
+            const text = sent.reduce((t, value) => t.replaceAll(value, ''), JSON.stringify(answer));
+            for (const mark of [...OUT_OF_SCOPE_TEXT, 'ses-other']) if (text.includes(mark)) problems.push(`${where}: text ${mark}`);
+            for (const id of idsOutsideScope(ctx!.db, answer, caller.writes, sent)) problems.push(`${where}: id ${id}`);
+            // 묶인 project 는 모든 도구에서 묶인 값 하나로 바뀌므로 그 인자가 입력 오류를 내지 않는다
+            if ('project_id' in extra && !succeeded(rpc) && text.includes('project_id')) problems.push(`${where}: refused ${text.slice(0, 160)}`);
+          }
+        }
+      }
+
+      // 세션 시작 이벤트의 scope 도 묶인 값으로 저장된다
+      const pinScopes: Array<Record<string, unknown>> = [
+        { owner_id: [], ...(caller.writes.project ? { project_id: [] } : {}) },
+        { ...(caller.writes.owner ? { owner_id: [caller.writes.owner] } : {}), ...(caller.writes.project ? { project_id: [caller.writes.project] } : {}) },
+      ];
+      for (const [i, scope] of pinScopes.entries()) {
+        const session = `ses-pin-${caller.label.replace('+', '-')}-${i}`;
+        const response = await postJson(port, agentEvent('SESSION_START', { label: `pin-${session}`, session, seq: () => 1 }, scope), caller.token, header, '/api/v1/agent/sessions');
+        const row = ctx!.db.prepare(`SELECT owner_id, project_id FROM agent_session WHERE id = ?`).get(session);
+        const expected = { owner_id: caller.writes.owner, project_id: caller.writes.project ?? null };
+        if (response.statusCode !== 201 || JSON.stringify(row) !== JSON.stringify(expected)) {
+          problems.push(`${caller.label} session scope ${JSON.stringify(scope)}: ${response.statusCode} ${JSON.stringify(row)}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 600_000);
+
+  it('answers an out-of-scope id in any spelling like a missing id, over /mcp, /tools and session routes', async () => {
+    const port = await startRealHttpServer();
+    // 한글 id 는 NFD 변형을 만들 수 있는 범위 밖 행이다
+    const hangul = { other: 'mem_밖_0', other2: 'mem_밖_1' };
+    const hangulMissing = { other: 'mem_없음_0', other2: 'mem_없음_1' };
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'procedural', ?, 0.8, 'private', 'agent-b', 'proj-b', CURRENT_TIMESTAMP, 0)
+    `);
+    for (const id of Object.values(hangul)) insert.run(id, `OUTSCOPEMARK ${PROBE_TEXT} ${id}`);
+    insertSession(ctx!.db, 'ses-other', 'agent-b', 'proj-b');
+    insertSession(ctx!.db, 'ses-밖', 'agent-b', 'proj-b');
+
+    type Variant = { name: string; id: (id: string) => unknown; numbers?: true };
+    const VARIANTS: Array<{ variant: Variant; out: { other: string; other2: string }; missing: { other: string; other2: string } }> = [
+      { variant: { name: 'padded', id: (id) => ` ${id} ` }, out: OUT_OF_SCOPE_IDS[0]!, missing: MISSING_IDS },
+      { variant: { name: 'upper', id: (id) => id.toUpperCase() }, out: OUT_OF_SCOPE_IDS[0]!, missing: MISSING_IDS },
+      { variant: { name: 'array', id: (id) => [id] }, out: OUT_OF_SCOPE_IDS[0]!, missing: MISSING_IDS },
+      { variant: { name: 'number as string', id: (id) => id, numbers: true }, out: OUT_OF_SCOPE_IDS[0]!, missing: MISSING_IDS },
+      { variant: { name: 'nfd', id: (id) => id.normalize('NFD') }, out: hangul, missing: hangulMissing },
+    ];
+    const tables = scopedTables(ctx!.db);
+    const problems: string[] = [];
+    const stringifyNumbers = (args: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(args).map(([k, v]) => [k, typeof v === 'number' ? String(v) : v]));
+
+    for (const caller of CALLERS) {
+      const header = caller.writes.owner === null ? HEADER_AGENT : undefined;
+      for (const transport of ['/mcp', '/tools'] as const) {
+        const send = async (name: string, args: Record<string, unknown>, where: string) => {
+          const before = snapshot(ctx!.db, tables);
+          const response = transport === '/mcp'
+            ? await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, header)
+            : await postJson(port, args, caller.token, header, `/tools/${name}`);
+          for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+          return response.body;
+        };
+        for (const [name, plan] of Object.entries(CALLS)) {
+          if (plan.refused) continue;
+          for (const [index, makeArgs] of plan.args.entries()) {
+            for (const { variant, out, missing } of VARIANTS) {
+              const shape = (ids: { other: string; other2: string }) => {
+                const args = makeArgs({ own: caller.own, own2: caller.own2, ...(ids as Ids) });
+                if (variant.numbers) return stringifyNumbers(args);
+                // 범위 밖(또는 없는) id 가 들어간 칸만 변형한다(배열 안의 id 도)
+                const mark = (value: unknown): unknown =>
+                  typeof value === 'string' && Object.values(ids).includes(value) ? variant.id(value)
+                    : Array.isArray(value) ? value.map(mark) : value;
+                return Object.fromEntries(Object.entries(args).map(([k, v]) => [k, mark(v)]));
+              };
+              const outArgs = shape(out);
+              const missingArgs = shape(missing);
+              if (JSON.stringify(outArgs) === JSON.stringify(missingArgs)) continue;
+              const where = `${caller.label} ${transport} ${name}#${index} ${variant.name} ${JSON.stringify(outArgs)}`;
+              const outBody = await send(name, outArgs, where);
+              const missingBody = await send(name, missingArgs, `${where} (missing)`);
+              const ids = [...new Set([out, missing].flatMap((set) => Object.values(set).flatMap((id) => [id, String(variant.id(id)), JSON.stringify(variant.id(id))])))]
+                .sort((a, b) => b.length - a.length);
+              const strip = (text: string) => ids.reduce((t, id) => t.replaceAll(id, ''), text);
+              for (const text of OUT_OF_SCOPE_TEXT) if (strip(outBody).includes(text)) problems.push(`${where}: text ${text}`);
+              if (normalize(outBody, ids) !== normalize(missingBody, ids)) problems.push(`${where}: answers differently than for a missing id`);
+            }
+          }
+        }
+      }
+    }
+
+    // 세션 경로: path 의 id 는 처리기가 trim 하고 Express 가 percent-decoding 한다
+    const percent = (id: string) => [...Buffer.from(id, 'utf8')].map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join('');
+    const sessionVariants: Array<[string, (id: string) => string]> = [
+      ['padded', (id) => `%20${encodeURIComponent(id)}%20`],
+      ['upper', (id) => encodeURIComponent(id.toUpperCase())],
+      ['nfd', (id) => encodeURIComponent(id.normalize('NFD'))],
+      ['percent', percent],
+    ];
+    for (const caller of CALLERS) {
+      const header = caller.writes.owner === null ? HEADER_AGENT : undefined;
+      for (const [variant, encode] of sessionVariants) {
+        for (const [other, missing] of [['ses-other', 'ses-none'], ['ses-밖', 'ses-없음']] as const) {
+          for (const [method, suffix] of [['GET', ''], ['GET', '/export'], ['GET', '/observations'], ['GET', '/injections'], ['POST', '/injections/inj_variant/usage'], ['DELETE', '']] as const) {
+            const where = `${caller.label} ${method} /sessions/{${other}}${suffix} ${variant}`;
+            const before = snapshot(ctx!.db, tables);
+            const outResponse = await postJson(port, {}, caller.token, header, `/api/v1/agent/sessions/${encode(other)}${suffix}`, method);
+            for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+            const missingResponse = await postJson(port, {}, caller.token, header, `/api/v1/agent/sessions/${encode(missing)}${suffix}`, method);
+            const ids = [other, missing, other.normalize('NFD'), missing.normalize('NFD'), other.toUpperCase(), missing.toUpperCase()];
+            if (outResponse.statusCode !== missingResponse.statusCode || normalize(outResponse.body, ids) !== normalize(missingResponse.body, ids)) {
+              problems.push(`${where}: ${outResponse.statusCode} ${outResponse.body.slice(0, 120)} vs missing ${missingResponse.statusCode}`);
+            }
+          }
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM agent_session WHERE id IN ('ses-other', 'ses-밖')`).get()).toEqual({ c: 2 });
+    expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE id IN ('mem_밖_0', 'mem_밖_1') AND COALESCE(is_deleted, 0) = 0`).get()).toEqual({ c: 2 });
+  }, 600_000);
+
+  it('reads back the injection records of its own session with candidates inside its own scope only', async () => {
+    const port = await startRealHttpServer();
+    const record = ctx!.db.prepare(`
+      INSERT INTO telemetry_events (id, event_type, request_id, owner_id, latency_ms, outcome, error_code, extra_data, created_at)
+      VALUES (?, 'agent.injection.completed', ?, NULL, 1, 'success', NULL, ?, CURRENT_TIMESTAMP)
+    `);
+    // 같은 세션의 기록은 읽는 토큰과 범위가 다른 토큰이 썼을 수 있다
+    const recorded = (caller: Caller) => ['mem_out_0', 'mem_cross_0', 'mem_own_a', 'mem_own_p', 'mem_own_c'].filter((id) => id !== caller.own);
+    for (const caller of CALLERS) {
+      const session = `ses-read-${caller.label.replace('+', '-')}`;
+      insertSession(ctx!.db, session, caller.writes.owner, caller.writes.project ?? null);
+      const exclusions = [...recorded(caller), caller.own].map((memory_id) => ({ memory_id, reason: 'privacy_scope_mismatch', score: 0, token_estimate: 9 }));
+      const selected = [...recorded(caller), caller.own].map((memory_id) => ({ memory_id, score: 1, token_estimate: 9, selection_reason: 'selected_by_score' }));
+      record.run(`evt-read-${session}`, `agent-injection:inj-${session}`, JSON.stringify({ injection_id: `inj-${session}`, session_id: session, trigger: 'session_start', selected, exclusions }));
+      const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${session}/injections`, 'GET');
+      const ids = (JSON.parse(read.body).injections as Array<{ candidates: Array<{ memory_id: string }> }>).flatMap((item) => item.candidates.map((c) => c.memory_id));
+      expect({ caller: caller.label, status: read.statusCode, ids }).toEqual({ caller: caller.label, status: 200, ids: [caller.own, caller.own] });
+    }
+  }, 60_000);
 
   it('calls every tool the server registers with every kind of bound token', async () => {
     const port = await startRealHttpServer();
@@ -982,6 +1303,7 @@ describe('bound tokens see only their own scope in every tool', () => {
             for (const text of OUT_OF_SCOPE_TEXT) {
               if (body.includes(text)) problems.push(`${where}: text ${text}`);
             }
+            for (const id of idsOutsideScope(ctx!.db, { result: toolBody(rpc), error: rpc.error }, caller.writes, sent)) problems.push(`${where}: id ${id}`);
             const sentNumbers = new Set(Object.values(args).flat().filter((v): v is number => typeof v === 'number'));
             for (const found of largeNumbers({ result: toolBody(rpc), error: rpc.error }, sentNumbers)) problems.push(`${where}: number ${found}`);
 

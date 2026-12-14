@@ -1,6 +1,8 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HybridSearchEngine } from '../../search/algorithms/hybrid-search-engine.js';
+import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
+import { AgentContextRecallService } from './agent-context-recall-service.js';
 import { SqliteHybridAgentContextSource } from './sqlite-hybrid-agent-context-source.js';
 
 describe('SqliteHybridAgentContextSource', () => {
@@ -149,5 +151,36 @@ describe('SqliteHybridAgentContextSource', () => {
       code: 'search_fallback',
       message: 'hybrid search used a fallback path',
     });
+  });
+  it('finds the caller\'s own shared memory when other owners\' shares outrank it in the same project', async () => {
+    const insert = db.prepare(`INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at)
+      VALUES (?, 'semantic', ?, 0.8, 'team', ?, 'project-a', '2026-06-06T00:00:00.000Z')`);
+    for (let i = 0; i < 40; i += 1) insert.run(`other-${i}`, `release checklist ${i}`, 'owner-b');
+    insert.run('own-team', 'own release checklist', 'owner-a');
+    const rows = db.prepare(`SELECT id, privacy_scope, owner_id, project_id FROM memory_item`).all() as Array<Record<string, string | null>>;
+    // 필터와 상한을 지키는 검색: 남의 행이 점수가 높아 상한을 먼저 채운다
+    const search = async (_db: unknown, request: { filters: MemorySearchFilters; limit: number }) => {
+      const { privacy_scope: privacy, owner_id: owner, project_id: project } = request.filters;
+      const items = rows
+        .filter((row) => (!privacy || privacy.includes(row.privacy_scope as 'team'))
+          && (owner === undefined || owner === '' || [owner].flat().includes(row.owner_id as string))
+          && (!project || row.project_id === project))
+        .map((row) => ({ id: row.id, finalScore: row.owner_id === 'owner-b' ? 0.9 : 0.5 }))
+        .sort((a, b) => b.finalScore - a.finalScore)
+        .slice(0, request.limit);
+      return { items, total_count: items.length, query_time: 1 };
+    };
+    const service = new AgentContextRecallService({
+      sources: [new SqliteHybridAgentContextSource({ db, hybridSearchEngine: { search } as unknown as HybridSearchEngine })],
+    });
+
+    const result = await service.buildContext({
+      query: 'release checklist',
+      scope: { ownerId: 'owner-a', projectId: 'project-a' },
+      tokenBudget: 1000,
+      callerScope: { owner_id: 'owner-a' },
+    });
+
+    expect(result.selected.map((item) => item.id)).toContain('own-team');
   });
 });

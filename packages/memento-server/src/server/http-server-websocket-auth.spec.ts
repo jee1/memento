@@ -61,10 +61,11 @@ describe('scopeArgsToBoundAgent', () => {
     expect(() => scopeArgsToBoundAgent('recall', { type: 'core', agent_id: 'b' }, 'a')).toThrow(/agent_id must match/);
   });
 
-  it('fills owner_id for read tools and keeps a matching one', () => {
+  it('pins owner_id of read tools to the bound agent whatever shape a matching value has', () => {
     expect(scopeArgsToBoundAgent('recall', { query: 'q' }, 'a')).toEqual({ query: 'q', owner_id: 'a' });
     expect(scopeArgsToBoundAgent('memory_injection', undefined, 'a')).toEqual({ owner_id: 'a' });
-    expect(scopeArgsToBoundAgent('recall', { owner_id: ['a'] }, 'a')).toEqual({ owner_id: ['a'] });
+    expect(scopeArgsToBoundAgent('recall', { owner_id: ['a'] }, 'a')).toEqual({ owner_id: 'a' });
+    expect(scopeArgsToBoundAgent('recall', { owner_id: [] }, 'a')).toEqual({ owner_id: 'a' });
     expect(scopeArgsToBoundAgent('remember', { content: 'c' }, 'a')).toEqual({ content: 'c' });
   });
 });

@@ -58,6 +58,93 @@ const baseRequest = {
 };
 
 describe('AgentContextRecallService', () => {
+  it('gives a token bound only to an agent its own memories, and a project-bound token its project shares', async () => {
+    const items = [
+      candidate('own', 'packing notes for the current task'),
+      candidate('team-other', 'shared release checklist for the project', { ownerId: 'owner-b', privacyScope: 'team', topics: ['release'] }),
+      candidate('public-other', 'public style guide for the project', { ownerId: 'owner-b', privacyScope: 'public', topics: ['style'] }),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+    const ids = (result: { selected: Array<{ id: string }>; excluded: Array<{ id: string }> }) => ({
+      selected: result.selected.map((item) => item.id).sort(),
+      excluded: result.excluded.map((item) => item.id).sort(),
+    });
+
+    expect(ids(await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a' } })))
+      .toEqual({ selected: ['own'], excluded: [] });
+    expect(ids(await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a', project_id: 'project-a' } })))
+      .toEqual({ selected: ['own', 'public-other', 'team-other'], excluded: [] });
+    // 고를 수 있는 후보는 개수에 밀려도 제외 항목에 남는다(고른 항목과 같은 규칙)
+    const capped = ids(await service.buildContext({ ...baseRequest, maxItems: 1, callerScope: { project_id: 'project-a' } }));
+    expect(capped.selected).toHaveLength(1);
+    expect([...capped.selected, ...capped.excluded].sort()).toEqual(['own', 'public-other', 'team-other']);
+  });
+
+  it('keeps a project-bound token inside its project and its own memories of no project, in the result and the exclusions', async () => {
+    const items = [
+      candidate('own', 'packing notes for the current task'),
+      candidate('shared', 'shared release checklist for the project', { ownerId: 'owner-b', privacyScope: 'public', topics: ['release'] }),
+      candidate('no-project', 'public style guide', { ownerId: 'owner-b', privacyScope: 'public', projectId: null, topics: ['style'] }),
+      candidate('no-project-own', 'editor preferences', { privacyScope: 'public', projectId: null, topics: ['editor'] }),
+      candidate('elsewhere', 'deployment runbook', { ownerId: 'owner-b', privacyScope: 'public', projectId: 'project-b', relevance: 0.99, topics: ['deploy'] }),
+      candidate('elsewhere-own', 'benchmark log', { privacyScope: 'public', projectId: 'project-b', relevance: 0.99, topics: ['bench'] }),
+      candidate('elsewhere-session', 'incident notes', { ownerId: null, privacyScope: 'public', projectId: 'project-b', processId: null, relevance: 0.99, topics: ['incident'] }),
+      candidate('elsewhere-copy', 'packing notes for the current task', { ownerId: 'owner-b', privacyScope: 'public', projectId: 'project-b', relevance: 0.99 }),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+    const elsewhere = ['elsewhere', 'elsewhere-copy', 'elsewhere-own', 'elsewhere-session', 'no-project'];
+    const named = (result: { selected: Array<{ id: string }>; excluded: Array<{ id: string; duplicateOf?: string }> }) =>
+      [...result.selected.map((item) => item.id), ...result.excluded.flatMap((item) => [item.id, item.duplicateOf ?? ''])];
+
+    const cases = [
+      { callerScope: { project_id: 'project-a' }, outside: [...elsewhere, 'no-project-own'], selected: ['own', 'shared'] },
+      { callerScope: { owner_id: 'owner-a', project_id: 'project-a' }, outside: elsewhere, selected: ['no-project-own', 'own', 'shared'] },
+    ];
+    for (const { callerScope, outside, selected } of cases) {
+      for (const maxItems of [8, 1]) {
+        const result = await service.buildContext({ ...baseRequest, maxItems, callerScope });
+        expect(named(result).filter((id) => outside.includes(id))).toEqual([]);
+        if (maxItems === 8) expect(result.selected.map((item) => item.id).sort()).toEqual(selected);
+      }
+    }
+    const unbound = await service.buildContext(baseRequest);
+    expect(unbound.selected.map((item) => item.id)).toEqual(expect.arrayContaining(['elsewhere', 'elsewhere-session', 'no-project']));
+  });
+
+  it('never names an unselectable memory as the original of a duplicate', async () => {
+    const items = [
+      candidate('team-other', 'packing notes for the current task', { ownerId: 'owner-b', privacyScope: 'team', relevance: 0.95 }),
+      candidate('own', 'packing notes for the current task'),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+
+    const agentOnly = await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a' } });
+    expect(agentOnly.selected.map((item) => item.id)).toEqual(['own']);
+    expect(agentOnly.excluded).toEqual([]);
+
+    const projectBound = await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a', project_id: 'project-a' } });
+    const duplicate = projectBound.excluded.find((item) => item.reason === 'duplicate');
+    expect(duplicate?.duplicateOf).toBeDefined();
+    expect(projectBound.selected.map((item) => item.id)).toContain(duplicate!.duplicateOf);
+  });
+
+  it('reports exclusions only inside the caller scope and leaves them out of the result', async () => {
+    const items = [
+      candidate('own', 'packing notes for the current task'),
+      candidate('own-copy', 'packing notes for the current task'),
+      candidate('other-project', 'unrelated release checklist', { projectId: 'project-b' }),
+      candidate('other-owner', 'another agent private draft', { ownerId: 'owner-b', projectId: 'project-b' }),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+
+    const unscoped = await service.buildContext(baseRequest);
+    expect(unscoped.excluded.map((item) => item.id).sort()).toEqual(['other-owner', 'other-project', 'own-copy']);
+
+    const scoped = await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a', project_id: 'project-a' } });
+    expect(scoped.selected.map((item) => item.id)).toEqual(['own']);
+    expect(scoped.excluded).toEqual([expect.objectContaining({ id: 'own-copy', reason: 'duplicate', duplicateOf: 'own' })]);
+  });
+
   it('excludes private memories from another owner or project and preserves scope fallback priority', async () => {
     const service = new AgentContextRecallService({
       sources: [

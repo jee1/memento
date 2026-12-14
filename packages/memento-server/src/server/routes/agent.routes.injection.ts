@@ -1,4 +1,4 @@
-import type { PersistedAgentEventInput } from '@memento/core';
+import { selectIdsInScope, type CallerMemoryScope, type PersistedAgentEventInput } from '@memento/core';
 import type Database from 'better-sqlite3';
 import { parsePayload, safeNumber, safeRecord } from './agent.routes.utils.js';
 
@@ -22,9 +22,17 @@ export function injectionScope(prepared: PersistedAgentEventInput) {
   };
 }
 
+function inReaderScope(db: Database.Database, scope: CallerMemoryScope, items: unknown[]): unknown[] {
+  const idOf = (item: unknown) => safeRecord(item).memory_id;
+  const visible = selectIdsInScope(db, scope, items.map(idOf).filter((id): id is string => typeof id === 'string'));
+  return items.filter((item) => visible.has(idOf(item) as string));
+}
+
+/** `readerScope` 는 읽는 토큰의 범위(callerMemoryScope). 묶인 토큰이 읽으면 고른 항목과 제외 항목을 그 범위로 거른다. */
 export function buildInjectionDetails(
   db: Database.Database,
   sessionId: string,
+  readerScope: CallerMemoryScope = {},
 ): { injections: Array<Record<string, unknown>>; degraded: boolean } {
   const rows = db.prepare(`
     SELECT event_type, created_at, extra_data
@@ -71,8 +79,11 @@ export function buildInjectionDetails(
   return {
     injections: [...injections.entries()].map(([injectionId, entry]) => {
       const completed = entry.completed ?? {};
-      const selected = Array.isArray(completed.selected) ? completed.selected : [];
-      const exclusions = Array.isArray(completed.exclusions) ? completed.exclusions : [];
+      const picked = Array.isArray(completed.selected) ? completed.selected : [];
+      const recorded = Array.isArray(completed.exclusions) ? completed.exclusions : [];
+      const unbound = Object.keys(readerScope).length === 0;
+      const selected = unbound ? picked : inReaderScope(db, readerScope, picked);
+      const exclusions = unbound ? recorded : inReaderScope(db, readerScope, recorded);
       const candidates = [
         ...selected.map((item) => {
           const candidate = safeRecord(item);

@@ -3,6 +3,7 @@ import type { HybridSearchEngine } from '../../search/index.js';
 import type { MemoryType, PrivacyScope } from '../../../shared/types/memory.types.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import type {
   AgentContextCandidate,
   AgentContextRecallSource,
@@ -30,8 +31,9 @@ export class SqliteHybridAgentContextSource implements AgentContextRecallSource 
     query: string;
     scope: AgentContextScope;
     limit: number;
+    itemScope?: CallerMemoryScope;
   }): Promise<AgentContextSourceResult> {
-    const searches = scopeSearchFilters(input.scope).map((filters) =>
+    const searches = scopeSearchFilters(input.scope, input.itemScope?.owner_id).map((filters) =>
       this.hybridSearchEngine.search(this.db, {
         query: input.query,
         filters,
@@ -123,7 +125,8 @@ interface MemoryRow {
   tags: string | null;
 }
 
-function scopeSearchFilters(scope: AgentContextScope): MemorySearchFilters[] {
+/** `owner` 는 검색을 좁힐 owner(itemScope). 있으면 project 안 team, public 공유도 그 owner 로 좁힌다. */
+function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySearchFilters[] {
   const filters: MemorySearchFilters[] = [];
   if (scope.projectId) {
     filters.push(
@@ -135,10 +138,12 @@ function scopeSearchFilters(scope: AgentContextScope): MemorySearchFilters[] {
       {
         privacy_scope: ['team'],
         project_id: scope.projectId,
+        ...(owner ? { owner_id: owner } : {}),
       },
       {
         privacy_scope: ['public'],
         project_id: scope.projectId,
+        ...(owner ? { owner_id: owner } : {}),
       },
     );
   }

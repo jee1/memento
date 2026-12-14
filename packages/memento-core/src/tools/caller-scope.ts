@@ -170,6 +170,17 @@ export function callerRecordOwnerId(
   return requested ?? fallback ?? null;
 }
 
+/**
+ * 묶인 범위 인자(owner, project)를 묶인 값으로 고정한 결과. 값의 꼴과 무관하게 담긴 값이 모두 묶인 값이면
+ * 묶인 값 하나를, 다른 값이 하나라도 있으면 undefined(불일치)를 돌려준다.
+ * project 에만 묶인 쓰기는 bound 가 null 이라 null 이 통과 값이다. 불일치는 `=== undefined` 로 가린다.
+ * 검사와 처리기가 같은 값을 보도록 검사를 지난 인자는 이 결과로 덮어쓴다.
+ */
+export function pinnedBoundValue<T extends string | null>(value: unknown, bound: T): T | undefined {
+  const values: unknown[] = value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
+  return values.every((v) => v === bound) ? bound : undefined;
+}
+
 const OWNER_ARGUMENTS = ['owner_id', 'agent_id', 'ownerId', 'agentId'] as const;
 
 /**
@@ -189,9 +200,7 @@ export function boundOwnerArgumentMismatch(
     : {};
   for (const record of [args, nested]) {
     for (const key of OWNER_ARGUMENTS) {
-      const value = record[key];
-      if (value === undefined || value === null) continue;
-      if ((Array.isArray(value) ? value : [value]).some((v) => v !== allowed)) return key;
+      if (pinnedBoundValue(record[key], allowed) === undefined) return key;
     }
   }
   return null;
