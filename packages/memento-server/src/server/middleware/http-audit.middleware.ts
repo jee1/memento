@@ -99,18 +99,27 @@ function extractRoute(req: Request): string {
   return `${req.baseUrl ?? ''}${req.path}`;
 }
 
+/** 깨진 percent 인코딩은 받은 그대로 기록한다. */
+function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 export function extractHttpAuditToolName(req: Request): string | null {
   const base = req.baseUrl ?? '';
   if (base === '/tools' || base.startsWith('/tools')) {
     const segments = req.path.split('/').filter(Boolean);
     if (segments.length >= 1) {
-      return decodeURIComponent(segments[0]!);
+      return decodePathSegment(segments[0]!);
     }
   }
 
   const route = extractRoute(req);
   const match = route.match(/^\/tools\/([^/?]+)/);
-  return match ? decodeURIComponent(match[1]!) : null;
+  return match ? decodePathSegment(match[1]!) : null;
 }
 
 function extractOwnerId(req: Request): string | null {
@@ -209,7 +218,17 @@ export function createHttpAuditMiddleware(config: HttpAuditMiddlewareConfig = {}
 
     const startedAt = process.hrtime.bigint();
 
+    // 감사 기록에 실패해도 응답은 끝났으니 stderr 에 남기고 넘어간다.
     res.on('finish', () => {
+      try {
+        writeFinishedRequestAudit();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`[memento-http-audit] failed to record request (${auditMode}): ${message}\n`);
+      }
+    });
+
+    const writeFinishedRequestAudit = (): void => {
       const elapsedNs = process.hrtime.bigint() - startedAt;
       const bound = { boundAgentId: req.programmaticAuth?.agentId, boundProjectId: req.programmaticAuth?.projectId };
       const entry: HttpAuditEntry = {
@@ -256,7 +275,7 @@ export function createHttpAuditMiddleware(config: HttpAuditMiddlewareConfig = {}
           // Reserved for #660 hash-chained audit integration — strict mode will reject requests there.
         }
       });
-    });
+    };
 
     next();
   };

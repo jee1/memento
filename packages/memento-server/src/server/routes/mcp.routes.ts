@@ -9,6 +9,7 @@ import {
   sendMcpCorsPreflight
 } from './mcp/handlers.js';
 import type { SSETransport } from './mcp/types.js';
+import { settleDetached } from '../utils/settle-detached.js';
 
 export type { SSETransport } from './mcp/types.js';
 
@@ -24,11 +25,11 @@ export function createMcpRouter(
 
   router.options('/mcp', sendMcpCorsPreflight);
   router.options('/messages', sendMcpCorsPreflight);
-  router.get('/mcp', (req, res) => void handleMcpSseConnection(req, res, transports));
-  router.delete('/mcp', (req, res) => void handleMcpModernMethodNotAllowed(req, res));
-  router.post('/mcp', (req, res) => void handleStreamableMcpPost(req, res, db, serverServices));
+  router.get('/mcp', (req, res) => settleDetached(() => handleMcpSseConnection(req, res, transports), 'MCP SSE connection failed', res));
+  router.delete('/mcp', (req, res) => settleDetached(() => handleMcpModernMethodNotAllowed(req, res), 'MCP DELETE failed', res));
+  router.post('/mcp', (req, res) => settleDetached(() => handleStreamableMcpPost(req, res, db, serverServices), 'MCP request failed', res));
   router.post('/messages', (req, res) =>
-    void handleSseMessagePost(req, res, db, serverServices, transports)
+    settleDetached(() => handleSseMessagePost(req, res, db, serverServices, transports), 'MCP message failed', res)
   );
 
   return router;
