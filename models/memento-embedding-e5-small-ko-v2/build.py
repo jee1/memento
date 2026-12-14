@@ -9,10 +9,14 @@ usage: python build.py           # 만들고 대조
 """
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+
+# onnxruntime 1.29 부터 사용 통계를 Microsoft 로 보낸다(기본 켜짐). onnxruntime 을 싣기 전에 끈다.
+os.environ.setdefault('ORT_DISABLE_TELEMETRY', '1')
 
 # 전제: 아래 revision 의 INPUT_FILES 는 사람이 읽고 확인한 것이다. 고정한 transformers 는 이 파일들의 내용을 믿고 읽는다.
 # REPO 나 REVISION 을 바꾸면 새 revision 의 INPUT_FILES 를 다시 읽고, input_problems() 가 멈추면 그 필드가
