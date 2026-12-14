@@ -8,44 +8,65 @@ import { toNfc } from '../../../../shared/utils/unicode-nfc.js';
 /** 구간 고르는 규칙을 바꾸면 값을 올린다. 거부 게이트 sweep 의 점수 캐시가 이 값으로 낡음을 안다. */
 export const PASSAGE_RULE = 'query-window-v1';
 
+const GAP = ' … ';
+// 채점은 검색 중에 동기로 돈다. 긴 기억이나 긴 발화에도 일이 늘지 않게 묶는다
+const MAX_TERMS = 32;
+const MAX_HITS_PER_TERM = 20;
+
+interface TermHits {
+  length: number;
+  at: number[];
+}
+
+/** FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다 */
+function findHits(text: string, term: string): TermHits {
+  const at: number[] = [];
+  // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 한글, 영문, 숫자만 남긴다
+  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${term}`, 'giu'))) {
+    at.push(match.index);
+    if (at.length === MAX_HITS_PER_TERM) break;
+  }
+  return { length: term.length, at };
+}
+
 /**
- * 질의 낱말이 가장 많이 겹치는 구간을 `maxChars` 안에서 고른다. 문서 안에서 드문 낱말일수록 무겁게 본다.
- * 앞부분보다 낫지 않으면 앞부분이다(기준값을 맞춘 입력이 앞부분이다).
+ * `maxChars` 안에서 넘길 글을 고른다. 앞부분이 기본이다(기준값을 맞춘 입력이다).
+ * 뒤에 질의 낱말이 더 겹치는 곳이 있으면 앞 절반과 그 구간을 함께 넘긴다. 문서 안에서 드문 낱말일수록 무겁게 본다.
  */
 export function selectPassage(query: string, doc: string, maxChars: number): string {
   const text = toNfc(doc);
-  const words = preprocessQuery(toNfc(query)).split(' ').map(w => (stripParticle(w) ?? w).toLowerCase());
-  const terms = [...new Set(words)].filter(term => term.length >= 2);
-  if (text.length <= maxChars || terms.length === 0) return text.slice(0, maxChars);
+  const head = text.slice(0, maxChars);
+  const headEnd = Math.floor(maxChars / 2);
+  const size = maxChars - headEnd - GAP.length;
+  if (text.length <= maxChars || size <= 0) return head;
 
-  // FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다.
-  const hits = terms.map(term => ({
-    length: term.length,
-    // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 한글, 영문, 숫자만 남긴다
-    at: Array.from(text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${term}`, 'giu')), m => m.index),
-  }));
-  const score = (start: number): number => hits.reduce(
-    (sum, { length, at }) => at.some(p => p >= start && p + length <= start + maxChars) ? sum + 1 / at.length : sum,
+  const words = preprocessQuery(toNfc(query)).split(' ').map(w => (stripParticle(w) ?? w).toLowerCase());
+  const hits = [...new Set(words)]
+    .filter(term => term.length >= 2)
+    .slice(0, MAX_TERMS)
+    .map(term => findHits(text, term));
+  // [0, end) 와 [start, start + width) 가 담는 낱말의 무게
+  const score = (end: number, start: number, width: number): number => hits.reduce(
+    (sum, { length, at }) => at.some(p => p + length <= end || (p >= start && p + length <= start + width))
+      ? sum + 1 / at.length
+      : sum,
     0,
   );
 
-  const lead = Math.floor(maxChars / 4);
-  const last = text.length - maxChars;
-  let best = 0;
-  let bestScore = score(0);
-  const tried = new Set<number>();
-  // 드문 낱말의 위치부터 창을 잡는다. 동점이면 먼저 잡은 창이라 그 낱말 뒤의 글이 함께 간다.
-  for (const position of [...hits].sort((a, b) => a.at.length - b.at.length).flatMap(h => h.at)) {
-    const start = Math.max(0, Math.min(position - lead, last));
-    // 흔한 낱말이 긴 글에 수천 번 나와도 겹치는 창을 다시 채점하지 않는다
-    const slot = start === last ? -1 : Math.floor(start / 16);
-    if (tried.has(slot)) continue;
-    tried.add(slot);
-    const value = score(start);
-    if (value > bestScore) {
-      best = start;
-      bestScore = value;
+  let best: number | undefined;
+  let bestScore = score(maxChars, 0, 0);
+  // 드문 낱말부터 본다. 동점이면 먼저 본 창이라 그 낱말 뒤의 글이 함께 간다
+  for (const { length, at } of [...hits].sort((a, b) => a.at.length - b.at.length)) {
+    for (const position of at) {
+      for (const from of [position - Math.floor(size / 4), position + length - size]) {
+        const start = Math.max(headEnd, Math.min(from, text.length - size));
+        const value = score(headEnd, start, size);
+        if (value > bestScore) {
+          best = start;
+          bestScore = value;
+        }
+      }
     }
   }
-  return text.slice(best, best + maxChars);
+  return best === undefined ? head : text.slice(0, headEnd) + GAP + text.slice(best, best + size);
 }

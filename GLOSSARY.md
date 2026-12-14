@@ -179,7 +179,7 @@ _Avoid_: window penalty, length penalty
 _Avoid_: pin, bookmark
 
 **Rejection gate (기각 게이트)**:
-검색 후보의 최고 점수가 임계값보다 낮으면 질의를 기각해 결과 0건으로 돌려주는 판정 단계. 판정은 rejected, passed, fail_open, off 넷이고, 기각률 분모는 rejected와 passed만 센다. 판정 대상은 호출의 `limit` 과 무관하게 융합 상위 10건이고(`limit` 이 10 미만이면 10건 기준으로 뽑아 판정한 뒤 자른다), 긴 본문은 `SEARCH_REJECTION_GATE_DOC_CHARS` 글자 안에서 질의 낱말이 가장 많이 겹치는 구간을 넘긴다. 겹치는 곳이 앞부분보다 낫지 않으면 앞부분이다(#2003).
+검색 후보의 최고 점수가 임계값보다 낮으면 질의를 기각해 결과 0건으로 돌려주는 판정 단계. 판정은 rejected, passed, fail_open, off 넷이고, 기각률 분모는 rejected와 passed만 센다. 판정 대상은 호출의 `limit` 과 무관하게 융합 상위 10건이고(`limit` 이 10 미만이면 10건 기준으로 뽑아 판정한 뒤 자른다), 긴 본문은 `SEARCH_REJECTION_GATE_DOC_CHARS` 글자 안에서 앞부분을 넘기고, 뒤에 질의 낱말이 더 겹치는 곳이 있으면 앞 절반과 그 구간을 함께 넘긴다(#2003).
 _Avoid_: relevance filter, rejection filter
 
 **Gate baseline (기준 기록)**:

@@ -139,6 +139,26 @@ describe('#2003 판정기에 넘기는 글', () => {
     expect(await sentText(ANSWER, doc)).toBe(doc.slice(0, 300));
   });
 
+  it('뒤쪽 구간을 골라도 앞부분의 답은 남긴다', async () => {
+    const head = `${ANSWER} 배포는 화요일이다. ${`${ANSWER} 배포 기록. `.repeat(20)}`;
+    const doc = `${head}${'채움 '.repeat(900)}회의 일정은 따로 잡는다.`;
+
+    const text = await sentText(`${ANSWER} 배포 일정`, doc);
+
+    expect(text).toContain(`${ANSWER} 배포는 화요일이다`);
+    expect(text).toContain('회의 일정은 따로 잡는다');
+    expect(text.length).toBeLessThanOrEqual(300);
+  });
+
+  it('한 창에 들어가는 두 낱말은 함께 넘긴다', async () => {
+    const doc = `${'채움 '.repeat(300)}주황고래 ${'사이 '.repeat(38)}화요일 ${'뒤 '.repeat(100)}`;
+
+    const text = await sentText('주황고래 화요일', doc);
+
+    expect(text).toContain('주황고래');
+    expect(text).toContain('화요일');
+  });
+
   it('흔한 낱말이 앞에 가득해도 드문 낱말이 있는 구간을 고른다', async () => {
     const doc = `${'배포 기록. '.repeat(60)}${ANSWER} 담당은 마름이다.`;
 
