@@ -14,13 +14,48 @@ import sys
 import tempfile
 from pathlib import Path
 
+# 전제: 아래 revision 의 config.json 과 tokenizer_config.json 은 사람이 읽고 확인한 것이다.
+# REPO 나 REVISION 을 바꾸면 새 revision 의 두 파일을 다시 읽는다. input_problems() 가 막는 꼴이 생겼는지,
+# 처음 보는 필드가 있는지 본 뒤에 올린다. 고정한 transformers 는 이 두 파일의 내용을 믿고 읽는다.
 REPO = 'dragonkue/multilingual-e5-small-ko-v2'
 REVISION = 'fcfc26bf355882620c48df58be112275bd756f50'
 HERE = Path(__file__).resolve().parent
 MODEL_DIR = 'multilingual-e5-small-ko-v2'
 
 
+def input_problems(config: dict, tokenizer_config: dict) -> list[str]:
+    """받은 설정 파일이 transformers 에 넘겨도 되는 꼴인지 본다. 문제 목록을 돌려준다."""
+    # _name_or_path 는 저장 때 붙는 이름표라 둔다. 그 밖의 _ 필드는 사람이 읽기 전에는 넘기지 않는다
+    problems = [f'config.json: 내부용 필드 {key}' for key in sorted(config) if key.startswith('_') and key != '_name_or_path']
+    problems += [f'{name}: auto_map' for name, data in (('config.json', config), ('tokenizer_config.json', tokenizer_config)) if 'auto_map' in data]
+    template = tokenizer_config.get('chat_template')
+    if template is not None and not isinstance(template, str):
+        problems.append(f'tokenizer_config.json: chat_template 이 문자열이 아니다({type(template).__name__})')
+    return problems
+
+
+assert input_problems({'model_type': 'bert', '_name_or_path': 'x'}, {'chat_template': 'x'}) == []
+assert input_problems({'_attn_implementation_internal': 'x'}, {'chat_template': {'a': 'b'}, 'auto_map': {}}) == [
+    'config.json: 내부용 필드 _attn_implementation_internal',
+    'tokenizer_config.json: auto_map',
+    'tokenizer_config.json: chat_template 이 문자열이 아니다(dict)',
+]
+
+
+def check_inputs() -> None:
+    from huggingface_hub import hf_hub_download
+
+    config, tokenizer_config = (
+        json.loads(Path(hf_hub_download(REPO, name, revision=REVISION)).read_text(encoding='utf-8'))
+        for name in ('config.json', 'tokenizer_config.json')
+    )
+    problems = input_problems(config, tokenizer_config)
+    if problems:
+        sys.exit('입력 검증 실패, 변환하지 않는다:\n' + '\n'.join(problems))
+
+
 def build(out: Path) -> None:
+    check_inputs()
     from onnxruntime.quantization import QuantType, quantize_dynamic
     from optimum.onnxruntime import ORTModelForFeatureExtraction
     from transformers import AutoTokenizer
