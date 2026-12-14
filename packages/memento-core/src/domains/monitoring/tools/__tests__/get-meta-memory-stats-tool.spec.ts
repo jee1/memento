@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
 import { MetaMemoryStatsSchemaMigration } from '../../../../infrastructure/database/sqlite/migration/migrations/011-meta-memory-stats-schema.js';
 import type { ToolContext } from '../../../../tools/types.js';
+import { IntrospectionScanCache } from '../../../memory/introspection/introspection-scan-cache.js';
 
 /**
  * 기본 스키마 생성 (memory_item 테이블만)
@@ -403,6 +404,45 @@ describe('GetMetaMemoryStatsTool', () => {
 
       // When & Then: 에러 발생
       await expect(tool.handle(params, context)).rejects.toThrow('파라미터 검증 실패');
+    });
+  });
+
+  describe('introspection_hint 와 호출 범위', () => {
+    let tool: any;
+
+    beforeEach(async () => {
+      const module = await import('../get-meta-memory-stats-tool.js');
+      tool = new module.GetMetaMemoryStatsTool();
+      const cache = new IntrospectionScanCache();
+      cache.set(
+        {
+          lowConfidenceMemoryIds: [],
+          highFailureMemoryIds: [],
+          lowConfidenceTotal: 12,
+          highFailureTotal: 3,
+          truncated: false,
+          summary: '저신뢰 메모리 12건, 고실패 메모리 3건.',
+        },
+        '2026-12-14T00:00:00.000Z',
+      );
+      (context.services as Record<string, unknown>).introspectionScanCache = cache;
+    });
+
+    async function hintFor(scope: Partial<ToolContext>) {
+      const result = await tool.handle({}, { ...context, ...scope });
+      return JSON.parse(result.content[0].text).introspection_hint;
+    }
+
+    it('묶이지 않은 호출에는 힌트를 싣는다', async () => {
+      expect(await hintFor({})).toMatchObject({ low_confidence_count: 12, high_failure_count: 3 });
+    });
+
+    it('agent 에 묶인 호출에는 힌트를 싣지 않는다', async () => {
+      expect(await hintFor({ boundAgentId: 'agent-a' })).toBeUndefined();
+    });
+
+    it('project 에 묶인 호출에는 힌트를 싣지 않는다', async () => {
+      expect(await hintFor({ boundProjectId: 'proj-a' })).toBeUndefined();
     });
   });
 });

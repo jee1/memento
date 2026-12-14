@@ -18,11 +18,15 @@ describeRecallTool('introspection hint integration (#997)', () => {
     (context.services as Record<string, unknown>).introspectionScanCache = cache;
   }
 
-  async function recallWithSeededMemory(memoryId: string, content: string) {
+  async function recallWithSeededMemory(
+    memoryId: string,
+    content: string,
+    scope: { boundAgentId?: string; boundProjectId?: string } = {},
+  ) {
     db.prepare(`
-      INSERT INTO memory_item (id, type, content, importance, created_at)
-      VALUES (?, 'semantic', ?, 0.8, CURRENT_TIMESTAMP)
-    `).run(memoryId, content);
+      INSERT INTO memory_item (id, type, content, importance, owner_id, project_id, created_at)
+      VALUES (?, 'semantic', ?, 0.8, ?, ?, CURRENT_TIMESTAMP)
+    `).run(memoryId, content, scope.boundAgentId ?? null, scope.boundProjectId ?? null);
 
     vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
       items: [
@@ -41,7 +45,7 @@ describeRecallTool('introspection hint integration (#997)', () => {
 
     const result = await tool.handle(
       { query: content, type: 'semantic', limit: 3 },
-      context,
+      { ...context, ...scope },
     );
     return JSON.parse(result.content[0].text);
   }
@@ -75,6 +79,19 @@ describeRecallTool('introspection hint integration (#997)', () => {
       expect(resultData.introspection_hint.high_failure_count).not.toBe(2);
       expect(resultData.introspection_hint.scanned_at).toBe(SCANNED_AT);
       expect(resultData.introspection_hint.summary).toBe(`${SCAN_SUMMARY}${INTROSPECTION_HINT_SUFFIX}`);
+    });
+
+    it.each([
+      ['agent', { boundAgentId: 'agent-a' }],
+      ['project', { boundProjectId: 'proj-a' }],
+    ])('%s 에 묶인 호출에는 introspection_hint 를 싣지 않는다', async (_label, scope) => {
+      const resultData = await recallWithSeededMemory(
+        `mem_introspection_hint_bound_${_label}`,
+        'introspection hint bound caller',
+        scope,
+      );
+
+      expect(resultData).not.toHaveProperty('introspection_hint');
     });
   });
 

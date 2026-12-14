@@ -26,9 +26,8 @@
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
-import { callerMemoryScope, filterCallerOwnedIds } from '../../../tools/caller-scope.js';
+import { callerIntrospectionHint, callerMemoryScope, filterCallerOwnedIds } from '../../../tools/caller-scope.js';
 import type { GetMetaMemoryStatsParams, MetaMemoryStatsResult } from '../../../shared/types/memory.types.js';
-import { buildIntrospectionHint } from '../../../shared/constants/introspection-constants.js';
 import type { MetaMemoryService } from '../../memory/index.js';
 
 /**
@@ -154,7 +153,7 @@ export class GetMetaMemoryStatsTool extends BaseTool {
         message: '메타 메모리 통계 조회 완료'
       };
       // Issue #21 Phase B: 저신뢰/고실패가 있을 때만 introspection_hint 포함
-      const introspectionHint = buildIntrospectionHint(context.services.introspectionScanCache?.get());
+      const introspectionHint = callerIntrospectionHint(context);
       if (introspectionHint) {
         resultObj.introspection_hint = introspectionHint;
       }
