@@ -1,4 +1,4 @@
-import { AgentIntegrationError, boundOwnerArgumentMismatch, callerRecordOwnerId, toNfc } from '@memento/core';
+import { AgentIntegrationError, boundOwnerArgumentMismatch, callerRecordOwnerId, toNfc, type ToolAccess } from '@memento/core';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentRouterCtx } from './agent.routes.types.js';
 import { writeError } from './agent.routes.utils.js';
@@ -98,12 +98,33 @@ function pinEventScope(event: unknown, binding: TokenBinding): void {
   event.scope = scope;
 }
 
-function assertSessionOwned(ctx: AgentRouterCtx, sessionId: unknown, binding: TokenBinding): void {
-  if (typeof sessionId !== 'string' || !ctx.service) return;
-  const session = ctx.service.getSession(sessionId);
-  if (!session) return;
+/**
+ * 세션이 토큰 바인딩 소유인지 본다. 남의 세션은 404 가 먼저다(409 로 세션 있음을 드러내지 않는다).
+ * id 는 핸들러처럼 trim 해서 찾는다.
+ * 돌려주는 값: project 에만 묶인 토큰이 owner 가 있는 세션(업그레이드 전에 owner 를 주고 시작한 것)을 가리키는가.
+ * 그런 세션에 쓰면 그 owner 를 이어 받는 기록(telemetry 등)이 생겨, 쓰기 라우트는 refuseOwnerSessionWrite 가 막는다.
+ */
+function assertSessionOwned(ctx: AgentRouterCtx, sessionId: unknown, binding: TokenBinding): boolean {
+  if (typeof sessionId !== 'string' || !ctx.service) return false;
+  const session = ctx.service.getSession(sessionId.trim());
+  if (!session) return false;
   if (binding.agentId && session.ownerId !== binding.agentId) throw sessionNotFound();
   if (binding.projectId && session.projectId !== binding.projectId) throw sessionNotFound();
+  return Boolean(binding.projectId && !binding.agentId && session.ownerId !== null);
+}
+
+const ownerSessionRequests = new WeakSet<Request>();
+const routeAccess = new WeakMap<Request, ToolAccess>();
+
+/**
+ * 라우트의 접근 선언(requireAccess)이 부른다. 읽기와 지우기는 owner 가 있는 세션에도 되고, 쓰기만 ingest 의
+ * identity 불일치와 같은 409 다. 쓰기 여부는 메서드가 아니라 선언으로 본다(POST 인 읽기 라우트가 있다).
+ */
+export function refuseOwnerSessionWrite(req: Request, access: ToolAccess): void {
+  routeAccess.set(req, access);
+  if (ownerSessionRequests.has(req) && access.writes && !access.deletes) {
+    throw new AgentIntegrationError('Agent event identity does not match the existing session', 'INVALID_SESSION_STATE', 409);
+  }
 }
 
 const PROJECT_KEYS = ['project_id', 'projectId'] as const;
@@ -153,11 +174,11 @@ export function createBoundAgentScope(ctx: AgentRouterCtx): RequestHandler {
         // 이벤트 envelope 는 owner 를 scope 에만 둔다(최상위 키를 더하면 스키마 검증에 걸린다).
         if ('event_type' in body) pinEventScope(body, binding);
         else pinBinding(body, binding, { owner: ['owner_id', 'ownerId'], project: ['project_id', 'projectId'] });
-        assertSessionOwned(ctx, body.session_id ?? body.sessionId, binding);
+        if (assertSessionOwned(ctx, body.session_id ?? body.sessionId, binding)) ownerSessionRequests.add(req);
         if (Array.isArray(body.events)) {
           for (const event of body.events) {
             pinEventScope(event, binding);
-            if (isRecord(event)) assertSessionOwned(ctx, event.session_id, binding);
+            if (isRecord(event) && assertSessionOwned(ctx, event.session_id, binding)) ownerSessionRequests.add(req);
           }
         }
       }
@@ -179,7 +200,11 @@ export function createBoundSessionCheck(ctx: AgentRouterCtx): RequestHandler {
     const sessionId = req.params.id;
     if (!binding || typeof sessionId !== 'string') return next();
     try {
-      assertSessionOwned(ctx, sessionId, binding);
+      if (assertSessionOwned(ctx, sessionId, binding)) {
+        ownerSessionRequests.add(req);
+        const access = routeAccess.get(req);
+        if (access) refuseOwnerSessionWrite(req, access);
+      }
       next();
     } catch (error) {
       writeError(res, error);

@@ -2,7 +2,7 @@ import { AgentIntegrationError, type AgentSession, type ToolAccess } from '@meme
 import type { Request, RequestHandler } from 'express';
 import { memoryResourceDenial, scopeAccessDenial } from '../audit-tool-dispatch.js';
 import { sessionDto } from './agent.routes.dto.js';
-import { projectTokenOwnerArgument } from './agent.routes.bound-agent.js';
+import { operatorOnly, projectTokenOwnerArgument, refuseOwnerSessionWrite } from './agent.routes.bound-agent.js';
 import { writeError } from './agent.routes.utils.js';
 
 /**
@@ -21,10 +21,22 @@ export function requireAccess(access: ToolAccess): RequestHandler {
       const message = `${ownerKey} cannot be set with an API token bound only to a project.`;
       return void writeError(res, new AgentIntegrationError(message, 'AUTH_FAILED', 403));
     }
+    // 운영자 경로는 묶인 토큰에 operatorOnly 가 403 을 낸다. 예전 세션 409 가 그보다 먼저 나가지 않게 건너뛴다
+    if (isOperatorRoute(req)) return void next();
+    try {
+      refuseOwnerSessionWrite(req, access);
+    } catch (error) {
+      return void writeError(res, error);
+    }
     next();
   };
   declarations.add(handler);
   return handler;
+}
+
+function isOperatorRoute(req: Request): boolean {
+  const stack = (req.route as { stack?: Array<{ handle: unknown }> } | undefined)?.stack ?? [];
+  return stack.some((layer) => layer.handle === operatorOnly);
 }
 
 export function isAccessDeclaration(handler: unknown): boolean {

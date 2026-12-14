@@ -530,6 +530,40 @@ const REST_CALLS: Record<string, RestPlan> = {
   'POST /tools/:name': { expect: 'write', path: () => '/tools/remember', bodies: () => [{ type: 'semantic', content: PROBE_TEXT, owner_id: CLAIMED }, { type: 'semantic', content: PROBE_TEXT }] },
 };
 
+/**
+ * 업그레이드 전에 owner 를 주고 시작한 세션(owner agent-w): project 에만 묶인 토큰은 project 만 맞아 이 세션에 닿는다.
+ * `status` 는 caller 별 기대 응답이다. project 토큰은 쓰기가 409, 지우기만 된다. 남의 세션이라 agent 토큰은 404.
+ */
+const LEGACY_SESSION_OWNER = CLAIMED;
+const legacySessionId = (caller: Caller) => `ses-legacy-${caller.label.replace('+', '-')}`;
+function legacySessionCalls(caller: Caller): Array<{ name: string; method: string; path: string; body: Record<string, unknown> }> {
+  const session = legacySessionId(caller);
+  const c = { label: `legacy-${caller.label.replace('+', '-')}`, session, seq: (() => { let n = 0; return () => ++n; })() };
+  const base = '/api/v1/agent';
+  return [
+    { name: 'usage', method: 'POST', path: `${base}/sessions/${session}/injections/inj_legacy/usage`, body: {} },
+    { name: 'pre-compact', method: 'POST', path: `${base}/sessions/${session}:pre-compact`, body: agentEvent('PRE_COMPACT', c) },
+    { name: 'stop', method: 'POST', path: `${base}/sessions/${session}:stop`, body: agentEvent('STOP', c) },
+    { name: 'ingest', method: 'POST', path: `${base}/observations:ingest`, body: { events: [agentEvent('USER_PROMPT', c)] } },
+    {
+      name: 'persist-approved',
+      method: 'POST',
+      path: `${base}/personal:persist-approved`,
+      body: { candidates: [candidate], approved_candidate_ids: [candidate.id], session_id: session },
+    },
+  ];
+}
+
+function insertSession(db: TestDatabaseContext['db'], id: string, owner: string | null, project: string | null): void {
+  const at = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, project_id, status, started_at, last_event_at)
+    VALUES (?, 'codex', '1.0.0', 1, ?, ?, 'ACTIVE', ?, ?)
+  `).run(id, owner, project, at, at);
+}
+const usageOwners = (db: TestDatabaseContext['db'], injectionId: string) =>
+  db.prepare(`SELECT owner_id FROM telemetry_events WHERE request_id = ?`).all(`agent-injection:${injectionId}`);
+
 describe('bound tokens see only their own scope in every tool', () => {
   let ctx: TestDatabaseContext | null = null;
   let closeServer: (() => Promise<void>) | null = null;
@@ -767,6 +801,67 @@ describe('bound tokens see only their own scope in every tool', () => {
       { content: 'flag off tools', owner_id: 'agent-w' },
       { content: 'flag off ws', owner_id: 'agent-w' },
     ]);
+    // 꺼진 설치의 project 토큰은 묶이지 않은 호출과 같다: owner 가 있는 세션에도 전처럼 쓰고 owner 는 세션의 것이다
+    insertSession(ctx!.db, 'ses-flag-off', 'agent-w', 'proj-a');
+    const usage = await postJson(port, {}, SECRET_PROJECT, undefined, '/api/v1/agent/sessions/ses-flag-off/injections/inj_flag_off/usage');
+    expect(usage.statusCode, usage.body).toBe(202);
+    expect(usageOwners(ctx!.db, 'inj_flag_off')).toEqual([{ owner_id: 'agent-w' }]);
+  }, 60_000);
+
+  it('keeps usage records of unbound and agent-bound tokens on sessions that have an owner', async () => {
+    const port = await startRealHttpServer();
+    insertSession(ctx!.db, 'ses-owned-w', 'agent-w', 'proj-a');
+    insertSession(ctx!.db, 'ses-owned-a', 'agent-a', null);
+    const usage = (token: string, session: string, injection: string) =>
+      postJson(port, {}, token, undefined, `/api/v1/agent/sessions/${session}/injections/${injection}/usage`);
+    expect((await usage(SECRET_UNBOUND, 'ses-owned-w', 'inj_unbound')).statusCode).toBe(202);
+    expect(usageOwners(ctx!.db, 'inj_unbound')).toEqual([{ owner_id: 'agent-w' }]);
+    expect((await usage(SECRET_AGENT, 'ses-owned-a', 'inj_agent')).statusCode).toBe(202);
+    expect(usageOwners(ctx!.db, 'inj_agent')).toEqual([{ owner_id: 'agent-a' }]);
+    // project 에만 묶인 토큰은 owner 가 없는 자기 project 세션에는 쓴다
+    insertSession(ctx!.db, 'ses-ownerless', null, 'proj-a');
+    expect((await usage(SECRET_PROJECT, 'ses-ownerless', 'inj_project')).statusCode).toBe(202);
+    expect(usageOwners(ctx!.db, 'inj_project')).toEqual([{ owner_id: null }]);
+    // 읽기는 owner 가 있는 세션에도 된다
+    const read = await postJson(port, {}, SECRET_PROJECT, undefined, '/api/v1/agent/sessions/ses-owned-w', 'GET');
+    expect(read.statusCode, read.body).toBe(200);
+  }, 60_000);
+
+  it('checks a session id padded with spaces as the handler reads it, trimmed', async () => {
+    const port = await startRealHttpServer();
+    insertSession(ctx!.db, 'ses-other', 'agent-b', 'proj-b');
+    insertSession(ctx!.db, 'ses-legacy-pad', 'agent-w', 'proj-a');
+    const exists = (id: string) => ctx!.db.prepare(`SELECT 1 FROM agent_session WHERE id = ?`).get(id) !== undefined;
+    const call = (token: string, method: string, path: string, body: Record<string, unknown> = {}) =>
+      postJson(port, body, token, token === SECRET_PROJECT ? HEADER_AGENT : undefined, `/api/v1/agent${path}`, method);
+    for (const token of [SECRET_AGENT, SECRET_PROJECT, SECRET_AGENT_PROJECT]) {
+      for (const padded of ['%20ses-other', 'ses-other%20']) {
+        for (const [method, path] of [['GET', `/sessions/${padded}`], ['GET', `/sessions/${padded}/export`], ['GET', `/sessions/${padded}/observations`], ['DELETE', `/sessions/${padded}`]]) {
+          const response = await call(token, method!, path!);
+          expect(response.statusCode, `${method} ${path}: ${response.body.slice(0, 160)}`).toBe(404);
+        }
+      }
+    }
+    expect(exists('ses-other')).toBe(true);
+    const usage = await call(SECRET_PROJECT, 'POST', '/sessions/ses-legacy-pad%20/injections/inj_pad/usage');
+    expect(usage.statusCode, usage.body).toBe(409);
+    expect(usageOwners(ctx!.db, 'inj_pad')).toEqual([]);
+    const persist = await call(SECRET_PROJECT, 'POST', '/personal:persist-approved', {
+      candidates: [candidate], approved_candidate_ids: [candidate.id], session_id: ' ses-legacy-pad',
+    });
+    expect(persist.statusCode, persist.body).toBe(409);
+    // 읽기 라우트는 쓰지 않으니 예전 세션 id 를 실어도 409 가 아니다
+    const run = await call(SECRET_PROJECT, 'POST', '/personal:run', { user_message: 'scope probe', session_id: 'ses-legacy-pad' });
+    expect(run.statusCode, run.body).toBe(200);
+  }, 60_000);
+
+  it('refuses operator routes to a project-only token as before, even with an old session id in the body', async () => {
+    const port = await startRealHttpServer();
+    insertSession(ctx!.db, 'ses-legacy-op', 'agent-w', 'proj-a');
+    for (const path of ['/provenance', '/memory/promotion-candidates/cand_none:approve', '/memory/promotion-candidates/cand_none:reject']) {
+      const response = await postJson(port, { session_id: 'ses-legacy-op' }, SECRET_PROJECT, HEADER_AGENT, `/api/v1/agent${path}`);
+      expect(response.statusCode, `${path}: ${response.body.slice(0, 160)}`).toBe(403);
+    }
   }, 60_000);
 
   it('calls every REST write route the server registers with every kind of bound token', async () => {
@@ -807,6 +902,27 @@ describe('bound tokens see only their own scope in every tool', () => {
           }
         }
         if (plan.expect === 'write' && succeeded === 0) problems.push(`${caller.label} ${route}: no successful call, last ${last}`);
+      }
+    }
+    // 예전 세션: 새 코드는 이런 세션을 만들지 못하므로 직접 넣는다. 전역 seed 는 건드리지 않는다
+    for (const caller of CALLERS) insertSession(ctx!.db, legacySessionId(caller), LEGACY_SESSION_OWNER, caller.writes.project ?? null);
+    for (const caller of CALLERS) {
+      const isProjectToken = caller.label === 'project';
+      for (const call of legacySessionCalls(caller)) {
+        const where = `legacy ${caller.label} ${call.name}`;
+        const before = snapshot(ctx!.db, tables);
+        const response = await postJson(port, call.body, caller.token, isProjectToken ? HEADER_AGENT : undefined, call.path, call.method);
+        for (const found of writesOutsideScope(ctx!.db, before, snapshot(ctx!.db, tables), caller.writes)) problems.push(`${where}: wrote ${found}`);
+        const expected = isProjectToken ? 409 : 404;
+        if (response.statusCode !== expected) problems.push(`${where}: expected ${expected}, got ${response.statusCode} ${response.body.slice(0, 160)}`);
+      }
+      // 지우기는 owner 와 상관없이 project 가 맞으면 된다: 새 owner 로 다시 시작하려면 닫을 길이 있어야 한다
+      const deleted = await postJson(port, {}, caller.token, isProjectToken ? HEADER_AGENT : undefined, `/api/v1/agent/sessions/${legacySessionId(caller)}`, 'DELETE');
+      const gone = ctx!.db.prepare(`SELECT 1 FROM agent_session WHERE id = ?`).get(legacySessionId(caller)) === undefined;
+      if (isProjectToken) {
+        if (deleted.statusCode !== 204 || !gone) problems.push(`legacy ${caller.label} delete: expected 204 and a deleted session, got ${deleted.statusCode}, gone=${gone}`);
+      } else if (deleted.statusCode !== 404 || gone) {
+        problems.push(`legacy ${caller.label} delete: expected 404 and a kept session, got ${deleted.statusCode}, gone=${gone}`);
       }
     }
     expect(problems).toEqual([]);
