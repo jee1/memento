@@ -125,6 +125,35 @@ describe('reflexion 절차 기억의 owner, project 범위', () => {
       services: {},
     } as unknown as ToolContext);
 
+    it('remember 가 이어 붙이는 이전 reflection_notes 는 같은 owner 의 행에서만 읽는다', async () => {
+      const tool = new RememberTool();
+      const note = (lesson: string) => JSON.stringify({ failure_type: 'tool_error', failure_description: 'd', timestamp: '2026-12-12T00:00:00.000Z', lessons_learned: lesson });
+      await tool.handle({ type: 'procedural', content: 'A 절차', task_goal: '공통 작업', workflow_name: 'wf-a', skill_name: 'sk-a', reflection_notes: note('A노트') } as never, ctx('owner-a'));
+      const b = await tool.handle({ type: 'procedural', content: 'B 절차', task_goal: '공통 작업', workflow_name: 'wf-b', skill_name: 'sk-b', reflection_notes: note('B노트') } as never, ctx('owner-b'));
+      const bId = JSON.parse(b.content[0].text).memory_id as string;
+
+      const row = db.prepare('SELECT owner_id, reflection_notes FROM memory_item WHERE id = ?').get(bId) as { owner_id: string; reflection_notes: string };
+      expect(row.owner_id).toBe('owner-b');
+      expect(row.reflection_notes).toContain('B노트');
+      expect(row.reflection_notes).not.toContain('A노트');
+    });
+
+    it('remember 는 다른 project 나 삭제된 절차 기억의 reflection_notes 를 이어 붙이지 않는다', async () => {
+      const tool = new RememberTool();
+      const note = (lesson: string) => JSON.stringify({ failure_type: 'tool_error', failure_description: 'd', timestamp: '2026-12-12T00:00:00.000Z', lessons_learned: lesson });
+      const insert = db.prepare(`INSERT INTO memory_item (id, type, content, task_goal, owner_id, project_id, is_deleted, reflection_notes)
+        VALUES (?, 'procedural', 'x', '공통 작업', 'owner-a', ?, ?, ?)`);
+      insert.run('elsewhere', 'project-q', 0, note('다른project노트'));
+      insert.run('removed', 'project-p', 1, note('삭제노트'));
+
+      const saved = await tool.handle({ type: 'procedural', content: '절차', task_goal: '공통 작업', project_id: 'project-p', reflection_notes: note('새노트') } as never, ctx('owner-a'));
+      const id = JSON.parse(saved.content[0].text).memory_id as string;
+
+      expect(notesOf(id)).toContain('새노트');
+      expect(notesOf(id)).not.toContain('다른project노트');
+      expect(notesOf(id)).not.toContain('삭제노트');
+    });
+
     it('memory_id 로 고칠 때 이전 reflection_notes 는 고칠 행의 project 에서 읽는다', async () => {
       const tool = new RememberTool();
       const note = (lesson: string) => JSON.stringify({ failure_type: 'tool_error', failure_description: 'd', timestamp: '2026-12-12T00:00:00.000Z', lessons_learned: lesson });
