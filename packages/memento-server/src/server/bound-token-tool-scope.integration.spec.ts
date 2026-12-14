@@ -2,6 +2,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodeFloat32Embedding } from '@memento/core/shared/utils/embedding-serialization.js';
+import { getEmbeddingModelFilter } from '@memento/core/shared/config/embedding-models.js';
+
 import {
   cleanupTestDatabase,
   setupTestDatabase,
@@ -23,12 +26,22 @@ const SECRET_UNBOUND = 'secret-u-0123456789012345678901234';
 /** Rows owned by another agent in another project. */
 const OTHER_COUNT = 1213;
 /** Rows owned by the agent+project caller's agent, but in another project. */
-const CROSS_COUNT = 311;
+const CROSS_COUNT = 1307;
 const OTHER_LATENCY_MS = 9173;
 const CROSS_LATENCY_MS = 8111;
 const SCAN_TOTAL = 7654321;
-/** Any number this large in a bound response can only come from rows outside its scope. */
-const COUNT_FLOOR = CROSS_COUNT;
+/**
+ * Any number from COUNT_FLOOR up to NUMBER_CEILING in a bound response, as a JSON number or inside
+ * any string, can only come from rows outside its scope: the seed counts sit above every other
+ * value a response carries (hop_distance 999, years), and epoch times and ids sit above the ceiling.
+ * shortcut: ratios and small sums from out-of-scope rows slip past this check, so the telemetry
+ * ratios that read those rows get exact assertions in their own test below.
+ */
+const COUNT_FLOOR = Math.min(OTHER_COUNT, CROSS_COUNT);
+const NUMBER_CEILING = 1_000_000_000;
+/** Rows on each side whose embedding equals the probe text's, so near-duplicate and neighbor reads reach them. */
+const EMBEDDED_PER_SIDE = 10;
+const PROBE_TEXT = 'scope probe write';
 const OUT_OF_SCOPE_TEXT = ['OUTSCOPEMARK', 'CROSSPROJMARK', 'mem_out_', 'mem_cross_', 'ALERTMARK', 'agent-b', 'proj-b', 'proj-d'];
 
 type Caller = { label: string; token: string; own: string; own2: string };
@@ -48,8 +61,8 @@ const MISSING_IDS = { other: 'mem_none_0', other2: 'mem_none_1' };
 type Plan = {
   /** Bound tokens may not call this tool. */
   refused?: true;
-  /** Runs after every other tool, because it deletes the caller's memory. */
-  last?: true;
+  /** Run order; default 1. Writes that other tools read run at 0, clearing and deleting at 2. */
+  order?: 0 | 2;
   /** Why a caller kind (or `all`) gets no successful call; without it every caller needs one. */
   noSuccess?: Record<string, string>;
   args: Array<(ids: Ids) => Record<string, unknown>>;
@@ -68,8 +81,8 @@ const relationIdFor = (source: string): number => OUT_OF_SCOPE_RELATION_IDS[sour
 const CALLS: Record<string, Plan> = {
   remember: {
     args: [
-      () => ({ type: 'semantic', content: 'scope probe write' }),
-      () => ({ type: 'semantic', content: 'scope probe write', owner_id: 'agent-w' }),
+      () => ({ type: 'semantic', content: PROBE_TEXT }),
+      () => ({ type: 'semantic', content: PROBE_TEXT, owner_id: 'agent-w' }),
       ({ other }) => ({ type: 'semantic', content: 'scope probe update', memory_id: other, update_mode: 'replace' }),
       ({ other }) => ({ type: 'procedural', content: 'scope probe update', memory_id: other, update_mode: 'replace' }),
       ({ other }) => ({ type: 'procedural', content: 'scope probe update', memory_id: other, update_mode: 'incremental' }),
@@ -92,7 +105,7 @@ const CALLS: Record<string, Plan> = {
     ],
   },
   forget: {
-    last: true,
+    order: 2,
     args: [({ other }) => ({ id: other }), ({ own, other }) => ({ id: own, batch: [other], confirm: true }), ({ own }) => ({ id: own, confirm: true })],
   },
   pin: { args: [({ own }) => ({ id: own }), ({ other }) => ({ id: other }), ({ own, other }) => ({ id: own, batch: [other] })] },
@@ -102,6 +115,7 @@ const CALLS: Record<string, Plan> = {
   },
   get_memory_neighbors: { args: [({ own }) => ({ memory_id: own }), ({ other }) => ({ memory_id: other })] },
   set_anchor: {
+    order: 0,
     noSuccess: { project: 'a project-only token has no agent anchor slots' },
     args: [
       ({ own }) => ({ memory_id: own, slot: 'A' }),
@@ -114,7 +128,7 @@ const CALLS: Record<string, Plan> = {
     noSuccess: { project: 'a project-only token has no agent anchor slots' },
     args: [() => ({ slot: 'A', query: 'scope probe' }), () => ({ slot: 'A', query: 'scope probe', agent_id: 'agent-b' })],
   },
-  clear_anchor: { args: [() => ({}), () => ({ agent_id: 'agent-b' })] },
+  clear_anchor: { order: 2, args: [() => ({}), () => ({ agent_id: 'agent-b' })] },
   procedural_diff: {
     noSuccess: { all: 'a diff needs two versions of one procedure; this spec checks scope, not diffing' },
     args: [({ own, other }) => ({ left_id: own, right_id: other }), ({ other, other2 }) => ({ left_id: other, right_id: other2 })],
@@ -204,17 +218,24 @@ function succeeded(rpc: Rpc): boolean {
   return true;
 }
 
-/** Keys whose large values are fixed markers, not counts (search_local's `hop_distance` 999 means "not reached by hops"). */
-const NOT_COUNTS = new Set(['hop_distance']);
+const isCount = (n: number, sent: ReadonlySet<number>): boolean => n >= COUNT_FLOOR && n < NUMBER_CEILING && !sent.has(n);
 
-/** `path=value` for every number at or above COUNT_FLOOR in the tool result. */
-function largeNumbers(value: unknown, path = '', out: string[] = []): string[] {
-  if (typeof value === 'number' && value >= COUNT_FLOOR) out.push(`${path}=${value}`);
-  else if (Array.isArray(value)) value.forEach((item, i) => largeNumbers(item, `${path}[${i}]`, out));
+/** Numbers written in text, after dropping dates, times and uuids; digits glued to letters or `_` are ids, not numbers. */
+function numbersInText(text: string): number[] {
+  const plain = text
+    .replace(/\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/g, ' ')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ' ');
+  return [...plain.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)].map((m) => Number(m[0]));
+}
+
+/** `path=value` for every count-sized number in the result, as a JSON number or inside any string (JSON text included). */
+function largeNumbers(value: unknown, sent: ReadonlySet<number>, path = '', out: string[] = []): string[] {
+  if (typeof value === 'number' && isCount(value, sent)) out.push(`${path}=${value}`);
+  else if (typeof value === 'string') {
+    for (const n of numbersInText(value)) if (isCount(n, sent)) out.push(`${path}~${n}`);
+  } else if (Array.isArray(value)) value.forEach((item, i) => largeNumbers(item, sent, `${path}[${i}]`, out));
   else if (value && typeof value === 'object') {
-    for (const [key, item] of Object.entries(value)) {
-      if (!NOT_COUNTS.has(key)) largeNumbers(item, path ? `${path}.${key}` : key, out);
-    }
+    for (const [key, item] of Object.entries(value)) largeNumbers(item, sent, path ? `${path}.${key}` : key, out);
   }
   return out;
 }
@@ -223,7 +244,24 @@ function normalize(raw: string, ids: string[]): string {
   return ids.reduce((text, id) => text.replaceAll(id, '<id>'), raw).replace(/\d+/g, '#');
 }
 
-function seed(ctx: TestDatabaseContext): void {
+type EventRow = { type: string; owner: string; outcome?: string; extra?: Record<string, unknown> };
+
+/**
+ * Events the ratio and gate fields read. The callers' own agents have only write events, none of
+ * them duplicates; out-of-scope owners (agent-b, and agent-c whose events carry no project) have
+ * duplicates, consolidation runs and failures, and decided gate verdicts.
+ */
+const RATIO_EVENTS: EventRow[] = [
+  ...['agent-a', 'agent-a', 'agent-a', 'agent-a'].map((owner) => ({ type: 'memory.write.completed', owner, extra: { is_duplicate: 0 } })),
+  ...['agent-b', 'agent-c'].flatMap((owner): EventRow[] => [
+    ...Array.from({ length: 5 }, () => ({ type: 'memory.write.completed', owner, extra: { is_duplicate: 1 } })),
+    { type: 'consolidation.performed', owner, extra: { clusters_found: 4, clusters_processed: 1 } },
+    { type: 'consolidation.performed', owner, outcome: 'failure' },
+    ...Array.from({ length: 3 }, () => ({ type: 'memory.search.reranked', owner, extra: { rejection_gate_verdict: 'rejected' } })),
+  ]),
+];
+
+async function seed(ctx: TestDatabaseContext): Promise<void> {
   const memory = ctx.db.prepare(`
     INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
     VALUES (?, ?, ?, 0.8, 'private', ?, ?, CURRENT_TIMESTAMP, 0)
@@ -235,20 +273,39 @@ function seed(ctx: TestDatabaseContext): void {
   const relation = ctx.db.prepare(
     `INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES (?, ?, 'REFERENCES', 0.9)`,
   );
+  const ratioEvent = ctx.db.prepare(`
+    INSERT INTO telemetry_events (id, event_type, request_id, owner_id, latency_ms, outcome, error_code, extra_data, created_at)
+    VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?)
+  `);
+  // 탐침 글과 같은 벡터라 near-dup 과 이웃 조회가 범위 안팎의 이 행들에 닿는다
+  const unified = ctx.services.embeddingService!.getUnifiedEmbeddingService();
+  const probe = await unified.generateEmbedding(PROBE_TEXT);
+  const provider = unified.getCurrentProviderName()!;
+  const vector = encodeFloat32Embedding(probe!.embedding);
+  const embedding = ctx.db.prepare(`
+    INSERT INTO memory_embedding
+      (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+    VALUES (?, ?, 'native', ?, ?, ?, ?, 32, 1, 1, 'test')
+  `);
+  const embed = (id: string) =>
+    embedding.run(id, provider, vector, probe!.embedding.length, getEmbeddingModelFilter(provider), probe!.embedding.length);
   const now = new Date().toISOString();
   ctx.db.transaction(() => {
     memory.run('mem_own_a', 'procedural', 'scope probe own alpha', 'agent-a', null);
     memory.run('mem_own_p', 'procedural', 'scope probe own project', null, 'proj-a');
     memory.run('mem_own_c', 'procedural', 'scope probe own agent project', 'agent-c', 'proj-c');
-    memory.run('mem_own_a2', 'semantic', 'second own alpha', 'agent-a', null);
-    memory.run('mem_own_p2', 'semantic', 'second own project', null, 'proj-a');
-    memory.run('mem_own_c2', 'semantic', 'second own agent project', 'agent-c', 'proj-c');
+    memory.run('mem_own_a2', 'semantic', `${PROBE_TEXT} second own alpha`, 'agent-a', null);
+    memory.run('mem_own_p2', 'semantic', `${PROBE_TEXT} second own project`, null, 'proj-a');
+    memory.run('mem_own_c2', 'semantic', `${PROBE_TEXT} second own agent project`, 'agent-c', 'proj-c');
+    for (const id of ['mem_own_a', 'mem_own_p', 'mem_own_c', 'mem_own_a2', 'mem_own_p2', 'mem_own_c2']) embed(id);
     for (let i = 0; i < OTHER_COUNT; i += 1) {
-      memory.run(`mem_out_${i}`, i < 2 ? 'procedural' : 'semantic', `OUTSCOPEMARK scope probe ${i}`, 'agent-b', 'proj-b');
+      memory.run(`mem_out_${i}`, i < 2 ? 'procedural' : 'semantic', `OUTSCOPEMARK ${PROBE_TEXT} ${i}`, 'agent-b', 'proj-b');
+      if (i < EMBEDDED_PER_SIDE) embed(`mem_out_${i}`);
       event.run(`evt-out-${i}`, `req-out-${i}`, 'agent-b', OTHER_LATENCY_MS, now);
     }
     for (let i = 0; i < CROSS_COUNT; i += 1) {
-      memory.run(`mem_cross_${i}`, i < 2 ? 'procedural' : 'semantic', `CROSSPROJMARK scope probe ${i}`, 'agent-c', 'proj-d');
+      memory.run(`mem_cross_${i}`, i < 2 ? 'procedural' : 'semantic', `CROSSPROJMARK ${PROBE_TEXT} ${i}`, 'agent-c', 'proj-d');
+      if (i < EMBEDDED_PER_SIDE) embed(`mem_cross_${i}`);
       event.run(`evt-cross-${i}`, `req-cross-${i}`, 'agent-c', CROSS_LATENCY_MS, now);
     }
     for (const own of ['mem_own_a', 'mem_own_p', 'mem_own_c']) relation.run(own, 'mem_out_0');
@@ -256,6 +313,9 @@ function seed(ctx: TestDatabaseContext): void {
     relation.run('mem_out_0', 'mem_out_1');
     relation.run('mem_cross_0', 'mem_cross_1');
     ctx.db.prepare(`INSERT INTO anchor (agent_id, slot, memory_id) VALUES ('agent-b', 'A', 'mem_out_0')`).run();
+    RATIO_EVENTS.forEach((row, i) =>
+      ratioEvent.run(`evt-ratio-${i}`, row.type, `req-ratio-${i}`, row.owner, row.outcome ?? 'success', row.extra ? JSON.stringify(row.extra) : null, now),
+    );
   })();
 
   ctx.services.introspectionScanCache!.set(
@@ -285,6 +345,9 @@ function seed(ctx: TestDatabaseContext): void {
     },
   ]);
 }
+
+/** Tools whose reads go through embeddings; each must find the caller's own memory with the probe vector. */
+const VECTOR_READS = new Set(['get_memory_neighbors', 'remember']);
 
 describe('bound tokens see only their own scope in every tool', () => {
   let ctx: TestDatabaseContext | null = null;
@@ -317,7 +380,7 @@ describe('bound tokens see only their own scope in every tool', () => {
     );
     vi.resetModules();
     ctx = await setupTestDatabase();
-    seed(ctx);
+    await seed(ctx);
   });
 
   afterEach(async () => {
@@ -330,6 +393,32 @@ describe('bound tokens see only their own scope in every tool', () => {
     vi.unstubAllEnvs();
   });
 
+  it('counts the telemetry ratios and gate verdicts only inside the bound scope', async () => {
+    const port = await startRealHttpServer();
+    const summary = async (token: string) =>
+      JSON.parse(
+        rpcPayload((await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_telemetry_summary', arguments: {} } }, token)).body)
+          .result!.content![0]!.text!,
+      ) as Record<string, Record<string, unknown>>;
+    for (const caller of CALLERS) {
+      const data = await summary(caller.token);
+      // 자기 기억 둘 중 하나만 관계가 있다. 범위를 빼면 범위 밖 관계까지 세어 1 을 넘는다
+      expect(data.memory_quality!.relation_coverage_ratio, caller.label).toBe(0.5);
+      // 이벤트 행에는 project 가 없어 project 로 묶인 호출은 이벤트 비율과 게이트 판정을 받지 않는다
+      const projectBound = caller.label !== 'agent';
+      expect(data.memory_quality!.duplicate_write_rate_24h, caller.label).toBe(projectBound ? null : 0);
+      expect(data.consolidation_quality!.cluster_processing_efficiency, caller.label).toBeNull();
+      expect(data.consolidation_quality!.pipeline_error_count, caller.label).toBe(0);
+      expect(data.search_quality!.rejection_decided_count, caller.label).toBe(0);
+    }
+    // 같은 이벤트가 묶이지 않은 호출에는 보인다: 위 단언이 빈 seed 로 통과하지 않는다
+    const all = await summary(SECRET_UNBOUND);
+    expect(all.memory_quality!.duplicate_write_rate_24h).toBe(10 / 14);
+    expect(all.consolidation_quality!.cluster_processing_efficiency).toBe(0.25);
+    expect(all.consolidation_quality!.pipeline_error_count).toBe(2);
+    expect(all.search_quality!.rejection_decided_count).toBe(6);
+  }, 60_000);
+
   it('calls every tool the server registers with every kind of bound token', async () => {
     const port = await startRealHttpServer();
     const call = (token: string, name: string, args: Record<string, unknown>) =>
@@ -341,9 +430,10 @@ describe('bound tokens see only their own scope in every tool', () => {
     const registered = list.result.tools.map((tool) => tool.name).sort();
     expect(registered.length).toBeGreaterThan(4);
     expect(Object.keys(CALLS).sort()).toEqual(registered);
-    const order = [...registered].sort((a, b) => Number(CALLS[a]!.last ?? false) - Number(CALLS[b]!.last ?? false));
+    const order = [...registered].sort((a, b) => (CALLS[a]!.order ?? 1) - (CALLS[b]!.order ?? 1));
 
     const problems: string[] = [];
+    const reachedOwnByVector = new Set<string>();
     for (const caller of CALLERS) {
       for (const name of order) {
         const plan = CALLS[name]!;
@@ -358,6 +448,7 @@ describe('bound tokens see only their own scope in every tool', () => {
             const response = await call(caller.token, name, args);
             const rpc = rpcPayload(response.body);
             anySuccess ||= succeeded(rpc);
+            if (VECTOR_READS.has(name) && response.body.includes(caller.own2)) reachedOwnByVector.add(`${caller.label} ${name}`);
             if (plan.refused && !response.body.includes('not available to agent- or project-bound API tokens')) {
               problems.push(`${where}: not refused`);
             }
@@ -367,7 +458,8 @@ describe('bound tokens see only their own scope in every tool', () => {
             for (const text of OUT_OF_SCOPE_TEXT) {
               if (body.includes(text)) problems.push(`${where}: text ${text}`);
             }
-            for (const found of largeNumbers(toolBody(rpc))) problems.push(`${where}: number ${found}`);
+            const sentNumbers = new Set(Object.values(args).flat().filter((v): v is number => typeof v === 'number'));
+            for (const found of largeNumbers({ result: toolBody(rpc), error: rpc.error }, sentNumbers)) problems.push(`${where}: number ${found}`);
 
             if (namesOutOfScopeIds) {
               const missing = await call(caller.token, name, missingArgs);
@@ -383,6 +475,8 @@ describe('bound tokens see only their own scope in every tool', () => {
       }
     }
     expect(problems).toEqual([]);
+    // 벡터 경로가 실제로 돌았는지: 같은 벡터를 가진 자기 기억은 찾고, 범위 밖 행은 위에서 표식으로 걸린다
+    expect([...reachedOwnByVector].sort()).toEqual(CALLERS.flatMap((c) => [...VECTOR_READS].map((n) => `${c.label} ${n}`)).sort());
 
     expect(ctx!.db.prepare(`SELECT memory_id FROM anchor WHERE agent_id = 'agent-b' AND slot = 'A'`).get()).toEqual({ memory_id: 'mem_out_0' });
     const live = ctx!.db.prepare(
