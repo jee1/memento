@@ -165,6 +165,23 @@ describe('AgentContextRecallService', () => {
     expect(scoped.excluded).toEqual([expect.objectContaining({ id: 'own-copy', reason: 'duplicate', duplicateOf: 'own' })]);
   });
 
+  it('records the exclusions a session injection could pick for the caller (#2085)', async () => {
+    const items = [
+      candidate('own', 'packing notes for the current task'),
+      candidate('own-team-no-project', 'editor preferences', { privacyScope: 'team', projectId: null, topics: ['editor'] }),
+      candidate('other-kept', 'another agent draft', { ownerId: 'owner-b', topics: ['draft'] }),
+      candidate('other-elsewhere', 'deployment runbook', { ownerId: 'owner-b', privacyScope: 'public', projectId: 'project-b', topics: ['deploy'] }),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+    const excluded = async (callerScope: { owner_id?: string; project_id?: string }) =>
+      (await service.buildContext({ ...baseRequest, callerScope })).excluded.map((item) => item.id).sort();
+
+    expect(await excluded({ owner_id: 'owner-a', project_id: 'project-a' })).toEqual(['own-team-no-project']);
+    expect(await excluded({ project_id: 'project-a' })).toEqual([]);
+    expect((await service.buildContext(baseRequest)).excluded.map((item) => item.id).sort())
+      .toEqual(['other-kept', 'own-team-no-project']);
+  });
+
   it('excludes private memories from another owner or project and preserves scope fallback priority', async () => {
     const service = new AgentContextRecallService({
       sources: [
