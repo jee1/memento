@@ -158,6 +158,9 @@ function appendScopeClauses(out: FilterSql, filters: MemorySearchFilters, a: str
       pushIfDefined(out, `${a}.${column} = ?`, value);
     }
   }
+  if (filters.owner_absent === true) {
+    out.clauses.push(`${a}.owner_id IS NULL`);
+  }
 }
 
 export function buildMemoryFilterSql(

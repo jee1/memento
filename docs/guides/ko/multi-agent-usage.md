@@ -99,7 +99,7 @@ MEMENTO_API_TOKENS='[{"id":"codex","secret":"<hex>","scopes":["tools:invoke"],"a
 - `agent_id` 가 빈 문자열이거나 문자열이 아니면 그 토큰 항목 전체가 무시된다
 - `agent_id` 없는 토큰은 위 헤더 규칙 그대로
 
-strict recall 필터·감사 로그가 이 값을 쓴다. owner 경계는 이 토큰 바인딩이 있을 때만 걸린다(#1285): 기억 id 를 받는 도구(`forget`·`pin`·`feedback`·`get_relations` 등)는 그 agent 의 기억만 다루고 남의 기억은 없는 기억처럼 응답하며, 이웃·관계 결과에서도 빠진다. 도구 인자 `owner_id`·`agent_id` 로 다른 agent 를 지정하면 거부된다. `/api/v1/agent` 도 같다: 남의 세션은 없는 세션처럼 보이고, 모든 agent 에 걸친 운영 경로(집계·운영 상태·provenance·승격 후보·retention·transcript import)는 403 이다. 헤더나 `MEMENTO_HTTP_DEFAULT_AGENT_ID` 로만 정한 agent 에는 이 경계가 걸리지 않으므로, 에이전트마다 토큰을 따로 발급할 때 함께 설정한다.
+strict recall 필터·감사 로그가 이 값을 쓴다. owner 경계는 이 토큰 바인딩이 있을 때만 걸린다(#1285): 기억 id 를 받는 도구(`forget`·`pin`·`feedback`·`get_relations` 등)는 그 agent 의 기억만 다루고 남의 기억은 없는 기억처럼 응답하며, 이웃·관계 결과에서도 빠진다. 도구 인자 `owner_id`·`agent_id` 로 다른 agent 를 지정하면 거부된다(중첩 인자도 같다). `/tools` 의 owner scope 도구(`recall`, `memory_injection`, export)는 최상위에 이 토큰의 agent 를 채우므로, 중첩 인자에 준 다른 owner 는 400 없이 쓰이지 않고 자기 기억만 답한다. `/api/v1/agent` 도 같다: 남의 세션은 없는 세션처럼 보이고, 모든 agent 에 걸친 운영 경로(집계·운영 상태·provenance·승격 후보·retention·transcript import)는 403 이다. 헤더나 `MEMENTO_HTTP_DEFAULT_AGENT_ID` 로만 정한 agent 에는 이 경계가 걸리지 않으므로, 에이전트마다 토큰을 따로 발급할 때 함께 설정한다.
 
 자동 세션 주입(세션 시작, pre-compact)도 같은 경계를 따른다. agent 가 묶인 토큰은 project 가 함께 묶여 있어도 자기 agent 의 기억(묶인 project 의 private, team, public 과 project 없는 private, public)만 주입받는다. 같은 project 의 남의 `team`, `public` 기억과 owner 가 없는 기억(project 에만 묶인 토큰이 쓴 기억 등)은 주입하지 않으므로, 이 토큰에는 `team` 표시가 주입을 넓히지 않는다. 기억은 지우지 않으며 `recall`, `memory_injection` 결과는 그대로다. project 에만 묶인 토큰과 묶이지 않은 토큰은 전처럼 그 project 의 `team`, `public` 공유를 받는다.
 

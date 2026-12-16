@@ -154,9 +154,12 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
   return filters;
 }
 
-/** 검색 필터는 null owner 를 「owner 없음」으로 좁히지 못한다. 그 행은 넓게 찾고 recall 서비스의 privacy 검사가 가른다. */
-function ownerFilter(ownerId: string | null): Pick<MemorySearchFilters, 'owner_id'> {
-  return ownerId ? { owner_id: ownerId } : {};
+/**
+ * 세션의 owner 로 검색을 좁힌다. owner 없는 세션은 owner 없는 행만 찾는다. 넓게 찾고 나중에 거르면
+ * 다른 owner 의 행이 후보 상한을 채워 자기 기억이 밀려난다.
+ */
+function ownerFilter(ownerId: string | null): Pick<MemorySearchFilters, 'owner_id' | 'owner_absent'> {
+  return ownerId ? { owner_id: ownerId } : { owner_absent: true };
 }
 
 function asMemoryType(value: string): MemoryType | null {

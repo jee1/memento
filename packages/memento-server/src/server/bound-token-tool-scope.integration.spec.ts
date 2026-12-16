@@ -1402,6 +1402,57 @@ describe('bound tokens see only their own scope in every tool', () => {
     }
   }, 120_000);
 
+  /**
+   * Seeds more private rows of another owner in proj-a than the injection search reads, each matching the session
+   * query better than the caller's own row, then starts and pre-compacts a session of no owner in proj-a. Returns whether the own
+   * row was picked, and every place a seeded row turned up: the answers (items, exclusions, duplicate originals),
+   * the injection records read back over REST, and the telemetry rows of the session.
+   */
+  async function crowdedInjection(port: number, token: string, tag: string): Promise<{ own: boolean; leaks: string[] }> {
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 1.0, 'private', 'agent-b', 'proj-a', CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_p2'
+    `);
+    for (let i = 0; i < 80; i += 1) {
+      const id = `mem_crowd_${String(i).padStart(2, '0')}`;
+      if (ctx!.db.prepare(`SELECT 1 FROM memory_item WHERE id = ?`).get(id)) continue;
+      insert.run(id, PROBE_TEXT);
+      copyEmbedding.run(id);
+    }
+    const c = { label: `crowd-${tag}`, session: `ses-crowd-${tag}`, seq: (() => { let n = 0; return () => ++n; })(), project: 'proj-a' };
+    const start = await postJson(port, agentEvent('SESSION_START', c), token, HEADER_AGENT, '/api/v1/agent/sessions');
+    const compact = await postJson(port, agentEvent('PRE_COMPACT', c), token, HEADER_AGENT, `/api/v1/agent/sessions/${c.session}:pre-compact`);
+    const read = await postJson(port, {}, token, HEADER_AGENT, `/api/v1/agent/sessions/${c.session}/injections`, 'GET');
+    const telemetry = (ctx!.db.prepare(`SELECT extra_data FROM telemetry_events WHERE json_extract(extra_data, '$.session_id') = ?`).all(c.session) as Array<{ extra_data: string }>)
+      .map((row) => row.extra_data).join('\n');
+    type Bundle = { items?: Array<{ memory_id: string }> } | null | undefined;
+    const picked = [JSON.parse(start.body).initial_injection as Bundle, JSON.parse(compact.body).injection as Bundle]
+      .map((bundle) => (bundle?.items ?? []).map((item) => item.memory_id));
+    const places = { start: start.body, compact: compact.body, read: read.body, telemetry };
+    return {
+      own: picked.every((ids) => ids.includes('mem_own_p2')),
+      leaks: Object.entries(places).flatMap(([where, text]) => (text.match(/mem_crowd_\d+/g) ?? []).map((id) => `${where} ${id}`)),
+    };
+  }
+
+  it('injects the own rows of a session of no owner even when other owners\' private rows outnumber the search limit', async () => {
+    const port = await startRealHttpServer();
+    expect(await crowdedInjection(port, SECRET_PROJECT, 'project')).toEqual({ own: true, leaks: [] });
+    expect(await crowdedInjection(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, leaks: [] });
+  }, 120_000);
+
+  it('injects the own rows of a project token past other owners\' private rows when project scope is off', async () => {
+    vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
+    vi.resetModules();
+    const port = await startRealHttpServer();
+    expect(await crowdedInjection(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, leaks: [] });
+  }, 120_000);
+
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {
     const port = await startRealHttpServer();
     const record = ctx!.db.prepare(`
