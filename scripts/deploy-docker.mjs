@@ -142,8 +142,6 @@ async function waitFor(label, deadline, request, { intervalMs = POLL_MS, maxAtte
 
 const getHealth = () => fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) });
 
-const headerAgentId = id => (/[^\x00-\x7f]/.test(id) ? encodeURIComponent(id) : id);
-
 /** 기억 호출 한 번. 임베딩 모델은 첫 호출 때 올라오므로 /health 200 만으로는 기억 호출이 된다는 보장이 없다. */
 const recall = token => () =>
   fetch(`${baseUrl}/tools/recall`, {
@@ -151,8 +149,8 @@ const recall = token => () =>
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${token.secret}`,
-      // 헤더에는 ASCII 만 실린다. 비 ASCII agent 는 서버가 푸는 percent-encoding 으로 보낸다 (#2050)
-      'x-memento-agent-id': headerAgentId(token.agentId || 'deploy-check'),
+      // 묶인 토큰은 헤더 없이도 토큰의 agent 로 답한다. 헤더를 보내면 서버 판본과 agent 표기에 따라 403 이 난다 (#2083)
+      ...(token.agentId ? {} : { 'x-memento-agent-id': 'deploy-check' }),
     },
     body: JSON.stringify({ query: 'deploy readiness check', type: 'episodic', limit: 1, auto_set_anchor: false }),
     signal: AbortSignal.timeout(60_000),
