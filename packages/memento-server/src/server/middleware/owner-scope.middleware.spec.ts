@@ -52,6 +52,11 @@ describe('createOwnerScopeMiddleware', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
+  it('라우터가 푸는 것과 같은 도구 이름으로 판정한다', () => {
+    const { res } = runMiddleware({ path: '/rec%61ll', body: { query: 'test' } });
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
   it('returns 400 in strict mode without agentId or owner_id', () => {
     const { res, next } = runMiddleware({ body: { query: 'test', type: 'semantic' } });
     expect(res.status).toHaveBeenCalledWith(400);

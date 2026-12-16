@@ -23,8 +23,7 @@ export type AdminMemoryItemPreview = {
   owner_id: string | null;
 };
 
-export function parseAdminMemoryItemIdParam(raw: string): { memoryId: string } | { error: string; status: number } {
-  const id = decodeURIComponent(raw);
+export function parseAdminMemoryItemIdParam(id: string): { memoryId: string } | { error: string; status: number } {
   if (!MEMORY_ID_PARAM_RE.test(id)) {
     return { error: 'Invalid memory id', status: 400 };
   }

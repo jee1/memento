@@ -4,6 +4,7 @@
  * 연관: shared/types/error-types.ts (AppErrorContract), shared/interfaces/error-logging.interface.ts
  */
 
+import { STATUS_CODES } from 'node:http';
 import type { AppErrorContract,IErrorLoggingService } from '@memento/core';
 import { ErrorCategory,ErrorSeverity,logger } from '@memento/core';
 import type { NextFunction,Request,Response } from 'express';
@@ -14,7 +15,6 @@ import type { NextFunction,Request,Response } from 'express';
 interface ErrorResponse {
   error: string;
   message: string;
-  details?: string;
   timestamp: string;
 }
 
@@ -50,25 +50,30 @@ function resolveSeverityAndCategory(
     } else if (codeUpper.includes('VALIDATION') || cat === ErrorCategory.VALIDATION) {
       severity = ErrorSeverity.LOW;
       category = ErrorCategory.VALIDATION;
-    } else if (cat === ErrorCategory.TOOL_EXECUTION || req.path?.startsWith('/tools/')) {
+    } else if (cat === ErrorCategory.TOOL_EXECUTION || req.path?.toLowerCase().startsWith('/tools/')) {
       category = ErrorCategory.TOOL_EXECUTION;
     }
   }
-  if (category === ErrorCategory.UNKNOWN && req.path?.startsWith('/tools/')) {
+  if (category === ErrorCategory.UNKNOWN && req.path?.toLowerCase().startsWith('/tools/')) {
     category = ErrorCategory.TOOL_EXECUTION;
   }
   return { severity, category };
 }
 
-/** 공유 계약 또는 statusCode 필드로 HTTP 상태 코드 결정 */
+/** 오류가 스스로 단 4xx, 5xx 상태. router 와 http-errors 는 status 를, 우리 오류는 statusCode 를 쓴다. */
+function declaredStatus(error: unknown): number | null {
+  const err = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+  for (const value of [err?.statusCode, err?.status]) {
+    if (typeof value === 'number' && value >= 400 && value < 600) return value;
+  }
+  return null;
+}
+
+/** 오류가 단 상태 또는 분류로 HTTP 상태 코드 결정 */
 function resolveStatusCode(error: unknown, req: Request): number {
   const err = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
-  if (err?.statusCode != null && typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600) {
-    return err.statusCode;
-  }
-  if (isAppErrorContract(error)) {
-    if (error.statusCode != null && error.statusCode >= 400 && error.statusCode < 600) return error.statusCode;
-  }
+  const declared = declaredStatus(error);
+  if (declared !== null) return declared;
   const { category } = resolveSeverityAndCategory(error, req);
   if (category === ErrorCategory.VALIDATION) return 400;
   if (category === ErrorCategory.AUTHENTICATION) return 401;
@@ -79,6 +84,14 @@ function resolveStatusCode(error: unknown, req: Request): number {
     if (/forbidden|Forbidden/i.test(msg)) return 403;
   }
   return 500;
+}
+
+/** 오류 객체가 4xx 를 직접 선언했거나 검증, 인증 분류인지 본다. */
+function declaresClientError(error: unknown, req: Request): boolean {
+  const declared = declaredStatus(error);
+  if (declared !== null) return declared < 500;
+  const { category } = resolveSeverityAndCategory(error, req);
+  return category === ErrorCategory.VALIDATION || category === ErrorCategory.AUTHENTICATION;
 }
 
 export function errorHandler(
@@ -112,16 +125,16 @@ export function errorHandler(
     });
   }
 
+  const statusCode = resolveStatusCode(error, req);
+  // 원인은 위에서 로그로 남긴다. 호출자가 고칠 내용이라고 오류가 직접 알린 4xx 만 문구를 돌려준다.
+  // 문구를 보고 짐작한 상태 코드는 내부 오류일 수 있어 문구를 싣지 않는다.
   const errorResponse: ErrorResponse = {
     error: 'Internal Server Error',
-    message: errorMessage,
+    message: statusCode < 500 && declaresClientError(error, req)
+      ? errorMessage
+      : (statusCode < 500 && STATUS_CODES[statusCode]) || 'Internal Server Error',
     timestamp: new Date().toISOString()
   };
-  if (process.env.NODE_ENV === 'development' && errorStack) {
-    errorResponse.details = errorStack;
-  }
-
-  const statusCode = resolveStatusCode(error, req);
   res.status(statusCode).json(errorResponse);
 }
 

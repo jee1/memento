@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   AuditHashChainService,
   assertAuditCoverage,
+  AuditCoverageError,
   callerRecordOwnerId,
   getAuditMode,
   isStrictAuditAction,
@@ -15,6 +16,7 @@ import {
 import type Database from 'better-sqlite3';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { auditActionForTool } from '../audit-tool-dispatch.js';
+import { decodePathSegment } from '../utils/decode-path-segment.js';
 
 export type HttpAuditEntry = {
   ts: string;
@@ -99,18 +101,10 @@ function extractRoute(req: Request): string {
   return `${req.baseUrl ?? ''}${req.path}`;
 }
 
-/** 깨진 percent 인코딩은 받은 그대로 기록한다. */
-function decodePathSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-}
-
 export function extractHttpAuditToolName(req: Request): string | null {
-  const base = req.baseUrl ?? '';
-  if (base === '/tools' || base.startsWith('/tools')) {
+  // 라우터는 경로 대소문자를 가리지 않는다. 마운트 비교도 같게 한다(도구 이름은 디스패치가 가린다).
+  const base = (req.baseUrl ?? '').toLowerCase();
+  if (base.startsWith('/tools')) {
     const segments = req.path.split('/').filter(Boolean);
     if (segments.length >= 1) {
       return decodePathSegment(segments[0]!);
@@ -118,7 +112,7 @@ export function extractHttpAuditToolName(req: Request): string | null {
   }
 
   const route = extractRoute(req);
-  const match = route.match(/^\/tools\/([^/?]+)/);
+  const match = route.match(/^\/tools\/([^/?]+)/i);
   return match ? decodePathSegment(match[1]!) : null;
 }
 
@@ -338,7 +332,9 @@ export function createStrictAuditCoverageMiddleware(config: StrictAuditCoverageM
       next();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      res.status(503).json({ error: 'Audit coverage unavailable', message });
+      process.stderr.write(`[memento-http-audit] strict coverage check failed: ${message}\n`);
+      // 요건 부족은 호출자가 고칠 내용이라 문구를 준다. 그 밖의 실패 원인은 로그에만 둔다.
+      res.status(503).json({ error: 'Audit coverage unavailable', ...(error instanceof AuditCoverageError ? { message } : {}) });
     }
   };
 }

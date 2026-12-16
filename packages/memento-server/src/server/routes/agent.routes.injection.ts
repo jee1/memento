@@ -112,6 +112,10 @@ export function buildInjectionDetails(
           };
         }),
       ];
+      // token_used 는 고른 항목의 estimate 합이라, 거른 항목의 몫은 빼고 돌려준다.
+      const hidden = picked.filter((item) => !selected.includes(item));
+      const hiddenTokens = hidden.reduce<number>((sum, item) => sum + (safeNumber(safeRecord(item).token_estimate) ?? 0), 0);
+      const recordedTokens = safeNumber(completed.token_used);
       return {
         injection_id: injectionId,
         session_id: sessionId,
@@ -122,7 +126,7 @@ export function buildInjectionDetails(
           : candidates.length > 0 ? 'ok' : 'empty',
         created_at: entry.createdAt,
         token_budget: safeNumber(completed.token_budget),
-        token_used: safeNumber(completed.token_used),
+        token_used: recordedTokens === null ? null : Math.max(0, recordedTokens - hiddenTokens),
         degraded_reasons: Array.isArray(completed.degraded_reasons)
           ? completed.degraded_reasons.filter((item): item is string => typeof item === 'string')
           : [],
