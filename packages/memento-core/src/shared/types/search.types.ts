@@ -61,6 +61,11 @@ export interface MemorySearchFilters {
    * 도구 입력은 이 칸을 만들지 않는다(recall 은 받은 인자에서 칸을 골라 필터를 만든다).
    */
   owner_absent?: true | undefined;
+  /**
+   * project 가 없는(project_id 가 NULL 이거나 빈 문자열) 행만 찾는다. 세션 주입처럼 서버 안에서 범위를 정하는 호출만 쓴다.
+   * 도구 입력은 이 칸을 만들지 않는다(recall 은 받은 인자에서 칸을 골라 필터를 만든다).
+   */
+  project_absent?: true | undefined;
   process_id?: string | string[] | undefined;
   session_id?: string | string[] | undefined;
   project_id?: string | undefined;
