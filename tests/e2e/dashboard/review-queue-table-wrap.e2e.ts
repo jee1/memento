@@ -461,3 +461,81 @@ test.describe('review queue preview box (#2065)', () => {
     expect(stack.asideLeft).toBeGreaterThanOrEqual(stack.mainRight);
   });
 });
+
+test.describe('review queue keyboard focus, checkbox cell, failure notice', () => {
+  async function open(page: Page, width: number): Promise<void> {
+    await page.setViewportSize({ width, height: 844 });
+    await installReviewRoutes(page);
+    await page.goto('/dashboard');
+    await openReviewTab(page);
+  }
+
+  for (const width of [390, 768] as const) {
+    test(`${width}px: keyboard selection moves focus to the preview and back`, async ({ page }) => {
+      await open(page, width);
+      const row = page.locator('#rc-table tbody tr').first();
+      await row.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#rc-preview-aside')).toBeFocused();
+
+      await page.locator('#rc-preview-back').focus();
+      await page.keyboard.press('Enter');
+      await expect(row).toBeFocused();
+      await expect(row).toBeInViewport();
+    });
+  }
+
+  test('390px: clicking a row leaves focus out of the preview', async ({ page }) => {
+    await open(page, 390);
+    await page.locator('#rc-table tbody tr .rc-cell-reason').first().click();
+    await expect(page.locator('#rc-preview-aside')).toBeVisible();
+    await expect(page.locator('#rc-preview-aside')).not.toBeFocused();
+  });
+
+  test('390px: a non-pointer click (screen reader) moves focus to the preview', async ({ page }) => {
+    await open(page, 390);
+    await page.locator('#rc-table tbody tr').first().dispatchEvent('click');
+    await expect(page.locator('#rc-preview-aside')).toBeFocused();
+  });
+
+  for (const width of [390, 1280] as const) {
+    test(`${width}px: the whole checkbox cell toggles exactly once`, async ({ page }) => {
+      await open(page, width);
+      const cell = page.locator('#rc-table tbody tr .rc-cell-select').first();
+      const checkbox = cell.locator('input');
+
+      await cell.click({ position: { x: 2, y: 2 } });
+      await expect(checkbox).toBeChecked();
+      await cell.click({ position: { x: 2, y: 2 } });
+      await expect(checkbox).not.toBeChecked();
+      await checkbox.click();
+      await expect(checkbox).toBeChecked();
+    });
+  }
+
+  test('1280px: no back button beside the table', async ({ page }) => {
+    await open(page, 1280);
+    await page.locator('#rc-table tbody tr .rc-cell-reason').first().click();
+    await expect(page.locator('#rc-preview-detail')).toBeVisible();
+    await expect(page.locator('#rc-preview-back')).toBeHidden();
+  });
+
+  test('390px: a failed action is announced once and shown twice', async ({ page }) => {
+    await open(page, 390);
+    await page.route('**/admin/memory/review-candidates/*/review', (route) =>
+      route.fulfill({ status: 500, json: { error: '서버 오류' } }),
+    );
+    await page.locator('#rc-table tbody tr .rc-cell-reason').first().click();
+    await page.locator('#rc-btn-review').click();
+
+    await expect(page.locator('#rc-error')).toBeVisible();
+    await expect(page.locator('#rc-toast')).toBeVisible();
+    await expect(page.locator('#rc-toast')).toHaveAttribute('aria-hidden', 'true');
+
+    await page.evaluate(() =>
+      (window as unknown as { __MEMENTO_REVIEW_CANDIDATES_PANEL__: { showNewCandidatesToast(n: number, onTab: boolean): void } })
+        .__MEMENTO_REVIEW_CANDIDATES_PANEL__.showNewCandidatesToast(1, true),
+    );
+    await expect(page.locator('#rc-toast')).not.toHaveAttribute('aria-hidden');
+  });
+});

@@ -1188,6 +1188,25 @@ body {
   }
 }
 
+/* 표와 미리보기가 나란한 폭에서는 돌아갈 일이 없다. */
+.rc-preview-panel .rc-preview-back {
+  display: none;
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-bottom: var(--spacing-xs);
+}
+
+@media (max-width: 48rem) {
+  .rc-preview-panel .rc-preview-back {
+    display: inline-flex;
+  }
+}
+
+.rc-preview-aside:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: calc(var(--focus-ring-offset) * -1);
+}
+
 .rc-preview-aside {
   display: flex;
   flex-direction: column;

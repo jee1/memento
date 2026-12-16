@@ -13,10 +13,16 @@
   const setHidden = ns.setHidden;
   const state = ns.state;
 
-  function showActionToast(message) {
+  // announcedElsewhere: 같은 글을 #rc-error 가 읽어 주므로 토스트는 보이기만 한다.
+  function showActionToast(message, announcedElsewhere) {
     const t = $('rc-toast');
     if (!t) {
       return;
+    }
+    if (announcedElsewhere) {
+      t.setAttribute('aria-hidden', 'true');
+    } else {
+      t.removeAttribute('aria-hidden');
     }
     t.textContent = message;
     t.classList.remove('hidden');
@@ -25,6 +31,7 @@
     }
     state.toastHideTimer = setTimeout(function () {
       t.classList.add('hidden');
+      t.removeAttribute('aria-hidden');
       t.textContent = '';
       state.toastHideTimer = null;
     }, 4000);
@@ -73,7 +80,7 @@
               : 'HTTP ' + res.status);
         showError(String(msg));
         // 좁은 화면에서는 #rc-error 가 버튼에서 멀어 보이지 않는다.
-        showActionToast(String(msg));
+        showActionToast(String(msg), true);
         return;
       }
       showActionToast(action === 'review' ? '보존했습니다. 마지막 접근 시각을 갱신했습니다.' : '무시했습니다. 원본 기억은 그대로입니다.');
@@ -81,7 +88,7 @@
     } catch (e) {
       const msg = e instanceof Error ? e.message : '네트워크 오류';
       showError(msg);
-      showActionToast(msg);
+      showActionToast(msg, true);
     } finally {
       state.actionInFlight = false;
       ns.setPreviewActionsBusy(false);
