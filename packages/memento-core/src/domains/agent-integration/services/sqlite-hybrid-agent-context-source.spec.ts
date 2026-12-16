@@ -174,13 +174,15 @@ describe('SqliteHybridAgentContextSource', () => {
       sources: [new SqliteHybridAgentContextSource({ db, hybridSearchEngine: { search } as unknown as HybridSearchEngine })],
     });
 
-    const result = await service.buildContext({
-      query: 'release checklist',
-      scope: { ownerId: 'owner-a', projectId: 'project-a' },
-      tokenBudget: 1000,
-      callerScope: { owner_id: 'owner-a' },
-    });
+    for (const callerScope of [{ owner_id: 'owner-a' }, { owner_id: 'owner-a', project_id: 'project-a' }]) {
+      const result = await service.buildContext({
+        query: 'release checklist',
+        scope: { ownerId: 'owner-a', projectId: 'project-a' },
+        tokenBudget: 1000,
+        callerScope,
+      });
 
-    expect(result.selected.map((item) => item.id)).toContain('own-team');
+      expect({ callerScope, picked: result.selected.map((item) => item.id).includes('own-team') }).toEqual({ callerScope, picked: true });
+    }
   });
 });

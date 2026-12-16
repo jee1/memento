@@ -59,7 +59,7 @@ interface RememberParams {
   tags?: string[];                   // 태그 배열 (선택)
   importance?: number;               // 중요도 (0-1, 기본값: 0.5)
   source?: string;                   // 출처 (선택)
-  privacy_scope?: 'private' | 'team' | 'public';  // 공개 범위 (기본값: 'private')
+  privacy_scope?: 'private' | 'team' | 'public';  // 공개 범위 (기본값: 'private'). agent 가 묶인 토큰의 세션 주입은 남의 team, public 을 넣지 않는다
 }
 ```
 
