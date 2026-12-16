@@ -67,8 +67,7 @@ export class SqliteHybridAgentContextSource implements AgentContextRecallSource 
           createdAt: row.created_at,
           provenanceConfidence: clamp01(row.confidence ?? Number.NaN, 0.5),
           privacyScope,
-          // 빈 문자열 owner 도 owner 없음이다(검색 필터의 owner_absent 와 같은 뜻)
-          ownerId: row.owner_id || null,
+          ownerId: row.owner_id,
           projectId: row.project_id,
           processId: row.process_id,
           sessionId: row.session_id,

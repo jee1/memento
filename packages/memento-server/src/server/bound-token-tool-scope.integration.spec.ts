@@ -1407,7 +1407,7 @@ describe('bound tokens see only their own scope in every tool', () => {
    * session's own row is picked, and no row of the other owner is named in the answers, the records read back, or
    * the telemetry of the session.
    */
-  async function injectionAmongOtherOwners(port: number, token: string, tag: string): Promise<{ own: boolean; outside: string[] }> {
+  async function injectionAmongOtherOwners(port: number, token: string, tag: string): Promise<{ own: boolean; recorded: { read: boolean; telemetry: boolean }; outside: string[] }> {
     const insert = ctx!.db.prepare(`
       INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
       VALUES (?, 'semantic', ?, 1.0, 'private', 'agent-b', 'proj-a', CURRENT_TIMESTAMP, 0)
@@ -1434,24 +1434,24 @@ describe('bound tokens see only their own scope in every tool', () => {
       .map((bundle) => (bundle?.items ?? []).map((item) => item.memory_id));
     const places = { start: start.body, compact: compact.body, read: read.body, telemetry };
     // 되읽기와 telemetry 도 이 세션의 기록을 실어야 빈 결과로 통과하지 않는다
-    const recorded = read.statusCode === 200 && read.body.includes('mem_own_p2') && telemetry.includes('mem_own_p2');
     return {
-      own: recorded && picked.every((ids) => ids.includes('mem_own_p2')),
+      own: picked.every((ids) => ids.includes('mem_own_p2')),
+      recorded: { read: read.statusCode === 200 && read.body.includes('mem_own_p2'), telemetry: telemetry.includes('mem_own_p2') },
       outside: Object.entries(places).flatMap(([where, text]) => (text.match(/mem_crowd_\d+/g) ?? []).map((id) => `${where} ${id}`)),
     };
   }
 
   it('injects the own rows of a session of no owner, and none of another owner\'s private rows', async () => {
     const port = await startRealHttpServer();
-    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'project')).toEqual({ own: true, outside: [] });
-    expect(await injectionAmongOtherOwners(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, outside: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'project')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
   }, 120_000);
 
   it('injects the own rows of a project token, and none of another owner\'s private rows, when project scope is off', async () => {
     vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
     vi.resetModules();
     const port = await startRealHttpServer();
-    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, outside: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
   }, 120_000);
 
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {
