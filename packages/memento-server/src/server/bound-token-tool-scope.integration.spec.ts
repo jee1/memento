@@ -1234,6 +1234,76 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE id IN ('mem_밖_0', 'mem_밖_1') AND COALESCE(is_deleted, 0) = 0`).get()).toEqual({ c: 2 });
   }, 600_000);
 
+  it('injects only its own owner\'s memories to a token bound to an agent, and the bound project\'s shares to a token bound only to a project', async () => {
+    const port = await startRealHttpServer();
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 0.8, ?, ?, ?, CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_p2'
+    `);
+    const rows: Array<[string, string, string | null, string | null]> = [];
+    for (const project of ['proj-a', 'proj-c']) {
+      for (const privacy of ['private', 'team', 'public']) rows.push([`mem_share_${project}_b_${privacy}`, privacy, 'agent-b', project]);
+    }
+    for (const privacy of ['team', 'public']) rows.push([`mem_share_proj-c_c_${privacy}`, privacy, 'agent-c', 'proj-c']);
+    rows.push(['mem_share_none_c_private', 'private', 'agent-c', null]);
+    for (const [id, privacy, owner, project] of rows) {
+      insert.run(id, `${PROBE_TEXT} ${id}`, privacy, owner, project);
+      copyEmbedding.run(id);
+    }
+    const unbound = { label: 'unbound', token: SECRET_UNBOUND, own: 'mem_own_p', own2: 'mem_own_p2', writes: { owner: null, project: 'proj-a' } } as Caller;
+    const expected: Record<string, { picked: string[]; absent: string[] }> = {
+      // agent 와 project 를 묶은 토큰: 자기 owner 의 private, team, public 과 project 없는 자기 기억만
+      'agent+project': {
+        picked: ['mem_share_proj-c_c_team', 'mem_share_proj-c_c_public', 'mem_share_none_c_private'],
+        absent: ['mem_share_proj-c_b_private', 'mem_share_proj-c_b_team', 'mem_share_proj-c_b_public'],
+      },
+      // project 에만 묶인 토큰과 묶지 않은 호출은 전과 같다: 그 project 의 남의 team, public 을 고른다
+      project: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public'], absent: ['mem_share_proj-a_b_private'] },
+      unbound: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public'], absent: ['mem_share_proj-a_b_private'] },
+    };
+    for (const caller of [...CALLERS.filter((c) => c.writes.project), unbound]) {
+      const tag = caller.label.replace('+', '-');
+      const c = { label: `share-${tag}`, session: `ses-share-${tag}`, seq: (() => { let n = 0; return () => ++n; })(), project: caller.writes.project };
+      const start = await postJson(port, agentEvent('SESSION_START', c), caller.token, headerAgentOf(caller), '/api/v1/agent/sessions');
+      const compact = await postJson(port, agentEvent('PRE_COMPACT', c), caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${c.session}:pre-compact`);
+      const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${c.session}/injections`, 'GET');
+      type Bundle = { items?: Array<{ memory_id: string }>; exclusions?: Array<{ memory_id: string }> } | null | undefined;
+      const selected = (bundle: Bundle) => (bundle?.items ?? []).map((item) => item.memory_id);
+      const listed = (bundle: Bundle) => [...(bundle?.items ?? []), ...(bundle?.exclusions ?? [])].map((item) => item.memory_id);
+      const recordIds = ((JSON.parse(read.body) as { injections?: Array<{ candidates: Array<{ memory_id: string }> }> }).injections ?? [])
+        .flatMap((item) => item.candidates.map((candidate) => candidate.memory_id));
+      const startBundle = JSON.parse(start.body).initial_injection as Bundle;
+      const compactBundle = JSON.parse(compact.body).injection as Bundle;
+      // 고른 항목에는 자기 범위의 행이 들어 있고 남의 행이 없다. agent 에 묶인 토큰은 제외 항목과 되읽기에도 남의 행이 없다
+      const ownerBound = caller.writes.owner !== null;
+      const seen = {
+        start: { picked: selected(startBundle), named: ownerBound ? listed(startBundle) : selected(startBundle) },
+        compact: { picked: selected(compactBundle), named: ownerBound ? listed(compactBundle) : selected(compactBundle) },
+        read: { picked: recordIds, named: ownerBound ? recordIds : [] },
+      };
+      const { picked, absent } = expected[caller.label]!;
+      // 되읽기는 읽는 토큰의 범위(project 가 맞는 행)로 걸러 project 없는 자기 기억은 싣지 않는다
+      const inProject = (id: string) => !id.startsWith('mem_share_none_');
+      for (const [where, found] of Object.entries(seen)) {
+        const want = where === 'read' ? picked.filter(inProject) : picked;
+        expect({ caller: caller.label, where, picked: want.filter((id) => found.picked.includes(id)), absent: absent.filter((id) => found.named.includes(id)) })
+          .toEqual({ caller: caller.label, where, picked: want, absent: [] });
+      }
+      // agent 에 묶인 토큰은 되읽기와 recall 이 공유 행에서 같은 집합을 본다
+      if (ownerBound) {
+        const recall = await postJson(port, { query: PROBE_TEXT, type: 'semantic', limit: 50 }, caller.token, headerAgentOf(caller), '/tools/recall');
+        const shareIds = rows.map(([id]) => id);
+        expect({ caller: caller.label, recall: shareIds.filter((id) => recall.body.includes(id)).sort() })
+          .toEqual({ caller: caller.label, recall: shareIds.filter((id) => recordIds.includes(id)).sort() });
+      }
+    }
+  }, 120_000);
+
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {
     const port = await startRealHttpServer();
     const record = ctx!.db.prepare(`

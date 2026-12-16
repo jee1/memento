@@ -59,7 +59,7 @@ interface RememberParams {
   tags?: string[];                   // Tag array (optional)
   importance?: number;               // Importance (0-1, default: 0.5)
   source?: string;                   // Source (optional)
-  privacy_scope?: 'private' | 'team' | 'public';  // Privacy scope (default: 'private')
+  privacy_scope?: 'private' | 'team' | 'public';  // Privacy scope (default: 'private'). Session injection for an agent-bound token leaves out other agents' team and public
 }
 ```
 

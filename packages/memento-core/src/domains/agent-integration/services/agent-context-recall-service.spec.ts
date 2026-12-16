@@ -58,7 +58,7 @@ const baseRequest = {
 };
 
 describe('AgentContextRecallService', () => {
-  it('gives a token bound only to an agent its own memories, and a project-bound token its project shares', async () => {
+  it('gives a token bound to an agent its own memories with or without a project, and a token bound only to a project its project shares', async () => {
     const items = [
       candidate('own', 'packing notes for the current task'),
       candidate('team-other', 'shared release checklist for the project', { ownerId: 'owner-b', privacyScope: 'team', topics: ['release'] }),
@@ -73,6 +73,8 @@ describe('AgentContextRecallService', () => {
     expect(ids(await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a' } })))
       .toEqual({ selected: ['own'], excluded: [] });
     expect(ids(await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a', project_id: 'project-a' } })))
+      .toEqual({ selected: ['own'], excluded: [] });
+    expect(ids(await service.buildContext({ ...baseRequest, callerScope: { project_id: 'project-a' } })))
       .toEqual({ selected: ['own', 'public-other', 'team-other'], excluded: [] });
     // 고를 수 있는 후보는 개수에 밀려도 제외 항목에 남는다(고른 항목과 같은 규칙)
     const capped = ids(await service.buildContext({ ...baseRequest, maxItems: 1, callerScope: { project_id: 'project-a' } }));
@@ -98,7 +100,7 @@ describe('AgentContextRecallService', () => {
 
     const cases = [
       { callerScope: { project_id: 'project-a' }, outside: [...elsewhere, 'no-project-own'], selected: ['own', 'shared'] },
-      { callerScope: { owner_id: 'owner-a', project_id: 'project-a' }, outside: elsewhere, selected: ['no-project-own', 'own', 'shared'] },
+      { callerScope: { owner_id: 'owner-a', project_id: 'project-a' }, outside: [...elsewhere, 'shared'], selected: ['no-project-own', 'own'] },
     ];
     for (const { callerScope, outside, selected } of cases) {
       for (const maxItems of [8, 1]) {
@@ -122,7 +124,7 @@ describe('AgentContextRecallService', () => {
     expect(agentOnly.selected.map((item) => item.id)).toEqual(['own']);
     expect(agentOnly.excluded).toEqual([]);
 
-    const projectBound = await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a', project_id: 'project-a' } });
+    const projectBound = await service.buildContext({ ...baseRequest, callerScope: { project_id: 'project-a' } });
     const duplicate = projectBound.excluded.find((item) => item.reason === 'duplicate');
     expect(duplicate?.duplicateOf).toBeDefined();
     expect(projectBound.selected.map((item) => item.id)).toContain(duplicate!.duplicateOf);

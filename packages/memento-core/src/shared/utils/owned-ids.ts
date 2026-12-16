@@ -41,13 +41,14 @@ export function inCallerMemoryScope(scope: CallerMemoryScope, ownerId: string | 
 }
 
 /**
- * Whether a session injection for `scope` may pick a row. A caller bound to a project takes rows of that project,
- * of any owner, and its own owner's rows of no project (none when bound to no owner); any other caller takes the
- * rows inside its scope.
+ * Whether a session injection for `scope` may pick a row. A caller bound to an owner takes only that owner's rows:
+ * of its bound project and of no project. A caller bound only to a project takes rows of that project, of any owner.
+ * Any other caller takes the rows inside its scope.
  */
 export function inInjectableScope(scope: CallerMemoryScope, ownerId: string | null, projectId: string | null): boolean {
   if (scope.project_id === undefined) return inCallerMemoryScope(scope, ownerId, projectId);
-  if (projectId === null) return scope.owner_id !== undefined && ownerId === scope.owner_id;
+  if (scope.owner_id !== undefined && ownerId !== scope.owner_id) return false;
+  if (projectId === null) return scope.owner_id !== undefined;
   return projectId === scope.project_id;
 }
 
