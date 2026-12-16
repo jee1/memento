@@ -1734,6 +1734,10 @@ body {
     align-items: stretch;
     gap: var(--spacing-sm);
   }
+  /* 세로로 쌓이면 flex-basis 가 높이가 된다 */
+  .review-candidates-header-text {
+    flex-basis: auto;
+  }
 }
 
 /* Ops status (#1699). Scroll inside layout: .tab-panel is overflow:hidden (#1725). */

@@ -360,6 +360,39 @@
             </div>
           </div>
         </details>
+        <details id="rc-deleted-section" class="rc-diagnostics sc-section">
+          <summary class="rc-diagnostics__summary">삭제된 기억 (유예 기간 안에는 되살릴 수 있습니다)</summary>
+          <div class="sc-panel-layout">
+            <header class="review-candidates-header">
+              <div class="review-candidates-header-text">
+                <p class="rc-intro">자동 망각, 수동 삭제, 정리 작업으로 검색에서 빠진 기억입니다. 되살리면 다시 검색에 나옵니다. 작업 기억은 만든 시각으로 만료되어 다시 삭제될 수 있습니다. 영구 삭제까지 남은 날이 지나면 다음 정리 때 지워집니다.</p>
+              </div>
+              <button type="button" id="dm-refresh-btn" class="m-button m-button--secondary">새로고침</button>
+            </header>
+            <p id="dm-status-line" class="review-candidates-status" aria-live="polite"></p>
+            <div id="dm-empty" class="m-empty hidden">삭제된 기억이 없습니다.</div>
+            <div class="review-candidates-table-wrap m-table-wrap">
+              <table class="m-table m-table--dense" aria-label="삭제된 기억 목록">
+                <thead>
+                  <tr>
+                    <th scope="col">삭제 시각</th>
+                    <th scope="col">유형</th>
+                    <th scope="col">내용</th>
+                    <th scope="col">삭제 이유</th>
+                    <th scope="col">영구 삭제까지</th>
+                    <th scope="col">동작</th>
+                  </tr>
+                </thead>
+                <tbody id="dm-table-body"></tbody>
+              </table>
+            </div>
+            <div class="sc-filters">
+              <span id="dm-total"></span>
+              <button type="button" id="dm-prev-btn" class="m-button m-button--secondary" disabled>이전</button>
+              <button type="button" id="dm-next-btn" class="m-button m-button--secondary" disabled>다음</button>
+            </div>
+          </div>
+        </details>
         <p id="rc-status-line" class="review-candidates-status" aria-live="polite"></p>
         <div
           id="rc-notify-prompt"
@@ -824,6 +857,7 @@
   <script src="/static/js/jobs-panel.js"></script>
   <script src="/static/js/supersede-candidates-panel-shared.js"></script>
   <script src="/static/js/supersede-candidates-panel.js"></script>
+  <script src="/static/js/deleted-memories-panel.js"></script>
   <script src="/static/js/settings-panel-shared.js"></script>
   <script src="/static/js/settings-panel-render.js"></script>
   <script src="/static/js/settings-panel.js"></script>

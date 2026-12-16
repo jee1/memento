@@ -26,6 +26,9 @@
     if (typeof global.initSupersedeCandidatesPanel === 'function') {
       global.initSupersedeCandidatesPanel();
     }
+    if (typeof global.initDeletedMemoriesPanel === 'function') {
+      global.initDeletedMemoriesPanel();
+    }
     dispatchDashboardResize();
   }
 
