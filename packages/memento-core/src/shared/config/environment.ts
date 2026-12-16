@@ -154,6 +154,12 @@ interface ResolveNumberOptions {
   defaultValue?: number;
 }
 
+/** ENV_DEFAULTS 에 적은 기본값을 숫자로 돌려준다. 없으면 undefined. */
+export function envDefaultNumber(key: string): number | undefined {
+  const raw = ENV_DEFAULTS[key];
+  return raw === undefined ? undefined : Number.parseInt(raw, 10);
+}
+
 export function resolveNumber(
   key: string,
   options: ResolveNumberOptions = {}
@@ -165,9 +171,7 @@ export function resolveNumber(
     useDefault: useDefault ?? true,
     defaultValue: defaultValue !== undefined ? String(defaultValue) : undefined
   });
-  const fallback =
-    defaultValue ??
-    (ENV_DEFAULTS[key] !== undefined ? Number.parseInt(ENV_DEFAULTS[key], 10) : undefined);
+  const fallback = defaultValue ?? envDefaultNumber(key);
 
   if (raw === undefined) {
     return fallback ?? NaN;

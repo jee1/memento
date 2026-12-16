@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { formatOpsSummaryHuman, runOpsReport } from './ops-report-core.js';
@@ -97,5 +97,21 @@ describe('ops-report-cli bootstrap guard', () => {
     const core = readFileSync(resolve(root, 'src/cli/ops-report-core.ts'), 'utf8');
     expect(cli.includes('createMementoCore')).toBe(false);
     expect(core.includes('createMementoCore')).toBe(false);
+  });
+});
+
+describe('ops-report --timeout-ms 상한 (#2046)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(['2147483648', '0', '-1', 'abc'])('--timeout-ms %s 는 거부한다', async value => {
+    const { runOpsReportCommand } = await import('../ops-report-cli.js');
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    const code = await runOpsReportCommand(['--timeout-ms', value]);
+
+    expect(code).toBe(1);
+    expect(stderr.mock.calls.flat().join('')).toContain('--timeout-ms');
   });
 });

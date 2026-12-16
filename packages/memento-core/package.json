@@ -116,12 +116,20 @@
       "types": "./dist/shared/utils/is-direct-run.d.ts",
       "import": "./dist/shared/utils/is-direct-run.js",
       "default": "./dist/shared/utils/is-direct-run.js"
+    },
+    "./shared/utils/timer-delay.js": {
+      "types": "./dist/shared/utils/timer-delay.d.ts",
+      "import": "./dist/shared/utils/timer-delay.js",
+      "default": "./dist/shared/utils/timer-delay.js"
     }
   },
   "typesVersions": {
     "*": {
       "shared/utils/is-direct-run.js": [
         "dist/shared/utils/is-direct-run.d.ts"
+      ],
+      "shared/utils/timer-delay.js": [
+        "dist/shared/utils/timer-delay.d.ts"
       ]
     }
   },
