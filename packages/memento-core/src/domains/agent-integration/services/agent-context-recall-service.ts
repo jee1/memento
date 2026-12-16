@@ -7,7 +7,8 @@ export type AgentContextScopeLevel = 'session' | 'process' | 'project' | 'owner'
 export type AgentContextStatus = 'ok' | 'empty' | 'degraded';
 
 export interface AgentContextScope {
-  ownerId: string;
+  /** 세션의 owner. owner 없이 시작한 세션(project 에만 묶인 토큰 등)은 null 이고 owner 없는 기억과 맞는다. */
+  ownerId: string | null;
   projectId?: string;
   processId?: string;
   sessionId?: string;
@@ -338,7 +339,8 @@ function classifyScope(
   if (scope.projectId && candidate.projectId === scope.projectId) {
     return 'project';
   }
-  if (candidate.ownerId === scope.ownerId && candidate.projectId === null) {
+  // owner 없는 세션은 project 없는 행을 owner 단위로 고르지 않는다
+  if (scope.ownerId !== null && candidate.ownerId === scope.ownerId && candidate.projectId === null) {
     return 'owner';
   }
   return null;

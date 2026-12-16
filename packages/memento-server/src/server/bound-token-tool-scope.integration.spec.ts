@@ -881,6 +881,42 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(ctx!.db.prepare(`SELECT owner_id, project_id FROM agent_session`).all()).toEqual([{ owner_id: null, project_id: 'proj-a' }]);
   }, 60_000);
 
+  it('checks an owner given inside filters like one given at the top level, over /mcp and /tools', async () => {
+    const port = await startRealHttpServer();
+    const calls: Array<[Caller, string, Record<string, unknown>]> = CALLERS.flatMap((caller) => [
+      [caller, 'remember', { type: 'semantic', content: `filters probe ${caller.label}` }],
+      ...(caller.writes.owner ? [[caller, 'get_relations', { memory_id: caller.own }] as [Caller, string, Record<string, unknown>]] : []),
+    ]);
+    for (const [caller, name, base] of calls) {
+      for (const spelling of ['owner_id', 'ownerId']) {
+        const args = { ...base, filters: { [spelling]: 'agent-w' } };
+        const label = `${caller.label} ${name} filters.${spelling}`;
+        const mcp = await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, headerAgentOf(caller));
+        expect(rpcPayload(mcp.body).error?.message ?? '', `mcp ${label}`).toContain('owner_id');
+        const rest = await postJson(port, args, caller.token, headerAgentOf(caller), `/tools/${name}`);
+        expect({ label, status: rest.statusCode, names: rest.body.includes('owner_id') }).toEqual({ label, status: 400, names: true });
+      }
+    }
+    expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE content LIKE 'filters probe%' OR owner_id = 'agent-w'`).get()).toEqual({ c: 0 });
+  }, 60_000);
+
+  it('records only the owner it writes in the audit target, whatever owner or URI the call names', async () => {
+    const port = await startRealHttpServer();
+    const variants = [{ owner_id: 'agent-w' }, { uri: 'memento://agent-w/memory/mem_x' }, { target_uri: 'memento://agent-w/memory/mem_x' }];
+    for (const caller of CALLERS) {
+      for (const [name, base] of [['get_relations', { memory_id: caller.own }], ['get_memory_neighbors', { memory_id: caller.own }], ['recall', { query: 'scope probe', type: 'semantic' }]] as const) {
+        for (const variant of variants) {
+          const args = { ...base, ...variant };
+          await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, headerAgentOf(caller));
+          await postJson(port, args, caller.token, headerAgentOf(caller), `/tools/${name}`);
+        }
+      }
+    }
+    const rows = ctx!.db.prepare(`SELECT tool_or_endpoint, owner_id, agent_id, target_uri FROM audit_log`).all() as Row[];
+    expect(rows.filter((row) => row.target_uri !== null).length).toBeGreaterThan(0);
+    expect(rows.filter((row) => CLAIMED_OWNERS.some((claimed) => JSON.stringify(row).includes(claimed)))).toEqual([]);
+  }, 60_000);
+
   it('keeps the writes of a project token unchanged when project scope is off, over /mcp, /tools and WebSocket', async () => {
     // 꺼진 설치에서 project 바인딩은 없다: 요청 owner 와 헤더 agent 를 전처럼 적는다
     vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
@@ -1306,6 +1342,42 @@ describe('bound tokens see only their own scope in every tool', () => {
         const shareIds = rows.map(([id]) => id);
         expect({ caller: caller.label, recall: shareIds.filter((id) => recall.body.includes(id)).sort() })
           .toEqual({ caller: caller.label, recall: shareIds.filter((id) => recordIds.includes(id)).sort() });
+      }
+    }
+  }, 120_000);
+
+  it('injects the private rows each token wrote, and no other owner\'s, at session start and pre-compact', async () => {
+    const port = await startRealHttpServer();
+    // 범위 밖 대조 행: 같은 project 의 다른 owner, owner 없는 project 없는 행, owner 없는 다른 project 행
+    const copy = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 0.8, 'private', ?, ?, CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_p2'
+    `);
+    for (const [id, owner, project] of [['mem_ctl_other_owner', 'agent-b', 'proj-a'], ['mem_ctl_no_project', null, null], ['mem_ctl_other_project', null, 'proj-b']] as const) {
+      copy.run(id, `${PROBE_TEXT} ${id}`, owner, project);
+      copyEmbedding.run(id);
+    }
+    const controls = ['mem_ctl_other_owner', 'mem_ctl_no_project', 'mem_ctl_other_project'];
+    const unbound = { label: 'unbound', token: SECRET_UNBOUND, own: 'mem_own_p', own2: 'mem_own_p2', writes: { owner: null, project: 'proj-a' } };
+    for (const caller of [...CALLERS, unbound]) {
+      for (const withProject of [true, false]) {
+        const tag = `${caller.label.replace('+', '-')}-${withProject ? 'p' : 'n'}`;
+        const c = { label: `inject-${tag}`, session: `ses-inject-${tag}`, seq: (() => { let n = 0; return () => ++n; })(), ...(withProject && caller.writes.project ? { project: caller.writes.project } : {}) };
+        const start = await postJson(port, agentEvent('SESSION_START', c), caller.token, headerAgentOf(caller as Caller), '/api/v1/agent/sessions');
+        const compact = await postJson(port, agentEvent('PRE_COMPACT', c), caller.token, headerAgentOf(caller as Caller), `/api/v1/agent/sessions/${c.session}:pre-compact`);
+        const items = (bundle: { items?: Array<{ memory_id: string }> } | null | undefined) => (bundle?.items ?? []).map((item) => item.memory_id);
+        const picked = { start: items(JSON.parse(start.body).initial_injection), compact: items(JSON.parse(compact.body).injection) };
+        // 묶인 토큰은 project 를 주지 않아도 묶인 project 로 시작한다. 묶이지 않은 호출은 준 project 만 본다
+        const expectOwn = withProject || caller.label !== 'unbound';
+        for (const [trigger, ids] of Object.entries(picked)) {
+          expect({ caller: tag, trigger, own: ids.includes(caller.own2), controls: ids.filter((id) => controls.includes(id)) })
+            .toEqual({ caller: tag, trigger, own: expectOwn, controls: [] });
+        }
       }
     }
   }, 120_000);

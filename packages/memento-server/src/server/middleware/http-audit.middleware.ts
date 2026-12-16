@@ -15,7 +15,7 @@ import {
 } from '@memento/core';
 import type Database from 'better-sqlite3';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { auditActionForTool } from '../audit-tool-dispatch.js';
+import { auditActionForTool, auditTargetUri } from '../audit-tool-dispatch.js';
 import { decodePathSegment } from '../utils/decode-path-segment.js';
 
 export type HttpAuditEntry = {
@@ -160,11 +160,12 @@ function extractAgentId(req: Request): string | null {
   return null;
 }
 
-function extractTargetUri(req: Request): string | null {
+function extractTargetUri(req: Request, ownerId: string | null): string | null {
   const body = req.body;
   if (!body || typeof body !== 'object') return null;
   const target = (body as Record<string, unknown>).target_uri ?? (body as Record<string, unknown>).uri;
-  return typeof target === 'string' && target.startsWith('memento://') ? target : null;
+  const bound = { boundAgentId: req.programmaticAuth?.agentId, boundProjectId: req.programmaticAuth?.projectId };
+  return auditTargetUri(bound, ownerId, target, null);
 }
 
 function resolveAuditAction(req: Request, status: number, tool: string | null, transport: AuditTransport): AuditAction {
@@ -246,7 +247,7 @@ export function createHttpAuditMiddleware(config: HttpAuditMiddlewareConfig = {}
             transport: auditTransport,
             toolOrEndpoint: tool ?? entry.route,
             action: resolveAuditAction(req, entry.status, tool, auditTransport),
-            targetUri: extractTargetUri(req),
+            targetUri: extractTargetUri(req, entry.owner_id),
             resultStatus: resolveAuditResultStatus(entry.status),
             evidenceMode: 'metadata_only',
             requestSeen: true,

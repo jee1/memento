@@ -113,6 +113,21 @@ describe('AgentContextRecallService', () => {
     expect(unbound.selected.map((item) => item.id)).toEqual(expect.arrayContaining(['elsewhere', 'elsewhere-session', 'no-project']));
   });
 
+  it('matches the private memories of no owner to a session of no owner, inside its session, process or project only', async () => {
+    const items = [
+      candidate('no-owner', 'packing notes for the current task', { ownerId: null }),
+      candidate('other-owner', 'release checklist', { ownerId: 'owner-b', topics: ['release'] }),
+      candidate('no-owner-no-project', 'editor preferences', { ownerId: null, projectId: null, processId: null, sessionId: null, topics: ['editor'] }),
+      candidate('no-owner-elsewhere', 'deployment runbook', { ownerId: null, projectId: 'project-b', processId: null, sessionId: null, topics: ['deploy'] }),
+    ];
+    const service = new AgentContextRecallService({ sources: [source('memory', items)] });
+    const scope = { ...baseRequest.scope, ownerId: null };
+    for (const callerScope of [{ project_id: 'project-a' }, undefined]) {
+      const result = await service.buildContext({ ...baseRequest, scope, ...(callerScope ? { callerScope } : {}) });
+      expect(result.selected.map((item) => item.id)).toEqual(['no-owner']);
+    }
+  });
+
   it('never names an unselectable memory as the original of a duplicate', async () => {
     const items = [
       candidate('team-other', 'packing notes for the current task', { ownerId: 'owner-b', privacyScope: 'team', relevance: 0.95 }),

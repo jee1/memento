@@ -132,7 +132,7 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
     filters.push(
       {
         privacy_scope: ['private'],
-        owner_id: scope.ownerId,
+        ...ownerFilter(scope.ownerId),
         project_id: scope.projectId,
       },
       {
@@ -148,10 +148,15 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
     );
   }
   filters.push(
-    { privacy_scope: ['private'], owner_id: scope.ownerId },
-    { privacy_scope: ['public'], owner_id: scope.ownerId },
+    { privacy_scope: ['private'], ...ownerFilter(scope.ownerId) },
+    { privacy_scope: ['public'], ...ownerFilter(scope.ownerId) },
   );
   return filters;
+}
+
+/** 검색 필터는 null owner 를 「owner 없음」으로 좁히지 못한다. 그 행은 넓게 찾고 recall 서비스의 privacy 검사가 가른다. */
+function ownerFilter(ownerId: string | null): Pick<MemorySearchFilters, 'owner_id'> {
+  return ownerId ? { owner_id: ownerId } : {};
 }
 
 function asMemoryType(value: string): MemoryType | null {

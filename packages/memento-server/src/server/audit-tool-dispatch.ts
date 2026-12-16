@@ -6,10 +6,13 @@ import {
   callerRecordOwnerId,
   createToolContext,
   executeTool,
+  flattenNestedToolFilters,
   formatMementoResourceUri,
   getAuditMode,
   isStrictAuditAction,
   mementoConfig,
+  parseMementoResourceUri,
+  projectWriteBinding,
   toolAccess,
   type ApiScope,
   type ToolAccess,
@@ -181,24 +184,43 @@ function stringArgument(args: unknown, key: string): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
-function targetUriFromArgs(args: unknown): string | null {
-  const uri = stringArgument(args, 'target_uri') ?? stringArgument(args, 'uri');
-  if (uri?.startsWith('memento://')) return uri;
-  const memoryId = stringArgument(args, 'memory_id');
-  return memoryId
-    ? formatMementoResourceUri({ ownerId: stringArgument(args, 'owner_id'), kind: 'memory', id: memoryId })
-    : null;
+/**
+ * 감사 행의 target_uri. owner 칸은 그 행의 owner_id 칸과 같은 값(callerRecordOwnerId)이다.
+ * 묶인 호출이 준 URI 는 종류와 id 만 쓰고 owner 는 기록하는 owner 로 바꾼다. 묶이지 않은 호출의 URI 는 그대로 둔다.
+ */
+export function auditTargetUri(
+  scope: { boundAgentId?: string | null; boundProjectId?: string | null },
+  ownerId: string | null,
+  uri: unknown,
+  memoryId: string | null,
+): string | null {
+  if (typeof uri === 'string' && uri.startsWith('memento://')) {
+    if (!scope.boundAgentId && !projectWriteBinding(scope.boundProjectId)) return uri;
+    try {
+      const { kind, id } = parseMementoResourceUri(uri);
+      return formatMementoResourceUri({ ownerId, kind, id });
+    } catch {
+      return null;
+    }
+  }
+  return memoryId ? formatMementoResourceUri({ ownerId, kind: 'memory', id: memoryId }) : null;
 }
 
 function coverageInput(name: string, args: unknown, context: ToolAuditContext) {
+  const ownerId = callerRecordOwnerId(context, undefined, stringArgument(args, 'owner_id'));
   return {
     actorId: context.actorId ?? null,
-    ownerId: callerRecordOwnerId(context, undefined, stringArgument(args, 'owner_id')),
+    ownerId,
     agentId: callerRecordOwnerId(context, undefined, context.agentId ?? stringArgument(args, 'agent_id')),
     transport: context.transport,
     toolOrEndpoint: name,
     action: auditActionForTool(name),
-    targetUri: targetUriFromArgs(args),
+    targetUri: auditTargetUri(
+      context,
+      ownerId,
+      stringArgument(args, 'target_uri') ?? stringArgument(args, 'uri'),
+      stringArgument(args, 'memory_id'),
+    ),
     resultStatus: 'success' as const,
     evidenceMode: 'metadata_only' as const,
     requestSeen: true,
@@ -322,7 +344,8 @@ export function createToolDispatcher(options: {
     let executionStarted = false;
     let args = rawArgs;
     try {
-      args = scopeArgsToBoundAgent(name, rawArgs, auditContext.boundAgentId, auditContext.boundProjectId);
+      // filters 안의 owner, project 도 검사를 지나게 펼친 인자를 본다. executeTool 의 펼침은 다시 해도 같다
+      args = scopeArgsToBoundAgent(name, flattenNestedToolFilters(rawArgs), auditContext.boundAgentId, auditContext.boundProjectId);
       assertToolAuditCoverage(db, name, args, auditContext);
       executionStarted = true;
       assertToolScope(name, auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId);
