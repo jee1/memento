@@ -28,6 +28,7 @@ import {
   recordManualBatchRunFailure,
   recordManualBatchRunSuccess,
 } from '../../batch-run-history.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 import { broadcastReviewCandidatesChanged } from '../../review-candidates-changed-fanout.js';
 import { formatDurationHumanKo } from './admin-status-service.js';
 import { resolveJobIntervalMs } from './admin-batch-job-interval-keys.js';
@@ -111,16 +112,6 @@ function rejectIfReadOnly(res: Response): boolean {
     code: 'ADMIN_JOBS_READ_ONLY',
   });
   return true;
-}
-
-function respondInternalError(res: Response, logMessage: string, errorLabel: string, error: unknown): Response {
-  logger.error(logMessage, {
-    error: error instanceof Error ? error.message : String(error)
-  });
-  return res.status(500).json({
-    error: errorLabel,
-    message: error instanceof Error ? error.message : 'Unknown error'
-  });
 }
 
 type BatchJobResult = Awaited<ReturnType<ReturnType<typeof getBatchScheduler>['runJob']>>;
@@ -510,13 +501,7 @@ function runConsolidation(db: Database.Database | null, serverServices: ServerSe
       const result = await svc.run({ dryRun, ownerIdFilter, ...(lookbackDays !== undefined ? { lookbackDays } : {}) });
       return res.json({ success: true, result });
     } catch (error) {
-      logger.error('Sleep consolidation run failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        success: false,
-        error: `Consolidation failed: ${error instanceof Error ? error.message : String(error)}`
-      });
+      return respondInternalError(res, 'Sleep consolidation run failed', 'Consolidation failed', error, { success: false });
     }
   };
 }

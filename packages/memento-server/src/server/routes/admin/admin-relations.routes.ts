@@ -10,9 +10,9 @@ import {
   GetRelationsTool,
   AddRelationTool,
   RemoveRelationTool,
-  VisualizeRelationsTool,
-  logger
+  VisualizeRelationsTool
 } from '@memento/core';
+import { respondInternalError, respondWithToolResult } from '../../utils/respond-internal-error.js';
 
 type RelationType =
   | 'CAUSES'
@@ -65,18 +65,6 @@ function relationToolContext(db: Database.Database) {
   };
 }
 
-function respondWithToolResult(res: Response, message: string, resultText: string) {
-  const resultData = JSON.parse(resultText) as { success?: boolean };
-  if (resultData.success === false) {
-    return res.status(400).json(resultData);
-  }
-  return res.json({
-    message,
-    ...resultData,
-    timestamp: new Date().toISOString()
-  });
-}
-
 function postRelationExtract(db: Database.Database | null) {
   return async (req: Request, res: Response) => {
     try {
@@ -100,13 +88,7 @@ function postRelationExtract(db: Database.Database | null) {
 
       return respondWithToolResult(res, '관계 추출 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Relation extraction failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '관계 추출 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Relation extraction failed', '관계 추출 실패', error);
     }
   };
 }
@@ -136,13 +118,7 @@ function getRelations(db: Database.Database | null) {
 
       return respondWithToolResult(res, '관계 조회 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Relation retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '관계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Relation retrieval failed', '관계 조회 실패', error);
     }
   };
 }
@@ -172,13 +148,7 @@ function postRelation(db: Database.Database | null) {
 
       return respondWithToolResult(res, '관계 추가 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Relation addition failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '관계 추가 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Relation addition failed', '관계 추가 실패', error);
     }
   };
 }
@@ -205,13 +175,7 @@ function deleteRelation(db: Database.Database | null) {
 
       return respondWithToolResult(res, '관계 삭제 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Relation removal failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '관계 삭제 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Relation removal failed', '관계 삭제 실패', error);
     }
   };
 }
@@ -259,13 +223,7 @@ function getRelationVisualization(db: Database.Database | null) {
 
       return respondWithToolResult(res, '관계 시각화 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Relation visualization failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '관계 시각화 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Relation visualization failed', '관계 시각화 실패', error);
     }
   };
 }

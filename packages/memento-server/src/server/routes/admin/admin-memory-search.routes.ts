@@ -8,7 +8,7 @@
 import type { Router } from 'express';
 import type Database from 'better-sqlite3';
 import type { ServerServices } from '../../bootstrap.js';
-import { logger } from '@memento/core';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 const SEARCH_TYPES = ['episodic', 'semantic', 'procedural', 'working'] as const;
 type SearchType = (typeof SEARCH_TYPES)[number];
@@ -98,13 +98,7 @@ export function registerAdminMemorySearchRoutes(
         },
       });
     } catch (error) {
-      logger.error('Admin memory search failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to search memories',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Admin memory search failed', 'Failed to search memories', error);
     }
   });
 }

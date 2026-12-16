@@ -239,7 +239,7 @@ describe('GET /admin/memory/search', () => {
       expect(res.statusCode).toBe(500);
       const body = JSON.parse(res.body) as { error: string; message: string };
       expect(body.error).toBe('Failed to search memories');
-      expect(body.message).toBe('engine down');
+      expect(body.message).toBe('Internal Server Error');
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }

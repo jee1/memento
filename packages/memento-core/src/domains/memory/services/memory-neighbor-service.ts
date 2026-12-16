@@ -56,8 +56,8 @@ type ConfigurableVectorSearchEngine = VectorSearchEngine & {
  * 메모리를 찾을 수 없을 때 발생하는 에러
  */
 export class MemoryNotFoundError extends Error {
-  constructor(memoryId: string) {
-    super(`Memory with ID '${memoryId}' not found`);
+  constructor(memoryId: string, message = `Memory with ID '${memoryId}' not found`) {
+    super(message);
     this.name = 'MemoryNotFoundError';
   }
 }

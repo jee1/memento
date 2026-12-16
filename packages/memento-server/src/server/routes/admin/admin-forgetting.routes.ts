@@ -16,6 +16,7 @@ import {
 } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
 import { dashboardSessionIdentity } from '../../middleware/session-auth.middleware.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 const FORGETTING_ACTIONS: ForgettingEventAction[] = ['soft', 'hard', 'review', 'wipe', 'undelete'];
 const SOFT_DELETED_MAX_LIMIT = 200;
@@ -101,13 +102,7 @@ export function registerAdminForgettingRoutes(
 
       return res.json(result);
     } catch (error) {
-      logger.error('forgetting wipe failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Wipe failed',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'forgetting wipe failed', 'Wipe failed', error);
     }
   });
 
@@ -149,13 +144,7 @@ export function registerAdminForgettingRoutes(
         events,
       });
     } catch (error) {
-      logger.error('forgetting events query failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Internal error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'forgetting events query failed', 'Internal error', error);
     }
   });
 }

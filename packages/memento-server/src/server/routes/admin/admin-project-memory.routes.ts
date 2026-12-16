@@ -9,6 +9,7 @@ import {
   listProjectMemoryCleanupCandidates,
   queryProjectMemoryStats,
 } from '@memento/core';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 /**
  * cleanup 파라미터 파싱 헬퍼 (Issue #81)
@@ -52,7 +53,7 @@ export function registerAdminProjectMemoryRoutes(router: Router, db: Database.Da
         newest_created_at: stats.newest,
       });
     } catch (error) {
-      return res.status(500).json({ error: '프로젝트 통계 조회 실패', message: String(error) });
+      return respondInternalError(res, 'Project stats retrieval failed', '프로젝트 통계 조회 실패', error);
     }
   });
 
@@ -69,7 +70,7 @@ export function registerAdminProjectMemoryRoutes(router: Router, db: Database.Da
       const rows = listProjectMemoryCleanupCandidates(db, project_id, types, olderThanDays);
       return res.json({ would_delete: rows.length, items: rows });
     } catch (error) {
-      return res.status(500).json({ error: '프로젝트 정리 미리보기 실패', message: String(error) });
+      return respondInternalError(res, 'Project cleanup preview failed', '프로젝트 정리 미리보기 실패', error);
     }
   });
 
@@ -86,7 +87,7 @@ export function registerAdminProjectMemoryRoutes(router: Router, db: Database.Da
       const deleted = deleteProjectMemoriesOlderThan(db, project_id, types, olderThanDays);
       return res.json({ deleted });
     } catch (error) {
-      return res.status(500).json({ error: '프로젝트 정리 실패', message: String(error) });
+      return respondInternalError(res, 'Project cleanup failed', '프로젝트 정리 실패', error);
     }
   });
 }

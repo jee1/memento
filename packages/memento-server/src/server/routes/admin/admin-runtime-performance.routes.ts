@@ -3,7 +3,8 @@
  */
 
 import type { Router } from 'express';
-import { getPerformanceMonitor, logger } from '@memento/core';
+import { getPerformanceMonitor } from '@memento/core';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 export function registerAdminRuntimePerformanceRoutes(router: Router): void {
   router.get('/performance/metrics', async (_req, res) => {
@@ -17,13 +18,7 @@ export function registerAdminRuntimePerformanceRoutes(router: Router): void {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Performance metrics collection failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '성능 지표 수집 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Performance metrics collection failed', '성능 지표 수집 실패', error);
     }
   });
 
@@ -39,13 +34,7 @@ export function registerAdminRuntimePerformanceRoutes(router: Router): void {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Performance alerts retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '성능 알림 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Performance alerts retrieval failed', '성능 알림 조회 실패', error);
     }
   });
 
@@ -60,13 +49,7 @@ export function registerAdminRuntimePerformanceRoutes(router: Router): void {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Performance summary retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '성능 요약 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Performance summary retrieval failed', '성능 요약 조회 실패', error);
     }
   });
 
@@ -89,14 +72,7 @@ export function registerAdminRuntimePerformanceRoutes(router: Router): void {
         });
       }
     } catch (error) {
-      logger.error('Performance alert resolution failed', {
-        alertId: req.params.alertId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '알림 해결 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Performance alert resolution failed', '알림 해결 실패', error, { alertId: req.params.alertId });
     }
   });
 }

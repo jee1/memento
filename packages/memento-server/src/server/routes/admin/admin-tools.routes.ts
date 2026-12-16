@@ -9,10 +9,10 @@ import {
   MigrateEmbeddingsTool,
   GetMetaMemoryStatsTool,
   IntrospectionHealTool,
-  logger,
   createToolContext
 } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
+import { respondInternalError, respondWithToolResult } from '../../utils/respond-internal-error.js';
 
 function servicesUnavailable(res: Response) {
   return res.status(500).json({ error: '데이터베이스 또는 서비스가 연결되지 않았습니다' });
@@ -20,18 +20,6 @@ function servicesUnavailable(res: Response) {
 
 function toolContext(db: Database.Database, serverServices: ServerServices) {
   return createToolContext({ db, services: serverServices });
-}
-
-function respondWithToolResult(res: Response, message: string, resultText: string) {
-  const resultData = JSON.parse(resultText) as { success?: boolean };
-  if (resultData.success === false) {
-    return res.status(400).json(resultData);
-  }
-  return res.json({
-    message,
-    ...resultData,
-    timestamp: new Date().toISOString()
-  });
 }
 
 function postAnchorRestore(db: Database.Database | null, serverServices: ServerServices | null) {
@@ -48,13 +36,7 @@ function postAnchorRestore(db: Database.Database | null, serverServices: ServerS
 
       return respondWithToolResult(res, '앵커 복원 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Anchor restoration failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '앵커 복원 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Anchor restoration failed', '앵커 복원 실패', error);
     }
   };
 }
@@ -84,13 +66,7 @@ function postEmbeddingMigrate(db: Database.Database | null, serverServices: Serv
 
       return respondWithToolResult(res, '임베딩 마이그레이션 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Embedding migration failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '임베딩 마이그레이션 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Embedding migration failed', '임베딩 마이그레이션 실패', error);
     }
   };
 }
@@ -125,13 +101,7 @@ function postIntrospectionHeal(db: Database.Database | null, serverServices: Ser
 
       return respondWithToolResult(res, 'Introspection heal 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Introspection heal failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Introspection heal 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Introspection heal failed', 'Introspection heal 실패', error);
     }
   };
 }
@@ -185,13 +155,7 @@ function getMetaMemoryStats(db: Database.Database | null, serverServices: Server
 
       return respondWithToolResult(res, '메타 메모리 통계 조회 완료', result.content[0]?.text || '{}');
     } catch (error) {
-      logger.error('Meta memory stats retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '메타 메모리 통계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Meta memory stats retrieval failed', '메타 메모리 통계 조회 실패', error);
     }
   };
 }

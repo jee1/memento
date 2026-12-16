@@ -5,12 +5,12 @@
 import type { Request, Response, Router } from 'express';
 import type Database from 'better-sqlite3';
 import {
-  logger,
   ownerScope,
   queryMemoryCountsByTypeStats,
   queryMemoryForgettingStatsByType,
 } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 function databaseUnavailable(res: Response) {
   return res.status(500).json({ error: '데이터베이스가 연결되지 않았습니다' });
@@ -33,13 +33,7 @@ function postMemoryCleanup(db: Database.Database | null, serverServices: ServerS
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Memory cleanup failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '메모리 정리 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Memory cleanup failed', '메모리 정리 실패', error);
     }
   };
 }
@@ -59,13 +53,7 @@ function getForgettingStats(db: Database.Database | null) {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Forgetting stats retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '망각 통계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Forgetting stats retrieval failed', '망각 통계 조회 실패', error);
     }
   };
 }
@@ -85,13 +73,7 @@ function getPerformanceStats(db: Database.Database | null) {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Performance stats retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '성능 통계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Performance stats retrieval failed', '성능 통계 조회 실패', error);
     }
   };
 }
@@ -117,13 +99,7 @@ function getConsolidationStats(db: Database.Database | null, serverServices: Ser
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Consolidation stats retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '공고화 통계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Consolidation stats retrieval failed', '공고화 통계 조회 실패', error);
     }
   };
 }
@@ -143,13 +119,7 @@ function postDatabaseOptimize(db: Database.Database | null) {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Database optimization failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '데이터베이스 최적화 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Database optimization failed', '데이터베이스 최적화 실패', error);
     }
   };
 }
@@ -167,13 +137,7 @@ function getErrorStats() {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Error stats retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '에러 통계 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Error stats retrieval failed', '에러 통계 조회 실패', error);
     }
   };
 }
@@ -190,13 +154,7 @@ function postErrorResolve() {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Error resolution failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '에러 해결 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Error resolution failed', '에러 해결 실패', error);
     }
   };
 }
@@ -210,13 +168,7 @@ function getPerformanceAlerts() {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('Performance alerts retrieval failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      res.status(500).json({
-        error: '성능 알림 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      respondInternalError(res, 'Performance alerts retrieval failed', '성능 알림 조회 실패', error);
     }
   };
 }

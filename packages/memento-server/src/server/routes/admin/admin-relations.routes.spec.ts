@@ -63,8 +63,8 @@ describe('POST /admin/relations confidence', () => {
       body: JSON.stringify({ source_id: 'mem1', target_id: 'mem2', relation_type: 'CAUSES', confidence })
     });
 
-    expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ error: '관계 추가 실패' });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: '관계 추가 실패', message: expect.stringContaining('confidence') });
     expect(db.prepare('SELECT COUNT(*) AS count FROM memory_relation').get()).toEqual({ count: 0 });
   });
 });

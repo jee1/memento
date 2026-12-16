@@ -4,9 +4,9 @@
 
 import type { Request, Response, Router } from 'express';
 import type Database from 'better-sqlite3';
-import { logger } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
 import { buildOpsSummary, resolveOpsSummaryPeriod } from './admin-ops-summary.service.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 function ownerQuery(value: unknown): string | null {
   const ownerQ = value as string | undefined;
@@ -32,13 +32,7 @@ export function registerAdminOpsSummaryRoutes(
       );
       return res.json(payload);
     } catch (error) {
-      logger.error('ops summary failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Internal error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'ops summary failed', 'Internal error', error);
     }
   });
 }

@@ -5,7 +5,6 @@
 import type { Request, Response, Router } from 'express';
 import type Database from 'better-sqlite3';
 import {
-  logger,
   ownerScope,
   type TelemetryPeriod,
   type EventType,
@@ -13,16 +12,10 @@ import {
 } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
 import { TELEMETRY_PERIODS, effectiveTelemetryPeriod } from './admin-telemetry-utils.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 function telemetryUnavailable(res: Response) {
   return res.status(503).json({ error: 'DB unavailable' });
-}
-
-function telemetryInternalError(res: Response, error: unknown) {
-  return res.status(500).json({
-    error: 'Internal error',
-    message: error instanceof Error ? error.message : 'Unknown error'
-  });
 }
 
 function ownerQuery(value: unknown): string | null {
@@ -47,10 +40,7 @@ function getSearchQuality(db: Database.Database | null, serverServices: ServerSe
       );
       return res.json(data);
     } catch (error) {
-      logger.error('telemetry search-quality failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry search-quality failed', 'Internal error', error);
     }
   };
 }
@@ -67,10 +57,7 @@ function getMemoryQuality(db: Database.Database | null, serverServices: ServerSe
       );
       return res.json(data);
     } catch (error) {
-      logger.error('telemetry memory-quality failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry memory-quality failed', 'Internal error', error);
     }
   };
 }
@@ -92,10 +79,7 @@ function getSystemTelemetry(db: Database.Database | null, serverServices: Server
       );
       return res.json(data);
     } catch (error) {
-      logger.error('telemetry system failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry system failed', 'Internal error', error);
     }
   };
 }
@@ -117,10 +101,7 @@ function getFeedbackTelemetry(db: Database.Database | null, serverServices: Serv
       );
       return res.json(data);
     } catch (error) {
-      logger.error('telemetry feedback failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry feedback failed', 'Internal error', error);
     }
   };
 }
@@ -196,10 +177,7 @@ function getTelemetryEvents(db: Database.Database | null, serverServices: Server
       });
       return res.json(data);
     } catch (error) {
-      logger.error('telemetry events failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry events failed', 'Internal error', error);
     }
   };
 }
@@ -223,10 +201,7 @@ function getLlmUsageTelemetry(db: Database.Database | null, serverServices: Serv
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('telemetry llm-usage failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return telemetryInternalError(res, error);
+      return respondInternalError(res, 'telemetry llm-usage failed', 'Internal error', error);
     }
   };
 }
