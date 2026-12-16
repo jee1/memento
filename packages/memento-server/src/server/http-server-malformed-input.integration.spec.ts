@@ -143,6 +143,7 @@ describe('http server with malformed requests', () => {
 
     expect(reply).toMatchObject({ status: 400, body: { message: 'Invalid JSON in request body' } });
     expect(JSON.stringify(reply.body)).not.toContain('SENTMARK');
+    expect(output).toContain('요청 본문 JSON 파싱 실패');
     expect(output).not.toContain('SENTMARK');
   }, 60_000);
 
