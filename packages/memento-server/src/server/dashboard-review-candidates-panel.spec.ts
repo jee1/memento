@@ -119,6 +119,9 @@ function createPollHarness(
       },
       setAttribute(name: string, value: string) {
         this.attributes[name] = value;
+      },
+      removeAttribute(name: string) {
+        delete this.attributes[name];
       }
     };
   }
@@ -191,7 +194,8 @@ describe('dashboard review candidates panel (#252, #253)', () => {
       document: { createElement: vi.fn() },
       __MEMENTO_REVIEW_CANDIDATES_PANEL__: {
         state: { selectedCandidateIds: new Set(), currentCandidateIds: [] },
-        $: (id: string) => (id === 'rc-table' ? { querySelector: () => tbody } : {}),
+        $: (id: string) =>
+          id === 'rc-table' ? { querySelector: () => tbody } : id === 'rc-preview-back' ? null : {},
         setHidden: vi.fn(),
         onRowActivate: vi.fn(),
       },
