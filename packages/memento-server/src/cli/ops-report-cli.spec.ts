@@ -105,11 +105,11 @@ describe('ops-report --timeout-ms 상한 (#2046)', () => {
     vi.restoreAllMocks();
   });
 
-  it('타이머 상한을 넘는 값은 거부한다', async () => {
+  it.each(['2147483648', '0', '-1', 'abc'])('--timeout-ms %s 는 거부한다', async value => {
     const { runOpsReportCommand } = await import('../ops-report-cli.js');
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
-    const code = await runOpsReportCommand(['--timeout-ms', '2147483648']);
+    const code = await runOpsReportCommand(['--timeout-ms', value]);
 
     expect(code).toBe(1);
     expect(stderr.mock.calls.flat().join('')).toContain('--timeout-ms');

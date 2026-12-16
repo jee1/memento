@@ -67,4 +67,11 @@ describe('타이머 ms 설정 하한 (#2046)', () => {
     expect((await loadConfig()).walCheckpointRetryBackoffMs).toBe(0);
     expect(warn.mock.calls.flat().join('\n')).not.toContain('WAL_CHECKPOINT_RETRY_BACKOFF_MS');
   });
+
+  it('하한으로 되돌린 뒤에도 상한을 넘은 값은 상한으로 맞춘다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('DIAGNOSTICS_INTERVAL_MS', '3000000000');
+
+    expect((await loadConfig()).diagnosticsIntervalMs).toBe(2_147_483_647);
+  });
 });
