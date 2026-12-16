@@ -43,6 +43,7 @@ describe('memory id shape (#2067)', () => {
   it.each(REJECTED)('rejects %j everywhere', (id) => {
     for (const pattern of patterns) {
       expect(new RegExp(pattern, 'v').test(id), pattern).toBe(false);
+      expect(new RegExp(pattern, 'u').test(id), pattern).toBe(false);
     }
     expect(parseAdminMemoryItemIdParam(id)).toHaveProperty('error');
   });
@@ -52,6 +53,7 @@ describe('memory id shape (#2067)', () => {
       const id = `mem_${'a'.repeat(length)}`;
       for (const pattern of patterns) {
         expect(new RegExp(pattern, 'v').test(id), pattern).toBe(valid);
+        expect(new RegExp(pattern, 'u').test(id), pattern).toBe(valid);
       }
       expect(validateSource(`memento://memory/${id}`).isValid).toBe(valid);
     }
