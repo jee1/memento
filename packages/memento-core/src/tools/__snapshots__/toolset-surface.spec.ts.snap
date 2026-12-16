@@ -136,7 +136,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "memory_id": {
             "description": "피드백 대상 기억 ID",
-            "pattern": "^mem_[a-zA-Z0-9_]+$",
+            "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
             "type": "string",
           },
           "score": {
@@ -169,7 +169,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           "batch": {
             "description": "배치 삭제할 ID 목록",
             "items": {
-              "pattern": "^mem_[a-zA-Z0-9_]+$",
+              "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
               "type": "string",
             },
             "maxItems": 100,
@@ -187,7 +187,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "id": {
             "description": "삭제할 기억의 ID (배치 삭제시 무시됨)",
-            "pattern": "^mem_[a-zA-Z0-9_]+$",
+            "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
             "type": "string",
           },
           "reason": {
@@ -419,7 +419,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           "batch": {
             "description": "배치 고정할 ID 목록",
             "items": {
-              "pattern": "^mem_[a-zA-Z0-9_]+$",
+              "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
               "type": "string",
             },
             "maxItems": 100,
@@ -427,7 +427,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "id": {
             "description": "고정할 기억의 ID (배치 고정시 무시됨)",
-            "pattern": "^mem_[a-zA-Z0-9_]+$",
+            "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
             "type": "string",
           },
           "priority": {
@@ -1093,7 +1093,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           "batch": {
             "description": "배치 고정 해제할 ID 목록",
             "items": {
-              "pattern": "^mem_[a-zA-Z0-9_]+$",
+              "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
               "type": "string",
             },
             "maxItems": 100,
@@ -1106,7 +1106,7 @@ exports[`MCP tool surface contract > keeps every registered tool name, descripti
           },
           "id": {
             "description": "고정 해제할 기억의 ID (배치 고정 해제시 무시됨)",
-            "pattern": "^mem_[a-zA-Z0-9_]+$",
+            "pattern": "^mem_[A-Za-z0-9_-]{1,220}$",
             "type": "string",
           },
           "reason": {

@@ -14,6 +14,7 @@ import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext,ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
 import { callerScopeClause } from '../../../tools/caller-scope.js';
+import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem } from '../../forgetting/index.js';
 
 const MANUAL_FORGET_POLICY_NAME = 'manual-forget';
@@ -67,7 +68,7 @@ export class ForgetTool extends BaseTool {
           id: { 
             type: 'string', 
             description: '삭제할 기억의 ID (배치 삭제시 무시됨)',
-            pattern: '^mem_[a-zA-Z0-9_]+$'
+            pattern: MEMORY_ID_PATTERN
           },
           hard: { 
             type: 'boolean', 
@@ -88,7 +89,7 @@ export class ForgetTool extends BaseTool {
             type: 'array',
             items: { 
               type: 'string',
-              pattern: '^mem_[a-zA-Z0-9_]+$'
+              pattern: MEMORY_ID_PATTERN
             },
             description: '배치 삭제할 ID 목록',
             maxItems: 100

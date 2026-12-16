@@ -10,6 +10,7 @@ import { CommonSchemas } from '../../../tools/types.js';
 import { callerRecordOwnerId, callerScopeClause } from '../../../tools/caller-scope.js';
 import { requireRepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import {
   formatMementoResourceUri,
   memoryItemResourceKind,
@@ -94,7 +95,7 @@ export class FeedbackTool extends BaseTool {
           memory_id: {
             type: 'string',
             description: '피드백 대상 기억 ID',
-            pattern: '^mem_[a-zA-Z0-9_]+$'
+            pattern: MEMORY_ID_PATTERN
           },
           helpful: { type: 'boolean', description: 'true=helpful, false=not_helpful' },
           comment: {
