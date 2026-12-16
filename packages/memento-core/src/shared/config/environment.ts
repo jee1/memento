@@ -171,9 +171,7 @@ export function resolveNumber(
     useDefault: useDefault ?? true,
     defaultValue: defaultValue !== undefined ? String(defaultValue) : undefined
   });
-  const fallback =
-    defaultValue ??
-    (ENV_DEFAULTS[key] !== undefined ? Number.parseInt(ENV_DEFAULTS[key], 10) : undefined);
+  const fallback = defaultValue ?? envDefaultNumber(key);
 
   if (raw === undefined) {
     return fallback ?? NaN;

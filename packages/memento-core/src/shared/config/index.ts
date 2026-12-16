@@ -199,15 +199,15 @@ export function resolveProceduralExtractionStrategy(): MementoConfig['procedural
 const adminApiKey = resolveCredentialEnv('ADMIN_API_KEY');
 
 /**
- * 타이머에 들어가는 ms 환경 변수. 상한을 넘으면 경고하고 맞춘다 (#2005).
- * floor 가 켜진 키는 1 보다 작거나 숫자가 아니면 경고하고 기본값으로 돌린다 (#2046). 0 을 「끔」으로 쓰는 키는 여기에 없다.
- * 배치 검증이 0 이하를 부팅 때 거부하는 주기 키(WAL, 락 모니터)는 floor 를 끈다. 하한으로 맞추면 그 거부가 사라진다.
+ * 타이머에 들어가는 ms 환경 변수. 상한을 넘으면 경고하고 상한으로 맞춘다 (#2005).
+ * min 이 숫자인 키는 그 값보다 작을 때 경고하고 기본값으로 돌린다 (#2046). 빈 값이나 숫자가 아닌 값은 resolveNumber 가 먼저 기본값으로 바꾼다.
+ * min 이 null 인 키는 하한을 걸지 않는다. 배치 검증이 0 이하를 부팅 때 거부하는 주기 키(WAL, 락 모니터)는 하한으로 맞추면 그 거부가 사라진다.
  */
-function resolveTimerMs(key: string, options?: Parameters<typeof resolveNumber>[1], floor = true): number {
+function resolveTimerMs(key: string, options?: Parameters<typeof resolveNumber>[1], min: number | null = 1): number {
   const value = resolveNumber(key, options);
-  if (!floor || value >= 1) return capTimerMs(value, key);
-  const fallback = options?.defaultValue ?? envDefaultNumber(key) ?? 1;
-  console.warn(`[memento] ${key}=${value} 는 1 보다 작아 기본값 ${fallback}ms 로 되돌립니다.`);
+  if (min === null || value >= min) return capTimerMs(value, key);
+  const fallback = options?.defaultValue ?? envDefaultNumber(key) ?? min;
+  console.warn(`[memento] ${key}=${value} 는 ${min} 보다 작아 기본값 ${fallback}ms 로 되돌립니다.`);
   return capTimerMs(fallback, key);
 }
 
@@ -265,12 +265,12 @@ export const mementoConfig: MementoConfig = {
   fts5MigrationStatus: 'pending' as 'pending' | 'in_progress' | 'completed' | 'failed',
 
   // WAL 체크포인트 스케줄러 설정
-  walCheckpointIntervalMs: resolveTimerMs('WAL_CHECKPOINT_INTERVAL_MS', { defaultValue: 300000 }, false),
+  walCheckpointIntervalMs: resolveTimerMs('WAL_CHECKPOINT_INTERVAL_MS', { defaultValue: 300000 }, null),
   walSizeWarningThreshold: resolveNumber('WAL_SIZE_WARNING_THRESHOLD', { defaultValue: 16777216 }),
   walSizeDangerThreshold: resolveNumber('WAL_SIZE_DANGER_THRESHOLD', { defaultValue: 25165824 }),
   walCheckpointUseDedicatedConnection: resolveBoolean('WAL_CHECKPOINT_USE_DEDICATED_CONNECTION', { defaultValue: true }),
   walCheckpointMaxRetries: resolveNumber('WAL_CHECKPOINT_MAX_RETRIES', { defaultValue: 3 }),
-  walCheckpointRetryBackoffMs: resolveTimerMs('WAL_CHECKPOINT_RETRY_BACKOFF_MS', { defaultValue: 1000 }),
+  walCheckpointRetryBackoffMs: resolveTimerMs('WAL_CHECKPOINT_RETRY_BACKOFF_MS', { defaultValue: 1000 }, 0),
   diagnosticsEnabled: resolveBoolean('DIAGNOSTICS_ENABLED', { defaultValue: false }),
   diagnosticsIntervalMs: resolveTimerMs('DIAGNOSTICS_INTERVAL_MS', { defaultValue: 15000 }),
   diagnosticsLogDir: resolveString('DIAGNOSTICS_LOG_DIR', { defaultValue: '/app/logs/diagnostics' }),
@@ -278,7 +278,7 @@ export const mementoConfig: MementoConfig = {
   diagnosticsJsonlRetainFiles: resolveNumber('DIAGNOSTICS_JSONL_RETAIN_FILES', { defaultValue: 3 }),
 
   // 데이터베이스 락 모니터 설정
-  lockMonitorIntervalMs: resolveTimerMs('LOCK_MONITOR_INTERVAL_MS', { defaultValue: 60000 }, false),
+  lockMonitorIntervalMs: resolveTimerMs('LOCK_MONITOR_INTERVAL_MS', { defaultValue: 60000 }, null),
   lockMonitorWarningThresholdMs: resolveNumber('LOCK_MONITOR_WARNING_THRESHOLD_MS', { defaultValue: 5000 }),
   lockMonitorDangerThresholdMs: resolveNumber('LOCK_MONITOR_DANGER_THRESHOLD_MS', { defaultValue: 30000 }),
   lockMonitorCriticalThresholdMs: resolveNumber('LOCK_MONITOR_CRITICAL_THRESHOLD_MS', { defaultValue: 60000 }),

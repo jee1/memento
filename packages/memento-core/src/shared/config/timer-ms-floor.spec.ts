@@ -59,4 +59,12 @@ describe('타이머 ms 설정 하한 (#2046)', () => {
     expect(config.diagnosticsIntervalMs).toBe(1);
     expect(warn.mock.calls.flat().join('\n')).not.toContain('DIAGNOSTICS_INTERVAL_MS');
   });
+
+  it('WAL_CHECKPOINT_RETRY_BACKOFF_MS=0 은 즉시 재시도로 그대로 받고 경고하지 않는다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('WAL_CHECKPOINT_RETRY_BACKOFF_MS', '0');
+
+    expect((await loadConfig()).walCheckpointRetryBackoffMs).toBe(0);
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('WAL_CHECKPOINT_RETRY_BACKOFF_MS');
+  });
 });
