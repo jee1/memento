@@ -1,9 +1,8 @@
 import Database from 'better-sqlite3';
-import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { DOCTOR_REPORT_HINT } from '../../../domains/telemetry/usage/usage-report.js';
 import { applySchema } from './apply-schema.js';
+import { backUpBesideDatabase } from './init-db-backup-copy.js';
 import { log } from './init-log.js';
 import { dropAllSchemaObjects } from './init-bootstrap-new-db.js';
 import { configureSqliteSession } from './init-sqlite-session.js';
@@ -32,7 +31,7 @@ export async function clearHalfInitializedDatabase(db: Database.Database): Promi
   const seedRows = await seedRowCounts();
   // VACUUM INTO 는 트랜잭션 안에서 돌지 않아 백업은 잠금 밖에서 한다. 잠금 안에서 다시 판정해 그사이 다른 프로세스가 지웠거나
   // 새로 만들었으면 그 상태를 따른다. 잠금 안에서도 비었으면 백업 뒤 자료가 생기지 않았다는 뜻이다.
-  const backup = judge(db, seedRows) === 'empty' ? backUp(db) : undefined;
+  const backup = judge(db, seedRows) === 'empty' ? backUpBesideDatabase(db, 'half-initialized') : undefined;
   db.exec('BEGIN IMMEDIATE');
   try {
     const state = judge(db, seedRows);
@@ -56,24 +55,6 @@ export async function clearHalfInitializedDatabase(db: Database.Database): Promi
       // COMMIT 이 실패해 트랜잭션이 이미 끝났으면 되돌릴 것이 없다
     }
     throw error;
-  }
-}
-
-/**
- * 백업 경로와, 실패했으면 그 오류. BackupManager 는 쓰지 않는다. 같은 DB 를 함께 연 프로세스들이 같은 backups 폴더에서
- * 돌리면 서로의 작업 중 파일을 지워 실패한다. VACUUM INTO 는 읽기 스냅숏 하나로 새 파일을 써서 다른 프로세스의 쓰기와 겹쳐도 일관된다.
- */
-function backUp(db: Database.Database): { path: string; error?: unknown } {
-  const dir = join(dirname(db.name), 'backups');
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const path = join(dir, `memory-backup-half-initialized-${stamp}-${randomUUID().slice(0, 8)}.db`);
-  try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 열린 DB 파일 옆 고정 이름 폴더다. 외부 입력이 닿지 않는다.
-    mkdirSync(dir, { recursive: true });
-    db.prepare('VACUUM INTO ?').run(path);
-    return { path };
-  } catch (error) {
-    return { path, error };
   }
 }
 

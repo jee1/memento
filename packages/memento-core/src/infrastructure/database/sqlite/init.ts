@@ -21,6 +21,7 @@ import { clearHalfInitializedDatabase } from './init-half-initialized.js';
 import { ensureMemoryEmbeddingMetadataDefaults } from './ensure-memory-embedding-metadata-defaults.js';
 import { log } from './init-log.js';
 import { migrateExistingDatabaseIfNeeded } from './init-migrate-existing.js';
+import { recordOldSchemaSqlBaseline } from './init-old-schema-baseline.js';
 import { configureSqliteSession } from './init-sqlite-session.js';
 
 export interface InitializeDatabaseOptions {
@@ -72,6 +73,8 @@ export async function initializeDatabase(
     const isExistingDatabase = existingTables.length > 0 && !(await clearHalfInitializedDatabase(db));
 
     if (isExistingDatabase) {
+      // 1.19.3~1.22.0 이 만든 DB 는 schema.sql 에 든 마이그레이션의 기록이 없어 004 에서 멈춘다. 그 기록을 먼저 적는다 (#1881)
+      await recordOldSchemaSqlBaseline(db);
       await migrateExistingDatabaseIfNeeded(db);
     } else {
       await bootstrapNewDatabaseSchema(db);
