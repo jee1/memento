@@ -88,7 +88,7 @@ The HTTP admin server uses **several trust surfaces at once**: cookie sessions f
 ## Request body limits
 
 - HTTP JSON bodies and WebSocket messages are accepted up to 1MB. A larger WebSocket message closes the connection with `1009`.
-- JSON in HTTP bodies and WebSocket messages may nest up to 64 levels. Deeper input gets `400` over HTTP and a JSON-RPC `-32600 Invalid Request` (id `null`) over WebSocket, and is not processed. `/api/v1/agent` answers in the agent error format (`reason_code: INVALID_PAYLOAD`, `retryable: false`). `POST /api/v1/agent/transcripts/import` applies the same limit to each JSONL line and reports the offending `line`.
+- JSON in HTTP bodies and WebSocket messages may nest up to 64 levels. Deeper input gets `400` over HTTP and a JSON-RPC `-32600 Invalid Request` (id `null`) over WebSocket, and is not processed. `/api/v1/agent` answers in the agent error format (`reason_code: INVALID_PAYLOAD`, `retryable: false`) and logs one warning line on the server (method and path, never the body). `POST /api/v1/agent/observations:ingest` applies the limit to each event: only the deeper events get `INVALID` (`INVALID_PAYLOAD`) in the results and the rest are stored. A batch envelope (outside `events`) deeper than the limit refuses the whole batch. `POST /api/v1/agent/transcripts/import` applies the same limit to each JSONL line and reports the offending `line`.
 - Tool arguments that carry JSON as text (`steps`, `trigger_conditions`, `reflection_notes`) get the same limit after parsing that text, on every transport, stdio included. Deeper text gets JSON-RPC `-32602 Invalid params`. Tool arguments, JSON-RPC envelope included, nest about 5 levels, well inside the limit.
 
 ## File-based secrets

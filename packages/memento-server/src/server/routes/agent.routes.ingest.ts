@@ -3,6 +3,9 @@ import {
   AgentLifecycleService,
   callerMemoryScope,
   SqliteAgentIntegrationRepository,
+  exceedsJsonDepth,
+  JSON_DEPTH_MESSAGE,
+  logger,
 } from '@memento/core';
 import type { AgentContextInjectionBundle, CallerMemoryScope } from '@memento/core';
 import type { Request, Response } from 'express';
@@ -63,23 +66,33 @@ export async function handlePostSessions(
 
 interface BatchPrepResult {
   prepared?: ReturnType<typeof prepareEvent>;
+  tooDeep?: boolean;
   errorResult?: { event_id: string; status: string; reason_code: string; late_arrival: boolean };
 }
 
 function prepareBatchEvent(item: unknown, recordOwner: (owner: string | undefined) => string | undefined): BatchPrepResult {
   try {
+    // 묶음은 건별로 답한다. 깊이 상한도 이벤트마다 보고 넘는 이벤트만 실패로 둔다(본문 검사는 봉투만 본다)
+    if (exceedsJsonDepth(item)) {
+      const failed = prepareBatchError(item, new AgentIntegrationError(JSON_DEPTH_MESSAGE, 'INVALID_PAYLOAD', 400, false));
+      return { ...failed, tooDeep: true };
+    }
     return { prepared: prepareEvent(item, recordOwner) };
   } catch (error) {
-    const eventId =
-      item && typeof item === 'object' && 'event_id' in item
-      && typeof (item as { event_id?: unknown }).event_id === 'string'
-        ? (item as { event_id: string }).event_id
-        : '';
-    if (error instanceof AgentIntegrationError) {
-      return { errorResult: { event_id: eventId, status: 'INVALID', reason_code: error.reasonCode, late_arrival: false } };
-    }
-    return { errorResult: { event_id: eventId, status: 'DEGRADED', reason_code: 'INTERNAL_ERROR', late_arrival: false } };
+    return prepareBatchError(item, error);
   }
+}
+
+function prepareBatchError(item: unknown, error: unknown): BatchPrepResult {
+  const eventId =
+    item && typeof item === 'object' && 'event_id' in item
+    && typeof (item as { event_id?: unknown }).event_id === 'string'
+      ? (item as { event_id: string }).event_id
+      : '';
+  if (error instanceof AgentIntegrationError) {
+    return { errorResult: { event_id: eventId, status: 'INVALID', reason_code: error.reasonCode, late_arrival: false } };
+  }
+  return { errorResult: { event_id: eventId, status: 'DEGRADED', reason_code: 'INTERNAL_ERROR', late_arrival: false } };
 }
 
 function captureOneBatchEvent(
@@ -132,6 +145,8 @@ export function handlePostObservationsIngest(req: Request, res: Response, ctx: A
       throw new AgentIntegrationError('Agent event batch exceeds configured limits', 'BATCH_TOO_LARGE', 413);
     }
     const preparedEvents: BatchPrepResult[] = events.map((item: unknown) => prepareBatchEvent(item, (owner) => recordOwnerOf(req, owner)));
+    const tooDeep = preparedEvents.filter((item) => item.tooDeep).length;
+    if (tooDeep > 0) logger.warn('Agent events refused for JSON nesting depth', { path: req.path, refused: tooDeep, batch: events.length });
     const safeBatchBytes = Buffer.byteLength(
       JSON.stringify(preparedEvents.flatMap(item => item.prepared ? [item.prepared] : [])),
       'utf8',

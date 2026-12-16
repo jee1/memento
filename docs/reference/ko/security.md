@@ -90,7 +90,7 @@ HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰*
 ## 요청 본문 상한
 
 - HTTP JSON 본문과 WebSocket 메시지는 1MB 까지 받습니다. 더 큰 WebSocket 메시지는 연결을 `1009` 로 닫습니다.
-- HTTP 본문과 WebSocket 메시지의 JSON 은 64겹까지 중첩할 수 있습니다. 넘으면 HTTP 는 `400`, WebSocket 은 JSON-RPC `-32600 Invalid Request`(id `null`)로 답하고 처리하지 않습니다. `/api/v1/agent` 는 에이전트 오류 형식(`reason_code: INVALID_PAYLOAD`, `retryable: false`)으로 답합니다. `POST /api/v1/agent/transcripts/import` 는 JSONL 의 줄마다 같은 상한을 보고 넘는 줄 번호(`line`)를 알려 줍니다.
+- HTTP 본문과 WebSocket 메시지의 JSON 은 64겹까지 중첩할 수 있습니다. 넘으면 HTTP 는 `400`, WebSocket 은 JSON-RPC `-32600 Invalid Request`(id `null`)로 답하고 처리하지 않습니다. `/api/v1/agent` 는 에이전트 오류 형식(`reason_code: INVALID_PAYLOAD`, `retryable: false`)으로 답하고 서버 로그에 경고 한 줄(메서드와 경로, 본문은 적지 않음)을 남깁니다. `POST /api/v1/agent/observations:ingest` 는 이벤트마다 같은 상한을 봅니다. 넘는 이벤트만 결과에 `INVALID`(`INVALID_PAYLOAD`)로 답하고 나머지는 저장합니다. 묶음 봉투(`events` 밖)가 상한을 넘으면 묶음 전체를 거절합니다. `POST /api/v1/agent/transcripts/import` 는 JSONL 의 줄마다 같은 상한을 보고 넘는 줄 번호(`line`)를 알려 줍니다.
 - JSON 을 글로 받는 도구 인자(`steps`, `trigger_conditions`, `reflection_notes`)는 모든 전송(stdio 포함)에서 그 글을 파싱한 값에 같은 상한을 봅니다. 넘으면 JSON-RPC `-32602 Invalid params` 입니다. 도구 인자는 JSON-RPC 봉투까지 5겹 안팎이라 이 상한에 닿지 않습니다.
 
 ## 파일 기반 시크릿 (File-based secrets)

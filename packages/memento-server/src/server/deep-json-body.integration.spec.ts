@@ -122,6 +122,36 @@ describe('deeply nested JSON bodies', () => {
     });
   }, 60_000);
 
+  it('answers each event of a batch on its own and stores the events within the limit', async () => {
+    const port = await startRealHttpServer();
+    const { logger } = await import('@memento/core');
+    const warn = vi.spyOn(logger, 'warn');
+    const batch = `{"events":[${sessionStart('ses-batch-ok', nested(40))},${sessionStart('ses-batch-deep', nested(OVER))}]}`;
+    const response = await send(port, 'POST', '/api/v1/agent/observations:ingest', batch);
+    expect({ status: response.statusCode, results: (JSON.parse(response.body) as { results: unknown[] }).results }).toEqual({
+      status: 200,
+      results: [
+        expect.objectContaining({ event_id: 'evt-ses-batch-ok', status: expect.not.stringMatching(/INVALID|DEGRADED/) }),
+        expect.objectContaining({ event_id: 'evt-ses-batch-deep', status: 'INVALID', reason_code: 'INVALID_PAYLOAD' }),
+      ],
+    });
+    expect(ctx!.db.prepare(`SELECT id FROM agent_session ORDER BY id`).all()).toEqual([{ id: 'ses-batch-ok' }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('nesting'), expect.objectContaining({ refused: 1, batch: 2 }));
+    // 봉투가 깊으면 묶음 전체를 거절한다
+    const envelope = await send(port, 'POST', '/api/v1/agent/observations:ingest', `{"events":[${sessionStart('ses-batch-envelope', '1')}],"extra":${nested(OVER)}}`);
+    expect({ status: envelope.statusCode, reason: (JSON.parse(envelope.body) as { reason_code?: string }).reason_code }).toEqual({ status: 400, reason: 'INVALID_PAYLOAD' });
+    expect(ctx!.db.prepare(`SELECT COUNT(*) AS n FROM agent_session WHERE id = 'ses-batch-envelope'`).get()).toEqual({ n: 0 });
+  }, 60_000);
+
+  it('logs one warning line without the body when it refuses an agent request', async () => {
+    const port = await startRealHttpServer();
+    const { logger } = await import('@memento/core');
+    const warn = vi.spyOn(logger, 'warn');
+    await send(port, 'POST', '/api/v1/agent/sessions', sessionStart('ses-deep-log', nested(OVER)));
+    const calls = warn.mock.calls.filter(([message]) => String(message).includes('nesting'));
+    expect(calls).toEqual([[expect.any(String), { method: 'POST', path: '/api/v1/agent/sessions' }]]);
+  }, 60_000);
+
   it('refuses a transcript line nested past the limit and names the line', async () => {
     const port = await startRealHttpServer();
     const jsonl = [sessionStart('ses-transcript-ok', '"plain"'), sessionStart('ses-transcript-deep', nested(OVER))].join('\n');
