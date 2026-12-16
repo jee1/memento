@@ -225,18 +225,32 @@ export class AgentIntegrationSessionStore {
     return this.get(id)!;
   }
 
-  markExpiredAbandoned(cutoff: string, now: string): string[] {
+  /** 만료 후보를 오래 쉰 순으로 limit 개까지 고른다. 바꾸지는 않는다. */
+  listExpiredIds(cutoff: string, limit: number): string[] {
     const rows = this.db.prepare(`
-      UPDATE agent_session
-      SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
+      SELECT id FROM agent_session
       WHERE (
           status IN ('ACTIVE', 'COMPACTING')
           OR (status = 'DEGRADED' AND ended_at IS NULL)
         )
         AND last_event_at < ?
-      RETURNING id
-    `).all(now, cutoff) as Array<{ id: string }>;
+      ORDER BY last_event_at
+      LIMIT ?
+    `).all(cutoff, limit) as Array<{ id: string }>;
     return rows.map(row => row.id);
+  }
+
+  /** 그 세션이 아직 만료 대상일 때만 닫는다. 닫았으면 true. */
+  markExpiredAbandoned(cutoff: string, now: string, sessionId: string): boolean {
+    return this.db.prepare(`
+      UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
+      WHERE id = ?
+        AND (
+          status IN ('ACTIVE', 'COMPACTING')
+          OR (status = 'DEGRADED' AND ended_at IS NULL)
+        )
+        AND last_event_at < ?
+    `).run(now, sessionId, cutoff).changes > 0;
   }
 
   delete(id: string, markProvenanceSourceDeleted: (sessionId: string) => number): boolean {

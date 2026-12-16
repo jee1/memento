@@ -56,10 +56,13 @@ export class AgentIntegrationProvenanceStore {
     return (
       this.db.prepare(`
         SELECT * FROM memory_provenance
-        WHERE session_id = ?
-           OR observation_id IN (
-             SELECT id FROM agent_observation WHERE session_id = ?
-           )
+        WHERE source_deleted = 0
+          AND (
+            session_id = ?
+            OR observation_id IN (
+              SELECT id FROM agent_observation WHERE session_id = ?
+            )
+          )
       `).all(sessionId, sessionId) as ProvenanceRow[]
     ).map(mapProvenance);
   }

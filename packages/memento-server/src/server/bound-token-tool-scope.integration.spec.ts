@@ -1238,7 +1238,7 @@ describe('bound tokens see only their own scope in every tool', () => {
     const port = await startRealHttpServer();
     const record = ctx!.db.prepare(`
       INSERT INTO telemetry_events (id, event_type, request_id, owner_id, latency_ms, outcome, error_code, extra_data, created_at)
-      VALUES (?, 'agent.injection.completed', ?, NULL, 1, 'success', NULL, ?, CURRENT_TIMESTAMP)
+      VALUES (?, 'agent.injection.completed', ?, NULL, 1, 'success', NULL, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     `);
     // 같은 세션의 기록은 읽는 토큰과 범위가 다른 토큰이 썼을 수 있다
     const recorded = (caller: Caller) => ['mem_out_0', 'mem_cross_0', 'mem_own_a', 'mem_own_p', 'mem_own_c'].filter((id) => id !== caller.own);

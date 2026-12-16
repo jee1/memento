@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
-import { AgentIntegrationError, AgentLifecycleService } from './agent-lifecycle-service.js';
+import { AgentIntegrationError, AgentLifecycleService, EXPIRED_SESSION_BATCH_SIZE } from './agent-lifecycle-service.js';
 
 const startEvent = {
   contractVersion: 1,
@@ -221,6 +221,73 @@ describe('AgentLifecycleService', () => {
     expect(summarize).toHaveBeenCalledWith('session-1');
   });
 
+  it('sweeps expired sessions in batches, committing each close before summarizing that one session', async () => {
+    const total = EXPIRED_SESSION_BATCH_SIZE * 2 + 3;
+    const closedAtSummary: Array<{ committed: boolean; closed: number }> = [];
+    const summarize = vi.fn(() => {
+      const { n } = db.prepare(`SELECT COUNT(*) AS n FROM agent_session WHERE status = 'ABANDONED'`).get() as { n: number };
+      closedAtSummary.push({ committed: !db.inTransaction, closed: n });
+    });
+    service = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:00:10.000Z'),
+    }, { summarize });
+    for (let i = 0; i < total; i++) {
+      service.capture({ ...startEvent, sessionId: `session-batch-${i}`, eventId: `evt-batch-${i}` });
+    }
+    const late = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:01:01.000Z'),
+    }, { summarize });
+
+    const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
+    let checks = 0;
+    expect(await late.sweepExpiredSessions(() => checks++ >= 3)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
+    expect(await late.sweepExpiredSessions()).toBe(3);
+    // 후보는 묶음마다 한 번 고른다
+    expect(listCandidates).toHaveBeenCalledTimes(3);
+    expect(summarize).toHaveBeenCalledTimes(total);
+    // 요약할 때마다 닫힌 세션은 지금 요약하는 세션까지다
+    expect(closedAtSummary).toEqual(closedAtSummary.map((_, i) => ({ committed: true, closed: i + 1 })));
+  });
+
+  it('skips the sweep while the agent schema is not ready', async () => {
+    vi.spyOn(repository, 'schemaReady').mockReturnValue(false);
+    const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
+    expect(await service.sweepExpiredSessions()).toBe(0);
+    expect(listCandidates).not.toHaveBeenCalled();
+  });
+
+  it('does not touch the database once told to stop', async () => {
+    const closedDb = new Database(':memory:');
+    const closedService = new AgentLifecycleService(new SqliteAgentIntegrationRepository(closedDb));
+    closedDb.close();
+    expect(await closedService.sweepExpiredSessions(() => true)).toBe(0);
+  });
+
+  it('ends a batch early when slow summaries use up its time budget', async () => {
+    const summarize = vi.fn(() => {
+      const until = Date.now() + 40;
+      while (Date.now() < until) { /* 관찰이 많은 세션의 요약처럼 오래 걸린다 */ }
+    });
+    service = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:00:10.000Z'),
+    }, { summarize });
+    for (let i = 0; i < EXPIRED_SESSION_BATCH_SIZE; i++) {
+      service.capture({ ...startEvent, sessionId: `session-slow-${i}`, eventId: `evt-slow-${i}` });
+    }
+    const late = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:01:01.000Z'),
+    }, { summarize });
+
+    let checks = 0;
+    const firstBatch = await late.sweepExpiredSessions(() => checks++ >= 2);
+    expect(firstBatch).toBeGreaterThan(0);
+    expect(firstBatch).toBeLessThan(EXPIRED_SESSION_BATCH_SIZE);
+  });
+
   it('rejects events that do not match the session adapter contract or scope', () => {
     service.capture(startEvent);
 
@@ -255,6 +322,68 @@ describe('AgentLifecycleService', () => {
       }),
     ).toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
     expect(repository.getSession('session-1')?.status).toBe('ABANDONED');
+  });
+
+  it('leaves other expired sessions to the scheduled sweep when capturing an event', () => {
+    const summarize = vi.fn();
+    service.capture(startEvent);
+    service.capture({
+      ...startEvent,
+      eventId: 'evt-other-start',
+      sessionId: 'session-other',
+      scope: { ownerId: 'owner-2', projectId: 'project-2' },
+      payloadSha256: '3'.repeat(64),
+    });
+    const afterTtl = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:06:00.000Z'),
+    }, { summarize });
+
+    afterTtl.capture({
+      ...startEvent,
+      eventId: 'evt-new-start',
+      sessionId: 'session-new',
+      occurredAt: '2026-06-06T00:06:00.000Z',
+      payloadSha256: '4'.repeat(64),
+    });
+    expect(() =>
+      afterTtl.capture({
+        ...startEvent,
+        eventId: 'evt-own-late',
+        eventType: 'USER_PROMPT',
+        sequenceNo: 1,
+        payloadSha256: '5'.repeat(64),
+      }),
+    ).toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+
+    expect(repository.getSession('session-other')?.status).toBe('ACTIVE');
+    expect(summarize.mock.calls).toEqual([['session-1']]);
+    expect(afterTtl.abandonExpiredSessions()).toBe(1);
+    expect(repository.getSession('session-other')?.status).toBe('ABANDONED');
+  });
+
+  it('does not expire a session for an event whose identity does not match it', () => {
+    service.capture(startEvent);
+    const afterTtl = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:06:00.000Z'),
+    });
+
+    for (const scope of [{ ownerId: 'owner-2', projectId: 'project-1', processId: 'issue-454' }, {}]) {
+      expect(() =>
+        afterTtl.capture({
+          ...startEvent,
+          eventId: `evt-foreign-${Object.keys(scope).length}`,
+          eventType: 'USER_PROMPT',
+          sequenceNo: 1,
+          scope,
+          payloadSha256: '6'.repeat(64),
+        }),
+      ).toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+    }
+    expect(() => afterTtl.capture({ ...startEvent, eventId: 'evt-restart', scope: { ownerId: 'owner-2' } }))
+      .toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+    expect(repository.getSession('session-1')?.status).toBe('ACTIVE');
   });
 
   it('links memories to observations and traces their source session', () => {

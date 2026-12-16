@@ -71,6 +71,10 @@ const QUERY_PLANNER_STATS_INTERVAL_MS = 24 * 60 * 60 * 1000;
  */
 const QUERY_PLANNER_STATS_MIN_FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
 
+const AGENT_SESSION_SWEEP_JOB = 'agent_session_sweep';
+/** 만료 판정 기준(MEMENTO_AGENT_SESSION_ABANDONED_TTL_MS, 기본 하루)보다 훨씬 짧게. 상태 색인 하나를 읽는다. */
+const AGENT_SESSION_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+
 /** memento_schema_version.applied_at(UTC, 'YYYY-MM-DD HH:MM:SS')이 since 이후인지. 읽지 못하면 바뀐 것으로 본다. */
 function schemaChangedSince(db: Database.Database, since: Date): boolean {
   try {
@@ -86,6 +90,9 @@ function schemaChangedSince(db: Database.Database, since: Date): boolean {
 }
 
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
+/** 만료 세션 정리. shouldStop 이 참이면 다음 묶음을 돌지 않고, 정리한 세션 수로 끝난다. */
+export type AgentSessionSweep = (shouldStop: () => boolean) => Promise<number>;
+
 export class BatchScheduler implements IBatchScheduler {
   private static readonly MODEL_MIGRATION_RETRY_MS = 5_000;
   private config: BatchJobConfig;
@@ -94,6 +101,7 @@ export class BatchScheduler implements IBatchScheduler {
   private reflexionWorker: IReflexionWorker | null = null;
   private walCheckpointScheduler: Pick<WalCheckpointScheduler, 'checkpointNow'> | null = null;
   private databaseLockMonitor: Pick<DatabaseLockMonitor, 'probe'> | null = null;
+  private agentSessionSweep: AgentSessionSweep | null = null;
   private db: Database.Database | null = null;
   private intervals: Map<string, ReturnType<typeof setInterval>> = new Map();
   private readonly infrastructureJobs = new Map<
@@ -299,6 +307,8 @@ export class BatchScheduler implements IBatchScheduler {
       }, 3);
     }
 
+    this.scheduleAgentSessionSweep();
+
     const db = this.db;
     if (db && registerBatchJobs) {
       // 계획기 통계는 검색이 쓰는 이 연결에서 모은다. 다른 연결의 ANALYZE 는 이 연결이 다시 열릴 때까지 안 보인다.
@@ -307,6 +317,27 @@ export class BatchScheduler implements IBatchScheduler {
         db.exec('ANALYZE');
       }, 3, { firstRunDelayMs: this.queryPlannerStatsFirstRunDelayMs(db) });
     }
+  }
+
+  /** 배치 잡을 끈 설치에서도 돈다. 그 전에는 세션 요청마다 돌던 정리다. */
+  private scheduleAgentSessionSweep(): void {
+    stopBatchSchedulerJob(this.intervals, () => {}, AGENT_SESSION_SWEEP_JOB);
+    this.infrastructureJobs.delete(AGENT_SESSION_SWEEP_JOB);
+    const sweep = this.agentSessionSweep;
+    if (!sweep) {
+      return;
+    }
+    // 멈추거나 정리를 거두거나 바꾸면, 또는 잡 시간 한도의 절반을 쓰면 다음 묶음을 돌지 않는다. 남은 세션은 다음 실행이 맡는다
+    const job = async () => {
+      const startedAt = Date.now();
+      const stop = () => !this.isRunning || this.agentSessionSweep !== sweep || Date.now() - startedAt > this.config.jobTimeout / 2;
+      return { abandoned_sessions: await sweep(stop) };
+    };
+    if (this.pausedJobs.has(AGENT_SESSION_SWEEP_JOB)) {
+      this.infrastructureJobs.set(AGENT_SESSION_SWEEP_JOB, { interval: AGENT_SESSION_SWEEP_INTERVAL_MS, job, priority: 3 });
+      return;
+    }
+    this.scheduleInfrastructureJob(AGENT_SESSION_SWEEP_JOB, AGENT_SESSION_SWEEP_INTERVAL_MS, job, 3);
   }
 
   /**
@@ -745,6 +776,16 @@ export class BatchScheduler implements IBatchScheduler {
 
   setAnchorManager(anchorManager: AnchorManager | null): void {
     this.anchorManager = anchorManager;
+  }
+
+  /** 에이전트 세션을 받는 HTTP 서버가 만료 세션 정리를 맡긴다. 서버를 다시 띄우면 새 것으로 바뀐다. */
+  setAgentSessionSweep(sweep: AgentSessionSweep | null): void {
+    this.agentSessionSweep = sweep;
+    if (this.isRunning) {
+      this.scheduleAgentSessionSweep();
+    } else {
+      this.infrastructureJobs.delete(AGENT_SESSION_SWEEP_JOB);
+    }
   }
 
   setDatabaseMaintenance(

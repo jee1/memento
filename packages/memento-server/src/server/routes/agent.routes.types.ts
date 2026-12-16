@@ -20,6 +20,8 @@ export interface AgentRouterOptions extends AgentLifecycleServiceOptions {
   initialInjectionTokenBudget?: number;
   serverServices?: ServerServices;
   personalAgentLlm?: ILLMPort;
+  /** 만료 세션 정리를 예약 실행에 맡긴다. 서비스가 없으면 null 로 거둔다. */
+  registerSessionSweep?: (sweep: ((shouldStop: () => boolean) => Promise<number>) | null) => void;
 }
 
 export interface AgentRouterCtx {

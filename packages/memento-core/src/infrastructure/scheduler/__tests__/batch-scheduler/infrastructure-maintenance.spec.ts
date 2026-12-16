@@ -66,6 +66,97 @@ describe('BatchScheduler infrastructure maintenance', () => {
     db.close();
   });
 
+  it('runs the agent session sweep every 15 minutes, keeps it paused, and replaces or drops it', async () => {
+    vi.useFakeTimers();
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+    const first = vi.fn().mockResolvedValue(1);
+    scheduler.setAgentSessionSweep(first);
+    await scheduler.start(db, undefined, false);
+
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(first).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(first).toHaveBeenCalledTimes(2);
+
+    expect(scheduler.pauseJob('agent_session_sweep')).toEqual({ ok: true });
+    const second = vi.fn().mockResolvedValue(0);
+    scheduler.setAgentSessionSweep(second);
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(second).not.toHaveBeenCalled();
+    expect(scheduler.resumeJob('agent_session_sweep')).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(2);
+
+    scheduler.setAgentSessionSweep(null);
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(false);
+
+    scheduler.setAgentSessionSweep(second);
+    await scheduler.stop();
+    scheduler.setAgentSessionSweep(null);
+    expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(false);
+    db.close();
+  });
+
+  it('tells a running sweep to stop once it is withdrawn or the scheduler stops, and never runs it twice at once', async () => {
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+    const runs: Array<{ shouldStop: () => boolean; finish: () => void }> = [];
+    const sweep = vi.fn((shouldStop: () => boolean) => new Promise<number>((resolve) => {
+      runs.push({ shouldStop, finish: () => resolve(0) });
+    }));
+    scheduler.setAgentSessionSweep(sweep);
+    await scheduler.start(db, undefined, false);
+
+    const running = scheduler.runJob('agent_session_sweep');
+    await expect(scheduler.runJob('agent_session_sweep')).rejects.toThrow('already running');
+    expect(sweep).toHaveBeenCalledTimes(1);
+    expect(runs[0]!.shouldStop()).toBe(false);
+    scheduler.setAgentSessionSweep(null);
+    expect(runs[0]!.shouldStop()).toBe(true);
+    runs[0]!.finish();
+    await running;
+
+    scheduler.setAgentSessionSweep(sweep);
+    const second = scheduler.runJob('agent_session_sweep');
+    expect(runs[1]!.shouldStop()).toBe(false);
+    const stopping = scheduler.stop();
+    expect(runs[1]!.shouldStop()).toBe(true);
+    runs[1]!.finish();
+    await second;
+    await stopping;
+    db.close();
+  });
+
+  it('tells a sweep to stop after half of the job time limit so the next run picks up the rest', async () => {
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false, jobTimeout: 60_000 });
+    schedulers.push(scheduler);
+    let shouldStop: () => boolean = () => true;
+    let finish: () => void = () => {};
+    scheduler.setAgentSessionSweep((stop) => new Promise<number>((resolve) => { shouldStop = stop; finish = () => resolve(0); }));
+    await scheduler.start(db, undefined, false);
+    const now = vi.spyOn(Date, 'now');
+    const startedAt = Date.now();
+    now.mockReturnValue(startedAt);
+    const running = scheduler.runJob('agent_session_sweep');
+    expect(shouldStop()).toBe(false);
+    now.mockReturnValue(startedAt + 29_000);
+    expect(shouldStop()).toBe(false);
+    now.mockReturnValue(startedAt + 31_000);
+    expect(shouldStop()).toBe(true);
+    now.mockRestore();
+    finish();
+    await running;
+    await scheduler.stop();
+    db.close();
+  });
+
   function createStaleStatsDb(): Database.Database {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE item (project_id TEXT, type TEXT)');

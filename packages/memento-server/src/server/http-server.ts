@@ -369,6 +369,7 @@ function createAllRouters(database: Database.Database, services: ServerServices)
     contextInjectionService: createContextInjectionService(database, services),
     initialInjectionTokenBudget: optionalEnvNumber('MEMENTO_AGENT_INITIAL_INJECTION_TOKEN_BUDGET'),
     serverServices: services,
+    registerSessionSweep: sweep => getBatchScheduler().setAgentSessionSweep(sweep),
   });
 
   const auditRouter = createAuditRouter(database);
@@ -486,6 +487,7 @@ async function initializeServer() {
 
 export async function cleanup() {
   await closeHttpServer();
+  getBatchScheduler().setAgentSessionSweep(null);
   if (!ownsCore) return;
   await performCleanup({
     getDb: () => db,
