@@ -1188,6 +1188,19 @@ body {
   }
 }
 
+/* 표와 미리보기가 나란한 폭에서는 돌아갈 일이 없다. */
+@media (min-width: 48.0625rem) {
+  .rc-preview-panel .rc-preview-back {
+    display: none;
+  }
+}
+
+.rc-preview-back {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-bottom: var(--spacing-xs);
+}
+
 .rc-preview-aside {
   display: flex;
   flex-direction: column;

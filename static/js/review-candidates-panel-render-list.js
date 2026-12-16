@@ -20,7 +20,13 @@
     }
     tbody.dataset.rcWired = '1';
     tbody.addEventListener('click', function (ev) {
-      if (ev.target && ev.target.closest && ev.target.closest('.rc-cell-select')) {
+      const selectCell = ev.target && ev.target.closest && ev.target.closest('.rc-cell-select');
+      if (selectCell) {
+        // 칸의 빈 곳을 누른 것도 체크로 친다. 체크박스 자체는 브라우저가 이미 바꿨다.
+        const checkbox = selectCell.querySelector('input[type="checkbox"]');
+        if (checkbox && ev.target !== checkbox) {
+          checkbox.click();
+        }
         return;
       }
       const tr = ev.target && ev.target.closest && ev.target.closest('tr[data-memory-id]');
@@ -45,20 +51,38 @@
         return;
       }
       ev.preventDefault();
-      activateByUser(tr);
+      activateByUser(tr, true);
     });
+    const back = $('rc-preview-back');
+    if (back) {
+      back.addEventListener('click', function () {
+        const row = state.selectedRow;
+        if (row) {
+          row.focus({ preventScroll: true });
+          scrollLayoutTo(row);
+        }
+      });
+    }
   }
 
-  // 1열 배치에서는 미리보기가 표 아래라 사용자가 고른 때만 옮겨 준다. scrollIntoView 는 바깥의 overflow:hidden 상자까지 민다.
-  function activateByUser(tr) {
+  // scrollIntoView 는 바깥의 overflow:hidden 상자까지 밀어서 layout 만 옮긴다.
+  function scrollLayoutTo(el) {
+    const layout = el.closest('.review-candidates-layout');
+    if (layout) {
+      layout.scrollTop += el.getBoundingClientRect().top - layout.getBoundingClientRect().top;
+    }
+  }
+
+  // 1열 배치에서는 미리보기가 표 아래라 사용자가 고른 때만 옮겨 준다. 키보드는 초점도 따라가야 한다.
+  function activateByUser(tr, byKeyboard) {
     ns.onRowActivate(tr);
     const aside = $('rc-preview-aside');
     if (!aside || !aside.closest || !global.matchMedia || !global.matchMedia('(max-width: 48rem)').matches) {
       return;
     }
-    const layout = aside.closest('.review-candidates-layout');
-    if (layout) {
-      layout.scrollTop += aside.getBoundingClientRect().top - layout.getBoundingClientRect().top;
+    scrollLayoutTo(aside);
+    if (byKeyboard) {
+      aside.focus({ preventScroll: true });
     }
   }
 
