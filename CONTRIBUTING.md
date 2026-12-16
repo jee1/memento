@@ -51,6 +51,8 @@ npm run test
 3. **구현·테스트** — Vitest 스펙을 추가하거나 갱신합니다.
 4. **커밋·PR** — `feat:`, `fix:`, `docs:` 등 Conventional Commits 형식.
 
+AI 로 작성해도 됩니다. 올리기 전에 사람이 모든 줄을 검토하고 직접 설명할 수 있어야 하며, PR 과 이슈에 AI 사용 여부와 왜 필요한 변경인지(실제로 겪은 문제인지)를 적어 주세요. 사람이 검토하지 않은 PR 과 이슈는 리뷰 없이 닫기도 합니다.
+
 ## 🛠️ 개발 가이드라인
 
 TypeScript(Node.js ≥24), 2칸 들여쓰기, 단일 따옴표, 세미콜론을 사용합니다. 린트는 저장소 ESLint 설정을 따르며, PR 전 `npm run lint`, `npm run type-check`, `npm test`를 통과시킵니다.

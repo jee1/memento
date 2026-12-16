@@ -51,6 +51,8 @@ Code PRs usually **align scope in an issue first**, implement on a `feature/` or
 3. **Implement and test** — add or update Vitest specs.
 4. **Commit and PR** — Conventional Commits such as `feat:`, `fix:`, `docs:`.
 
+You may use AI to write contributions. Before submitting, a person must review every line and be able to explain it. In the PR or issue, say whether you used AI and why the change is needed (whether it is a problem you actually ran into). PRs and issues that no person has reviewed may be closed without review.
+
 ## 🛠️ Development guidelines
 
 Use TypeScript (Node.js ≥24), 2-space indent, single quotes, and semicolons. Linting follows the repository ESLint config (there is no separate format/Prettier script). Before opening a PR, pass `npm run lint`, `npm run type-check`, and `npm test`.
