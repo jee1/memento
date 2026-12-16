@@ -144,6 +144,17 @@ describe('WipeMemoryTool', () => {
     expect(link).toBeUndefined();
   });
 
+  it('records the bound scope as the actor of a wipe, not the agent the caller names', async () => {
+    const actors: unknown[] = [];
+    for (const bound of [{ boundProjectId: 'proj-a' }, { boundAgentId: 'agent-a' }, {}]) {
+      const memId = createTestMemory(db, { content: `Bound wipe ${JSON.stringify(bound)}`, type: 'episodic', ...('boundProjectId' in bound ? { project_id: 'proj-a' } : {}) });
+      if ('boundAgentId' in bound) db.prepare(`UPDATE memory_item SET owner_id = 'agent-a' WHERE id = ?`).run(memId);
+      await tool.handle({ id: memId, dry_run: false }, { ...context, agentId: 'agent-h', ...bound });
+      actors.push((db.prepare(`SELECT actor_id FROM audit_log WHERE tool_or_endpoint = 'wipe_memory' ORDER BY rowid DESC LIMIT 1`).get() as { actor_id: string }).actor_id);
+    }
+    expect(actors).toEqual(['admin', 'agent-a', 'agent-h']);
+  });
+
   it('Lane 9: appends audit log record with cryptographic wipe hash', async () => {
     const memId = createTestMemory(db, { content: 'Memory to verify audit', type: 'episodic' });
 

@@ -15,7 +15,7 @@ export function initialInjectionQuery(prepared: PersistedAgentEventInput): strin
 
 export function injectionScope(prepared: PersistedAgentEventInput) {
   return {
-    ownerId: prepared.scope.ownerId ?? '',
+    ownerId: prepared.scope.ownerId ?? null,
     projectId: prepared.scope.projectId,
     processId: prepared.scope.processId,
     sessionId: prepared.sessionId,

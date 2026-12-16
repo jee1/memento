@@ -22,6 +22,8 @@ const SECRET_AGENT = 'secret-a-0123456789012345678901234';
 const SECRET_PROJECT = 'secret-p-0123456789012345678901234';
 const SECRET_AGENT_PROJECT = 'secret-c-0123456789012345678901234';
 const SECRET_UNBOUND = 'secret-u-0123456789012345678901234';
+const SECRET_HANGUL_PROJECT = 'secret-k-0123456789012345678901234';
+const HANGUL_PROJECT = '한글-저장소'.normalize('NFC');
 
 /** Rows owned by another agent in another project. */
 const OTHER_COUNT = 1213;
@@ -698,6 +700,7 @@ describe('bound tokens see only their own scope in every tool', () => {
         { id: 'p', secret: SECRET_PROJECT, scopes: SCOPES, project_id: 'proj-a' },
         { id: 'c', secret: SECRET_AGENT_PROJECT, scopes: SCOPES, agent_id: 'agent-c', project_id: 'proj-c' },
         { id: 'u', secret: SECRET_UNBOUND, scopes: SCOPES },
+        { id: 'k', secret: SECRET_HANGUL_PROJECT, scopes: SCOPES, project_id: HANGUL_PROJECT },
       ]),
     );
     vi.resetModules();
@@ -879,6 +882,59 @@ describe('bound tokens see only their own scope in every tool', () => {
     const control = await post('/api/v1/agent/sessions', agentEvent('SESSION_START', c('control')));
     expect(control.statusCode, control.body).toBeLessThan(300);
     expect(ctx!.db.prepare(`SELECT owner_id, project_id FROM agent_session`).all()).toEqual([{ owner_id: null, project_id: 'proj-a' }]);
+  }, 60_000);
+
+  it('checks an owner or project given inside filters like one given at the top level, over /mcp and /tools', async () => {
+    const port = await startRealHttpServer();
+    const calls: Array<[Caller, string, Record<string, unknown>]> = CALLERS.flatMap((caller) => [
+      [caller, 'remember', { type: 'semantic', content: `filters probe ${caller.label}` }],
+      ...(caller.writes.owner ? [[caller, 'get_relations', { memory_id: caller.own }] as [Caller, string, Record<string, unknown>]] : []),
+    ]);
+    for (const [caller, name, base] of calls) {
+      for (const spelling of ['owner_id', 'ownerId']) {
+        const args = { ...base, filters: { [spelling]: 'agent-w' } };
+        const label = `${caller.label} ${name} filters.${spelling}`;
+        const mcp = await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, headerAgentOf(caller));
+        expect(rpcPayload(mcp.body).error?.message ?? '', `mcp ${label}`).toContain('owner_id');
+        const rest = await postJson(port, args, caller.token, headerAgentOf(caller), `/tools/${name}`);
+        expect({ label, status: rest.statusCode, names: rest.body.includes('owner_id') }).toEqual({ label, status: 400, names: true });
+      }
+    }
+    expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE content LIKE 'filters probe%' OR owner_id = 'agent-w'`).get()).toEqual({ c: 0 });
+
+    // project 도 같다: 다른 project 는 400, 묶인 project 는 꼴(NFC, NFD)과 무관하게 통과한다
+    const hangul = { label: 'hangul project', token: SECRET_HANGUL_PROJECT, own: '', own2: '', writes: { owner: null, project: HANGUL_PROJECT } } as Caller;
+    for (const caller of [...CALLERS.filter((c) => c.writes.project), hangul]) {
+      const recall = (project: string) => ({ query: 'scope probe', type: 'semantic', filters: { project_id: project } });
+      const other = await postJson(port, recall('proj-z'), caller.token, headerAgentOf(caller), '/tools/recall');
+      expect({ caller: caller.label, status: other.statusCode, names: other.body.includes('project_id') }).toEqual({ caller: caller.label, status: 400, names: true });
+      for (const form of ['NFC', 'NFD'] as const) {
+        const own = await postJson(port, recall(caller.writes.project!.normalize(form)), caller.token, headerAgentOf(caller), '/tools/recall');
+        expect({ caller: caller.label, form, status: own.statusCode }).toEqual({ caller: caller.label, form, status: 200 });
+      }
+    }
+  }, 60_000);
+
+  it('records only the owner it writes in the audit target, whatever owner or URI the call names', async () => {
+    const port = await startRealHttpServer();
+    const variants = [{ owner_id: 'agent-w' }, { uri: 'memento://agent-w/memory/mem_x' }, { target_uri: 'memento://agent-w/memory/mem_x' }];
+    for (const caller of CALLERS) {
+      for (const [name, base] of [['get_relations', { memory_id: caller.own }], ['get_memory_neighbors', { memory_id: caller.own }], ['recall', { query: 'scope probe', type: 'semantic' }]] as const) {
+        for (const variant of variants) {
+          const args = { ...base, ...variant };
+          await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, headerAgentOf(caller));
+          await postJson(port, args, caller.token, headerAgentOf(caller), `/tools/${name}`);
+        }
+      }
+      // agent 에 묶인 토큰이 다른 agent 를 헤더로 대면 인증 단계에서 403 이다. 그 감사 행도 토큰의 바인딩을 적는다
+      if (caller.writes.owner) {
+        const denied = await postJson(port, { query: 'scope probe', type: 'semantic', owner_id: 'agent-w', uri: 'memento://agent-w/memory/mem_x' }, caller.token, HEADER_AGENT, '/tools/recall');
+        expect({ caller: caller.label, status: denied.statusCode }).toEqual({ caller: caller.label, status: 403 });
+      }
+    }
+    const rows = ctx!.db.prepare(`SELECT tool_or_endpoint, owner_id, agent_id, target_uri FROM audit_log`).all() as Row[];
+    expect(rows.filter((row) => row.target_uri !== null).length).toBeGreaterThan(0);
+    expect(rows.filter((row) => CLAIMED_OWNERS.some((claimed) => JSON.stringify(row).includes(claimed)))).toEqual([]);
   }, 60_000);
 
   it('keeps the writes of a project token unchanged when project scope is off, over /mcp, /tools and WebSocket', async () => {
@@ -1308,6 +1364,94 @@ describe('bound tokens see only their own scope in every tool', () => {
           .toEqual({ caller: caller.label, recall: shareIds.filter((id) => recordIds.includes(id)).sort() });
       }
     }
+  }, 120_000);
+
+  it('injects the private rows each token wrote, and no other owner\'s, at session start and pre-compact', async () => {
+    const port = await startRealHttpServer();
+    // 범위 밖 대조 행: 같은 project 의 다른 owner, owner 없는 project 없는 행, owner 없는 다른 project 행
+    const copy = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 0.8, 'private', ?, ?, CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_p2'
+    `);
+    for (const [id, owner, project] of [['mem_ctl_other_owner', 'agent-b', 'proj-a'], ['mem_ctl_no_project', null, null], ['mem_ctl_other_project', null, 'proj-b']] as const) {
+      copy.run(id, `${PROBE_TEXT} ${id}`, owner, project);
+      copyEmbedding.run(id);
+    }
+    const controls = ['mem_ctl_other_owner', 'mem_ctl_no_project', 'mem_ctl_other_project'];
+    const unbound = { label: 'unbound', token: SECRET_UNBOUND, own: 'mem_own_p', own2: 'mem_own_p2', writes: { owner: null, project: 'proj-a' } };
+    for (const caller of [...CALLERS, unbound]) {
+      for (const withProject of [true, false]) {
+        const tag = `${caller.label.replace('+', '-')}-${withProject ? 'p' : 'n'}`;
+        const c = { label: `inject-${tag}`, session: `ses-inject-${tag}`, seq: (() => { let n = 0; return () => ++n; })(), ...(withProject && caller.writes.project ? { project: caller.writes.project } : {}) };
+        const start = await postJson(port, agentEvent('SESSION_START', c), caller.token, headerAgentOf(caller as Caller), '/api/v1/agent/sessions');
+        const compact = await postJson(port, agentEvent('PRE_COMPACT', c), caller.token, headerAgentOf(caller as Caller), `/api/v1/agent/sessions/${c.session}:pre-compact`);
+        const items = (bundle: { items?: Array<{ memory_id: string }> } | null | undefined) => (bundle?.items ?? []).map((item) => item.memory_id);
+        const picked = { start: items(JSON.parse(start.body).initial_injection), compact: items(JSON.parse(compact.body).injection) };
+        // 묶인 토큰은 project 를 주지 않아도 묶인 project 로 시작한다. 묶이지 않은 호출은 준 project 만 본다
+        const expectOwn = withProject || caller.label !== 'unbound';
+        for (const [trigger, ids] of Object.entries(picked)) {
+          expect({ caller: tag, trigger, own: ids.includes(caller.own2), controls: ids.filter((id) => controls.includes(id)) })
+            .toEqual({ caller: tag, trigger, own: expectOwn, controls: [] });
+        }
+      }
+    }
+  }, 120_000);
+
+  /**
+   * A session of no owner in proj-a, with many private rows of another owner in the same project. Expected: the
+   * session's own row is picked, and no row of the other owner is named in the answers, the records read back, or
+   * the telemetry of the session.
+   */
+  async function injectionAmongOtherOwners(port: number, token: string, tag: string): Promise<{ own: boolean; recorded: { read: boolean; telemetry: boolean }; outside: string[] }> {
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 1.0, 'private', 'agent-b', 'proj-a', CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_p2'
+    `);
+    for (let i = 0; i < 80; i += 1) {
+      const id = `mem_crowd_${String(i).padStart(2, '0')}`;
+      if (ctx!.db.prepare(`SELECT 1 FROM memory_item WHERE id = ?`).get(id)) continue;
+      insert.run(id, PROBE_TEXT);
+      copyEmbedding.run(id);
+    }
+    const c = { label: `crowd-${tag}`, session: `ses-crowd-${tag}`, seq: (() => { let n = 0; return () => ++n; })(), project: 'proj-a' };
+    const start = await postJson(port, agentEvent('SESSION_START', c), token, HEADER_AGENT, '/api/v1/agent/sessions');
+    const compact = await postJson(port, agentEvent('PRE_COMPACT', c), token, HEADER_AGENT, `/api/v1/agent/sessions/${c.session}:pre-compact`);
+    const read = await postJson(port, {}, token, HEADER_AGENT, `/api/v1/agent/sessions/${c.session}/injections`, 'GET');
+    const telemetry = (ctx!.db.prepare(`SELECT extra_data FROM telemetry_events WHERE json_extract(extra_data, '$.session_id') = ?`).all(c.session) as Array<{ extra_data: string }>)
+      .map((row) => row.extra_data).join('\n');
+    type Bundle = { items?: Array<{ memory_id: string }> } | null | undefined;
+    const picked = [JSON.parse(start.body).initial_injection as Bundle, JSON.parse(compact.body).injection as Bundle]
+      .map((bundle) => (bundle?.items ?? []).map((item) => item.memory_id));
+    const places = { start: start.body, compact: compact.body, read: read.body, telemetry };
+    // 되읽기와 telemetry 도 이 세션의 기록을 실어야 빈 결과로 통과하지 않는다
+    return {
+      own: picked.every((ids) => ids.includes('mem_own_p2')),
+      recorded: { read: read.statusCode === 200 && read.body.includes('mem_own_p2'), telemetry: telemetry.includes('mem_own_p2') },
+      outside: Object.entries(places).flatMap(([where, text]) => (text.match(/mem_crowd_\d+/g) ?? []).map((id) => `${where} ${id}`)),
+    };
+  }
+
+  it('injects the own rows of a session of no owner, and none of another owner\'s private rows', async () => {
+    const port = await startRealHttpServer();
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'project')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
+  }, 120_000);
+
+  it('injects the own rows of a project token, and none of another owner\'s private rows, when project scope is off', async () => {
+    vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
+    vi.resetModules();
+    const port = await startRealHttpServer();
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
   }, 120_000);
 
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {

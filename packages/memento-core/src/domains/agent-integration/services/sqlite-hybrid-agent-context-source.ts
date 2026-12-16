@@ -132,7 +132,7 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
     filters.push(
       {
         privacy_scope: ['private'],
-        owner_id: scope.ownerId,
+        ...ownerFilter(scope.ownerId),
         project_id: scope.projectId,
       },
       {
@@ -148,10 +148,15 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
     );
   }
   filters.push(
-    { privacy_scope: ['private'], owner_id: scope.ownerId },
-    { privacy_scope: ['public'], owner_id: scope.ownerId },
+    { privacy_scope: ['private'], ...ownerFilter(scope.ownerId) },
+    { privacy_scope: ['public'], ...ownerFilter(scope.ownerId) },
   );
   return filters;
+}
+
+/** 세션의 owner 로 검색을 좁힌다. owner 없는 세션은 owner 없는 행만 찾는다. */
+function ownerFilter(ownerId: string | null): Pick<MemorySearchFilters, 'owner_id' | 'owner_absent'> {
+  return ownerId ? { owner_id: ownerId } : { owner_absent: true };
 }
 
 function asMemoryType(value: string): MemoryType | null {

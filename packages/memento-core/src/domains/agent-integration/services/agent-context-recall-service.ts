@@ -7,7 +7,8 @@ export type AgentContextScopeLevel = 'session' | 'process' | 'project' | 'owner'
 export type AgentContextStatus = 'ok' | 'empty' | 'degraded';
 
 export interface AgentContextScope {
-  ownerId: string;
+  /** 세션의 owner. owner 없이 시작한 세션(project 에만 묶인 토큰 등)은 null 이고 owner 없는 기억과 맞는다. */
+  ownerId: string | null;
   projectId?: string;
   processId?: string;
   sessionId?: string;
@@ -127,11 +128,13 @@ export class AgentContextRecallService {
     const budget = nonNegativeInteger(request.tokenBudget);
     const maxItems = nonNegativeInteger(request.maxItems ?? 8);
     const callerScope = request.callerScope ?? {};
+    // 빈 문자열 owner 는 owner 없음이다(검색 필터의 owner_absent 와 같은 뜻). 세션과 후보를 같은 규칙으로 맞춘다
+    const scope: AgentContextScope = { ...request.scope, ownerId: request.scope.ownerId || null };
     const sourceResults = await Promise.allSettled(
       this.sources.map((item) =>
         item.recall({
           query: request.query,
-          scope: request.scope,
+          scope,
           limit: Math.max(maxItems * 4, 20),
           itemScope: searchScope(callerScope),
         }),
@@ -142,7 +145,7 @@ export class AgentContextRecallService {
     const candidates: AgentContextCandidate[] = [];
     sourceResults.forEach((result, index) => {
       if (result.status === 'fulfilled') {
-        candidates.push(...result.value.items);
+        candidates.push(...result.value.items.map((item) => ({ ...item, ownerId: item.ownerId || null })));
         if (result.value.degradedReason) {
           degradedReasons.push({
             source: this.sources[index]?.name ?? `source-${index}`,
@@ -162,7 +165,7 @@ export class AgentContextRecallService {
     const excluded: ExcludedAgentContextItem[] = [];
     const reportable = (item: AgentContextCandidate) => inCallerMemoryScope(callerScope, item.ownerId, item.projectId);
     const eligible = candidates.flatMap((item) => {
-      const privacyReason = getPrivacyExclusionReason(item, request.scope);
+      const privacyReason = getPrivacyExclusionReason(item, scope);
       if (privacyReason) {
         if (reportable(item)) excluded.push({
           id: item.id,
@@ -173,7 +176,7 @@ export class AgentContextRecallService {
         return [];
       }
 
-      const scopeLevel = classifyScope(item, request.scope, callerScope);
+      const scopeLevel = classifyScope(item, scope, callerScope);
       if (!scopeLevel) {
         if (reportable(item)) excluded.push({
           id: item.id,
@@ -338,7 +341,8 @@ function classifyScope(
   if (scope.projectId && candidate.projectId === scope.projectId) {
     return 'project';
   }
-  if (candidate.ownerId === scope.ownerId && candidate.projectId === null) {
+  // owner 없는 세션은 project 없는 행을 owner 단위로 고르지 않는다
+  if (scope.ownerId !== null && candidate.ownerId === scope.ownerId && candidate.projectId === null) {
     return 'owner';
   }
   return null;

@@ -185,4 +185,34 @@ describe('SqliteHybridAgentContextSource', () => {
       expect({ callerScope, picked: result.selected.map((item) => item.id).includes('own-team') }).toEqual({ callerScope, picked: true });
     }
   });
+
+  it('injects a private memory with an empty owner to a session of no owner in its project', async () => {
+    db.prepare(`INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at)
+      VALUES ('own-empty', 'semantic', 'release checklist', 0.8, 'private', '', 'project-a', '2026-06-06T00:00:00.000Z')`).run();
+    const rows = db.prepare(`SELECT id, privacy_scope, owner_id, project_id FROM memory_item`).all() as Array<Record<string, string | null>>;
+    const search = async (_db: unknown, request: { filters: MemorySearchFilters; limit: number }) => {
+      const { privacy_scope: privacy, owner_id: owner, owner_absent: absent, project_id: project } = request.filters;
+      const items = rows
+        .filter((row) => (!privacy || privacy.includes(row.privacy_scope as 'private'))
+          && (owner === undefined || [owner].flat().includes(row.owner_id as string))
+          && (!absent || !row.owner_id)
+          && (!project || row.project_id === project))
+        .map((row) => ({ id: row.id, finalScore: 0.5 }));
+      return { items, total_count: items.length, query_time: 1 };
+    };
+    const service = new AgentContextRecallService({
+      sources: [new SqliteHybridAgentContextSource({ db, hybridSearchEngine: { search } as unknown as HybridSearchEngine })],
+    });
+
+    for (const ownerId of [null, '']) {
+      const result = await service.buildContext({
+        query: 'release checklist',
+        scope: { ownerId, projectId: 'project-a' },
+        tokenBudget: 1000,
+        callerScope: { project_id: 'project-a' },
+      });
+
+      expect({ ownerId, picked: result.selected.map((item) => item.id) }).toEqual({ ownerId, picked: ['own-empty'] });
+    }
+  });
 });

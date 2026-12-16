@@ -196,7 +196,8 @@ export { getSlowSearchStats } from './domains/search/algorithms/search-engine/sl
 export { MemoryEmbeddingService } from './domains/embedding/services/memory-embedding-service.js';
 export { MemoryNeighborService, MemoryNotFoundError } from './domains/memory/services/memory-neighbor-service.js';
 export { callerErrorKind, clientSafeReason, INTERNAL_ERROR_TEXT } from './shared/errors/caller-error.js';
-export { boundOwnerArgumentMismatch, callerHasAgentSlots, callerMemoryScope, callerRecordOwnerId, pinnedBoundValue } from './tools/caller-scope.js';
+export { boundOwnerArgumentMismatch, callerHasAgentSlots, callerMemoryScope, callerRecordOwnerId, pinnedBoundValue, projectWriteBinding } from './tools/caller-scope.js';
+export { flattenNestedToolFilters } from './tools/flatten-tool-params.js';
 export { ACCESS, toolAccess, TOOL_ACCESS, UNDECLARED_TOOL_ACCESS, type ToolAccess } from './tools/tool-access.js';
 export { ownerScope, selectIdsInScope } from './shared/utils/owned-ids.js';
 export type { CallerMemoryScope } from './shared/utils/owned-ids.js';
@@ -270,6 +271,7 @@ export { ExportMemoriesTool } from './domains/memory/tools/export-memories-tool.
 export { WipeMemoryTool } from './domains/memory/tools/wipe-memory-tool.js';
 export {
   formatMementoResourceUri,
+  parseMementoResourceUri,
   type FormatMementoResourceUriInput,
   type MementoResourceKind,
   type MementoResourceUriParts,
@@ -356,7 +358,7 @@ export {
   AgentIntegrationError,
   AgentLifecycleService,
 } from './domains/agent-integration/services/agent-lifecycle-service.js';
-export { toNfc } from './shared/utils/unicode-nfc.js';
+export { toNfc, toNfcInput } from './shared/utils/unicode-nfc.js';
 export { exceedsJsonDepth, JSON_DEPTH_MESSAGE, MAX_JSON_DEPTH } from './shared/utils/json-depth.js';
 export {
   AgentMemoryPromotionService,

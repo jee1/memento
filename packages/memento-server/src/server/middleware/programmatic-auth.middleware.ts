@@ -212,6 +212,15 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
       return;
     }
 
+    // 토큰을 확인한 뒤의 거절(스코프, agent, project 불일치)도 감사 행이 토큰의 바인딩을 적도록 먼저 싣는다
+    const boundProjectId = mementoConfig.projectScopeEnabled ? resolved.projectId : undefined;
+    req.programmaticAuth = {
+      keyId: resolved.id,
+      scopes: [...resolved.scopes],
+      ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
+      ...(boundProjectId ? { projectId: boundProjectId } : {}),
+    };
+
     if (config.anyOfScopes && !hasAnyScope(resolved.scopes, config.anyOfScopes)) {
       writeForbidden(res, config.anyOfScopes, config.errorFormat);
       return;
@@ -234,13 +243,6 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
       return;
     }
 
-    const boundProjectId = mementoConfig.projectScopeEnabled ? resolved.projectId : undefined;
-    req.programmaticAuth = {
-      keyId: resolved.id,
-      scopes: [...resolved.scopes],
-      ...(resolved.agentId ? { agentId: resolved.agentId } : {}),
-      ...(boundProjectId ? { projectId: boundProjectId } : {}),
-    };
     // 거절해도 신원은 남긴다: 감사 행이 헤더가 주장한 agent 대신 토큰의 바인딩을 적는다
     if (config.operatorOnly && (resolved.agentId || boundProjectId)) {
       res.status(403).json({
