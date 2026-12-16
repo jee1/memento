@@ -1511,23 +1511,28 @@ describe('bound tokens see only their own scope in every tool', () => {
     const port = await startRealHttpServer();
     const insert = ctx!.db.prepare(`
       INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
-      VALUES (?, 'semantic', ?, 0.8, ?, ?, ?, CURRENT_TIMESTAMP, 0)
+      VALUES (?, 'semantic', ?, 0.8, ?, ?, ?, CURRENT_TIMESTAMP, ?)
     `);
     const rows = [
-      ['mem_rb_noproject', 'private', 'agent-c', null],
-      ['mem_rb_noproject_empty', 'private', 'agent-c', ''],
-      ['mem_rb_shared', 'public', 'agent-z', 'proj-a'],
-      ['mem_rb_kept', 'private', 'agent-z', 'proj-a'],
-      ['mem_rb_noowner', 'private', null, 'proj-a'],
-      ['mem_rb_noowner_empty', 'private', '', 'proj-a'],
+      ['mem_rb_noproject', 'private', 'agent-c', null, 0],
+      ['mem_rb_noproject_empty', 'private', 'agent-c', '', 0],
+      ['mem_rb_noproject_team', 'team', 'agent-c', null, 0],
+      ['mem_rb_noproject_gone', 'private', 'agent-c', null, 1],
+      ['mem_rb_c_elsewhere', 'public', 'agent-c', 'proj-z', 0],
+      ['mem_rb_a_elsewhere', 'public', 'agent-a', 'proj-z', 0],
+      ['mem_rb_z_noproject', 'public', 'agent-z', null, 0],
+      ['mem_rb_shared', 'public', 'agent-z', 'proj-a', 0],
+      ['mem_rb_z1', 'private', 'agent-z', 'proj-a', 0],
+      ['mem_rb_noowner', 'private', null, 'proj-a', 0],
+      ['mem_rb_noowner_empty', 'private', '', 'proj-a', 0],
     ] as const;
-    for (const [id, privacy, owner, project] of rows) insert.run(id, `readback ${id}`, privacy, owner, project);
+    for (const [id, privacy, owner, project, gone] of rows) insert.run(id, `readback ${id}`, privacy, owner, project, gone);
     const record = ctx!.db.prepare(`
       INSERT INTO telemetry_events (id, event_type, request_id, owner_id, latency_ms, outcome, error_code, extra_data, created_at)
       VALUES (?, 'agent.injection.completed', ?, NULL, 1, 'success', NULL, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     `);
     const shown: Record<string, string[]> = {
-      agent: ['mem_own_a'],
+      agent: ['mem_own_a', 'mem_rb_a_elsewhere'],
       project: ['mem_own_p', 'mem_rb_noowner', 'mem_rb_noowner_empty', 'mem_rb_shared'],
       'agent+project': ['mem_own_c', 'mem_rb_noproject', 'mem_rb_noproject_empty'],
     };

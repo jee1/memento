@@ -54,7 +54,8 @@ export function inInjectableScope(scope: CallerMemoryScope, ownerId: string | nu
 
 /**
  * Whether an injection record may show a row to a caller of `scope`: a row session injection could pick for it
- * (inInjectableScope), and a private row only of its own owner. An unbound caller (`{}`) is shown every row.
+ * (inInjectableScope), shared rows by their privacy as injection shares them (public, team with a project), other
+ * rows only of the caller's own owner. An unbound caller (`{}`) is shown every row.
  * An empty owner or project counts as none, as injection reads it.
  */
 export function inInjectionRecordScope(
@@ -63,8 +64,11 @@ export function inInjectionRecordScope(
 ): boolean {
   if (scope.owner_id === undefined && scope.project_id === undefined) return true;
   const ownerId = row.ownerId || null;
-  if (!inInjectableScope(scope, ownerId, row.projectId || null)) return false;
-  return row.privacyScope !== 'private' || ownerId === (scope.owner_id ?? null);
+  const projectId = row.projectId || null;
+  if (!inInjectableScope(scope, ownerId, projectId)) return false;
+  if (row.privacyScope === 'public') return true;
+  if (row.privacyScope === 'team') return projectId !== null;
+  return ownerId === (scope.owner_id ?? null);
 }
 
 /** The subset of live `ids` an injection record may show to a caller of `scope` (inInjectionRecordScope). */

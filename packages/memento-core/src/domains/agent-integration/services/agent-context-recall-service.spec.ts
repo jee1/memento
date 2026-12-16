@@ -176,8 +176,10 @@ describe('AgentContextRecallService', () => {
     const excluded = async (callerScope: { owner_id?: string; project_id?: string }) =>
       (await service.buildContext({ ...baseRequest, callerScope })).excluded.map((item) => item.id).sort();
 
-    expect(await excluded({ owner_id: 'owner-a', project_id: 'project-a' })).toEqual(['own-team-no-project']);
-    expect(await excluded({ project_id: 'project-a' })).toEqual([]);
+    expect(await excluded({ owner_id: 'owner-a', project_id: 'project-a' })).toEqual([]);
+    const ownerless = await service.buildContext({ ...baseRequest, scope: { ...baseRequest.scope, ownerId: null }, callerScope: { project_id: 'project-a' } });
+    expect({ selected: ownerless.selected.map((item) => item.id), excluded: ownerless.excluded.map((item) => item.id) })
+      .toEqual({ selected: [], excluded: [] });
     expect((await service.buildContext(baseRequest)).excluded.map((item) => item.id).sort())
       .toEqual(['other-kept', 'own-team-no-project']);
   });
