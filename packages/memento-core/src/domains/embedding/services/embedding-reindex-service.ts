@@ -4,7 +4,7 @@ import type { MemoryType } from '../../../shared/types/memory.types.js';
 import { getEmbeddingModelFilter } from '../../../shared/config/embedding-models.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { vectorCompatibilityService } from './vector-compatibility-service.js';
-import { countOrphanVecRows, deleteOrphanVecRows } from '../../../infrastructure/database/sqlite/migration/migrations/045-vec-orphan-cleanup.js';
+import { countOrphanVecRows, deleteOrphanVecRows } from '../../../shared/utils/vec-orphan-rows.js';
 
 export interface EmbeddingReindexOptions {
   provider: EmbeddingProvider;

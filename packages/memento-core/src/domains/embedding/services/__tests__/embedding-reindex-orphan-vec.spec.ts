@@ -42,11 +42,18 @@ describe('EmbeddingReindexService orphan vec rows (#1893)', () => {
     expect(rowids()).toEqual([owned]);
   });
 
-  it('covers every vec table of a new DB', () => {
+  it('removes orphan rows from every vec table of a new DB', async () => {
     const tables = db
-      .prepare("SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%USING vec0%' ORDER BY name")
-      .all()
-      .map((row) => (row as { name: string }).name);
-    expect(tables).toEqual(['memory_item_vec_gemini', 'memory_item_vec_minilm', 'memory_item_vec_mock', 'memory_item_vec_openai', 'memory_item_vec_tfidf']);
+      .prepare("SELECT name, sql FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%USING vec0%'")
+      .all() as { name: string; sql: string }[];
+    for (const { name, sql } of tables) {
+      const vector = JSON.stringify(Array(Number(/float\[(\d+)\]/.exec(sql)![1])).fill(0.1));
+      db.prepare(`INSERT INTO ${name} (rowid, embedding) VALUES (CAST(999999 AS INTEGER), ?)`).run(vector);
+    }
+
+    const result = await new EmbeddingReindexService(db, { isAvailable: () => true }).reindex({ provider: 'tfidf' });
+
+    expect(tables.length).toBeGreaterThan(0);
+    expect(result.orphanVecRowCount).toBe(tables.length);
   });
 });

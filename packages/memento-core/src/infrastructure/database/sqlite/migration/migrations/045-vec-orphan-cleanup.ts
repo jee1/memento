@@ -12,50 +12,9 @@
 
 import type Database from 'better-sqlite3';
 import type { Migration } from '../types.js';
+import { countOrphanVecRows, deleteOrphanVecRows } from '../../../../../shared/utils/vec-orphan-rows.js';
 
-const VEC_TABLES = [
-  'memory_item_vec_tfidf',
-  'memory_item_vec_minilm',
-  'memory_item_vec_openai',
-  'memory_item_vec_gemini',
-  'memory_item_vec_mock',
-];
-
-/** vec 표의 rowid 는 memory_embedding.id 다. 그 id 가 없으면 주인 없는 행이다. */
-const ORPHAN_VEC_CONDITION = 'rowid NOT IN (SELECT id FROM memory_embedding)';
-
-/**
- * vec0 가상 테이블은 sqlite-vec 확장이 로드돼 있어야 열린다. 확장 없이 뜬 DB에서는
- * 정리할 인덱스 자체가 없으므로 조용히 건너뛴다.
- */
-function isQueryable(db: Database.Database, table: string): boolean {
-  try {
-    db.prepare(`SELECT rowid FROM ${table} LIMIT 1`).get();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** deleteOrphanVecRows 가 지울 행 수. 지우지 않는다. */
-export function countOrphanVecRows(db: Database.Database): number {
-  let count = 0;
-  for (const table of VEC_TABLES) {
-    if (!isQueryable(db, table)) continue;
-    const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE ${ORPHAN_VEC_CONDITION}`).get() as { c: number };
-    count += row.c;
-  }
-  return count;
-}
-
-export function deleteOrphanVecRows(db: Database.Database): number {
-  let deleted = 0;
-  for (const table of VEC_TABLES) {
-    if (!isQueryable(db, table)) continue;
-    deleted += db.prepare(`DELETE FROM ${table} WHERE ${ORPHAN_VEC_CONDITION}`).run().changes;
-  }
-  return deleted;
-}
+export { deleteOrphanVecRows };
 
 export class VecOrphanCleanupMigration implements Migration {
   version = '45.0';
@@ -79,11 +38,8 @@ export class VecOrphanCleanupMigration implements Migration {
   }
 
   async validateAfter(db: Database.Database): Promise<void> {
-    for (const table of VEC_TABLES) {
-      if (!isQueryable(db, table)) continue;
-      const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE ${ORPHAN_VEC_CONDITION}`).get() as { c: number };
-      if (row.c > 0) throw new Error(`Migration 045 left ${row.c} orphan rows in ${table}`);
-    }
+    const left = countOrphanVecRows(db);
+    if (left > 0) throw new Error(`Migration 045 left ${left} orphan vec rows`);
   }
 }
 
