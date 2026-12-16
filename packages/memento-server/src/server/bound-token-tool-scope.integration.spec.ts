@@ -1250,6 +1250,9 @@ describe('bound tokens see only their own scope in every tool', () => {
       for (const privacy of ['private', 'team', 'public']) rows.push([`mem_share_${project}_b_${privacy}`, privacy, 'agent-b', project]);
     }
     for (const privacy of ['team', 'public']) rows.push([`mem_share_proj-c_c_${privacy}`, privacy, 'agent-c', 'proj-c']);
+    for (const project of ['proj-a', 'proj-c']) {
+      for (const privacy of ['team', 'public']) rows.push([`mem_share_${project}_none_${privacy}`, privacy, null, project]);
+    }
     rows.push(['mem_share_none_c_private', 'private', 'agent-c', null]);
     for (const [id, privacy, owner, project] of rows) {
       insert.run(id, `${PROBE_TEXT} ${id}`, privacy, owner, project);
@@ -1260,11 +1263,11 @@ describe('bound tokens see only their own scope in every tool', () => {
       // agent 와 project 를 묶은 토큰: 자기 owner 의 private, team, public 과 project 없는 자기 기억만
       'agent+project': {
         picked: ['mem_share_proj-c_c_team', 'mem_share_proj-c_c_public', 'mem_share_none_c_private'],
-        absent: ['mem_share_proj-c_b_private', 'mem_share_proj-c_b_team', 'mem_share_proj-c_b_public'],
+        absent: ['mem_share_proj-c_b_private', 'mem_share_proj-c_b_team', 'mem_share_proj-c_b_public', 'mem_share_proj-c_none_team', 'mem_share_proj-c_none_public'],
       },
       // project 에만 묶인 토큰과 묶지 않은 호출은 전과 같다: 그 project 의 남의 team, public 을 고른다
-      project: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public'], absent: ['mem_share_proj-a_b_private'] },
-      unbound: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public'], absent: ['mem_share_proj-a_b_private'] },
+      project: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public', 'mem_share_proj-a_none_team', 'mem_share_proj-a_none_public'], absent: ['mem_share_proj-a_b_private'] },
+      unbound: { picked: ['mem_share_proj-a_b_team', 'mem_share_proj-a_b_public', 'mem_share_proj-a_none_team', 'mem_share_proj-a_none_public'], absent: ['mem_share_proj-a_b_private'] },
     };
     for (const caller of [...CALLERS.filter((c) => c.writes.project), unbound]) {
       const tag = caller.label.replace('+', '-');
@@ -1272,9 +1275,12 @@ describe('bound tokens see only their own scope in every tool', () => {
       const start = await postJson(port, agentEvent('SESSION_START', c), caller.token, headerAgentOf(caller), '/api/v1/agent/sessions');
       const compact = await postJson(port, agentEvent('PRE_COMPACT', c), caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${c.session}:pre-compact`);
       const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${c.session}/injections`, 'GET');
-      type Bundle = { items?: Array<{ memory_id: string }>; exclusions?: Array<{ memory_id: string }> } | null | undefined;
+      type Bundle = { items?: Array<{ memory_id: string }>; exclusions?: Array<{ memory_id: string; duplicate_of?: string }> } | null | undefined;
       const selected = (bundle: Bundle) => (bundle?.items ?? []).map((item) => item.memory_id);
-      const listed = (bundle: Bundle) => [...(bundle?.items ?? []), ...(bundle?.exclusions ?? [])].map((item) => item.memory_id);
+      const listed = (bundle: Bundle) => [
+        ...selected(bundle),
+        ...(bundle?.exclusions ?? []).flatMap((item) => [item.memory_id, ...(item.duplicate_of ? [item.duplicate_of] : [])]),
+      ];
       const recordIds = ((JSON.parse(read.body) as { injections?: Array<{ candidates: Array<{ memory_id: string }> }> }).injections ?? [])
         .flatMap((item) => item.candidates.map((candidate) => candidate.memory_id));
       const startBundle = JSON.parse(start.body).initial_injection as Bundle;

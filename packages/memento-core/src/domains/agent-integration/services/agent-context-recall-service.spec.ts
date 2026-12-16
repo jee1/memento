@@ -120,9 +120,12 @@ describe('AgentContextRecallService', () => {
     ];
     const service = new AgentContextRecallService({ sources: [source('memory', items)] });
 
-    const agentOnly = await service.buildContext({ ...baseRequest, callerScope: { owner_id: 'owner-a' } });
-    expect(agentOnly.selected.map((item) => item.id)).toEqual(['own']);
-    expect(agentOnly.excluded).toEqual([]);
+    // agent 에 묶인 토큰은 project 가 함께 묶여도 남의 행을 고르지도, 원본으로 가리키지도 않는다
+    for (const callerScope of [{ owner_id: 'owner-a' }, { owner_id: 'owner-a', project_id: 'project-a' }]) {
+      const agentBound = await service.buildContext({ ...baseRequest, callerScope });
+      expect({ callerScope, selected: agentBound.selected.map((item) => item.id), excluded: agentBound.excluded })
+        .toEqual({ callerScope, selected: ['own'], excluded: [] });
+    }
 
     const projectBound = await service.buildContext({ ...baseRequest, callerScope: { project_id: 'project-a' } });
     const duplicate = projectBound.excluded.find((item) => item.reason === 'duplicate');

@@ -313,7 +313,7 @@ function getPrivacyExclusionReason(
 
 /**
  * 검색 필터가 좁힐 범위. owner 에 묶인 호출은 project 가 있어도 자기 owner 로 좁힌다(남의 team, public 은 주입하지 않는다).
- * project 를 걸지 않으므로 project 없는 자기 기억도 검색에 든다. project 에만 묶인 호출은 project 안 공유를 받으므로
+ * project 를 걸지 않으므로 project 없는 자기 private, public 기억도 검색에 든다. project 에만 묶인 호출은 project 안 공유를 받으므로
  * owner 로 좁히지 않는다(project 밖 행은 classifyScope 가 뺀다).
  */
 function searchScope(callerScope: CallerMemoryScope): CallerMemoryScope {
