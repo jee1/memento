@@ -1,3 +1,4 @@
+import { MEMORY_ID_BODY } from './memory-id.js';
 import { parseMementoResourceUri } from '../utils/memento-resource-uri.js';
 
 /**
@@ -30,7 +31,8 @@ const COMMIT_URI = /^commit:[0-9a-f]{7,64}$/i;
 const ID_BODY = '[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}';
 const DOC_URI = new RegExp(`^doc:${ID_BODY}$`);
 const AGENT_OR_BARE = new RegExp(`^(?:agent:)?(${ID_BODY})$`);
-const MEMENTO_URI = /^memento:\/\/memory\/mem_[a-zA-Z0-9_]+$/;
+// eslint-disable-next-line security/detect-non-literal-regexp -- memory-id.ts 의 고정 상수로만 만든다
+const MEMENTO_URI = new RegExp(`^memento://memory/${MEMORY_ID_BODY}$`);
 
 /**
  * source 문자열이 지원 URI 형식인지 검증합니다.
