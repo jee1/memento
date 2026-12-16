@@ -3,6 +3,9 @@
  * 안전한 기억 삭제 및 복구 기능
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
+import { MemoryNotFoundError } from '../../../shared/errors/memory-not-found-error.js';
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { z } from 'zod';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
@@ -40,7 +43,7 @@ type MemoryDeleteRow = {
 };
 
 function memoryNotFoundError(id: string): Error {
-  return new Error(`Memory with ID ${id} not found`);
+  return new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
 }
 
 type DeleteOperationResult = {
@@ -123,7 +126,7 @@ export class ForgetTool extends BaseTool {
       
       // 하드 삭제 확인
       if (hard && !confirm) {
-        throw new Error('하드 삭제는 confirm=true로 확인해야 합니다');
+        throw new ToolInputValidationError('하드 삭제는 confirm=true로 확인해야 합니다');
       }
       
       // 배치 삭제 처리
@@ -135,22 +138,15 @@ export class ForgetTool extends BaseTool {
       // 단일 삭제 처리
       this.logInfo('단일 삭제 시작', { id, hard });
       if (!id) {
-        throw new Error('기억 ID가 필요합니다');
+        throw new ToolInputValidationError('기억 ID가 필요합니다');
       }
       return await this.handleSingleDelete(id, hard, reason, context);
       
     } catch (error) {
       this.logError(error as Error, 'Forget 도구 실행 실패', { params });
       
-      // 사용자 친화적인 에러 메시지 반환
-      if (error instanceof Error) {
-        if (error.message.includes('validation')) {
-          throw new Error(`입력 검증 실패: ${error.message}`, { cause: error });
-        } else if (error.message.includes('database')) {
-          throw new Error(`데이터베이스 오류: ${error.message}`, { cause: error });
-        } else if (error.message.includes('not found')) {
-          throw new Error(`메모리를 찾을 수 없습니다: ${error.message}`, { cause: error });
-        }
+      if (error instanceof MemoryNotFoundError) {
+        throw new MemoryNotFoundError('', `메모리를 찾을 수 없습니다: ${error.message}`);
       }
       
       throw error;
@@ -249,7 +245,7 @@ export class ForgetTool extends BaseTool {
       } catch (error) {
         results.failed.push({
           id,
-          error: error instanceof Error ? error.message : String(error)
+          error: clientSafeReason(error, 'Batch item failed', { tool: this.name, memory_id: id })
         });
       }
     }
@@ -328,7 +324,7 @@ export class ForgetTool extends BaseTool {
     const record = memory as { pinned?: unknown; importance?: number; id?: string };
     // 핀된 기억은 하드 삭제 전에 확인 필요
     if (record.pinned) {
-      throw new Error('핀된 기억은 먼저 핀을 해제해야 합니다');
+      throw new ToolInputValidationError('핀된 기억은 먼저 핀을 해제해야 합니다');
     }
     
     // 중요도가 높은 기억은 확인 필요

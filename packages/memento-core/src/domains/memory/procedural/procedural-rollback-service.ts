@@ -3,6 +3,7 @@
  * 기존 버전 행은 수정하지 않고, 새 memory_item 생성 후 version_of 링크 추가
  */
 
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { getNextVersionNumber } from './procedural-versioning.js';
@@ -38,7 +39,7 @@ export function rollbackToVersion(
   } | undefined;
 
   if (!target || target.type !== 'procedural') {
-    throw new Error(`Procedural memory not found or wrong type: ${targetVersionId}`);
+    throw new ToolInputValidationError(`Procedural memory not found or wrong type: ${targetVersionId}`);
   }
 
   const seriesId = target.version_series_id ?? target.id;
@@ -49,11 +50,11 @@ export function rollbackToVersion(
   ) as { id: string; version_series_id: string | null } | undefined;
 
   if (!current) {
-    throw new Error(`Current procedural memory not found: ${currentId}`);
+    throw new ToolInputValidationError(`Current procedural memory not found: ${currentId}`);
   }
   const currentSeries = current.version_series_id ?? current.id;
   if (currentSeries !== seriesId) {
-    throw new Error(`Target version is not in the same version series as current`);
+    throw new ToolInputValidationError(`Target version is not in the same version series as current`);
   }
 
   const newId = generateMemoryId();

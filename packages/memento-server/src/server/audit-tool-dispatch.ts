@@ -21,6 +21,8 @@ import {
   type ToolResult,
   ToolInputValidationError,
   ToolScopeForbiddenError,
+  INTERNAL_ERROR_TEXT,
+  logger,
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
@@ -285,7 +287,7 @@ export function recordToolAudit(
   }
 }
 
-export function mapToolDispatchError(error: unknown): ToolDispatchError {
+export function mapToolDispatchError(error: unknown, toolName?: string): ToolDispatchError {
   if (error instanceof ToolDispatchError) return error;
   if (error instanceof ToolScopeForbiddenError) {
     return new ToolDispatchError(-32003, error.message, error.message);
@@ -296,12 +298,17 @@ export function mapToolDispatchError(error: unknown): ToolDispatchError {
     return new ToolDispatchError(error.code, protocolMessage, error.data);
   }
   const mapped = mapToolExecutionErrorToJsonRpc(error);
-  if (mapped) return new ToolDispatchError(mapped.code, mapped.message, mapped.data);
-  return new ToolDispatchError(
-    ErrorCode.InternalError,
-    'Internal error',
-    error instanceof Error ? error.message : String(error),
-  );
+  if (mapped) {
+    const dispatched = new ToolDispatchError(mapped.code, mapped.message, mapped.data);
+    dispatched.cause = error;
+    return dispatched;
+  }
+  logger.error('Tool dispatch failed', {
+    tool: toolName,
+    error: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
+  return new ToolDispatchError(ErrorCode.InternalError, 'Internal error', INTERNAL_ERROR_TEXT);
 }
 
 export function createToolDispatcher(options: {
@@ -337,10 +344,10 @@ export function createToolDispatcher(options: {
         try {
           recordToolAudit(db, name, args, auditContext, 'failure');
         } catch (auditError) {
-          throw mapToolDispatchError(auditError);
+          throw mapToolDispatchError(auditError, name);
         }
       }
-      throw mapToolDispatchError(error);
+      throw mapToolDispatchError(error, name);
     } finally {
       limiter.release();
     }

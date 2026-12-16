@@ -1,3 +1,4 @@
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import type { MemoryType, MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { isMemoryItemType } from '../../../shared/utils/type-guards.js';
 
@@ -14,7 +15,7 @@ export function normalizeMemoryTypesForHybridItemSearch(
   const stripped = types.filter((t) => t !== 'core' && t !== 'vault');
   const valid = stripped.filter(isMemoryItemType);
   if (valid.length === 0) {
-    throw new Error(
+    throw new ToolInputValidationError(
       "memory_types 배열에 유효한 타입이 없습니다. 'core'와 'vault'는 memory_types에서 사용할 수 없습니다.",
     );
   }

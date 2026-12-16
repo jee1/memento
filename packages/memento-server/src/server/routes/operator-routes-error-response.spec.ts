@@ -29,9 +29,10 @@ vi.mock('@memento/core', async (importOriginal) => {
     new Proxy(Real, {
       construct: (target, args) => (broken.enabled.value ? broken.make() : Reflect.construct(target, args)),
     });
+  // core 안에서 남기는 로그도 같은 객체를 지나므로 메서드를 바꿔 끼운다
+  Object.assign(actual.logger, { error: logged, warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
   return {
     ...actual,
-    logger: { ...actual.logger, error: logged, warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
     getBatchScheduler: () =>
       broken.make({
         isModelMigrationRunning: () => false,

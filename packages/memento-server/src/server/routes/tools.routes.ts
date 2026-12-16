@@ -10,6 +10,7 @@ import { Router } from 'express';
 import type { ServerServices } from '../bootstrap.js';
 import { extractToolResultPayload } from '../handlers/tool-result.utils.js';
 import { dispatchTool, mapToolDispatchError } from '../audit-tool-dispatch.js';
+import { isNotFoundError } from '../utils/mcp-tool-call-error.js';
 
 function httpStatusForToolError(code: number): number {
   if (code === -32602) return 400;
@@ -90,7 +91,7 @@ export function createToolsRouter(
         code: mapped.code,
         error: mapped.data,
       });
-      return res.status(httpStatusForToolError(mapped.code)).json({
+      return res.status(isNotFoundError(mapped) ? 404 : httpStatusForToolError(mapped.code)).json({
         error: mapped.protocolMessage,
         code: mapped.code,
         tool: name,

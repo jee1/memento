@@ -2,6 +2,7 @@
  * Remember Tool reflection_notes 처리 (remember-tool.ts에서 분리, #582).
  */
 
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { mergeReflectionNotes, serializeReflectionNotes, type ExistingReflectionNotes } from '../../../shared/utils/reflection-notes-merge.js';
@@ -20,7 +21,7 @@ export function validateReflectionNotesJson(reflectionNotes: string): void {
   const validationResult = validateReflectionNotes(reflectionNotes);
   if (!validationResult.isValid) {
     const errorMessage = formatValidationErrors(validationResult);
-    throw new Error(`reflection_notes 스키마 검증 실패:\n${errorMessage}`);
+    throw new ToolInputValidationError(`reflection_notes 스키마 검증 실패:\n${errorMessage}`);
   }
 }
 
@@ -127,7 +128,7 @@ export async function prepareReflectionNotes(
     const errorMessage = error instanceof Error ? error.message : String(error);
 
     if (errorMessage.includes('최대') && errorMessage.includes('바이트')) {
-      throw new Error(
+      throw new ToolInputValidationError(
         `reflection_notes 크기 제한 초과: ${errorMessage}. ` +
         `단일 객체는 최대 10KB, 전체 필드는 최대 1MB를 초과할 수 없습니다.`,
         { cause: error }

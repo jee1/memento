@@ -4,6 +4,7 @@
  * relation_id 또는 source_id/target_id/relation_type 조합으로 삭제 가능합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import { filterCallerCurrentIds } from '../../../tools/caller-scope.js';
@@ -144,7 +145,7 @@ export class RemoveRelationTool extends BaseTool {
       }
 
     } catch (error) {
-      return relationToolError('REMOVE_RELATION_FAILED', error instanceof Error ? error.message : String(error));
+      return relationToolError('REMOVE_RELATION_FAILED', clientSafeReason(error, 'Relation tool failed', { code: 'REMOVE_RELATION_FAILED' }));
     }
   }
 }

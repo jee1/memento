@@ -7,6 +7,7 @@
  * reported exactly like a missing one, so other owners' ids cannot be probed.
  */
 
+import { ToolInputValidationError } from '../shared/errors/tool-input-validation-error.js';
 import type { ToolContext } from './types.js';
 import { mementoConfig } from '../shared/config/index.js';
 import { buildMemoryFilterSql } from '../shared/utils/memory-filter-sql.js';
@@ -149,7 +150,7 @@ export function resolveCallerAgentId(context: ScopeContext, requested: string | 
 export function resolveCallerAgentId(context: ScopeContext, requested: string | undefined): string | undefined {
   if (!context.boundAgentId) return requested;
   if (requested && requested !== 'default' && requested !== context.boundAgentId) {
-    throw new Error(`agent_id '${requested}' does not match the token-bound agent`);
+    throw new ToolInputValidationError(`agent_id '${requested}' does not match the token-bound agent`);
   }
   return context.boundAgentId;
 }

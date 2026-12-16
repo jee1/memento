@@ -8,6 +8,7 @@
  * 못하도록).
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
@@ -86,7 +87,7 @@ export class IntrospectionHealTool extends BaseTool {
       return this.createErrorResult(
         'INTROSPECTION_HEAL_FAILED',
         'introspection heal 실행 실패',
-        error instanceof Error ? error.message : String(error),
+        clientSafeReason(error, 'introspection heal 실행 실패'),
       );
     }
   }

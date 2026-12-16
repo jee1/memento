@@ -1,13 +1,15 @@
-import { logger, MemoryNotFoundError } from '@memento/core';
+import { INTERNAL_ERROR_TEXT, logger } from '@memento/core';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
+import { isNotFoundError, mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
 
 /** 호출자가 고칠 수 있다고 타입으로 알린 오류의 상태. 그 밖은 500 */
 function statusFor(error: unknown): 400 | 404 | 500 {
-  if (error instanceof MemoryNotFoundError) return 404;
-  return mapToolExecutionErrorToJsonRpc(error)?.code === -32602 ? 400 : 500;
+  if (isNotFoundError(error)) return 404;
+  // dispatchTool 을 거친 오류는 이미 JSON-RPC 코드를 갖는다
+  const code = error instanceof McpError ? error.code : mapToolExecutionErrorToJsonRpc(error)?.code;
+  return code === -32602 ? 400 : 500;
 }
 
 /** 운영자 라우트의 catch 응답. 원인은 로그에 남기고, 호출자 오류만 문구를 돌려준다. */
@@ -27,31 +29,24 @@ export function respondInternalError(
   });
   const status = statusFor(error);
   // ZodError 의 message 는 여러 줄 JSON 이라 한 줄로 정리한 문구를 쓴다
-  const detail = error instanceof z.ZodError ? mapToolExecutionErrorToJsonRpc(error)!.message : reason;
+  let detail = reason;
+  if (error instanceof z.ZodError) detail = mapToolExecutionErrorToJsonRpc(error)!.message;
+  else if (error instanceof McpError && typeof error.data === 'string') detail = error.data;
   return res.status(status).json({
     ...body,
     error: errorLabel,
-    message: status === 500 ? 'Internal Server Error' : detail,
+    message: status === 500 ? INTERNAL_ERROR_TEXT : detail,
   });
 }
-
-/** 도구가 예외를 잡아 결과로 돌려주는 내부 실패 코드. 사유가 message 나 details 에 담겨 온다 */
-const INTERNAL_TOOL_ERRORS = new Set([
-  'ADD_RELATION_FAILED',
-  'EXTRACTION_FAILED',
-  'REMOVE_RELATION_FAILED',
-  'VISUALIZATION_FAILED',
-  'QUERY_FAILED',
-  'MIGRATION_FAILED',
-  'INTROSPECTION_HEAL_FAILED',
-]);
 
 /** 운영자 라우트가 도구를 직접 부른 결과를 HTTP 응답으로 옮긴다 */
 export function respondWithToolResult(res: Response, okMessage: string, resultText: string): Response {
   const data = JSON.parse(resultText) as { success?: boolean; error?: string; message?: string; details?: string };
-  if (data.error && INTERNAL_TOOL_ERRORS.has(data.error)) {
-    logger.error('Admin tool call failed', { code: data.error, error: data.details ?? data.message });
-    return res.status(500).json({ success: false, error: data.error, message: 'Internal Server Error' });
+  // 도구는 내부 실패의 사유 자리에 정해진 문구를 싣는다(clientSafeReason). 원인은 그때 로그에 남는다
+  if (data.error && [data.message, data.details].includes(INTERNAL_ERROR_TEXT)) {
+    const route = `${res.req.method} ${res.req.baseUrl}${res.req.route?.path ?? ''}`;
+    logger.error('Admin tool call failed', { route, code: data.error });
+    return res.status(500).json({ success: false, error: data.error, message: INTERNAL_ERROR_TEXT });
   }
   // success 칸 없이 error 만 오는 결과(입력 검증 실패)도 실패다
   if (data.success === false || data.error) {

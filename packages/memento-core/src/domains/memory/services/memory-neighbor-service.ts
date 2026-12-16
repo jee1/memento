@@ -3,6 +3,7 @@
  * 벡터 유사도를 기반으로 특정 기억의 이웃 기억을 조회하는 서비스
  */
 
+import { MemoryNotFoundError } from '../../../shared/errors/memory-not-found-error.js';
 import type { VectorSearchEngine } from '../../search/index.js';
 import type { MemoryEmbeddingService } from '../../embedding/index.js';
 import Database from 'better-sqlite3';
@@ -52,15 +53,7 @@ type ConfigurableVectorSearchEngine = VectorSearchEngine & {
   initialize?: (db: Database.Database) => void;
 };
 
-/**
- * 메모리를 찾을 수 없을 때 발생하는 에러
- */
-export class MemoryNotFoundError extends Error {
-  constructor(memoryId: string, message = `Memory with ID '${memoryId}' not found`) {
-    super(message);
-    this.name = 'MemoryNotFoundError';
-  }
-}
+export { MemoryNotFoundError };
 
 /**
  * Memory Neighbor Service

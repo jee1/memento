@@ -6,6 +6,7 @@
  * ALS context에서 ownerId를 자동으로 추출합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import type { TelemetryPeriod } from '../types/telemetry.types.js';
@@ -134,8 +135,7 @@ export class GetTelemetrySummaryTool extends BaseTool {
 
       return this.createSuccessResult(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return this.createErrorResult(message);
+      return this.createErrorResult(clientSafeReason(err, 'telemetry summary 조회 실패'));
     }
   }
 }

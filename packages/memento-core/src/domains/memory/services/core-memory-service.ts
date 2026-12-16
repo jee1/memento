@@ -8,6 +8,7 @@
  * - 캐시 연동: always_load=true인 항목은 캐시에 유지
  */
 
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import type { CoreMemoryRecord,CoreMemoryRepository } from '../../../shared/ports/core-memory-repository.interface.js';
 import { coreMemoryCacheKey } from './core-memory-cache-service.js';
 
@@ -107,7 +108,7 @@ export class CoreMemoryService {
     // 기존 key가 있는지 확인 (UNIQUE 제약)
     const existing = await this.repository.findByKey(agent_id, key);
     if (existing) {
-      throw new Error(`Core memory with key '${key}' already exists for agent '${agent_id}'`);
+      throw new ToolInputValidationError(`Core memory with key '${key}' already exists for agent '${agent_id}'`);
     }
 
     const core_id = generateCoreId();

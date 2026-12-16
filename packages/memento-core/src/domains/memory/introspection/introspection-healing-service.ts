@@ -8,6 +8,7 @@
  * dry-run(기본값)에서는 DB를 변경하지 않고 분류 결과만 반환한다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
 import type { EmbeddingProvider } from '../../../shared/types/embedding.types.js';
@@ -178,7 +179,7 @@ export class IntrospectionHealingService {
       result.reEmbed.storedCount = reindexResult.storedCount;
       result.reEmbed.failedCount = reindexResult.failedCount;
     } catch (error) {
-      result.errors.push(`re-embed 실패: ${error instanceof Error ? error.message : String(error)}`);
+      result.errors.push(`re-embed 실패: ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 're-embed' })}`);
     }
   }
 
@@ -189,7 +190,7 @@ export class IntrospectionHealingService {
           result.softDelete.softDeletedCount++;
         }
       } catch (error) {
-        result.errors.push(`soft-delete 실패(${id}): ${error instanceof Error ? error.message : String(error)}`);
+        result.errors.push(`soft-delete 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 'soft-delete', memory_id: id })}`);
       }
     }
   }
@@ -214,7 +215,7 @@ export class IntrospectionHealingService {
           result.demote.demotedCount++;
         }
       } catch (error) {
-        result.errors.push(`demote 실패(${id}): ${error instanceof Error ? error.message : String(error)}`);
+        result.errors.push(`demote 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 'demote', memory_id: id })}`);
       }
     }
   }

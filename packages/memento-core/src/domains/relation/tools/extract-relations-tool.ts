@@ -3,6 +3,7 @@
  * 특정 메모리에 대해 관계를 추출합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { logger } from '../../../shared/utils/logger.js';
@@ -196,7 +197,7 @@ export class ExtractRelationsTool extends BaseTool {
       });
 
     } catch (error) {
-      return relationToolError('EXTRACTION_FAILED', error instanceof Error ? error.message : String(error));
+      return relationToolError('EXTRACTION_FAILED', clientSafeReason(error, 'Relation tool failed', { code: 'EXTRACTION_FAILED' }));
     }
   }
 }

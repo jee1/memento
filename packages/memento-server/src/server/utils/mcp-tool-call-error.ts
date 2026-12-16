@@ -2,7 +2,7 @@ import {
   MemoryVersionConflictError,
   MEMORY_VERSION_CONFLICT,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
-  ToolInputValidationError,
+  callerErrorKind,
 } from '@memento/core';
 import { z } from 'zod';
 
@@ -33,11 +33,12 @@ function invalidParams(reason: string, data: unknown): JsonRpcErrorPayload {
   };
 }
 
-function isToolInputValidationError(error: unknown): error is Error {
-  return (
-    error instanceof ToolInputValidationError ||
-    (error instanceof Error && error.name === 'ToolInputValidationError')
-  );
+/**
+ * REST 와 운영자 라우트가 404 로 답할 오류인지 본다. JSON-RPC 코드는 잘못된 인자와 같은 -32602 라
+ * (stdio SDK 가 -32002 를 -32602 로 바꾼다) 오류 종류로 가린다. dispatch 를 거친 오류는 원본이 cause 에 있다.
+ */
+export function isNotFoundError(error: unknown): boolean {
+  return callerErrorKind((error as { cause?: unknown } | null)?.cause ?? error) === 'not_found';
 }
 
 /**
@@ -52,8 +53,15 @@ export function mapToolExecutionErrorToJsonRpc(error: unknown): JsonRpcErrorPayl
     return invalidParams(reason, error.flatten());
   }
 
-  if (isToolInputValidationError(error)) {
-    return invalidParams(error.message, error.message);
+  const kind = callerErrorKind(error);
+  if (kind === 'invalid') {
+    const { message } = error as Error;
+    return invalidParams(message, message);
+  }
+
+  if (kind === 'not_found') {
+    const { message } = error as Error;
+    return { code: -32602, message, data: message };
   }
 
   if (error instanceof MemoryVersionConflictError) {

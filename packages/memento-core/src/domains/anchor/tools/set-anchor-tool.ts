@@ -2,6 +2,8 @@
  * Set Anchor Tool - 앵커 설정 도구
  */
 
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
+import { MemoryNotFoundError } from '../../../shared/errors/memory-not-found-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
@@ -68,7 +70,7 @@ export class SetAnchorTool extends BaseTool {
       `).get(memory_id, ...memoryScope.params) as { id: string } | undefined;
       
       if (!memory) {
-        throw new Error(`메모리를 찾을 수 없습니다: ${memory_id}`);
+        throw new MemoryNotFoundError(memory_id, `메모리를 찾을 수 없습니다: ${memory_id}`);
       }
       
       // 앵커 설정
@@ -85,7 +87,7 @@ export class SetAnchorTool extends BaseTool {
       this.logError(error as Error, '앵커 설정 실패', { params });
       
       if (error instanceof z.ZodError) {
-        throw new Error(`입력 검증 실패: ${error.issues.map(e => e.message).join(', ')}`, { cause: error });
+        throw new ToolInputValidationError(`입력 검증 실패: ${error.issues.map(e => e.message).join(', ')}`, { cause: error });
       }
       
       throw error;
