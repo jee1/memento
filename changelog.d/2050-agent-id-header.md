@@ -1,2 +1,2 @@
 Fixed
-- `X-Memento-Agent-Id`, `X-Agent-Id` 헤더의 비 ASCII agent id 를 percent-encoding 으로 받는다. 서버는 `X-Memento-Project-Id` 와 같은 규칙으로 풀어 NFC 로 맞추고, 토큰에 묶인 agent 와의 비교, 기억의 owner, 감사 기록이 모두 그 값을 쓴다. 묶인 agent 는 NFC 로 맞춰 비교한다. ASCII 값과 이미 비 ASCII 바이트가 든 값은 전과 같다 (#2050)
+- `X-Memento-Agent-Id`, `X-Agent-Id` 헤더의 비 ASCII agent id 를 percent-encoding 으로 받는다. 서버는 `X-Memento-Project-Id` 와 같은 규칙으로 풀되, agent id 는 `owner_id`, `agent_id` 인자처럼 Unicode 꼴을 바꾸지 않는다. 토큰에 묶인 agent 와의 비교, 기억의 owner, 감사 기록이 모두 풀린 값을 쓴다. 이미 비 ASCII 바이트가 든 값과 풀어도 ASCII 인 값은 전과 같다. 업그레이드 안내: UTF-8 로 풀리는 percent-encoding 문자열을 그대로 agent 이름으로 쓰던 클라이언트는 이제 풀린 이름으로 기록된다. 토큰의 `agent_id` 를 그런 문자열로 묶었다면 풀린 이름으로 바꾸세요. 옛 이름으로 저장된 기억의 owner 는 그대로 남는다 (#2050)

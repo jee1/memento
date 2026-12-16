@@ -10,6 +10,7 @@ import {
 
 const UNBOUND = 'secret-u-0123456789012345678901234';
 const BOUND = 'secret-k-0123456789012345678901234';
+const BOUND_ENCODED = 'secret-e-0123456789012345678901234';
 const AGENT = '한글에이전트';
 
 function post(port: number, path: string, body: Record<string, unknown>, headers: Record<string, string>) {
@@ -68,6 +69,7 @@ describe('X-Memento-Agent-Id with a non-ASCII agent (#2050)', () => {
       JSON.stringify([
         { id: 'u', secret: UNBOUND, scopes: ['tools:invoke'] },
         { id: 'k', secret: BOUND, scopes: ['tools:invoke'], agent_id: AGENT },
+        { id: 'e', secret: BOUND_ENCODED, scopes: ['tools:invoke'], agent_id: encodeURIComponent(AGENT) },
       ]),
     );
     vi.resetModules();
@@ -84,7 +86,7 @@ describe('X-Memento-Agent-Id with a non-ASCII agent (#2050)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('writes and audits the agent a percent-encoded header names, in NFC, over /tools and /mcp', async () => {
+  it('writes and audits the agent a percent-encoded header names, in the Unicode form it was sent in', async () => {
     const port = await startRealHttpServer();
 
     for (const [label, form] of [['nfc', AGENT.normalize('NFC')], ['nfd', AGENT.normalize('NFD')]] as const) {
@@ -95,25 +97,35 @@ describe('X-Memento-Agent-Id with a non-ASCII agent (#2050)', () => {
         const response = path === '/tools'
           ? await post(port, '/tools/remember', { content, type: 'semantic' }, headers)
           : await post(port, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remember', arguments: { content, type: 'semantic' } } }, headers);
-        expect({ label, path, name, status: response.statusCode, owner: ownerOf(content) }).toEqual({ label, path, name, status: 200, owner: AGENT });
+        expect({ label, path, name, status: response.statusCode, owner: ownerOf(content) }).toEqual({ label, path, name, status: 200, owner: form });
       }
     }
-    const agents = (ctx!.db.prepare(`SELECT DISTINCT agent_id FROM audit_log WHERE tool_or_endpoint LIKE '%remember%'`).all() as Array<{ agent_id: string | null }>)
+    const agents = (ctx!.db.prepare(`SELECT DISTINCT agent_id FROM audit_log WHERE tool_or_endpoint LIKE '%remember%' ORDER BY agent_id`).all() as Array<{ agent_id: string | null }>)
       .map((row) => row.agent_id);
-    expect(agents).toEqual([AGENT]);
+    expect(agents).toEqual([AGENT.normalize('NFC'), AGENT.normalize('NFD')].sort());
   });
 
-  it('lets a token bound to a non-ASCII agent send its own agent percent-encoded, and refuses another', async () => {
+  it('does not take the owner of /tools from X-Agent-Id', async () => {
     const port = await startRealHttpServer();
-    const call = (agentHeader: string, content: string) =>
-      post(port, '/tools/remember', { content, type: 'semantic' }, { Authorization: `Bearer ${BOUND}`, 'X-Memento-Agent-Id': agentHeader });
+    const response = await post(port, '/tools/remember', { content: 'x-agent-id only', type: 'semantic' }, { Authorization: `Bearer ${UNBOUND}`, 'X-Agent-Id': encodeURIComponent(AGENT) });
+    expect({ status: response.statusCode, owner: ownerOf('x-agent-id only') }).toEqual({ status: 200, owner: null });
+  });
 
-    for (const form of [AGENT.normalize('NFC'), AGENT.normalize('NFD')]) {
-      const content = `bound agent ${form.length}`;
-      expect((await call(encodeURIComponent(form), content)).statusCode).toBe(200);
-      expect(ownerOf(content)).toBe(AGENT);
+  it('lets a token bound to a non-ASCII agent send exactly its own agent percent-encoded, and refuses anything else', async () => {
+    const port = await startRealHttpServer();
+    const call = (agentHeader: string, content: string, token = BOUND) =>
+      post(port, '/tools/remember', { content, type: 'semantic' }, { Authorization: `Bearer ${token}`, 'X-Memento-Agent-Id': agentHeader });
+
+    expect((await call(encodeURIComponent(AGENT), 'bound own')).statusCode).toBe(200);
+    expect(ownerOf('bound own')).toBe(AGENT);
+    // agent id 는 받은 꼴 그대로 비교한다(도구 인자의 owner_id 와 같다)
+    for (const [label, header, token] of [
+      ['other agent', encodeURIComponent('다른에이전트'), BOUND],
+      ['other Unicode form', encodeURIComponent(AGENT.normalize('NFD')), BOUND],
+      ['config holding the encoded text', encodeURIComponent(AGENT), BOUND_ENCODED],
+    ] as const) {
+      const response = await call(header, `bound ${label}`, token);
+      expect({ label, status: response.statusCode, owner: ownerOf(`bound ${label}`) }).toEqual({ label, status: 403, owner: undefined });
     }
-    expect((await call(encodeURIComponent('다른에이전트'), 'bound other')).statusCode).toBe(403);
-    expect(ownerOf('bound other')).toBeUndefined();
   });
 });

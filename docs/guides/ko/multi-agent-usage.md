@@ -69,7 +69,7 @@ HTTP `/tools`에서 쓰는 식별자:
 
 헤더·환경 변수로 읽은 값은 `ToolContext.agentId`에 설정되며, `strict`/`warn`에서 `owner_id` 미지정 recall에 자동으로 사용됩니다.
 
-한글 같은 비 ASCII agent id 는 헤더에 percent-encoding(`encodeURIComponent`)으로 보냅니다. 서버가 풀어 NFC 로 맞춘 값을 기록, owner, 토큰에 묶인 agent 와의 비교에 똑같이 씁니다. `X-Agent-Id` 도 같습니다. ASCII id 는 그대로 보냅니다.
+한글 같은 비 ASCII agent id 는 헤더에 percent-encoding(`encodeURIComponent`)으로 보냅니다. 서버는 풀기만 하고 Unicode 꼴(NFC, NFD)은 바꾸지 않습니다. 묶이지 않은 토큰이면 풀린 값이 owner 와 감사 기록에 들어갑니다. 묶인 토큰이면 풀린 값이 토큰의 `agent_id` 와 글자 그대로 같아야 하고, owner 는 토큰의 `agent_id` 입니다. `/mcp` 와 묶인 agent 비교는 `X-Agent-Id` 도 같은 규칙으로 풉니다. ASCII id 는 그대로 보냅니다.
 
 > `X-Agent-Id`는 MCP HTTP·audit 경로용입니다. `/tools` owner scope에는 `X-Memento-Agent-Id`(+ `MEMENTO_HTTP_DEFAULT_AGENT_ID`)를 쓰세요.
 

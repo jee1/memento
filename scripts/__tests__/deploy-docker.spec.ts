@@ -337,6 +337,15 @@ describe('deploy-docker (#1798, #1802)', () => {
     expect(server.seen).toMatchObject({ auth: `Bearer ${SECRET}-b`, agent: 'claude-code' });
   });
 
+  it('sends a non-ASCII bound agent id percent-encoded (#2050)', async () => {
+    const t = setup();
+    const server = await fakeServer();
+    const bound = { id: 'bound', secret: `${SECRET}-b`, scopes: ['tools:invoke'], agent_id: '배포에이전트' };
+
+    await runDeploy({ ...t.env, MCP_SERVER_PORT: server.port, MEMENTO_API_TOKENS: JSON.stringify([bound]) }, ['--skip-build']);
+    expect(server.seen).toMatchObject({ recall: 2, auth: `Bearer ${SECRET}-b`, agent: encodeURIComponent('배포에이전트') });
+  });
+
   it('accepts a tools:read token for the recall check', async () => {
     const t = setup();
     const server = await fakeServer();

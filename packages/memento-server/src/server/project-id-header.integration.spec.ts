@@ -13,8 +13,7 @@ import {
   type TestDatabaseContext,
 } from './test/helpers/test-database.js';
 import { runProjectConnect } from '../cli/project-connect.js';
-import { decodeIdHeader as decodeProjectIdHeader } from './utils/id-header.js';
-import { readProjectIdHeader } from './utils/project-id-header.js';
+import { decodeProjectIdHeader, readProjectIdHeader } from './utils/project-id-header.js';
 import * as auditDispatch from './audit-tool-dispatch.js';
 
 type HttpResponse = {

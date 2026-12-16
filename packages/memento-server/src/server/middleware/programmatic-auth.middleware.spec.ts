@@ -405,8 +405,9 @@ describe('createProgrammaticAuthMiddleware', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  it('bound token: a percent-encoded agent header matches the bound agent in either Unicode form (#2050)', () => {
-    for (const [bound, sent] of [['한글'.normalize('NFD'), '한글'.normalize('NFC')], ['한글'.normalize('NFC'), '한글'.normalize('NFD')]]) {
+  it('bound token: a percent-encoded agent header matches the bound agent only in the same Unicode form (#2050)', () => {
+    const bound = '한글'.normalize('NFC');
+    for (const [sent, passed] of [['한글'.normalize('NFC'), 1], ['한글'.normalize('NFD'), 0]] as const) {
       for (const header of ['x-memento-agent-id', 'x-agent-id']) {
         const middleware = createProgrammaticAuthMiddleware({
           registry: createApiTokenRegistry([
@@ -420,8 +421,8 @@ describe('createProgrammaticAuthMiddleware', () => {
 
         middleware(req, res, next);
 
-        expect({ bound: bound.length, header, passed: next.mock.calls.length, status: vi.mocked(res.status).mock.calls })
-          .toEqual({ bound: bound.length, header, passed: 1, status: [] });
+        expect({ sent: sent.length, header, passed: next.mock.calls.length, status: vi.mocked(res.status).mock.calls })
+          .toEqual({ sent: sent.length, header, passed, status: passed ? [] : [[403]] });
       }
     }
   });
