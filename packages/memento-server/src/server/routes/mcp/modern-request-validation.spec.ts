@@ -63,6 +63,7 @@ describe('modern-request-validation', () => {
     expect(mapModernJsonRpcErrorHttpStatus(-32021)).toBe(400);
     expect(mapModernJsonRpcErrorHttpStatus(-32602)).toBe(400);
     expect(mapModernJsonRpcErrorHttpStatus(-32601)).toBe(404);
+    expect(mapModernJsonRpcErrorHttpStatus(-32002)).toBe(404);
     expect(mapModernJsonRpcErrorHttpStatus(-32603)).toBe(500);
   });
 

@@ -131,6 +131,15 @@ describe('도구 실패 응답', () => {
     }
   });
 
+  it('remember_procedure 는 입력 검증 사유를 알려 준다', async () => {
+    const { body } = await call('remember_procedure', { content: 'x', tags: 'deploy' });
+    const text = JSON.stringify(body);
+
+    expect(text).toContain('save_failed');
+    expect(text).toContain('tags');
+    expect(text).not.toContain('Internal Server Error');
+  });
+
   it('설정으로 꺼 둔 wipe 는 403 이다', async () => {
     const before = mementoConfig.wipeMemoryEnabled;
     mementoConfig.wipeMemoryEnabled = false;

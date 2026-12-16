@@ -264,6 +264,16 @@ describe('사용 집계: HTTP 진입점 (#1768)', () => {
     ]);
   });
 
+  it('없는 기억 호출은 호출자 입력 오류 칸에 센다', async () => {
+    await handleStreamableMcpPost(
+      modernRequest({ id: 3, method: 'tools/call', params: { name: 'pin', arguments: { id: 'mem_absent' } } }),
+      fakeRes(),
+      ctx.db,
+      ctx.services,
+    );
+    expect(flushed()).toEqual([expect.objectContaining({ tool: 'pin', outcome: 'error', error_code: -32602 })]);
+  });
+
   it('executionStarted 전에 던지는 오류(토큰 묶임 위반)도 센다 (테스트 6)', async () => {
     await handleStreamableMcpPost(
       modernRequest(

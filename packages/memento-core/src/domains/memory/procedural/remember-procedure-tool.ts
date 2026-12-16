@@ -5,6 +5,7 @@
  */
 
 import { clientSafeReason } from '../../../shared/errors/caller-error.js';
+import { z } from 'zod';
 import { formatValidationErrors,validateReflectionNotes } from '../../../shared/utils/reflection-notes-schema.js';
 import { validateProceduralMemoryFields } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
@@ -99,7 +100,9 @@ export class RememberProcedureTool extends BaseTool {
         workflow_name: raw.workflow_name,
         skill_name: raw.skill_name,
       });
-      return this.createErrorResult('save_failed', clientSafeReason(err, 'remember_procedure 저장 실패'));
+      // 위임한 remember 의 입력 검증 사유는 호출자가 고칠 내용이라 그대로 싣는다.
+      const reason = err instanceof z.ZodError ? message : clientSafeReason(err, 'remember_procedure 저장 실패');
+      return this.createErrorResult('save_failed', reason);
     }
   }
 

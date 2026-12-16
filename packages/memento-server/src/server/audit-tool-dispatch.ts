@@ -26,7 +26,7 @@ import {
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
-import { mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
+import { MEMORY_NOT_FOUND_JSON_RPC_CODE, mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
 import { OWNER_FILTER_TOOLS } from './owner-filter-tools.js';
 import { countToolCall, defaultConnectionForTransport, type UsageConnection } from './usage-recording.js';
 
@@ -287,7 +287,7 @@ export function recordToolAudit(
   }
 }
 
-export function mapToolDispatchError(error: unknown): ToolDispatchError {
+export function mapToolDispatchError(error: unknown, toolName?: string): ToolDispatchError {
   if (error instanceof ToolDispatchError) return error;
   if (error instanceof ToolScopeForbiddenError) {
     return new ToolDispatchError(-32003, error.message, error.message);
@@ -300,6 +300,7 @@ export function mapToolDispatchError(error: unknown): ToolDispatchError {
   const mapped = mapToolExecutionErrorToJsonRpc(error);
   if (mapped) return new ToolDispatchError(mapped.code, mapped.message, mapped.data);
   logger.error('Tool dispatch failed', {
+    tool: toolName,
     error: error instanceof Error ? error.message : String(error),
     stack: error instanceof Error ? error.stack : undefined,
   });
@@ -339,10 +340,10 @@ export function createToolDispatcher(options: {
         try {
           recordToolAudit(db, name, args, auditContext, 'failure');
         } catch (auditError) {
-          throw mapToolDispatchError(auditError);
+          throw mapToolDispatchError(auditError, name);
         }
       }
-      throw mapToolDispatchError(error);
+      throw mapToolDispatchError(error, name);
     } finally {
       limiter.release();
     }
@@ -368,6 +369,8 @@ export function createToolDispatcher(options: {
 /** mapToolDispatchError 가 던지는 오류의 JSON-RPC 코드. 그 밖의 오류는 -1 로 센다. */
 function errorCodeOf(error: unknown): number {
   const code = (error as { code?: unknown } | null)?.code;
+  // 사용 집계 칸에는 없는 기억 코드가 없어 호출자 입력 오류 칸에 센다.
+  if (code === MEMORY_NOT_FOUND_JSON_RPC_CODE) return -32602;
   return typeof code === 'number' ? code : -1;
 }
 

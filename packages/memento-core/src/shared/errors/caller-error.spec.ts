@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { RecallTool } from '../../domains/memory/recall/recall-tool.js';
 import { ForgetTool } from '../../domains/memory/tools/forget-tool.js';
 import { GetRelationsTool } from '../../domains/relation/tools/get-relations-tool.js';
 import { logger } from '../utils/logger.js';
@@ -36,5 +37,13 @@ describe('도구 결과에 싣는 사유', () => {
 
     expect(batch.batch_result.failed).toEqual([{ id: 'mem_a', error: 'Internal Server Error' }]);
     expect(relations).toMatchObject({ success: false, error: 'QUERY_FAILED', message: 'Internal Server Error' });
+  });
+
+  it('recall 은 호출자 오류를 문구의 낱말과 상관없이 타입 그대로 던진다', async () => {
+    const context = { db: {} as never, services: {} as never, boundAgentId: 'agent-1' };
+
+    await expect(
+      new RecallTool().handle({ query: 'x', type: 'semantic', agent_id: 'search' } as never, context as never),
+    ).rejects.toBeInstanceOf(ToolInputValidationError);
   });
 });

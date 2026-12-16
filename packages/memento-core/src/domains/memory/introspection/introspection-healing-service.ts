@@ -179,7 +179,7 @@ export class IntrospectionHealingService {
       result.reEmbed.storedCount = reindexResult.storedCount;
       result.reEmbed.failedCount = reindexResult.failedCount;
     } catch (error) {
-      result.errors.push(`re-embed 실패: ${clientSafeReason(error, 'introspection heal 항목 실패')}`);
+      result.errors.push(`re-embed 실패: ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 're-embed' })}`);
     }
   }
 
@@ -190,7 +190,7 @@ export class IntrospectionHealingService {
           result.softDelete.softDeletedCount++;
         }
       } catch (error) {
-        result.errors.push(`soft-delete 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패')}`);
+        result.errors.push(`soft-delete 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 'soft-delete', memory_id: id })}`);
       }
     }
   }
@@ -215,7 +215,7 @@ export class IntrospectionHealingService {
           result.demote.demotedCount++;
         }
       } catch (error) {
-        result.errors.push(`demote 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패')}`);
+        result.errors.push(`demote 실패(${id}): ${clientSafeReason(error, 'introspection heal 항목 실패', { action: 'demote', memory_id: id })}`);
       }
     }
   }

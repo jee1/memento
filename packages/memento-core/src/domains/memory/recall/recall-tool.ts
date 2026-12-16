@@ -6,6 +6,8 @@
 import { createHash } from 'crypto';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
+import { callerErrorKind } from '../../../shared/errors/caller-error.js';
+import { z } from 'zod';
 import type { MemoryType, MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import type { VersionFilterType } from '../../../shared/types/procedural-versioning.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
@@ -335,7 +337,8 @@ function normalizeRecallWeights(
  * 원래 오류 클래스는 사라진다 (기존 동작 유지, #1312).
  */
 function toRecallError(error: unknown): unknown {
-  if (!(error instanceof Error)) return error;
+  // 호출자 오류는 타입이 남아야 코드와 문구가 전달된다. 접두어로 다시 감싸지 않는다.
+  if (!(error instanceof Error) || error instanceof z.ZodError || callerErrorKind(error)) return error;
   if (error.message.includes('validation')) return new Error(`입력 검증 실패: ${error.message}`);
   if (error.message.includes('database')) return new Error(`데이터베이스 오류: ${error.message}`);
   if (error.message.includes('search')) return new Error(`검색 오류: ${error.message}`);
