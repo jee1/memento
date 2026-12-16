@@ -159,8 +159,8 @@ export class SqliteAgentIntegrationRepository implements AgentIntegrationReposit
     return this.promotions.persistSessionSummary(input);
   }
 
-  markExpiredSessionsAbandoned(cutoff: string, now: string): string[] {
-    return this.sessions.markExpiredAbandoned(cutoff, now);
+  markExpiredSessionsAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
+    return this.sessions.markExpiredAbandoned(cutoff, now, sessionId);
   }
 
   clearExpiredObservationPayloads(cutoff: string): number {

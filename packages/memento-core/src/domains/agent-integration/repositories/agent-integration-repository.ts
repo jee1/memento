@@ -102,7 +102,8 @@ export interface AgentIntegrationRepository {
     observationIds: string[];
     createdAt: string;
   }): { memoryId: string; created: boolean };
-  markExpiredSessionsAbandoned(cutoff: string, now: string): string[];
+  /** sessionId 를 주면 그 세션만 본다. */
+  markExpiredSessionsAbandoned(cutoff: string, now: string, sessionId?: string): string[];
   clearExpiredObservationPayloads(cutoff: string): number;
   createProvenance(input: {
     id: string;

@@ -39,8 +39,10 @@ export function buildInjectionDetails(
     FROM telemetry_events
     WHERE event_type IN ('agent.injection.completed', 'agent.injection.used')
       AND json_extract(extra_data, '$.session_id') = ?
+      -- 이 세션 행이 생긴 뒤의 기록만 읽는다
+      AND julianday(created_at) >= julianday((SELECT created_at FROM agent_session WHERE id = ?))
     ORDER BY created_at, id
-  `).all(sessionId) as Array<{
+  `).all(sessionId, sessionId) as Array<{
     event_type: string;
     created_at: string;
     extra_data: string | null;

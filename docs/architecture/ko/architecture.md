@@ -153,7 +153,9 @@ A/B/C 세 슬롯의 컨텍스트 앵커. 현재 작업과 밀접한 기억을 �
 | `embedding_reconciliation` | 24시간 | 누락·낡은 임베딩 재생성 |
 | `rejection_gate_drift_check` | 24시간 | 기각 게이트 드리프트 판정을 `memory.search.gate_drift` 이벤트로 기록 (LLM 호출 없음, 게이트가 off 면 건너뜀) |
 
-`/admin/batch/run` 의 `jobType` 에는 위 이름을 그대로 쓴다. 다른 이름은 400 `Invalid or unknown jobType` 이다. 등록 목록은 `infrastructure/scheduler/batch-scheduler/batch-scheduler-job-runners.ts`, 기본 주기는 `batch-scheduler-default-config.ts` 가 원본이다.
+HTTP 서버를 띄운 프로세스는 `agent_session_sweep` 도 돌린다. 기동 때 한 번, 그 뒤 15분마다 `MEMENTO_AGENT_SESSION_ABANDONED_TTL_MS`(기본 하루) 넘게 이벤트가 없던 에이전트 세션을 `ABANDONED` 로 닫고 세션 요약 기억을 만든다. WAL 체크포인트처럼 배치 작업을 끈 설치에서도 돈다.
+
+`/admin/batch/run` 의 `jobType` 에는 위 이름과 `agent_session_sweep` 을 그대로 쓴다. 다른 이름은 400 `Invalid or unknown jobType` 이다. 등록 목록은 `infrastructure/scheduler/batch-scheduler/batch-scheduler-job-runners.ts`, 기본 주기는 `batch-scheduler-default-config.ts` 가 원본이다.
 
 ---
 

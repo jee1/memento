@@ -28,6 +28,8 @@ export const BATCH_SCHEDULER_JOB_DESCRIPTIONS: Readonly<Record<string, string>> 
     '기각 게이트의 주간 기각률과 활성 기억 규모가 기준에서 벗어났는지 기록합니다(임계값은 바꾸지 않음)',
   query_planner_stats:
     '검색이 표를 읽는 순서를 정할 때 쓰는 통계를 다시 잽니다. 기동 10분 뒤 한 번, 그 뒤 하루마다 돕니다',
+  agent_session_sweep:
+    '오래 이벤트가 없던 에이전트 세션을 중단으로 닫고 세션 요약 기억을 만듭니다. HTTP 서버 기동 때 한 번, 그 뒤 15분마다 돕니다',
 };
 
 export function resolveBatchSchedulerJobDescription(jobName: string): string | null {

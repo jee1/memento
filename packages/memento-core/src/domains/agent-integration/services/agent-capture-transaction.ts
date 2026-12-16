@@ -19,6 +19,16 @@ type AgentCaptureTransactionOptions = {
   terminalGraceMs: number;
 };
 
+/** 이벤트가 이 세션에 쓸 수 있는지: 어댑터, 계약, 범위(owner, project, process)가 모두 같아야 한다. */
+export function sessionMatchesEvent(session: AgentSession, event: PersistedAgentEventInput): boolean {
+  return session.adapterName === event.adapterName
+    && session.adapterVersion === event.adapterVersion
+    && session.contractVersion === event.contractVersion
+    && session.ownerId === (event.scope.ownerId ?? null)
+    && session.projectId === (event.scope.projectId ?? null)
+    && session.processId === (event.scope.processId ?? null);
+}
+
 export function executeAgentCaptureTransaction(
   repository: AgentIntegrationRepository,
   options: AgentCaptureTransactionOptions,
@@ -64,14 +74,7 @@ export function executeAgentCaptureTransaction(
     );
   }
 
-  if (
-    session.adapterName !== event.adapterName
-    || session.adapterVersion !== event.adapterVersion
-    || session.contractVersion !== event.contractVersion
-    || session.ownerId !== (event.scope.ownerId ?? null)
-    || session.projectId !== (event.scope.projectId ?? null)
-    || session.processId !== (event.scope.processId ?? null)
-  ) {
+  if (!sessionMatchesEvent(session, event)) {
     throw new AgentIntegrationError(
       'Agent event identity does not match the existing session',
       'INVALID_SESSION_STATE',

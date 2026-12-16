@@ -53,6 +53,8 @@ export function createAgentRouter(
 ): Router {
   const router = Router();
   const ctx = buildRouterCtx(db, options);
+  const { service } = ctx;
+  options.registerSessionSweep?.(service ? () => service.abandonExpiredSessions() : null);
   router.use(nfcAgentProjectIds);
   router.use(createBoundAgentScope(ctx));
   const ownedSession = createBoundSessionCheck(ctx);

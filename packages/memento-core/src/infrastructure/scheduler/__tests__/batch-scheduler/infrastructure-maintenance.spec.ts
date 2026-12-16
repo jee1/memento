@@ -66,6 +66,42 @@ describe('BatchScheduler infrastructure maintenance', () => {
     db.close();
   });
 
+  it('runs the agent session sweep every 15 minutes, keeps it paused, and replaces or drops it', async () => {
+    vi.useFakeTimers();
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+    const first = vi.fn().mockReturnValue(1);
+    scheduler.setAgentSessionSweep(first);
+    await scheduler.start(db, undefined, false);
+
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(first).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    expect(first).toHaveBeenCalledTimes(2);
+
+    expect(scheduler.pauseJob('agent_session_sweep')).toEqual({ ok: true });
+    const second = vi.fn().mockReturnValue(0);
+    scheduler.setAgentSessionSweep(second);
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(second).not.toHaveBeenCalled();
+    expect(scheduler.resumeJob('agent_session_sweep')).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(2);
+
+    scheduler.setAgentSessionSweep(null);
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(false);
+
+    scheduler.setAgentSessionSweep(second);
+    await scheduler.stop();
+    scheduler.setAgentSessionSweep(null);
+    expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(false);
+    db.close();
+  });
+
   function createStaleStatsDb(): Database.Database {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE item (project_id TEXT, type TEXT)');

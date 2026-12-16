@@ -11,7 +11,7 @@ import type {
   PersistedAgentEventInput,
   ProvenanceTrace,
 } from '../types.js';
-import { executeAgentCaptureTransaction } from './agent-capture-transaction.js';
+import { executeAgentCaptureTransaction, sessionMatchesEvent } from './agent-capture-transaction.js';
 import {
   AgentIntegrationError,
   type AgentIntegrationReasonCode,
@@ -78,16 +78,11 @@ export class AgentLifecycleService {
       );
     }
 
-    const receivedAt = this.now().toISOString();
-    const abandonedCutoff = new Date(
-      Date.parse(receivedAt) - this.abandonedTtlMs,
-    ).toISOString();
-    const abandonedSessionIds = this.repository.markExpiredSessionsAbandoned(
-      abandonedCutoff,
-      receivedAt,
-    );
-    for (const sessionId of abandonedSessionIds) {
-      this.trySummarize(sessionId);
+    const receivedAt = this.now();
+    // 요청은 그 이벤트의 세션만 만료를 판정한다. 전체 정리는 예약 실행이 맡는다
+    const session = this.repository.getSession(event.sessionId);
+    if (session && sessionMatchesEvent(session, event)) {
+      this.abandonExpired(receivedAt, session.id);
     }
 
     const result: CaptureResult = this.repository.runInTransaction(() =>
@@ -98,7 +93,7 @@ export class AgentLifecycleService {
           terminalGraceMs: this.terminalGraceMs,
         },
         event,
-        receivedAt,
+        receivedAt.toISOString(),
       ),
     );
     if (event.eventType === 'STOP') {
@@ -128,13 +123,18 @@ export class AgentLifecycleService {
     return this.repository.listObservations(sessionId, query);
   }
 
+  /** 모든 만료 세션을 정리한다. 요청 경로가 아니라 예약 실행(agent_session_sweep)과 운영자 경로가 부른다. */
   abandonExpiredSessions(at = this.now()): number {
+    return this.abandonExpired(at).length;
+  }
+
+  private abandonExpired(at: Date, sessionId?: string): string[] {
     const cutoff = new Date(at.getTime() - this.abandonedTtlMs).toISOString();
-    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString());
-    for (const sessionId of sessionIds) {
-      this.trySummarize(sessionId);
+    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId);
+    for (const id of sessionIds) {
+      this.trySummarize(id);
     }
-    return sessionIds.length;
+    return sessionIds;
   }
 
   private trySummarize(sessionId: string): void {

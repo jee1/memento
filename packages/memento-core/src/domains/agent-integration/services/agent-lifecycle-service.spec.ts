@@ -257,6 +257,68 @@ describe('AgentLifecycleService', () => {
     expect(repository.getSession('session-1')?.status).toBe('ABANDONED');
   });
 
+  it('leaves other expired sessions to the scheduled sweep when capturing an event', () => {
+    const summarize = vi.fn();
+    service.capture(startEvent);
+    service.capture({
+      ...startEvent,
+      eventId: 'evt-other-start',
+      sessionId: 'session-other',
+      scope: { ownerId: 'owner-2', projectId: 'project-2' },
+      payloadSha256: '3'.repeat(64),
+    });
+    const afterTtl = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:06:00.000Z'),
+    }, { summarize });
+
+    afterTtl.capture({
+      ...startEvent,
+      eventId: 'evt-new-start',
+      sessionId: 'session-new',
+      occurredAt: '2026-06-06T00:06:00.000Z',
+      payloadSha256: '4'.repeat(64),
+    });
+    expect(() =>
+      afterTtl.capture({
+        ...startEvent,
+        eventId: 'evt-own-late',
+        eventType: 'USER_PROMPT',
+        sequenceNo: 1,
+        payloadSha256: '5'.repeat(64),
+      }),
+    ).toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+
+    expect(repository.getSession('session-other')?.status).toBe('ACTIVE');
+    expect(summarize.mock.calls).toEqual([['session-1']]);
+    expect(afterTtl.abandonExpiredSessions()).toBe(1);
+    expect(repository.getSession('session-other')?.status).toBe('ABANDONED');
+  });
+
+  it('does not expire a session for an event whose identity does not match it', () => {
+    service.capture(startEvent);
+    const afterTtl = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:06:00.000Z'),
+    });
+
+    for (const scope of [{ ownerId: 'owner-2', projectId: 'project-1', processId: 'issue-454' }, {}]) {
+      expect(() =>
+        afterTtl.capture({
+          ...startEvent,
+          eventId: `evt-foreign-${Object.keys(scope).length}`,
+          eventType: 'USER_PROMPT',
+          sequenceNo: 1,
+          scope,
+          payloadSha256: '6'.repeat(64),
+        }),
+      ).toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+    }
+    expect(() => afterTtl.capture({ ...startEvent, eventId: 'evt-restart', scope: { ownerId: 'owner-2' } }))
+      .toThrowError(expect.objectContaining({ reasonCode: 'INVALID_SESSION_STATE' }));
+    expect(repository.getSession('session-1')?.status).toBe('ACTIVE');
+  });
+
   it('links memories to observations and traces their source session', () => {
     const capture = service.capture(startEvent);
     db.prepare('INSERT INTO memory_item (id) VALUES (?)').run('memory-1');

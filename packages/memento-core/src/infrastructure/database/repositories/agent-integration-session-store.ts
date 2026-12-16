@@ -225,7 +225,7 @@ export class AgentIntegrationSessionStore {
     return this.get(id)!;
   }
 
-  markExpiredAbandoned(cutoff: string, now: string): string[] {
+  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
     const rows = this.db.prepare(`
       UPDATE agent_session
       SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
@@ -234,8 +234,9 @@ export class AgentIntegrationSessionStore {
           OR (status = 'DEGRADED' AND ended_at IS NULL)
         )
         AND last_event_at < ?
+        AND (? IS NULL OR id = ?)
       RETURNING id
-    `).all(now, cutoff) as Array<{ id: string }>;
+    `).all(now, cutoff, sessionId ?? null, sessionId ?? null) as Array<{ id: string }>;
     return rows.map(row => row.id);
   }
 
