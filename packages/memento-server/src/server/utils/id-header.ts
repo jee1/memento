@@ -17,7 +17,7 @@ export function decodePercentEncodedId(value: string): string | null {
 }
 
 /** An agent id from a header, decoded and kept in the Unicode form it was sent in, like owner_id and agent_id arguments. */
-export function decodeAgentIdHeader(value: string): string {
+function decodeAgentIdHeader(value: string): string {
   return decodePercentEncodedId(value) ?? value;
 }
 
