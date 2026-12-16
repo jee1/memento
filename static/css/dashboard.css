@@ -1200,10 +1200,10 @@ body {
   overflow: hidden;
 }
 
-/* 기본 규칙 뒤에 두어야 max-height: 100% 에 덮이지 않는다. 30rem 이하는 아래에서 다시 푼다. 낮은 화면은 --size-preview-min 까지는 준다. */
+/* 기본 규칙 뒤에 두어야 max-height: 100% 에 덮이지 않는다. 30rem 이하는 아래에서 다시 푼다. */
 @media (max-width: 48rem) {
   .rc-preview-aside {
-    max-height: max(min(var(--layout-track-24), 50vh), var(--size-preview-min));
+    max-height: min(var(--layout-track-24), 50vh);
   }
 }
 

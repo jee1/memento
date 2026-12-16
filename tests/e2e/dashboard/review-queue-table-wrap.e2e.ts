@@ -424,19 +424,21 @@ test.describe('review queue preview box (#2065)', () => {
     });
   }
 
-  test('768px: a long memory keeps the actions reachable inside the preview', async ({ page }) => {
-    await page.setViewportSize({ width: 768, height: 844 });
-    await installReviewRoutes(page);
-    await page.route('**/admin/memory/items/**', (route) =>
-      route.fulfill({ json: { memory: { type: 'semantic', content: '긴 본문 '.repeat(2000) } } }),
-    );
-    await page.goto('/dashboard');
-    await openReviewTab(page);
-    await page.locator('#rc-table tbody tr').first().click();
-    await expect(page.locator('#rc-preview-content')).toContainText('긴 본문');
+  for (const { width, height } of [{ width: 768, height: 844 }, { width: 667, height: 375 }]) {
+    test(`${width}x${height}: a long memory keeps the actions reachable inside the preview`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installReviewRoutes(page);
+      await page.route('**/admin/memory/items/**', (route) =>
+        route.fulfill({ json: { memory: { type: 'semantic', content: '긴 본문 '.repeat(2000) } } }),
+      );
+      await page.goto('/dashboard');
+      await openReviewTab(page);
+      await page.locator('#rc-table tbody tr').first().click();
+      await expect(page.locator('#rc-preview-content')).toContainText('긴 본문');
 
-    await expect(page.locator('#rc-btn-review')).toBeInViewport();
-  });
+      await expect(page.locator('#rc-btn-review')).toBeInViewport();
+    });
+  }
 
   test('390px: a near miss beside the row checkbox does not open the preview', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
