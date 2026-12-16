@@ -2,7 +2,8 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HybridSearchEngine } from '../../search/algorithms/hybrid-search-engine.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
-import { AgentContextRecallService } from './agent-context-recall-service.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { AgentContextRecallService, type AgentContextScope } from './agent-context-recall-service.js';
 import { SqliteHybridAgentContextSource } from './sqlite-hybrid-agent-context-source.js';
 
 describe('SqliteHybridAgentContextSource', () => {
@@ -243,17 +244,46 @@ describe('SqliteHybridAgentContextSource', () => {
       sources: [new SqliteHybridAgentContextSource({ db, hybridSearchEngine: { search } as unknown as HybridSearchEngine })],
     });
 
-    for (const callerScope of [{ owner_id: 'owner-a', project_id: 'project-a' }, { owner_id: 'owner-a' }, {}]) {
-      const result = await service.buildContext({
-        query: 'release checklist',
-        scope: { ownerId: 'owner-a', projectId: 'project-a' },
-        tokenBudget: 1000,
-        callerScope,
-      });
+    const cases: Array<[AgentContextScope, CallerMemoryScope]> = [
+      [{ ownerId: 'owner-a', projectId: 'project-a' }, { owner_id: 'owner-a', project_id: 'project-a' }],
+      [{ ownerId: 'owner-a', projectId: 'project-a' }, { owner_id: 'owner-a' }],
+      [{ ownerId: 'owner-a', projectId: 'project-a' }, {}],
+      [{ ownerId: 'owner-a' }, { owner_id: 'owner-a' }],
+      [{ ownerId: 'owner-a', projectId: '' }, {}],
+    ];
+    for (const [scope, callerScope] of cases) {
+      const result = await service.buildContext({ query: 'release checklist', scope, tokenBudget: 1000, callerScope });
 
       const picked = result.selected.map((item) => item.id);
-      expect({ callerScope, own: ['own-none-private', 'own-none-public', 'own-empty-private'].filter((id) => picked.includes(id)) })
-        .toEqual({ callerScope, own: ['own-none-private', 'own-none-public', 'own-empty-private'] });
+      expect({ scope, callerScope, own: ['own-none-private', 'own-none-public', 'own-empty-private'].filter((id) => picked.includes(id)) })
+        .toEqual({ scope, callerScope, own: ['own-none-private', 'own-none-public', 'own-empty-private'] });
     }
+  });
+
+  it('finds the own memory of no project of a session of no owner when memories of no owner in another project outrank it', async () => {
+    const insert = db.prepare(`INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, session_id, created_at)
+      VALUES (?, 'semantic', ?, 0.8, 'private', NULL, ?, 'session-z', '2026-06-06T00:00:00.000Z')`);
+    for (let i = 0; i < 40; i += 1) insert.run(`elsewhere-${i}`, `release checklist ${i}`, 'project-b');
+    insert.run('own-none', 'own release checklist of no project', null);
+    const rows = db.prepare(`SELECT id, owner_id, project_id FROM memory_item WHERE session_id = 'session-z'`).all() as Array<Record<string, string | null>>;
+    const search = async (_db: unknown, request: { filters: MemorySearchFilters; limit: number }) => {
+      const filters = request.filters as MemorySearchFilters & { project_absent?: true };
+      const items = rows
+        .filter((row) => (!filters.privacy_scope || filters.privacy_scope.includes('private'))
+          && (!filters.owner_absent || !row.owner_id)
+          && (!filters.project_id || row.project_id === filters.project_id)
+          && (!filters.project_absent || !row.project_id))
+        .map((row) => ({ id: row.id, finalScore: row.project_id === 'project-b' ? 0.9 : 0.5 }))
+        .sort((a, b) => b.finalScore - a.finalScore)
+        .slice(0, request.limit);
+      return { items, total_count: items.length, query_time: 1 };
+    };
+    const service = new AgentContextRecallService({
+      sources: [new SqliteHybridAgentContextSource({ db, hybridSearchEngine: { search } as unknown as HybridSearchEngine })],
+    });
+
+    const result = await service.buildContext({ query: 'release checklist', scope: { ownerId: null, sessionId: 'session-z' }, tokenBudget: 1000, callerScope: {} });
+
+    expect(result.selected.map((item) => item.id)).toEqual(['own-none']);
   });
 });

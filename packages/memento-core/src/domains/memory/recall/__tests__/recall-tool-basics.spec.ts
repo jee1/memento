@@ -753,6 +753,17 @@ describeRecallTool("basics and search", () => {
       );
     });
 
+    it('does not turn the internal owner_absent and project_absent filters on from tool input', async () => {
+      const search = vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({ items: [], total_count: 0, query_time: 1 });
+      const params = { query: '결정', type: 'semantic', owner_absent: true, project_absent: true, filters: { owner_absent: true, project_absent: true } };
+      await tool.handle(params as unknown as Parameters<typeof tool.handle>[0], context);
+      expect(search).toHaveBeenCalled();
+      for (const [, request] of search.mock.calls) {
+        expect(request.filters).not.toHaveProperty('owner_absent');
+        expect(request.filters).not.toHaveProperty('project_absent');
+      }
+    });
+
     it('Given: project_id 미지정, When: recall 호출 시, Then: 모든 project 메모리 반환', async () => {
       vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
         items: [
