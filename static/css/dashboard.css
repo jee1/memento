@@ -1734,6 +1734,10 @@ body {
     align-items: stretch;
     gap: var(--spacing-sm);
   }
+  /* 세로로 쌓이면 flex-basis 가 높이가 된다 */
+  .review-candidates-header-text {
+    flex-basis: auto;
+  }
 }
 
 /* Ops status (#1699). Scroll inside layout: .tab-panel is overflow:hidden (#1725). */
@@ -1935,6 +1939,12 @@ body {
     white-space: normal;
     -webkit-line-clamp: unset;
     display: flex;
+  }
+
+  /* 카드형에서는 말줄임 대신 줄바꿈한다. 터치 화면에는 title 을 볼 길이 없다 (이슈 2007) */
+  #rc-deleted-section td.sc-cell-preview {
+    max-width: none;
+    white-space: normal;
   }
 
   /* 1726 r3: settings cards stack full-width — not label | narrow value. */

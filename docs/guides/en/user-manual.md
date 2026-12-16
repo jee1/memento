@@ -211,6 +211,7 @@ The dashboard has seven tabs: Status, Review queue, Jobs, Memory finder, Anchor 
 - **Restore** undoes an approval. **Dismiss** takes a reason and keeps the same pair from reappearing.
 - On the Status tab, the "supersede candidates waiting" row in the needs-action zone has a link that opens this section expanded.
 - Verdicts read as confirmed replacement, pending, or compatible. Only the first two can be approved.
+- The collapsed **Deleted memories** section (「삭제된 기억」) lists soft-deleted memories when you expand it: deletion time, type, the start of the content, why it was deleted (automatic forgetting, manual delete, self-check cleanup, project cleanup), and days left before permanent deletion. **Restore** brings the memory back into search. A memory superseded by a newer one stays out of search even after restore, and the screen says so. Working memories expire by creation time, so a restored one can be deleted again at the next cleanup. Memories the cleanup never removes (such as the `user-directive` tag) read as “not deleted”.
 
 ## HTTP dashboard — Anchor Map
 
