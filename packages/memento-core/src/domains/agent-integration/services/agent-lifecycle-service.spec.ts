@@ -251,6 +251,13 @@ describe('AgentLifecycleService', () => {
     expect(closedAtSummary).toEqual(closedAtSummary.map((_, i) => ({ committed: true, closed: i + 1 })));
   });
 
+  it('skips the sweep while the agent schema is not ready', async () => {
+    vi.spyOn(repository, 'schemaReady').mockReturnValue(false);
+    const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
+    expect(await service.sweepExpiredSessions()).toBe(0);
+    expect(listCandidates).not.toHaveBeenCalled();
+  });
+
   it('ends a batch early when slow summaries use up its time budget', async () => {
     const summarize = vi.fn(() => {
       const until = Date.now() + 40;

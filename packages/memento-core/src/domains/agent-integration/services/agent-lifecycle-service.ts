@@ -143,6 +143,8 @@ export class AgentLifecycleService {
    * 다른 요청이 답을 받는다. shouldStop 이 참이면 다음 묶음을 돌지 않는다.
    */
   async sweepExpiredSessions(shouldStop: () => boolean = () => false): Promise<number> {
+    // 에이전트 표가 없는 DB 에서는 정리할 세션도 없다
+    if (!this.schemaReady()) return 0;
     const at = this.now();
     let total = 0;
     while (!shouldStop()) {
