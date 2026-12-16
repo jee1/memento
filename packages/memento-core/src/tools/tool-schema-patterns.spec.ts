@@ -19,7 +19,7 @@ describe('tool input schema patterns', () => {
     expect(found.filter((entry) => entry.includes('mem_'))).toHaveLength(7);
   });
 
-  it('uses no (? group and no \\w or \\d escape', () => {
-    expect(found.filter((entry) => /\(\?|\\[wd]/.test(entry))).toEqual([]);
+  it('uses no (? group and no \\w, \\d or \\- escape', () => {
+    expect(found.filter((entry) => /\(\?|\\[wd-]/.test(entry))).toEqual([]);
   });
 });
