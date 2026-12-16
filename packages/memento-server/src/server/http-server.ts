@@ -80,6 +80,7 @@ import {
   registerCleanupHandlers,
 } from './http-server-lifecycle.js';
 import { createWebSocketVerifyClient, setupWebSocketServer } from './http-server-websocket.js';
+import { rejectDeepJsonBody } from './utils/json-depth.js';
 
 // 전역 변수 (서비스는 serverServices로만 접근)
 let db: Database.Database | null = null;
@@ -173,6 +174,7 @@ app.use(cors({
 // DoS 완화: body 제한 1MB (리뷰 S4). 운영 시 rate limiting(예: express-rate-limit) 적용 권장.
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use(rejectDeepJsonBody);
 
 // D3는 CDN(d3js.org) 대신 설치된 npm 패키지에서 서빙한다. CDN 링크는 인터넷이 없으면
 // Anchor Map·Memory Graph가 아예 렌더되지 않게 했고, CSP에 외부 출처를 열어야 했다 (#874).
@@ -502,6 +504,8 @@ export async function cleanup() {
 const wsTokenRegistry = () => createApiTokenRegistry(mementoConfig.apiTokens);
 const wss = new WebSocketServer({
   server,
+  // HTTP 본문 상한(1MB)과 맞춘다
+  maxPayload: 1024 * 1024,
   verifyClient: createWebSocketVerifyClient({
     getSessionStore: () => adminSessionStore,
     getTokenRegistry: wsTokenRegistry,

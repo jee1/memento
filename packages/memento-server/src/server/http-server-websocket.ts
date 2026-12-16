@@ -1,6 +1,8 @@
 import {
   callerMemoryScope,
+  exceedsJsonDepth,
   getExposedTools,
+  JSON_DEPTH_MESSAGE,
   logger,
   type ApiScope,
   type ServerServices,
@@ -91,6 +93,10 @@ export function setupWebSocketServer(
       let message: WebSocketMessage;
       try {
         message = JSON.parse(data.toString()) as WebSocketMessage;
+        if (exceedsJsonDepth(message)) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request', data: JSON_DEPTH_MESSAGE } }));
+          return;
+        }
 
         if (message.method === 'subscribe' && message.params?.type === 'anchor_map_updates') {
           // 앵커 맵 갱신에는 기억 본문 발췌가 실려 도구와 같은 읽기 스코프 규칙을 따른다

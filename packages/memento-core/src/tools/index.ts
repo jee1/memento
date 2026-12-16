@@ -5,6 +5,8 @@
 
 import { ToolRegistry } from './tool-registry.js';
 import type { ToolContext } from './types.js';
+import { ToolInputValidationError } from '../shared/errors/tool-input-validation-error.js';
+import { JSON_DEPTH_MESSAGE, jsonTextArgsExceedJsonDepth } from '../shared/utils/json-depth.js';
 import { RememberTool } from '../domains/memory/remember/remember-tool.js';
 import { RecallTool } from '../domains/memory/recall/recall-tool.js';
 import { ForgetTool } from '../domains/memory/tools/forget-tool.js';
@@ -165,7 +167,12 @@ function requestedTelemetryOwnerId(context: ToolContext, params: unknown): strin
 export async function executeTool(name: string, params: unknown, context: ToolContext) {
   // Client HTTP posts nested `filters`; MCP stdio uses top-level. Flatten once here.
   // MCP stdio, HTTP /mcp, /tools 가 모두 여기를 지나므로 도구 인자의 글을 한 번 NFC 로 맞춘다.
-  const normalizedParams = toNfcInput(flattenNestedToolFilters(params));
+  const flatParams = flattenNestedToolFilters(params);
+  // 모든 전송이 여기를 지나므로 JSON 글로 온 인자의 깊이 상한을 여기서 본다
+  if (jsonTextArgsExceedJsonDepth(flatParams)) {
+    throw new ToolInputValidationError(JSON_DEPTH_MESSAGE);
+  }
+  const normalizedParams = toNfcInput(flatParams);
   const tel = context.services.telemetryService;
   if (!tel) {
     return await toolRegistry.execute(name, normalizedParams, context);

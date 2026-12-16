@@ -87,6 +87,12 @@ HTTP 관리 서버를 열면 **브라우저 세션**, **스코프드 API 토큰*
 - **키 (누구의 예산인가)**: `express-rate-limit` 기본 키는 `req.ip` 하나라 Docker 포트 퍼블리싱·리버스 프록시 뒤에서는 모든 브라우저·탭·기기·스크립트가 **한 카운터**를 공유했습니다 (#1161). 이제 키는 **API 키(`Authorization: Bearer`·`X-API-Key` 해시) → 대시보드 세션 id 해시 → IP** 순으로 정해집니다. 서로 다른 세션은 독립 예산을 갖고, 같은 세션의 여러 탭은 한 예산을 공유합니다. 자격증명·세션 id 는 해시만 쓰고 원문은 보관하지 않습니다.
 - **`MEMENTO_TRUST_PROXY`**: 미인증 요청만 IP 로 떨어지므로, 프록시 뒤에서는 이 설정이 없으면 미인증 몫이 프록시 IP 하나로 합쳐집니다. 기본값은 **미설정**이고 그때 `X-Forwarded-For`를 **무시**합니다 — 헤더를 신뢰하면 누구나 위조해 키를 바꿔 한도를 우회할 수 있기 때문입니다. 허용 형식은 Express `trust proxy` 와 같습니다: 홉 수(`1`), `loopback`·`linklocal`·`uniquelocal`, IP·CIDR 목록(쉼표 구분), `true`/`false`. `true` 는 모든 헤더를 신뢰하므로 경고를 남기며 권장하지 않습니다. 해석할 수 없는 값은 경고 후 **무시**합니다(헤더 미신뢰 유지).
 
+## 요청 본문 상한
+
+- HTTP JSON 본문과 WebSocket 메시지는 1MB 까지 받습니다. 더 큰 WebSocket 메시지는 연결을 `1009` 로 닫습니다.
+- HTTP 본문과 WebSocket 메시지의 JSON 은 64겹까지 중첩할 수 있습니다. 넘으면 HTTP 는 `400`, WebSocket 은 JSON-RPC `-32600 Invalid Request`(id `null`)로 답하고 처리하지 않습니다. `/api/v1/agent` 는 에이전트 오류 형식(`reason_code: INVALID_PAYLOAD`, `retryable: false`)으로 답합니다. `POST /api/v1/agent/transcripts/import` 는 JSONL 의 줄마다 같은 상한을 보고 넘는 줄 번호(`line`)를 알려 줍니다.
+- JSON 을 글로 받는 도구 인자(`steps`, `trigger_conditions`, `reflection_notes`)는 모든 전송(stdio 포함)에서 그 글을 파싱한 값에 같은 상한을 봅니다. 넘으면 JSON-RPC `-32602 Invalid params` 입니다. 도구 인자는 JSON-RPC 봉투까지 5겹 안팎이라 이 상한에 닿지 않습니다.
+
 ## 파일 기반 시크릿 (File-based secrets)
 
 운영 환경에서 API 키·토큰을 **환경 변수에 평문으로 두지 않는** 것을 권장합니다.

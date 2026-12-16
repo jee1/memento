@@ -90,7 +90,7 @@ function nfcStringToken(token: string): string {
 }
 
 /** JSON 을 직렬화한 글로 받는 키. toNfcJsonText 로 맞춘다 */
-const JSON_TEXT_KEYS = new Set(['steps', 'trigger_conditions', 'reflection_notes']);
+export const JSON_TEXT_KEYS: ReadonlySet<string> = new Set(['steps', 'trigger_conditions', 'reflection_notes']);
 
 /**
  * 받은 바이트 그대로 두는 키. 파일을 여는 경로(Linux 에서 NFD 이름은 NFC 이름으로 안 열린다)와
