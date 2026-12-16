@@ -1403,12 +1403,11 @@ describe('bound tokens see only their own scope in every tool', () => {
   }, 120_000);
 
   /**
-   * Seeds more private rows of another owner in proj-a than the injection search reads, each matching the session
-   * query better than the caller's own row, then starts and pre-compacts a session of no owner in proj-a. Returns whether the own
-   * row was picked, and every place a seeded row turned up: the answers (items, exclusions, duplicate originals),
-   * the injection records read back over REST, and the telemetry rows of the session.
+   * A session of no owner in proj-a, with many private rows of another owner in the same project. Expected: the
+   * session's own row is picked, and no row of the other owner is named in the answers, the records read back, or
+   * the telemetry of the session.
    */
-  async function crowdedInjection(port: number, token: string, tag: string): Promise<{ own: boolean; leaks: string[] }> {
+  async function injectionAmongOtherOwners(port: number, token: string, tag: string): Promise<{ own: boolean; outside: string[] }> {
     const insert = ctx!.db.prepare(`
       INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
       VALUES (?, 'semantic', ?, 1.0, 'private', 'agent-b', 'proj-a', CURRENT_TIMESTAMP, 0)
@@ -1434,23 +1433,25 @@ describe('bound tokens see only their own scope in every tool', () => {
     const picked = [JSON.parse(start.body).initial_injection as Bundle, JSON.parse(compact.body).injection as Bundle]
       .map((bundle) => (bundle?.items ?? []).map((item) => item.memory_id));
     const places = { start: start.body, compact: compact.body, read: read.body, telemetry };
+    // 되읽기와 telemetry 도 이 세션의 기록을 실어야 빈 결과로 통과하지 않는다
+    const recorded = read.statusCode === 200 && read.body.includes('mem_own_p2') && telemetry.includes('mem_own_p2');
     return {
-      own: picked.every((ids) => ids.includes('mem_own_p2')),
-      leaks: Object.entries(places).flatMap(([where, text]) => (text.match(/mem_crowd_\d+/g) ?? []).map((id) => `${where} ${id}`)),
+      own: recorded && picked.every((ids) => ids.includes('mem_own_p2')),
+      outside: Object.entries(places).flatMap(([where, text]) => (text.match(/mem_crowd_\d+/g) ?? []).map((id) => `${where} ${id}`)),
     };
   }
 
-  it('injects the own rows of a session of no owner even when other owners\' private rows outnumber the search limit', async () => {
+  it('injects the own rows of a session of no owner, and none of another owner\'s private rows', async () => {
     const port = await startRealHttpServer();
-    expect(await crowdedInjection(port, SECRET_PROJECT, 'project')).toEqual({ own: true, leaks: [] });
-    expect(await crowdedInjection(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, leaks: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'project')).toEqual({ own: true, outside: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_UNBOUND, 'unbound')).toEqual({ own: true, outside: [] });
   }, 120_000);
 
-  it('injects the own rows of a project token past other owners\' private rows when project scope is off', async () => {
+  it('injects the own rows of a project token, and none of another owner\'s private rows, when project scope is off', async () => {
     vi.stubEnv('MEMENTO_PROJECT_SCOPE_ENABLED', 'false');
     vi.resetModules();
     const port = await startRealHttpServer();
-    expect(await crowdedInjection(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, leaks: [] });
+    expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, outside: [] });
   }, 120_000);
 
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {

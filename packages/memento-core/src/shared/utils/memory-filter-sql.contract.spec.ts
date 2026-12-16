@@ -38,7 +38,7 @@ describe('memory-filter-sql contract (#998)', () => {
     }
   });
 
-  it('owner_absent keeps only rows with no owner, and is not a recall filter key', async () => {
+  it('owner_absent keeps only rows with no owner (null or empty), and is not a recall filter key', async () => {
     const db = await setupTestDatabase();
     try {
       const insert = db.prepare(`INSERT INTO memory_item (id, type, content, owner_id) VALUES (?, 'semantic', ?, ?)`);
@@ -50,7 +50,7 @@ describe('memory-filter-sql contract (#998)', () => {
         const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
         return (db.prepare(`SELECT id FROM memory_item m ${where} ORDER BY id`).all(...params) as Array<{ id: string }>).map((row) => row.id);
       };
-      expect(ids({ owner_absent: true })).toEqual(['m-none']);
+      expect(ids({ owner_absent: true })).toEqual(['m-empty', 'm-none']);
       expect(ids({})).toEqual(['m-empty', 'm-none', 'm-owned']);
       expect(getAppliedRecallFilters({ owner_absent: true })).not.toHaveProperty('owner_absent');
     } finally {

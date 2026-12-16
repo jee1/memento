@@ -67,7 +67,8 @@ export class SqliteHybridAgentContextSource implements AgentContextRecallSource 
           createdAt: row.created_at,
           provenanceConfidence: clamp01(row.confidence ?? Number.NaN, 0.5),
           privacyScope,
-          ownerId: row.owner_id,
+          // 빈 문자열 owner 도 owner 없음이다(검색 필터의 owner_absent 와 같은 뜻)
+          ownerId: row.owner_id || null,
           projectId: row.project_id,
           processId: row.process_id,
           sessionId: row.session_id,
@@ -154,10 +155,7 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
   return filters;
 }
 
-/**
- * 세션의 owner 로 검색을 좁힌다. owner 없는 세션은 owner 없는 행만 찾는다. 넓게 찾고 나중에 거르면
- * 다른 owner 의 행이 후보 상한을 채워 자기 기억이 밀려난다.
- */
+/** 세션의 owner 로 검색을 좁힌다. owner 없는 세션은 owner 없는 행만 찾는다. */
 function ownerFilter(ownerId: string | null): Pick<MemorySearchFilters, 'owner_id' | 'owner_absent'> {
   return ownerId ? { owner_id: ownerId } : { owner_absent: true };
 }

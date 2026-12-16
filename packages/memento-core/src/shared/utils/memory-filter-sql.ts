@@ -159,7 +159,7 @@ function appendScopeClauses(out: FilterSql, filters: MemorySearchFilters, a: str
     }
   }
   if (filters.owner_absent === true) {
-    out.clauses.push(`${a}.owner_id IS NULL`);
+    out.clauses.push(`COALESCE(${a}.owner_id, '') = ''`);
   }
 }
 
