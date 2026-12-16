@@ -2,14 +2,14 @@ import { INTERNAL_ERROR_TEXT, logger } from '@memento/core';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { MEMORY_NOT_FOUND_JSON_RPC_CODE, mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
+import { isNotFoundError, mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
 
 /** 호출자가 고칠 수 있다고 타입으로 알린 오류의 상태. 그 밖은 500 */
 function statusFor(error: unknown): 400 | 404 | 500 {
+  if (isNotFoundError(error)) return 404;
   // dispatchTool 을 거친 오류는 이미 JSON-RPC 코드를 갖는다
   const code = error instanceof McpError ? error.code : mapToolExecutionErrorToJsonRpc(error)?.code;
-  if (code === -32602) return 400;
-  return code === MEMORY_NOT_FOUND_JSON_RPC_CODE ? 404 : 500;
+  return code === -32602 ? 400 : 500;
 }
 
 /** 운영자 라우트의 catch 응답. 원인은 로그에 남기고, 호출자 오류만 문구를 돌려준다. */

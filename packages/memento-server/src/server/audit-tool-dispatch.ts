@@ -26,7 +26,7 @@ import {
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
-import { MEMORY_NOT_FOUND_JSON_RPC_CODE, mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
+import { mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
 import { OWNER_FILTER_TOOLS } from './owner-filter-tools.js';
 import { countToolCall, defaultConnectionForTransport, type UsageConnection } from './usage-recording.js';
 
@@ -298,7 +298,11 @@ export function mapToolDispatchError(error: unknown, toolName?: string): ToolDis
     return new ToolDispatchError(error.code, protocolMessage, error.data);
   }
   const mapped = mapToolExecutionErrorToJsonRpc(error);
-  if (mapped) return new ToolDispatchError(mapped.code, mapped.message, mapped.data);
+  if (mapped) {
+    const dispatched = new ToolDispatchError(mapped.code, mapped.message, mapped.data);
+    dispatched.cause = error;
+    return dispatched;
+  }
   logger.error('Tool dispatch failed', {
     tool: toolName,
     error: error instanceof Error ? error.message : String(error),
@@ -369,8 +373,6 @@ export function createToolDispatcher(options: {
 /** mapToolDispatchError 가 던지는 오류의 JSON-RPC 코드. 그 밖의 오류는 -1 로 센다. */
 function errorCodeOf(error: unknown): number {
   const code = (error as { code?: unknown } | null)?.code;
-  // 사용 집계 칸에는 없는 기억 코드가 없어 호출자 입력 오류 칸에 센다.
-  if (code === MEMORY_NOT_FOUND_JSON_RPC_CODE) return -32602;
   return typeof code === 'number' ? code : -1;
 }
 

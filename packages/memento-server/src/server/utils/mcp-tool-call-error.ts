@@ -33,8 +33,13 @@ function invalidParams(reason: string, data: unknown): JsonRpcErrorPayload {
   };
 }
 
-/** 없는 기억(호출자 범위 밖 포함). MCP 규격의 resource not found 값이다 */
-export const MEMORY_NOT_FOUND_JSON_RPC_CODE = -32002;
+/**
+ * REST 와 운영자 라우트가 404 로 답할 오류인지 본다. JSON-RPC 코드는 잘못된 인자와 같은 -32602 라
+ * (stdio SDK 가 -32002 를 -32602 로 바꾼다) 오류 종류로 가린다. dispatch 를 거친 오류는 원본이 cause 에 있다.
+ */
+export function isNotFoundError(error: unknown): boolean {
+  return callerErrorKind((error as { cause?: unknown } | null)?.cause ?? error) === 'not_found';
+}
 
 /**
  * Maps tool execution errors to JSON-RPC client error payloads.
@@ -56,7 +61,7 @@ export function mapToolExecutionErrorToJsonRpc(error: unknown): JsonRpcErrorPayl
 
   if (kind === 'not_found') {
     const { message } = error as Error;
-    return { code: MEMORY_NOT_FOUND_JSON_RPC_CODE, message, data: message };
+    return { code: -32602, message, data: message };
   }
 
   if (error instanceof MemoryVersionConflictError) {

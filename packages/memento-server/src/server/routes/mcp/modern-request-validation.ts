@@ -1,5 +1,4 @@
 import type { Request } from 'express';
-import { MEMORY_NOT_FOUND_JSON_RPC_CODE } from '../../utils/mcp-tool-call-error.js';
 import { createJsonRpcError } from './json-rpc.js';
 import type { JsonRpcResponse, McpRequestMessage } from './types.js';
 
@@ -219,7 +218,6 @@ export function mapModernJsonRpcErrorHttpStatus(code: number): number {
     case -32602:
       return 400;
     case -32601:
-    case MEMORY_NOT_FOUND_JSON_RPC_CODE:
       return 404;
     case -32603:
       return 500;

@@ -14,6 +14,9 @@ vi.mock('@memento/core', async (importOriginal) => {
 const { initializeServices, mementoConfig, shutdownServices } = await import('@memento/core');
 const { createToolDispatcher } = await import('./audit-tool-dispatch.js');
 const { createToolsRouter } = await import('./routes/tools.routes.js');
+const { handleStreamableMcpPost } = await import('./routes/mcp/handlers.js');
+const { processMcpMessage } = await import('./routes/mcp/message-processor.js');
+const { MODERN_PROTOCOL_VERSION, modernMeta, stdioRequest } = await import('./test/helpers/stdio-exchange.js');
 
 let db: Awaited<ReturnType<typeof setupTestDatabase>>;
 let server: Server;
@@ -158,5 +161,56 @@ describe('도구 실패 응답', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.message).toContain('dup-key');
+  });
+
+  it('없는 id 호출은 REST 만 404 이고 JSON-RPC 코드는 네 경로가 모두 -32602 다', async () => {
+    const params = { name: 'pin', arguments: { id: 'mem_absent' } };
+    const request = { jsonrpc: '2.0' as const, id: 1, method: 'tools/call', params };
+
+    const rest = await call('pin', params.arguments);
+    const legacy = await processMcpMessage(request, db, services);
+
+    const modern = { status: 200, body: undefined as any };
+    const res = {
+      setHeader: () => res,
+      type: () => res,
+      getHeader: () => undefined,
+      status: (code: number) => {
+        modern.status = code;
+        return res;
+      },
+      json: (body: unknown) => {
+        modern.body = body;
+        return res;
+      },
+      end: () => res,
+    };
+    const headers: Record<string, string> = {
+      'mcp-protocol-version': MODERN_PROTOCOL_VERSION,
+      'mcp-method': 'tools/call',
+      'mcp-name': 'pin',
+    };
+    await handleStreamableMcpPost(
+      {
+        body: { ...request, params: { ...params, _meta: modernMeta() } },
+        headers,
+        query: {},
+        header: (name: string) => headers[name.toLowerCase()],
+        get: (name: string) => headers[name.toLowerCase()],
+      } as never,
+      res as never,
+      db,
+      services,
+    );
+
+    const ctx = { db, services } as never;
+    const stdioLegacy = await stdioRequest(ctx, 'legacy', 'tools/call', params);
+    const stdioModern = await stdioRequest(ctx, 'modern', 'tools/call', params);
+
+    expect([rest.status, rest.body.code]).toEqual([404, -32602]);
+    expect(legacy.error?.code).toBe(-32602);
+    expect([modern.status, modern.body?.error?.code]).toEqual([400, -32602]);
+    expect((stdioLegacy as any).error?.code).toBe(-32602);
+    expect((stdioModern as any).error?.code).toBe(-32602);
   });
 });

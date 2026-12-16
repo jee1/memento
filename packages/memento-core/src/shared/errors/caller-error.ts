@@ -5,6 +5,8 @@ const CALLER_ERRORS: Record<string, 'invalid' | 'not_found' | 'forbidden' | 'con
   ToolInputValidationError: 'invalid',
   AnchorError: 'invalid',
   ImmutableDataError: 'invalid',
+  DuplicateRelationError: 'invalid',
+  CyclicRelationError: 'invalid',
   MemoryNotFoundError: 'not_found',
   AnchorNotFoundError: 'not_found',
   ToolScopeForbiddenError: 'forbidden',

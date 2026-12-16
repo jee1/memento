@@ -29,6 +29,12 @@ describe('도구 결과에 싣는 사유', () => {
     }
   });
 
+  it.each(['DuplicateRelationError', 'CyclicRelationError'])('%s 는 name 만 같아도 안내 문구를 남긴다', (name) => {
+    const error = Object.assign(new Error('관계 안내'), { name });
+
+    expect(clientSafeReason(error, 'x')).toBe('관계 안내');
+  });
+
   it('배치 결과와 관계 도구 결과도 같은 규칙을 따른다', async () => {
     const context = { db: failingDb, services: {} } as never;
 
