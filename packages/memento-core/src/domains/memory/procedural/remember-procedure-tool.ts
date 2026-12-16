@@ -4,6 +4,7 @@
  * 전용 엔드포인트·검증·로깅 분리. 저장 로직은 RememberTool의 procedural 경로를 재사용합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { formatValidationErrors,validateReflectionNotes } from '../../../shared/utils/reflection-notes-schema.js';
 import { validateProceduralMemoryFields } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
@@ -98,7 +99,7 @@ export class RememberProcedureTool extends BaseTool {
         workflow_name: raw.workflow_name,
         skill_name: raw.skill_name,
       });
-      return this.createErrorResult('save_failed', message);
+      return this.createErrorResult('save_failed', clientSafeReason(err, 'remember_procedure 저장 실패'));
     }
   }
 

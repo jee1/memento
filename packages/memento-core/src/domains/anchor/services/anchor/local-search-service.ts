@@ -3,6 +3,7 @@
  * Phase 3.6: searchLocal 메서드 분리 - 파이프라인 단계별 메서드 분리
  */
 
+import { ToolInputValidationError } from '../../../../shared/errors/tool-input-validation-error.js';
 import { selectCurrentIdsInScope, type CallerMemoryScope } from '../../../../shared/utils/owned-ids.js';
 
 import type Database from 'better-sqlite3';
@@ -79,7 +80,7 @@ export class LocalSearchService {
     // 앵커 임베딩 조회
     const anchorEmbedding = await this.cacheService.getAnchorEmbedding(anchorInfo.memory_id);
     if (!anchorEmbedding) {
-      throw new Error(`Embedding not found for anchor memory_id: ${anchorInfo.memory_id}`);
+      throw new ToolInputValidationError(`Embedding not found for anchor memory_id: ${anchorInfo.memory_id}`);
     }
 
     return {

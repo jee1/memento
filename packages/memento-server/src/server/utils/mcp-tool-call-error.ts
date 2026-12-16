@@ -2,7 +2,7 @@ import {
   MemoryVersionConflictError,
   MEMORY_VERSION_CONFLICT,
   MEMORY_VERSION_CONFLICT_JSON_RPC_CODE,
-  ToolInputValidationError,
+  callerErrorKind,
 } from '@memento/core';
 import { z } from 'zod';
 
@@ -33,12 +33,8 @@ function invalidParams(reason: string, data: unknown): JsonRpcErrorPayload {
   };
 }
 
-function isToolInputValidationError(error: unknown): error is Error {
-  return (
-    error instanceof ToolInputValidationError ||
-    (error instanceof Error && error.name === 'ToolInputValidationError')
-  );
-}
+/** 없는 기억(호출자 범위 밖 포함). MCP 규격의 resource not found 값이다 */
+export const MEMORY_NOT_FOUND_JSON_RPC_CODE = -32002;
 
 /**
  * Maps tool execution errors to JSON-RPC client error payloads.
@@ -52,8 +48,15 @@ export function mapToolExecutionErrorToJsonRpc(error: unknown): JsonRpcErrorPayl
     return invalidParams(reason, error.flatten());
   }
 
-  if (isToolInputValidationError(error)) {
-    return invalidParams(error.message, error.message);
+  const kind = callerErrorKind(error);
+  if (kind === 'invalid') {
+    const { message } = error as Error;
+    return invalidParams(message, message);
+  }
+
+  if (kind === 'not_found') {
+    const { message } = error as Error;
+    return { code: MEMORY_NOT_FOUND_JSON_RPC_CODE, message, data: message };
   }
 
   if (error instanceof MemoryVersionConflictError) {

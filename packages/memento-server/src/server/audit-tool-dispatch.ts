@@ -21,6 +21,8 @@ import {
   type ToolResult,
   ToolInputValidationError,
   ToolScopeForbiddenError,
+  INTERNAL_ERROR_TEXT,
+  logger,
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
@@ -297,11 +299,11 @@ export function mapToolDispatchError(error: unknown): ToolDispatchError {
   }
   const mapped = mapToolExecutionErrorToJsonRpc(error);
   if (mapped) return new ToolDispatchError(mapped.code, mapped.message, mapped.data);
-  return new ToolDispatchError(
-    ErrorCode.InternalError,
-    'Internal error',
-    error instanceof Error ? error.message : String(error),
-  );
+  logger.error('Tool dispatch failed', {
+    error: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+  });
+  return new ToolDispatchError(ErrorCode.InternalError, 'Internal error', INTERNAL_ERROR_TEXT);
 }
 
 export function createToolDispatcher(options: {

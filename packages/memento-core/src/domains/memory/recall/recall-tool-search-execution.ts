@@ -2,6 +2,7 @@
  * Recall 하이브리드/텍스트 검색 실행 (recall-tool.ts에서 분리, #445).
  */
 
+import { callerErrorKind } from '../../../shared/errors/caller-error.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { getRankingVersion } from '../../../shared/config/ranking-weights-loader.js';
 import { rejectionGateTelemetryExtra, searchCallerExtra } from '../../telemetry/index.js';
@@ -129,6 +130,7 @@ export async function executeHybridOrTextSearchForMemoryItem(
         message: msg
       }
     });
+    if (callerErrorKind(searchError)) throw searchError;
     throw new Error(`검색 실행 실패: ${msg}`, { cause: searchError });
   }
 

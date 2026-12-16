@@ -3,6 +3,9 @@
  * 중요한 기억을 고정하여 삭제로부터 보호
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
+import { MemoryNotFoundError } from '../../../shared/errors/memory-not-found-error.js';
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
@@ -89,7 +92,7 @@ export class PinTool extends BaseTool {
     
     // 단일 고정 처리
     if (!id) {
-      throw new Error('기억 ID가 필요합니다');
+      throw new ToolInputValidationError('기억 ID가 필요합니다');
     }
     return await this.handleSinglePin(id, reason, priority, context);
   }
@@ -107,12 +110,12 @@ export class PinTool extends BaseTool {
       // 기억 존재 확인
       const memory = await this.getMemoryById(id, context);
       if (!memory) {
-        throw new Error(`Memory with ID ${id} not found`);
+        throw new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
       }
 
       // #1752: 삭제된 기억에 핀을 걸면 유예 뒤 정리(핀 제외)가 영원히 건너뛴다
       if (Number(memory.is_deleted) === 1) {
-        throw new Error(`Memory with ID ${id} is deleted and cannot be pinned`);
+        throw new ToolInputValidationError(`Memory with ID ${id} is deleted and cannot be pinned`);
       }
       
       // 이미 고정된 기억 확인
@@ -136,7 +139,7 @@ export class PinTool extends BaseTool {
         );
         
         if (result.changes === 0) {
-          throw new Error(`Memory with ID ${id} not found`);
+          throw new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
         }
         
         return result;
@@ -194,7 +197,7 @@ export class PinTool extends BaseTool {
       } catch (error) {
         results.failed.push({
           id,
-          error: error instanceof Error ? error.message : String(error)
+          error: clientSafeReason(error, 'Batch item failed', { tool: this.name, memory_id: id })
         });
       }
     }

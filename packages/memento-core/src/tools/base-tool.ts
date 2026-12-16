@@ -104,15 +104,15 @@ export abstract class BaseTool {
    */
   protected validateString(value: unknown, fieldName: string, maxLength: number = 1000): string {
     if (typeof value !== 'string') {
-      throw new Error(`${fieldName}은 문자열이어야 합니다`);
+      throw new ToolInputValidationError(`${fieldName}은 문자열이어야 합니다`);
     }
     
     if (value.length === 0) {
-      throw new Error(`${fieldName}은 비어있을 수 없습니다`);
+      throw new ToolInputValidationError(`${fieldName}은 비어있을 수 없습니다`);
     }
     
     if (value.length > maxLength) {
-      throw new Error(`${fieldName}은 ${maxLength}자를 초과할 수 없습니다`);
+      throw new ToolInputValidationError(`${fieldName}은 ${maxLength}자를 초과할 수 없습니다`);
     }
     
     return value.trim();
@@ -125,15 +125,15 @@ export abstract class BaseTool {
     const num = Number(value);
     
     if (isNaN(num)) {
-      throw new Error(`${fieldName}은 유효한 숫자여야 합니다`);
+      throw new ToolInputValidationError(`${fieldName}은 유효한 숫자여야 합니다`);
     }
     
     if (min !== undefined && num < min) {
-      throw new Error(`${fieldName}은 ${min} 이상이어야 합니다`);
+      throw new ToolInputValidationError(`${fieldName}은 ${min} 이상이어야 합니다`);
     }
     
     if (max !== undefined && num > max) {
-      throw new Error(`${fieldName}은 ${max} 이하여야 합니다`);
+      throw new ToolInputValidationError(`${fieldName}은 ${max} 이하여야 합니다`);
     }
     
     return num;
@@ -144,11 +144,11 @@ export abstract class BaseTool {
    */
   protected validateArray(value: unknown, fieldName: string, maxLength: number = 100): unknown[] {
     if (!Array.isArray(value)) {
-      throw new Error(`${fieldName}은 배열이어야 합니다`);
+      throw new ToolInputValidationError(`${fieldName}은 배열이어야 합니다`);
     }
     
     if (value.length > maxLength) {
-      throw new Error(`${fieldName}은 ${maxLength}개를 초과할 수 없습니다`);
+      throw new ToolInputValidationError(`${fieldName}은 ${maxLength}개를 초과할 수 없습니다`);
     }
     
     return value;

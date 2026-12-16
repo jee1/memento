@@ -3,6 +3,7 @@
  * 수동으로 메모리 간의 관계를 추가합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { CyclicRelationError, DuplicateRelationError } from '../services/relation-errors.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
@@ -148,7 +149,7 @@ export class AddRelationTool extends BaseTool {
       }
 
     } catch (error) {
-      return relationToolError('ADD_RELATION_FAILED', error instanceof Error ? error.message : String(error));
+      return relationToolError('ADD_RELATION_FAILED', clientSafeReason(error, 'Relation tool failed', { code: 'ADD_RELATION_FAILED' }));
     }
   }
 }

@@ -164,7 +164,7 @@ curl -sS -H "Authorization: Bearer $MEMENTO_OPS_TOKEN" \
   http://127.0.0.1:9001/api/v1/maintenance/reindex/<job-id>
 ```
 
-Jobs and their status are held in the HTTP server process. A server restart loses job history, but never rolls back embeddings already written to SQLite. Run a `--dry-run` first when changing providers, then review `missingEmbeddingCount`, `dimensionMismatchCount`, and `providerDriftCount` after completion.
+Jobs and their status are held in the HTTP server process. A server restart loses job history, but never rolls back embeddings already written to SQLite. A failed job's `error` only names the job id; search the server log for that id to find the cause. Run a `--dry-run` first when changing providers, then review `missingEmbeddingCount`, `dimensionMismatchCount`, and `providerDriftCount` after completion.
 
 Instead of a full reindex, use `/backfill-relation-endpoints` to fill only existing semantic memories that are `memory_relation` endpoints (relation neighbors created via the triple → semantic path) and are still missing an embedding (#710).
 

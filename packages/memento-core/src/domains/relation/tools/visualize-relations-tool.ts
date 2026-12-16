@@ -3,6 +3,7 @@
  * 메모리 간의 관계를 시각화합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
@@ -184,7 +185,7 @@ export class VisualizeRelationsTool extends BaseTool {
       });
 
     } catch (error) {
-      return relationToolError('VISUALIZATION_FAILED', error instanceof Error ? error.message : String(error));
+      return relationToolError('VISUALIZATION_FAILED', clientSafeReason(error, 'Relation tool failed', { code: 'VISUALIZATION_FAILED' }));
     }
   }
 }

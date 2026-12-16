@@ -3,6 +3,7 @@
  * 기존 기억을 새로운 provider로 재임베딩
  */
 
+import { clientSafeReason } from '../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { BaseTool } from './base-tool.js';
 import type { ToolContext, ToolResult } from './types.js';
@@ -303,7 +304,7 @@ export class MigrateEmbeddingsTool extends BaseTool {
             result.failed_memory_ids.push(memory.id);
             result.errors.push({
               memory_id: memory.id,
-              error: errorMessage
+              error: clientSafeReason(error, '재임베딩 실패', { memory_id: memory.id })
             });
 
             this.logWarning('재임베딩 실패', {
@@ -343,7 +344,7 @@ export class MigrateEmbeddingsTool extends BaseTool {
       return this.createErrorResult(
         'MIGRATION_FAILED',
         '마이그레이션 실행 실패',
-        error instanceof Error ? error.message : String(error)
+        clientSafeReason(error, '마이그레이션 실행 실패')
       );
     }
   }

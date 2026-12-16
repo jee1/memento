@@ -3,6 +3,7 @@
  * 특정 메모리의 관계를 조회합니다.
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import type { GetRelationsOptions,MemoryRelation } from '../../../shared/types/relation-graph.js';
 import type { RelationType } from '../../../shared/types/relation.js';
@@ -220,7 +221,7 @@ export class GetRelationsTool extends BaseTool {
       });
 
     } catch (error) {
-      return relationToolError('QUERY_FAILED', error instanceof Error ? error.message : String(error));
+      return relationToolError('QUERY_FAILED', clientSafeReason(error, 'Relation tool failed', { code: 'QUERY_FAILED' }));
     }
   }
 }

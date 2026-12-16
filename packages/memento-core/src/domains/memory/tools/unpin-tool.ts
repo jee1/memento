@@ -3,6 +3,9 @@
  * 고정된 기억의 고정을 해제하여 일반 관리 대상으로 변경
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
+import { MemoryNotFoundError } from '../../../shared/errors/memory-not-found-error.js';
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
@@ -116,7 +119,7 @@ export class UnpinTool extends BaseTool {
     
     // 단일 고정 해제 처리
     if (!id) {
-      throw new Error('기억 ID가 필요합니다');
+      throw new ToolInputValidationError('기억 ID가 필요합니다');
     }
     return await this.handleSingleUnpin(id, reason, confirm, context);
   }
@@ -134,7 +137,7 @@ export class UnpinTool extends BaseTool {
       // 기억 존재 확인
       const memory = await this.getMemoryById(id, context);
       if (!memory) {
-        throw new Error(`Memory with ID ${id} not found`);
+        throw new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
       }
       
       // 이미 고정 해제된 기억 확인
@@ -148,7 +151,7 @@ export class UnpinTool extends BaseTool {
       
       // 중요도가 높은 기억은 확인 필요
       if (memory.importance > 0.8 && !confirm) {
-        throw new Error('높은 중요도의 기억은 confirm=true로 확인해야 합니다');
+        throw new ToolInputValidationError('높은 중요도의 기억은 confirm=true로 확인해야 합니다');
       }
       
       // 고정 해제 로그 기록
@@ -163,7 +166,7 @@ export class UnpinTool extends BaseTool {
         );
         
         if (result.changes === 0) {
-          throw new Error(`Memory with ID ${id} not found`);
+          throw new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
         }
         
         return result;
@@ -228,7 +231,7 @@ export class UnpinTool extends BaseTool {
       } catch (error) {
         results.failed.push({
           id,
-          error: error instanceof Error ? error.message : String(error)
+          error: clientSafeReason(error, 'Batch item failed', { tool: this.name, memory_id: id })
         });
       }
     }

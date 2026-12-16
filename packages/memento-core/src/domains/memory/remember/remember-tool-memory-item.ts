@@ -671,7 +671,7 @@ export async function handleMemoryItem(
   const { content, task_goal, reflection_notes, importance } = params;
 
   if (!content) {
-    throw new Error("type이 'core' 또는 'vault'가 아닐 때는 content가 필수입니다");
+    throw new ToolInputValidationError("type이 'core' 또는 'vault'가 아닐 때는 content가 필수입니다");
   }
 
   const contentHash = createHash('sha256').update(content).digest('hex').slice(0, 16);
@@ -682,7 +682,7 @@ export async function handleMemoryItem(
   });
 
   if (!isMemoryItemType(type)) {
-    throw new Error(`Invalid memory type: ${type}`);
+    throw new ToolInputValidationError(`Invalid memory type: ${type}`);
   }
 
   const db = context.db;

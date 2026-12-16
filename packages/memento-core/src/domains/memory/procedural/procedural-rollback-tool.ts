@@ -2,6 +2,7 @@
  * Procedural Rollback Tool - 이전 버전 내용으로 새 procedural 메모리 생성 (Issue #57 Phase 2)
  */
 
+import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { filterCallerOwnedIds } from '../../../tools/caller-scope.js';
@@ -56,8 +57,7 @@ export class ProceduralRollbackTool extends BaseTool {
       const newId = rollbackToVersion(context.db, current_id, target_version_id);
       return this.createSuccessResult({ memory_id: newId, message: '이전 버전 내용으로 새 버전이 생성되었습니다.' });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return this.createErrorResult('rollback_failed', message);
+      return this.createErrorResult('rollback_failed', clientSafeReason(err, 'procedural rollback 실패'));
     }
   }
 }

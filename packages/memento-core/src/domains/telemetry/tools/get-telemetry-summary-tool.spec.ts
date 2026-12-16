@@ -211,7 +211,7 @@ describe('GetTelemetrySummaryTool', () => {
     const result = await tool.handle({}, context);
     const data = JSON.parse(result.content[0].text);
     expect(data.error).toBeDefined();
-    expect(data.error).toContain('telemetry_events');
+    expect(data.error).toBe('Internal Server Error');
   });
 
   it('6) feedback_quality 필드를 포함한다', async () => {

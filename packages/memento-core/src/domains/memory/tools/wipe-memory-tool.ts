@@ -3,6 +3,7 @@
  * 보존 기간 정책과 영구 삭제(벡터 0 채움) 도구
  */
 
+import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { BaseTool } from '../../../tools/base-tool.js';
@@ -76,7 +77,7 @@ export class WipeMemoryTool extends BaseTool {
 
   async handle(params: unknown, context: ToolContext): Promise<ToolResult> {
     if (!mementoConfig.wipeMemoryEnabled) {
-      throw new Error('wipe_memory tool is disabled by configuration (MEMENTO_WIPE_MEMORY_ENABLED=false)');
+      throw new ToolScopeForbiddenError('wipe_memory tool is disabled by configuration (MEMENTO_WIPE_MEMORY_ENABLED=false)');
     }
 
     const parsed = WipeMemorySchema.parse(params ?? {});
