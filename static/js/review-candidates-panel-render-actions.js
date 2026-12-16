@@ -31,6 +31,7 @@
     }
     state.toastHideTimer = setTimeout(function () {
       t.classList.add('hidden');
+      t.removeAttribute('aria-hidden');
       t.textContent = '';
       state.toastHideTimer = null;
     }, 4000);

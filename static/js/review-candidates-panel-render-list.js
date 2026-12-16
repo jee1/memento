@@ -33,7 +33,8 @@
       if (!tr) {
         return;
       }
-      activateByUser(tr);
+      // detail 0 은 포인터가 아닌 click 이다(화면 읽기 프로그램의 활성화).
+      activateByUser(tr, ev.detail === 0);
     });
     tbody.addEventListener('keydown', function (ev) {
       if (

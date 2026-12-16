@@ -492,6 +492,12 @@ test.describe('review queue keyboard focus, checkbox cell, failure notice', () =
     await expect(page.locator('#rc-preview-aside')).not.toBeFocused();
   });
 
+  test('390px: a non-pointer click (screen reader) moves focus to the preview', async ({ page }) => {
+    await open(page, 390);
+    await page.locator('#rc-table tbody tr').first().dispatchEvent('click');
+    await expect(page.locator('#rc-preview-aside')).toBeFocused();
+  });
+
   for (const width of [390, 1280] as const) {
     test(`${width}px: the whole checkbox cell toggles exactly once`, async ({ page }) => {
       await open(page, width);
@@ -525,5 +531,11 @@ test.describe('review queue keyboard focus, checkbox cell, failure notice', () =
     await expect(page.locator('#rc-error')).toBeVisible();
     await expect(page.locator('#rc-toast')).toBeVisible();
     await expect(page.locator('#rc-toast')).toHaveAttribute('aria-hidden', 'true');
+
+    await page.evaluate(() =>
+      (window as unknown as { __MEMENTO_REVIEW_CANDIDATES_PANEL__: { showNewCandidatesToast(n: number, onTab: boolean): void } })
+        .__MEMENTO_REVIEW_CANDIDATES_PANEL__.showNewCandidatesToast(1, true),
+    );
+    await expect(page.locator('#rc-toast')).not.toHaveAttribute('aria-hidden');
   });
 });
