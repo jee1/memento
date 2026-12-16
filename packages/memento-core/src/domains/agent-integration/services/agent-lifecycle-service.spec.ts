@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
-import { AgentIntegrationError, AgentLifecycleService } from './agent-lifecycle-service.js';
+import { AgentIntegrationError, AgentLifecycleService, EXPIRED_SESSION_BATCH_SIZE } from './agent-lifecycle-service.js';
 
 const startEvent = {
   contractVersion: 1,
@@ -219,6 +219,29 @@ describe('AgentLifecycleService', () => {
 
     expect(service.abandonExpiredSessions(new Date('2026-06-06T00:01:01.000Z'))).toBe(1);
     expect(summarize).toHaveBeenCalledWith('session-1');
+  });
+
+  it('sweeps expired sessions in batches, summarizing each batch in the transaction that closes it', async () => {
+    const total = EXPIRED_SESSION_BATCH_SIZE * 2 + 3;
+    const inTransaction: boolean[] = [];
+    const summarize = vi.fn(() => { inTransaction.push(db.inTransaction); });
+    service = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:00:10.000Z'),
+    }, { summarize });
+    for (let i = 0; i < total; i++) {
+      service.capture({ ...startEvent, sessionId: `session-batch-${i}`, eventId: `evt-batch-${i}` });
+    }
+    const late = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:01:01.000Z'),
+    }, { summarize });
+
+    let checks = 0;
+    expect(await late.sweepExpiredSessions(() => checks++ >= 2)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
+    expect(await late.sweepExpiredSessions()).toBe(3);
+    expect(summarize).toHaveBeenCalledTimes(total);
+    expect(inTransaction.every(Boolean)).toBe(true);
   });
 
   it('rejects events that do not match the session adapter contract or scope', () => {

@@ -59,11 +59,11 @@ export function handleRejectCandidate(req: Request, res: Response, ctx: AgentRou
   }
 }
 
-export function handlePostRetentionEnforce(_req: Request, res: Response, ctx: AgentRouterCtx): Response {
+export async function handlePostRetentionEnforce(_req: Request, res: Response, ctx: AgentRouterCtx): Promise<Response> {
   try {
     const { service } = ctx;
     if (!service) throw new AgentIntegrationError('Database unavailable', 'SCHEMA_NOT_READY', 503, true);
-    const abandonedSessions = service.abandonExpiredSessions();
+    const abandonedSessions = await service.sweepExpiredSessions(() => !ctx.db?.open);
     return res.json({
       ...service.enforceRetention(),
       abandonedSessions,

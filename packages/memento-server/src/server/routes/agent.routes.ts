@@ -54,7 +54,8 @@ export function createAgentRouter(
   const router = Router();
   const ctx = buildRouterCtx(db, options);
   const { service } = ctx;
-  options.registerSessionSweep?.(service ? () => service.abandonExpiredSessions() : null);
+  // DB 를 닫은 뒤에는 다음 묶음을 돌지 않는다
+  options.registerSessionSweep?.(service ? (shouldStop) => service.sweepExpiredSessions(() => shouldStop() || !ctx.db?.open) : null);
   router.use(nfcAgentProjectIds);
   router.use(createBoundAgentScope(ctx));
   const ownedSession = createBoundSessionCheck(ctx);

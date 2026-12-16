@@ -37,6 +37,9 @@ function boundedNumber(value: number | undefined, fallback: number, min: number,
   return Math.min(Math.max(value, min), max);
 }
 
+/** 정리 한 묶음의 세션 수. 한 묶음이 이벤트 루프를 200ms 넘게 막지 않게 실측으로 정했다. */
+export const EXPIRED_SESSION_BATCH_SIZE = 16;
+
 export class AgentLifecycleService {
   private readonly retentionDays: number;
   private readonly abandonedTtlMs: number;
@@ -123,14 +126,40 @@ export class AgentLifecycleService {
     return this.repository.listObservations(sessionId, query);
   }
 
-  /** 모든 만료 세션을 정리한다. 요청 경로가 아니라 예약 실행(agent_session_sweep)과 운영자 경로가 부른다. */
+  /** 모든 만료 세션을 묶음 단위로 한 번에 정리한다. 양보 없이 끝까지 돈다. */
   abandonExpiredSessions(at = this.now()): number {
-    return this.abandonExpired(at).length;
+    let total = 0;
+    for (;;) {
+      const abandoned = this.abandonExpiredBatch(at);
+      total += abandoned;
+      if (abandoned < EXPIRED_SESSION_BATCH_SIZE) return total;
+    }
   }
 
-  private abandonExpired(at: Date, sessionId?: string): string[] {
+  /**
+   * 예약 실행(agent_session_sweep)과 운영자 경로의 정리. 한 묶음을 끝낼 때마다 이벤트 루프에 양보해
+   * 다른 요청이 답을 받는다. shouldStop 이 참이면 다음 묶음을 돌지 않는다.
+   */
+  async sweepExpiredSessions(shouldStop: () => boolean = () => false): Promise<number> {
+    const at = this.now();
+    let total = 0;
+    while (!shouldStop()) {
+      const abandoned = this.abandonExpiredBatch(at);
+      total += abandoned;
+      if (abandoned < EXPIRED_SESSION_BATCH_SIZE) break;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return total;
+  }
+
+  /** 상태 변경과 요약을 한 트랜잭션으로 묶어, 도중에 프로세스가 끝나면 그 묶음은 닫히지 않은 채 다음 정리를 기다린다. */
+  private abandonExpiredBatch(at: Date): number {
+    return this.repository.runInTransaction(() => this.abandonExpired(at, undefined, EXPIRED_SESSION_BATCH_SIZE)).length;
+  }
+
+  private abandonExpired(at: Date, sessionId?: string, limit?: number): string[] {
     const cutoff = new Date(at.getTime() - this.abandonedTtlMs).toISOString();
-    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId);
+    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId, limit);
     for (const id of sessionIds) {
       this.trySummarize(id);
     }
@@ -141,7 +170,7 @@ export class AgentLifecycleService {
     try {
       this.sessionSummarizer?.summarize(sessionId);
     } catch {
-      // Summary failures are recorded by the summarizer and retried on duplicate stop or sweep.
+      // 실패는 summarizer 가 기록한다. 중복 STOP 은 다시 요약하지만 정리는 이미 닫힌 세션을 다시 고르지 않는다.
     }
   }
 

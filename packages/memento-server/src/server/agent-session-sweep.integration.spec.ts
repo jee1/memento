@@ -77,16 +77,16 @@ function agentEvent(type: string, session: string, seq: number, scope: Record<st
 }
 
 /** Another owner's session that went quiet two days ago, with one observation a summary can use. */
-function seedExpiredSession(db: TestDatabaseContext['db']): void {
+function seedExpiredSession(db: TestDatabaseContext['db'], id = EXPIRED): void {
   const at = TWO_DAYS_AGO();
   db.prepare(`
     INSERT INTO agent_session (id, adapter_name, adapter_version, contract_version, owner_id, project_id, status, started_at, last_event_at)
     VALUES (?, 'codex', '1.0.0', 1, 'agent-b', 'proj-b', 'ACTIVE', ?, ?)
-  `).run(EXPIRED, at, at);
+  `).run(id, at, at);
   db.prepare(`
     INSERT INTO agent_observation (id, adapter_name, event_id, session_id, event_type, sequence_no, payload_json, payload_sha256, status, occurred_at, received_at)
-    VALUES ('obs-expired-b', 'codex', 'evt-expired-b', ?, 'USER_PROMPT', 1, '{"content":"other owner work"}', ?, 'ACCEPTED', ?, ?)
-  `).run(EXPIRED, 'a'.repeat(64), at, at);
+    VALUES (?, 'codex', ?, ?, 'USER_PROMPT', 1, '{"content":"other owner work"}', ?, 'ACCEPTED', ?, ?)
+  `).run(`obs-${id}`, `evt-${id}`, id, 'a'.repeat(64), at, at);
 }
 
 function expiredSessionTrace(db: TestDatabaseContext['db']) {
@@ -144,7 +144,7 @@ describe('expired agent session sweep', () => {
     vi.unstubAllEnvs();
   });
 
-  it('leaves another owner\'s expired session alone when bound tokens write their own sessions', async () => {
+  it('changes only the caller\'s own session on lifecycle requests', async () => {
     const port = await startRealHttpServer();
     const before = expiredSessionTrace(ctx!.db);
     expect(before).toEqual({ status: 'ACTIVE', memories: [], telemetry: 0 });
@@ -185,7 +185,36 @@ describe('expired agent session sweep', () => {
     expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(true);
   }, 60_000);
 
-  it('starts a reused id of a deleted session without the deleted session\'s injection and provenance records', async () => {
+  it('sweeps more expired sessions than one batch while other requests keep being answered', async () => {
+    const total = 200;
+    ctx!.db.transaction(() => {
+      for (let i = 0; i < total; i++) seedExpiredSession(ctx!.db, `ses-many-${i}`);
+    })();
+    const active = () => (ctx!.db.prepare(`SELECT COUNT(*) AS n FROM agent_session WHERE id LIKE 'ses-many-%' AND status = 'ACTIVE'`).get() as { n: number }).n;
+    const { getBatchScheduler } = await import('@memento/core');
+    const scheduler = getBatchScheduler();
+    await scheduler.start(ctx!.db, undefined, false);
+    stopScheduler = () => scheduler.stop();
+    const port = await startRealHttpServer();
+
+    // 정리가 도는 동안 받은 답의 시점에 남은 세션 수를 적는다
+    const answeredWhileSweeping: number[] = [];
+    const deadline = Date.now() + 30_000;
+    while (active() > 0 && Date.now() < deadline) {
+      const health = await new Promise<number>((resolve, reject) => {
+        http.get({ hostname: '127.0.0.1', port, path: '/health' }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)); }).on('error', reject);
+      });
+      expect(health).toBe(200);
+      const left = active();
+      if (left > 0 && left < total) answeredWhileSweeping.push(left);
+    }
+    expect(active()).toBe(0);
+    expect(answeredWhileSweeping.length).toBeGreaterThan(0);
+    const summarized = ctx!.db.prepare(`SELECT COUNT(DISTINCT session_id) AS n FROM memory_item WHERE session_id LIKE 'ses-many-%'`).get() as { n: number };
+    expect(summarized.n).toBe(total);
+  }, 60_000);
+
+  it('lists only the current session\'s injection and provenance records', async () => {
     const port = await startRealHttpServer();
     const session = 'ses-reused';
     const start = (token: string, seq: number, scope: Record<string, unknown>) =>
@@ -214,7 +243,7 @@ describe('expired agent session sweep', () => {
     expect(ctx!.db.prepare('SELECT source_deleted FROM memory_provenance WHERE id = ?').get('prov-reused-a')).toEqual({ source_deleted: 1 });
   }, 60_000);
 
-  it('does not show injection records left by a session deleted before this release', async () => {
+  it('lists injection records written since the session started', async () => {
     const port = await startRealHttpServer();
     const session = 'ses-left-behind';
     ctx!.db.prepare(`

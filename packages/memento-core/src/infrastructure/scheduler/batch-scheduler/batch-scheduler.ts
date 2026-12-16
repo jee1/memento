@@ -90,6 +90,9 @@ function schemaChangedSince(db: Database.Database, since: Date): boolean {
 }
 
 /** Async augmentation pipeline worker; groups config, intervals, and failure handling. */
+/** 만료 세션 정리. shouldStop 이 참이면 다음 묶음을 돌지 않고, 정리한 세션 수로 끝난다. */
+export type AgentSessionSweep = (shouldStop: () => boolean) => Promise<number>;
+
 export class BatchScheduler implements IBatchScheduler {
   private static readonly MODEL_MIGRATION_RETRY_MS = 5_000;
   private config: BatchJobConfig;
@@ -98,7 +101,7 @@ export class BatchScheduler implements IBatchScheduler {
   private reflexionWorker: IReflexionWorker | null = null;
   private walCheckpointScheduler: Pick<WalCheckpointScheduler, 'checkpointNow'> | null = null;
   private databaseLockMonitor: Pick<DatabaseLockMonitor, 'probe'> | null = null;
-  private agentSessionSweep: (() => number) | null = null;
+  private agentSessionSweep: AgentSessionSweep | null = null;
   private db: Database.Database | null = null;
   private intervals: Map<string, ReturnType<typeof setInterval>> = new Map();
   private readonly infrastructureJobs = new Map<
@@ -324,7 +327,8 @@ export class BatchScheduler implements IBatchScheduler {
     if (!sweep) {
       return;
     }
-    const job = async () => ({ abandoned_sessions: sweep() });
+    // 멈추거나 정리를 거두거나 바꾸면 다음 묶음을 돌지 않는다
+    const job = async () => ({ abandoned_sessions: await sweep(() => !this.isRunning || this.agentSessionSweep !== sweep) });
     if (this.pausedJobs.has(AGENT_SESSION_SWEEP_JOB)) {
       this.infrastructureJobs.set(AGENT_SESSION_SWEEP_JOB, { interval: AGENT_SESSION_SWEEP_INTERVAL_MS, job, priority: 3 });
       return;
@@ -771,7 +775,7 @@ export class BatchScheduler implements IBatchScheduler {
   }
 
   /** 에이전트 세션을 받는 HTTP 서버가 만료 세션 정리를 맡긴다. 서버를 다시 띄우면 새 것으로 바뀐다. */
-  setAgentSessionSweep(sweep: (() => number) | null): void {
+  setAgentSessionSweep(sweep: AgentSessionSweep | null): void {
     this.agentSessionSweep = sweep;
     if (this.isRunning) {
       this.scheduleAgentSessionSweep();

@@ -225,18 +225,23 @@ export class AgentIntegrationSessionStore {
     return this.get(id)!;
   }
 
-  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
+  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string, limit?: number): string[] {
     const rows = this.db.prepare(`
       UPDATE agent_session
       SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-      WHERE (
-          status IN ('ACTIVE', 'COMPACTING')
-          OR (status = 'DEGRADED' AND ended_at IS NULL)
-        )
-        AND last_event_at < ?
-        AND (? IS NULL OR id = ?)
+      WHERE id IN (
+        SELECT id FROM agent_session
+        WHERE (
+            status IN ('ACTIVE', 'COMPACTING')
+            OR (status = 'DEGRADED' AND ended_at IS NULL)
+          )
+          AND last_event_at < ?
+          AND (? IS NULL OR id = ?)
+        ORDER BY last_event_at
+        LIMIT ?
+      )
       RETURNING id
-    `).all(now, cutoff, sessionId ?? null, sessionId ?? null) as Array<{ id: string }>;
+    `).all(now, cutoff, sessionId ?? null, sessionId ?? null, limit ?? -1) as Array<{ id: string }>;
     return rows.map(row => row.id);
   }
 

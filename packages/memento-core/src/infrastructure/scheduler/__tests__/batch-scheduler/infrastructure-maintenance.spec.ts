@@ -71,7 +71,7 @@ describe('BatchScheduler infrastructure maintenance', () => {
     const db = new Database(':memory:');
     const scheduler = new BatchScheduler({ enableLogging: false });
     schedulers.push(scheduler);
-    const first = vi.fn().mockReturnValue(1);
+    const first = vi.fn().mockResolvedValue(1);
     scheduler.setAgentSessionSweep(first);
     await scheduler.start(db, undefined, false);
 
@@ -81,7 +81,7 @@ describe('BatchScheduler infrastructure maintenance', () => {
     expect(first).toHaveBeenCalledTimes(2);
 
     expect(scheduler.pauseJob('agent_session_sweep')).toEqual({ ok: true });
-    const second = vi.fn().mockReturnValue(0);
+    const second = vi.fn().mockResolvedValue(0);
     scheduler.setAgentSessionSweep(second);
     await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
     expect(second).not.toHaveBeenCalled();
@@ -99,6 +99,37 @@ describe('BatchScheduler infrastructure maintenance', () => {
     await scheduler.stop();
     scheduler.setAgentSessionSweep(null);
     expect(scheduler.isManualRunnable('agent_session_sweep')).toBe(false);
+    db.close();
+  });
+
+  it('tells a running sweep to stop once it is withdrawn or the scheduler stops, and never runs it twice at once', async () => {
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false });
+    schedulers.push(scheduler);
+    const runs: Array<{ shouldStop: () => boolean; finish: () => void }> = [];
+    const sweep = vi.fn((shouldStop: () => boolean) => new Promise<number>((resolve) => {
+      runs.push({ shouldStop, finish: () => resolve(0) });
+    }));
+    scheduler.setAgentSessionSweep(sweep);
+    await scheduler.start(db, undefined, false);
+
+    const running = scheduler.runJob('agent_session_sweep');
+    await expect(scheduler.runJob('agent_session_sweep')).rejects.toThrow('already running');
+    expect(sweep).toHaveBeenCalledTimes(1);
+    expect(runs[0]!.shouldStop()).toBe(false);
+    scheduler.setAgentSessionSweep(null);
+    expect(runs[0]!.shouldStop()).toBe(true);
+    runs[0]!.finish();
+    await running;
+
+    scheduler.setAgentSessionSweep(sweep);
+    const second = scheduler.runJob('agent_session_sweep');
+    expect(runs[1]!.shouldStop()).toBe(false);
+    const stopping = scheduler.stop();
+    expect(runs[1]!.shouldStop()).toBe(true);
+    runs[1]!.finish();
+    await second;
+    await stopping;
     db.close();
   });
 

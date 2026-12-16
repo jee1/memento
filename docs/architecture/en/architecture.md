@@ -151,7 +151,7 @@ Do not hard-code tool counts here. Canonical registration and default exposure (
 | `embedding_reconciliation` | 24 hours | Rebuild missing or stale embeddings |
 | `rejection_gate_drift_check` | 24 hours | Record the rejection gate drift verdict as a `memory.search.gate_drift` event (no LLM call; skipped while the gate is off) |
 
-A process that runs the HTTP server also runs `agent_session_sweep`. At startup and then every 15 minutes it closes agent sessions with no event for longer than `MEMENTO_AGENT_SESSION_ABANDONED_TTL_MS` (default one day) as `ABANDONED` and writes their session summary memories. Like the WAL checkpoint, it runs even when batch jobs are turned off.
+A process that runs the HTTP server also runs `agent_session_sweep`. At startup and then every 15 minutes it closes agent sessions with no event for longer than `MEMENTO_AGENT_SESSION_ABANDONED_TTL_MS` (default one day) as `ABANDONED` and writes their session summary memories. It closes and summarizes sessions 16 at a time and serves other requests between batches. `POST /api/v1/agent/retention:enforce` sweeps the same way. Like the WAL checkpoint, it runs even when batch jobs are turned off.
 
 Pass these exact names, or `agent_session_sweep`, as `jobType` to `/admin/batch/run`; any other name returns 400 `Invalid or unknown jobType`. The registered list lives in `infrastructure/scheduler/batch-scheduler/batch-scheduler-job-runners.ts` and the default intervals in `batch-scheduler-default-config.ts`.
 
