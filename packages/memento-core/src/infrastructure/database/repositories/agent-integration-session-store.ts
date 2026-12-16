@@ -242,20 +242,24 @@ export class AgentIntegrationSessionStore {
 
   /** sessionId 를 주면 그 세션이 아직 만료 대상일 때만 닫는다. 없으면 만료 세션 전부를 닫는다. */
   markExpiredAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
-    const condition = `(
-          status IN ('ACTIVE', 'COMPACTING')
-          OR (status = 'DEGRADED' AND ended_at IS NULL)
-        )
-        AND last_event_at < ?`;
     const rows = (sessionId === undefined
       ? this.db.prepare(`
         UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-        WHERE ${condition}
+        WHERE (
+            status IN ('ACTIVE', 'COMPACTING')
+            OR (status = 'DEGRADED' AND ended_at IS NULL)
+          )
+          AND last_event_at < ?
         RETURNING id
       `).all(now, cutoff)
       : this.db.prepare(`
         UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-        WHERE id = ? AND ${condition}
+        WHERE id = ?
+          AND (
+            status IN ('ACTIVE', 'COMPACTING')
+            OR (status = 'DEGRADED' AND ended_at IS NULL)
+          )
+          AND last_event_at < ?
         RETURNING id
       `).all(now, sessionId, cutoff)) as Array<{ id: string }>;
     return rows.map(row => row.id);
