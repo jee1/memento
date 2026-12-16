@@ -200,6 +200,14 @@ Pending server creation failed: MCP error -32000: Connection closed
 3. 서버를 하나만 기동합니다. 새 DB 로 시작합니다.
 4. 기억이 필요하면 파일을 그대로 두고 `memento doctor --report` 로 이슈 초안을 만들어 보고합니다.
 
+### 7. 업그레이드 뒤 `anchor-table (v4.0): anchor table already exists` 로 기동하지 못함
+
+**증상**: 저장소를 받아 1.19.3 ~ 1.22.0 으로 돌리며 만든 DB 를 그 뒤 판으로 열면 마이그레이션 004 에서 멈추고, 다시 시작해도 같습니다. 그 판은 새 DB 에 표를 한 번에 만들고 마이그레이션 기록은 `2.0` 한 줄만 남겼습니다(#1881). npm 이나 Docker 로 설치한 그 판의 DB 는 해당하지 않습니다.
+
+**#1881 수정이 든 판부터**: 서버가 그 DB 를 알아보고 DB 옆 `backups` 폴더에 `memory-backup-old-schema-baseline-*.db` 를 남긴 뒤, 이미 표가 있는 마이그레이션의 기록을 적고 나머지를 평소대로 올립니다. 할 일은 없습니다. 업그레이드 전으로 돌아가려면 서버를 모두 끄고 그 백업 파일을 DB 자리에 되돌립니다.
+
+**그래도 같은 오류가 나면**: 표나 칸이 일부만 있어 서버가 손대지 않은 DB 입니다. 파일을 그대로 두고 `memento doctor --report` 로 이슈 초안을 만들어 보고합니다.
+
 ## 🔍 문제 진단
 
 ### 1. Node.js 버전 확인
