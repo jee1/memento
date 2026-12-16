@@ -20,7 +20,7 @@
     }
     tbody.dataset.rcWired = '1';
     tbody.addEventListener('click', function (ev) {
-      if (ev.target && ev.target.closest && ev.target.closest('[data-candidate-select]')) {
+      if (ev.target && ev.target.closest && ev.target.closest('.rc-cell-select')) {
         return;
       }
       const tr = ev.target && ev.target.closest && ev.target.closest('tr[data-memory-id]');

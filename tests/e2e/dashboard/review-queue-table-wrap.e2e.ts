@@ -438,6 +438,16 @@ test.describe('review queue preview box (#2065)', () => {
     await expect(page.locator('#rc-btn-review')).toBeInViewport();
   });
 
+  test('390px: a near miss beside the row checkbox does not open the preview', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installReviewRoutes(page);
+    await page.goto('/dashboard');
+    await openReviewTab(page);
+    await page.locator('#rc-table tbody tr .rc-cell-select').first().click({ position: { x: 5, y: 5 } });
+
+    await expect(page.locator('#rc-preview-aside')).toBeHidden();
+  });
+
   test('1280px: preview box stays beside the list without a selection', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await installReviewRoutes(page);
