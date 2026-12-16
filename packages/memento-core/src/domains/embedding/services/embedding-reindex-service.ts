@@ -4,6 +4,7 @@ import type { MemoryType } from '../../../shared/types/memory.types.js';
 import { getEmbeddingModelFilter } from '../../../shared/config/embedding-models.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { vectorCompatibilityService } from './vector-compatibility-service.js';
+import { countOrphanVecRows, deleteOrphanVecRows } from '../../../shared/utils/vec-orphan-rows.js';
 
 export interface EmbeddingReindexOptions {
   provider: EmbeddingProvider;
@@ -85,6 +86,8 @@ export interface EmbeddingReindexResult extends EmbeddingHealthDiagnostics {
    * 옵션이 꺼져 있으면 0이고, dryRun에서는 전부 재색인에 성공한다고 가정한 상한이다.
    */
   prunedForeignEmbeddingCount: number;
+  /** 지운 주인 없는 vec 행 수. dryRun 에서는 지우지 않고 센 수 (#1893). */
+  orphanVecRowCount: number;
 }
 
 interface SemanticEndpointBackfillOptions {
@@ -397,6 +400,7 @@ export class EmbeddingReindexService {
         prunedForeignEmbeddingCount: options.pruneForeignProviders
           ? this.countForeignProviderEmbeddings(memories.map(memory => memory.id), provider)
           : 0,
+        orphanVecRowCount: countOrphanVecRows(this.db),
       };
     }
 
@@ -430,6 +434,9 @@ export class EmbeddingReindexService {
       ? this.pruneForeignProviderEmbeddings(storedIds, provider)
       : 0;
 
+    // 주인 있는 행은 조건에 걸리지 않아 일부가 실패해도 지워도 된다 (#1893).
+    const orphanVecRowCount = deleteOrphanVecRows(this.db);
+
     this.healthSnapshots.clear();
     return {
       ...this.diagnose({ ...options, provider }),
@@ -438,6 +445,7 @@ export class EmbeddingReindexService {
       storedCount,
       failedCount,
       prunedForeignEmbeddingCount,
+      orphanVecRowCount,
     };
   }
 
