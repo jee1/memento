@@ -415,6 +415,7 @@ test.describe('review queue preview box (#2065)', () => {
       await page.locator('#rc-table tbody tr').first().focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#rc-preview-aside')).toBeVisible();
+      await expect(page.locator('#rc-preview-aside h3')).toBeInViewport();
 
       const stack = await measureStack(page);
       expect(stack.squeezed).toBeLessThanOrEqual(1);
@@ -422,6 +423,20 @@ test.describe('review queue preview box (#2065)', () => {
       expect(stack.asideTop).toBeGreaterThanOrEqual(stack.tableBottom);
     });
   }
+
+  test('768px: a long memory keeps the actions reachable inside the preview', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 844 });
+    await installReviewRoutes(page);
+    await page.route('**/admin/memory/items/**', (route) =>
+      route.fulfill({ json: { memory: { type: 'semantic', content: '긴 본문 '.repeat(2000) } } }),
+    );
+    await page.goto('/dashboard');
+    await openReviewTab(page);
+    await page.locator('#rc-table tbody tr').first().click();
+    await expect(page.locator('#rc-preview-content')).toContainText('긴 본문');
+
+    await expect(page.locator('#rc-btn-review')).toBeInViewport();
+  });
 
   test('1280px: preview box stays beside the list without a selection', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });

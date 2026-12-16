@@ -72,12 +72,16 @@
               ? '검토 후보를 찾을 수 없습니다.'
               : 'HTTP ' + res.status);
         showError(String(msg));
+        // 좁은 화면에서는 #rc-error 가 버튼에서 멀어 보이지 않는다.
+        showActionToast(String(msg));
         return;
       }
       showActionToast(action === 'review' ? '보존했습니다. 마지막 접근 시각을 갱신했습니다.' : '무시했습니다. 원본 기억은 그대로입니다.');
       await ns.loadList();
     } catch (e) {
-      showError(e instanceof Error ? e.message : '네트워크 오류');
+      const msg = e instanceof Error ? e.message : '네트워크 오류';
+      showError(msg);
+      showActionToast(msg);
     } finally {
       state.actionInFlight = false;
       ns.setPreviewActionsBusy(false);

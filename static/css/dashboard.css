@@ -1186,10 +1186,6 @@ body {
   .rc-preview-aside:has(#rc-preview-detail.hidden) {
     display: none;
   }
-
-  .rc-preview-aside {
-    max-height: min(var(--layout-track-24), 50vh);
-  }
 }
 
 .rc-preview-aside {
@@ -1202,6 +1198,13 @@ body {
   background: var(--color-bg-card);
   padding: var(--spacing-md);
   overflow: hidden;
+}
+
+/* 기본 규칙 뒤에 두어야 max-height: 100% 에 덮이지 않는다. 30rem 이하는 아래에서 다시 푼다. */
+@media (max-width: 48rem) {
+  .rc-preview-aside {
+    max-height: min(var(--layout-track-24), 50vh);
+  }
 }
 
 .rc-preview-panel {
