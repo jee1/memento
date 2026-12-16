@@ -26,7 +26,7 @@ import {
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
-import { mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
+import { ToolDispatchError, mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
 import { OWNER_FILTER_TOOLS } from './owner-filter-tools.js';
 import { countToolCall, defaultConnectionForTransport, type UsageConnection } from './usage-recording.js';
 
@@ -67,16 +67,6 @@ type ToolDispatcher = (
   services: ServerServices,
   auditContext: ToolAuditContext,
 ) => Promise<ToolResult>;
-
-class ToolDispatchError extends McpError {
-  constructor(
-    code: number,
-    readonly protocolMessage: string,
-    data?: unknown,
-  ) {
-    super(code, protocolMessage, data);
-  }
-}
 
 export { ToolScopeForbiddenError };
 
@@ -300,7 +290,7 @@ export function mapToolDispatchError(error: unknown, toolName?: string): ToolDis
   const mapped = mapToolExecutionErrorToJsonRpc(error);
   if (mapped) {
     const dispatched = new ToolDispatchError(mapped.code, mapped.message, mapped.data);
-    dispatched.cause = error;
+    Object.defineProperty(dispatched, 'cause', { value: error, enumerable: false });
     return dispatched;
   }
   logger.error('Tool dispatch failed', {

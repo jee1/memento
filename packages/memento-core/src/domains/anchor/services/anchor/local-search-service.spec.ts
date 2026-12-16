@@ -55,60 +55,14 @@ describe('LocalSearchService', () => {
     fallbackSearchService.setHybridSearchEngine(mockHybridSearchEngine);
 
     service = new LocalSearchService(
-      cacheService,
       nHopSearchService,
       queryFilterService,
       fallbackSearchService
     );
-    service.setDatabase(db);
   });
 
   afterEach(async () => {
     await cleanupTestDatabase(db);
-  });
-
-  describe('getAnchorWithEmbedding', () => {
-    it('앵커 정보 및 임베딩을 조회해야 함', async () => {
-      // Given: 앵커 메모리가 있을 때
-      const agentId = 'test-agent';
-      const slot = 'A' as const;
-      const anchorMemoryId = createTestMemory(db, {
-        content: 'Anchor memory',
-        type: 'episodic'
-      });
-
-      // 앵커 설정
-      db.prepare(`
-        INSERT INTO anchor (agent_id, slot, memory_id, created_at, updated_at)
-        VALUES (?, ?, ?, datetime('now'), datetime('now'))
-      `).run(agentId, slot, anchorMemoryId);
-
-      const mockEmbedding = {
-        embedding: Array(384).fill(0.1),
-        provider: 'tfidf'
-      };
-      vi.spyOn(cacheService, 'getAnchorEmbedding').mockResolvedValue(mockEmbedding);
-
-      // When: getAnchorWithEmbedding을 호출하면
-      const result = await service.getAnchorWithEmbedding(agentId, slot);
-
-      // Then: 앵커 정보 및 임베딩이 반환되어야 함
-      expect(result).toBeDefined();
-      expect(result?.memory_id).toBe(anchorMemoryId);
-      expect(result?.embedding).toEqual(mockEmbedding);
-    });
-
-    it('앵커가 없으면 null을 반환해야 함', async () => {
-      // Given: 앵커가 없을 때
-      const agentId = 'test-agent';
-      const slot = 'A' as const;
-
-      // When: getAnchorWithEmbedding을 호출하면
-      const result = await service.getAnchorWithEmbedding(agentId, slot);
-
-      // Then: null이 반환되어야 함
-      expect(result).toBeNull();
-    });
   });
 
   describe('performNHopSearch', () => {

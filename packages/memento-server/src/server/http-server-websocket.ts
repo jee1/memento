@@ -93,6 +93,12 @@ export function setupWebSocketServer(
       let message: WebSocketMessage;
       try {
         message = JSON.parse(data.toString()) as WebSocketMessage;
+      } catch {
+        logger.warn('WebSocket 메시지 파싱 실패');
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
+        return;
+      }
+      try {
         if (exceedsJsonDepth(message)) {
           ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request', data: JSON_DEPTH_MESSAGE } }));
           return;
