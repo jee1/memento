@@ -1941,7 +1941,7 @@ body {
     display: flex;
   }
 
-  /* 카드형에서는 말줄임 대신 줄바꿈한다. 터치 화면에는 title 을 볼 길이 없다 (#2007) */
+  /* 카드형에서는 말줄임 대신 줄바꿈한다. 터치 화면에는 title 을 볼 길이 없다 (이슈 2007) */
   #rc-deleted-section td.sc-cell-preview {
     max-width: none;
     white-space: normal;
