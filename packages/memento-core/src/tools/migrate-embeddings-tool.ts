@@ -299,7 +299,6 @@ export class MigrateEmbeddingsTool extends BaseTool {
               result.success_count++;
             }
           } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
             result.failed_count++;
             result.failed_memory_ids.push(memory.id);
             result.errors.push({
@@ -307,10 +306,6 @@ export class MigrateEmbeddingsTool extends BaseTool {
               error: clientSafeReason(error, '재임베딩 실패', { memory_id: memory.id })
             });
 
-            this.logWarning('재임베딩 실패', {
-              memory_id: memory.id,
-              error: errorMessage
-            });
           }
         }
       }

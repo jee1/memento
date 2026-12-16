@@ -70,9 +70,9 @@ export interface SearchResult {
  */
 export interface IAnchorCacheService {
   /**
-   * 앵커 메모리의 임베딩 조회
+   * 앵커 메모리의 임베딩 조회. throwOnError 면 조회 실패를 「임베딩 없음」(null)과 가려서 던진다
    */
-  getAnchorEmbedding(memoryId: string): Promise<EmbeddingResultOrNull>;
+  getAnchorEmbedding(memoryId: string, options?: { throwOnError?: boolean }): Promise<EmbeddingResultOrNull>;
 
   /**
    * 서버 재시작 시 DB에서 캐시 복원

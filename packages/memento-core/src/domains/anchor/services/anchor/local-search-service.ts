@@ -78,7 +78,7 @@ export class LocalSearchService {
     }
 
     // 앵커 임베딩 조회
-    const anchorEmbedding = await this.cacheService.getAnchorEmbedding(anchorInfo.memory_id);
+    const anchorEmbedding = await this.cacheService.getAnchorEmbedding(anchorInfo.memory_id, { throwOnError: true });
     if (!anchorEmbedding) {
       throw new ToolInputValidationError(`Embedding not found for anchor memory_id: ${anchorInfo.memory_id}`);
     }
