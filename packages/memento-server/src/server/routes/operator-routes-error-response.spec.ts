@@ -139,7 +139,7 @@ describe('운영자 라우트의 실패 응답', () => {
 
   beforeEach(() => logged.mockClear());
 
-  it('등록된 라우트의 5xx 응답은 정해진 문구를 쓰고 사유는 로그에 남긴다', async () => {
+  it('등록된 라우트의 실패 응답은 정해진 문구를 쓰고 사유는 로그에 남긴다', async () => {
     const unexpected: string[] = [];
     const unlogged: string[] = [];
     let serverErrors = 0;
@@ -147,10 +147,10 @@ describe('운영자 라우트의 실패 응답', () => {
       logged.mockClear();
       const url = path.replace(/:(\w+)/g, (_m, name: string) => PARAMS[name] ?? 'x') + QUERY;
       const { status, text } = await send(base, method, url, BODY);
+      if (text.includes(STUB_REASON)) unexpected.push(`${method} ${path} ${status} ${text}`);
       if (status < 500) continue;
       serverErrors += 1;
-      if (text.includes(STUB_REASON)) unexpected.push(`${method} ${path} ${text}`);
-      else if (text.includes('"Internal Server Error"') && !JSON.stringify(logged.mock.calls).includes(STUB_REASON)) {
+      if (text.includes('"Internal Server Error"') && !JSON.stringify(logged.mock.calls).includes(STUB_REASON)) {
         unlogged.push(`${method} ${path}`);
       }
     }
@@ -216,6 +216,8 @@ describe('운영자 라우트의 입력 오류 응답', () => {
     ['post', '/admin/forgetting/wipe', { id: 'mem_missing', dry_run: true }, 404, 'Memory with ID mem_missing not found'],
     ['post', '/quality/measure', { measurement_type: 'nope' }, 400, 'measurement_type'],
     ['post', '/quality/measure', { namespaces: 5 }, 400, 'namespaces'],
+    ['post', '/admin/embeddings/migrate', { source_provider: 'tfidf', target_provider: 'tfidf' }, 400, 'target'],
+    ['post', '/admin/introspection/heal', { demote_factor: 'x' }, 400, 'demote_factor'],
   ])('%s %s 는 어느 입력이 틀렸는지 알려 준다', async (method, path, body, status, hint) => {
     // wipe 는 설정으로 꺼 두면 403 이라 켠 상태를 시험한다
     const { mementoConfig } = await import('@memento/core');
@@ -224,7 +226,9 @@ describe('운영자 라우트의 입력 오류 응답', () => {
     try {
       const response = await send(base, method, path.replace('mem_abc', memoryId), body);
       expect(response.status).toBe(status);
-      expect(JSON.parse(response.text).message).toContain(hint);
+      // 도구 결과를 옮기는 라우트는 어느 칸인지를 details 에 싣는다
+      const { message, details } = JSON.parse(response.text);
+      expect(`${message} ${details ?? ''}`).toContain(hint);
     } finally {
       mementoConfig.wipeMemoryEnabled = before;
     }

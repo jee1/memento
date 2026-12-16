@@ -92,7 +92,6 @@ export default [
       'packages/memento-server/src/server/routes/admin/admin-batch.routes.ts',
       'packages/memento-server/src/server/routes/admin/admin-memory-review.routes.ts',
       'packages/memento-server/src/server/routes/admin/admin-ops-summary-zones.ts',
-      'packages/memento-server/src/server/routes/quality.routes.ts',
       'scripts/agent-memory-benchmark-adapter.ts',
       'scripts/agent-memory-benchmark.ts',
       'scripts/agent-smoke-matrix.ts',

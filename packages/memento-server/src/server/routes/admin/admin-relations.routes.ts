@@ -12,7 +12,7 @@ import {
   RemoveRelationTool,
   VisualizeRelationsTool
 } from '@memento/core';
-import { respondInternalError } from '../../utils/respond-internal-error.js';
+import { respondInternalError, respondWithToolResult } from '../../utils/respond-internal-error.js';
 
 type RelationType =
   | 'CAUSES'
@@ -63,18 +63,6 @@ function relationToolContext(db: Database.Database) {
     db,
     services: { relationGraph: createRelationGraph(db) }
   };
-}
-
-function respondWithToolResult(res: Response, message: string, resultText: string) {
-  const resultData = JSON.parse(resultText) as { success?: boolean };
-  if (resultData.success === false) {
-    return res.status(400).json(resultData);
-  }
-  return res.json({
-    message,
-    ...resultData,
-    timestamp: new Date().toISOString()
-  });
 }
 
 function postRelationExtract(db: Database.Database | null) {

@@ -12,7 +12,7 @@ import {
   createToolContext
 } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
-import { respondInternalError } from '../../utils/respond-internal-error.js';
+import { respondInternalError, respondWithToolResult } from '../../utils/respond-internal-error.js';
 
 function servicesUnavailable(res: Response) {
   return res.status(500).json({ error: '데이터베이스 또는 서비스가 연결되지 않았습니다' });
@@ -20,18 +20,6 @@ function servicesUnavailable(res: Response) {
 
 function toolContext(db: Database.Database, serverServices: ServerServices) {
   return createToolContext({ db, services: serverServices });
-}
-
-function respondWithToolResult(res: Response, message: string, resultText: string) {
-  const resultData = JSON.parse(resultText) as { success?: boolean };
-  if (resultData.success === false) {
-    return res.status(400).json(resultData);
-  }
-  return res.json({
-    message,
-    ...resultData,
-    timestamp: new Date().toISOString()
-  });
 }
 
 function postAnchorRestore(db: Database.Database | null, serverServices: ServerServices | null) {
