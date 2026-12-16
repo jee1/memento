@@ -18,9 +18,6 @@ import { RelationGraphTraversal } from '../../../relation/services/relation-grap
 import { RelationGraphCache } from '../../../relation/services/relation-graph-cache.js';
 import { NHopLinkedMemoryService } from './n-hop-linked-memory-service.js';
 import { LocalSearchService } from './local-search-service.js';
-import { NHopSearchService } from './n-hop-search-service.js';
-import { QueryFilterService } from './query-filter-service.js';
-import { FallbackSearchService } from './fallback-search-service.js';
 import { findAnchorMemorySummaryById, findMemoryResourceRowById, listRecentMemoryResourceIds, queryMemoryGraphNodes } from '../../../memory/repositories/memory-item-repository.js';
 import { buildMemoryFilterSql } from '../../../../shared/utils/memory-filter-sql.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
@@ -242,10 +239,7 @@ describe('#1552 current read contracts', () => {
     const embedding = Buffer.from(new Float32Array([1, 0]).buffer);
     db.prepare("INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, dimensions) VALUES ('old', 'tfidf', 'native', ?, 2, 2)").run(embedding);
     db.prepare("INSERT INTO anchor (agent_id, slot, memory_id) VALUES ('agent', 'A', 'old')").run();
-    const local = new LocalSearchService(cache, new NHopSearchService(cache), new QueryFilterService(cache), new FallbackSearchService());
-    local.setDatabase(db);
     expect(await cache.getAnchorEmbedding('old')).toBeNull();
-    expect(await local.getAnchorWithEmbedding('agent', 'A')).toBeNull();
     await expect(search.searchLocal('agent', 'A', undefined, 1, { min_results: 0 }, 'old', null, Date.now())).rejects.toThrow();
   });
 });

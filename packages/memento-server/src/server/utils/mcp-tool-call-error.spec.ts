@@ -1,7 +1,11 @@
-import { MemoryVersionConflictError, ToolInputValidationError } from '@memento/core';
+import {
+  MemoryVersionConflictError,
+  ToolInputValidationError,
+  } from '@memento/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
+import { mapToolDispatchError } from '../audit-tool-dispatch.js';
+import { isNotFoundError, mapToolExecutionErrorToJsonRpc } from './mcp-tool-call-error.js';
 
 /** Messages thrown by recall/remember when type is omitted */
 const TYPE_LESS_RECALL_MSG =
@@ -148,5 +152,25 @@ describe('mapToolExecutionErrorToJsonRpc', () => {
   it('returns null for unmapped errors', () => {
     expect(mapToolExecutionErrorToJsonRpc(new Error('database unavailable'))).toBeNull();
     expect(mapToolExecutionErrorToJsonRpc('not an error')).toBeNull();
+  });
+});
+
+describe('isNotFoundError', () => {
+  const missing = Object.assign(new Error('absent'), { name: 'MemoryNotFoundError' });
+
+  it('원본 오류와 dispatch 를 거친 오류를 not found 로 본다', () => {
+    expect(isNotFoundError(missing)).toBe(true);
+    expect(isNotFoundError(mapToolDispatchError(missing))).toBe(true);
+  });
+
+  it('다른 오류가 cause 로 감싼 not found 는 따라가지 않는다', () => {
+    expect(isNotFoundError(new Error('fallback unavailable', { cause: missing }))).toBe(false);
+  });
+
+  it('dispatch 오류의 cause 는 로그와 직렬화에 딸려 나가지 않는다', () => {
+    const dispatched = mapToolDispatchError(missing);
+
+    expect(Object.keys(dispatched)).not.toContain('cause');
+    expect(JSON.stringify(dispatched)).not.toContain('MemoryNotFoundError');
   });
 });

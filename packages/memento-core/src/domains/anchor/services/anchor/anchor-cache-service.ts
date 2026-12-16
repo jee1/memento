@@ -56,7 +56,7 @@ export class AnchorCacheService implements IAnchorCacheService {
    * @param memoryId - 메모리 ID
    * @returns 임베딩 벡터 및 제공자 정보, 없으면 null
    */
-  async getAnchorEmbedding(memoryId: string, options: { throwOnError?: boolean } = {}): Promise<{ embedding: number[]; provider: string } | null> {
+  async getAnchorEmbedding(memoryId: string): Promise<{ embedding: number[]; provider: string } | null> {
     if (!this.db) {
       throw new Error('Database is not set.');
     }
@@ -93,7 +93,6 @@ export class AnchorCacheService implements IAnchorCacheService {
     } catch (error) {
       // Edge Case: 데이터베이스 오류
       logger.error('Embedding retrieval failed', { memoryId, error: error instanceof Error ? error.message : String(error) });
-      if (options.throwOnError) throw error;
       return null;
     }
   }

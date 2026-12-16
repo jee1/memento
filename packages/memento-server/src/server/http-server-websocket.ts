@@ -93,6 +93,12 @@ export function setupWebSocketServer(
       let message: WebSocketMessage;
       try {
         message = JSON.parse(data.toString()) as WebSocketMessage;
+      } catch {
+        logger.warn('WebSocket 메시지 파싱 실패');
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
+        return;
+      }
+      try {
         if (exceedsJsonDepth(message)) {
           ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request', data: JSON_DEPTH_MESSAGE } }));
           return;
@@ -187,16 +193,9 @@ export function setupWebSocketServer(
       } catch (error) {
         logger.error('WebSocket 메시지 처리 실패', { error });
         const mapped = mapToolDispatchError(error);
-        let messageId: string | number | null = null;
-        try {
-          const parsedMessage = JSON.parse(data.toString()) as { id?: string | number };
-          messageId = parsedMessage.id || null;
-        } catch {
-          // 파싱 실패 시 null 사용
-        }
         ws.send(JSON.stringify({
           jsonrpc: '2.0',
-          id: messageId,
+          id: (message as { id?: string | number } | null)?.id ?? null,
           error: {
             code: mapped.code,
             message: mapped.protocolMessage,

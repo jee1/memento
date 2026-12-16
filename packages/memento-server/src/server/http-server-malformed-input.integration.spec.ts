@@ -50,6 +50,15 @@ function sendWebSocket(port: number, payload: string): Promise<void> {
   });
 }
 
+function replyOverWebSocket(port: number, payload: string): Promise<unknown> {
+  return new Promise((done, fail) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    ws.on('open', () => ws.send(payload));
+    ws.on('message', (data) => { ws.terminate(); done(JSON.parse(data.toString())); });
+    ws.on('error', fail);
+  });
+}
+
 describe('http server with malformed requests', () => {
   let server: ChildProcessWithoutNullStreams;
   let dir = '';
@@ -108,4 +117,16 @@ describe('http server with malformed requests', () => {
       expect(await send(port, 'GET', '/health')).toBe(200);
     }, 60_000);
   }
+
+  it('answers a broken WebSocket message with a parse error and no parser text', async () => {
+    const reply = await replyOverWebSocket(port, '{"jsonrpc":"2.0","id":1,');
+
+    expect(reply).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+  }, 60_000);
+
+  it('keeps id 0 on a failed WebSocket tool call', async () => {
+    const reply = await replyOverWebSocket(port, '{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"no_such_tool"}}');
+
+    expect(reply).toMatchObject({ id: 0, error: { code: expect.any(Number) } });
+  }, 60_000);
 });

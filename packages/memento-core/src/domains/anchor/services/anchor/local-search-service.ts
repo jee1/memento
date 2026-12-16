@@ -3,90 +3,30 @@
  * Phase 3.6: searchLocal 메서드 분리 - 파이프라인 단계별 메서드 분리
  */
 
-import { ToolInputValidationError } from '../../../../shared/errors/tool-input-validation-error.js';
-import { selectCurrentIdsInScope, type CallerMemoryScope } from '../../../../shared/utils/owned-ids.js';
-
-import type Database from 'better-sqlite3';
+import type { CallerMemoryScope } from '../../../../shared/utils/owned-ids.js';
 import { logger } from '../../../../shared/utils/logger.js';
-import type { AnchorSlot,IAnchorCacheService,SearchOptions } from './anchor-interfaces.js';
-import type { AnchorInfoRow,QueryResult } from './database-types.js';
+import type { SearchOptions } from './anchor-interfaces.js';
 import type { IFallbackSearchService } from './fallback-search-service.js';
 import type { INHopSearchService, NHopSearchResult } from './n-hop-search-service.js';
 import type { IQueryFilterService } from './query-filter-service.js';
-
-/**
- * 앵커 정보 및 임베딩
- */
-interface AnchorWithEmbedding {
-  memory_id: string;
-  embedding: { embedding: number[]; provider: string };
-}
 
 /**
  * Local 검색 서비스
  * searchLocal 메서드의 각 단계를 메서드로 분리
  */
 export class LocalSearchService {
-  private db: Database.Database | null = null;
-  private cacheService: IAnchorCacheService;
   private nHopSearchService: INHopSearchService;
   private queryFilterService: IQueryFilterService;
   private fallbackSearchService: IFallbackSearchService;
 
   constructor(
-    cacheService: IAnchorCacheService,
     nHopSearchService: INHopSearchService,
     queryFilterService: IQueryFilterService,
     fallbackSearchService: IFallbackSearchService
   ) {
-    this.cacheService = cacheService;
     this.nHopSearchService = nHopSearchService;
     this.queryFilterService = queryFilterService;
     this.fallbackSearchService = fallbackSearchService;
-  }
-
-  /**
-   * 데이터베이스 설정
-   */
-  setDatabase(db: Database.Database): void {
-    if (!db) {
-      throw new Error('Database instance is required');
-    }
-    this.db = db;
-  }
-
-  /**
-   * 앵커 정보 및 임베딩 조회
-   */
-  async getAnchorWithEmbedding(
-    agentId: string,
-    slot: AnchorSlot
-  ): Promise<AnchorWithEmbedding | null> {
-    if (!this.db) {
-      throw new Error('Database is not set. Call setDatabase() first.');
-    }
-
-    // 앵커 정보 조회
-    const anchorInfo = this.db.prepare(`
-      SELECT memory_id
-      FROM anchor
-      WHERE agent_id = ? AND slot = ?
-    `).get(agentId, slot) as QueryResult<AnchorInfoRow>;
-
-    if (!anchorInfo?.memory_id || !selectCurrentIdsInScope(this.db, {}, [anchorInfo.memory_id]).has(anchorInfo.memory_id)) {
-      return null;
-    }
-
-    // 앵커 임베딩 조회
-    const anchorEmbedding = await this.cacheService.getAnchorEmbedding(anchorInfo.memory_id, { throwOnError: true });
-    if (!anchorEmbedding) {
-      throw new ToolInputValidationError(`Embedding not found for anchor memory_id: ${anchorInfo.memory_id}`);
-    }
-
-    return {
-      memory_id: anchorInfo.memory_id,
-      embedding: anchorEmbedding
-    };
   }
 
   /**

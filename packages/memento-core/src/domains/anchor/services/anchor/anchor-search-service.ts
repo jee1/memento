@@ -23,7 +23,6 @@ import { ErrorLoggingService, ErrorSeverity, ErrorCategory } from '../../../moni
  */
 export class AnchorSearchService implements IAnchorSearchService {
   private db: Database.Database | null = null;
-  private cacheService: IAnchorCacheService;
   private vectorSearchEngine: VectorSearchEngine | null = null;
   private errorLoggingService: ErrorLoggingService | null = null;
   
@@ -46,8 +45,6 @@ export class AnchorSearchService implements IAnchorSearchService {
       vectorSearchEngine?: VectorSearchEngine;
     }
   ) {
-    this.cacheService = cacheService;
-
     // Phase 2.3-2.5: 분리된 서비스들 초기화
     this.nHopSearchService = new NHopSearchService(cacheService);
     this.queryFilterService = new QueryFilterService(cacheService);
@@ -105,13 +102,11 @@ export class AnchorSearchService implements IAnchorSearchService {
     // Phase 3.6: LocalSearchService 초기화
     if (!this.localSearchService) {
       this.localSearchService = new LocalSearchService(
-        this.cacheService,
         this.nHopSearchService,
         this.queryFilterService,
         this.fallbackSearchService
       );
     }
-    this.localSearchService.setDatabase(db);
   }
 
   /**
