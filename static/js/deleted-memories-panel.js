@@ -117,7 +117,8 @@
       }
       // 마지막 쪽의 마지막 행을 되살리면 그 쪽은 비므로 앞 쪽으로 간다
       if (data.items.length === 0 && offset > 0) {
-        return load(Math.max(0, offset - PAGE_SIZE), note);
+        const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1) * PAGE_SIZE;
+        return load(Math.min(offset - PAGE_SIZE, lastPage), note);
       }
       state.offset = offset;
       state.total = data.total;
@@ -167,7 +168,11 @@
   async function undelete(memoryId, button) {
     const index = state.buttons.indexOf(button);
     let message;
-    button.disabled = true;
+    let restored = false;
+    // 상태 줄은 하나라서, 겹쳐 되살리면 앞 건의 결과가 지워진다
+    state.buttons.forEach(function (other) {
+      other.disabled = true;
+    });
     try {
       const response = await global.mementoAdminFetch(
         LIST_URL + '/' + encodeURIComponent(memoryId) + '/undelete',
@@ -176,6 +181,7 @@
       const data = await response.json().catch(function () {
         return {};
       });
+      restored = response.ok;
       message = response.ok
         ? restoredMessage(data)
         : UNDELETE_ERROR[data.code] || '되살리지 못했습니다. (HTTP ' + response.status + ')';
@@ -183,7 +189,12 @@
       message = '되살리지 못했습니다. (' + error.message + ')';
     }
     setStatus(message);
-    if (await load(state.offset, message)) {
+    const settled = await load(state.offset, message);
+    // 목록을 못 읽어 옛 표가 남으면, 이미 되살린 행 말고는 다시 누를 수 있어야 한다
+    state.buttons.forEach(function (other) {
+      other.disabled = restored && other === button;
+    });
+    if (settled) {
       restoreFocus(index, button);
     }
   }

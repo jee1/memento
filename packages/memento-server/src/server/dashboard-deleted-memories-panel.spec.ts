@@ -263,4 +263,51 @@ describe('삭제된 기억 구역', () => {
     expect(el('dm-table-wrap').hidden).toBe(false);
     expect(dashboardHtml).toContain('id="dm-table-wrap"');
   });
+
+  it('되살리는 동안에는 다른 행의 되살리기를 막는다', async () => {
+    const { el, openSection } = harness((_url, init) => (init?.method === 'POST' ? restored : listBody([item, second])));
+    await openSection();
+    const [first, other] = el('dm-table-body').buttons();
+
+    const pending = first!.listeners.click!();
+    expect(other!.disabled).toBe(true);
+    await pending;
+  });
+
+  it('되살리기와 목록이 함께 실패하면 두 버튼을 다시 누를 수 있다', async () => {
+    let listed = 0;
+    const { el, openSection, doc } = harness((_url, init) => {
+      if (init?.method === 'POST') return { status: 429, body: {} };
+      listed += 1;
+      return listed === 1 ? listBody([item, second]) : { status: 429, body: {} };
+    });
+    await openSection();
+    const [first, other] = el('dm-table-body').buttons();
+
+    await first!.listeners.click!();
+
+    expect(first!.disabled).toBe(false);
+    expect(other!.disabled).toBe(false);
+    expect(doc.activeElement).toBe(first);
+  });
+
+  it('보던 쪽이 비면 남은 마지막 쪽으로 바로 간다', async () => {
+    let shrunk = false;
+    const { el, fetch, openSection } = harness((url) => {
+      const offset = Number(new URL(url, 'http://x').searchParams.get('offset'));
+      if (!shrunk) return { status: 200, body: { total: 300, items: [item] } };
+      return { status: 200, body: { total: 10, items: offset < 10 ? [item] : [] } };
+    });
+    await openSection();
+    for (let page = 0; page < 4; page += 1) await el('dm-next-btn').listeners.click!();
+    shrunk = true;
+    fetch.mockClear();
+
+    await el('dm-refresh-btn').listeners.click!();
+
+    expect(fetch.mock.calls.map(call => call[0])).toEqual([
+      '/admin/forgetting/soft-deleted?limit=50&offset=200',
+      '/admin/forgetting/soft-deleted?limit=50&offset=0',
+    ]);
+  });
 });

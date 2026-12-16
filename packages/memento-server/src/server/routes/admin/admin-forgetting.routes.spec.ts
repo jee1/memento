@@ -49,6 +49,15 @@ describe('admin soft-deleted memory routes (#2004)', () => {
       },
     });
 
+  it('mem_<UUID> 꼴 id 의 기억도 되살린다', async () => {
+    const memoryId = 'mem_3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b';
+    db.prepare("INSERT INTO memory_item (id, type, content) VALUES (?, 'semantic', 'uuid suffix')").run(memoryId);
+    softDeleteMemoryItem(db, memoryId, { reason: 'test', policy: 'test' });
+
+    expect((await request('POST', `/forgetting/soft-deleted/${memoryId}/undelete`)).status).toBe(200);
+    expect(db.prepare('SELECT is_deleted FROM memory_item WHERE id = ?').get(memoryId)).toEqual({ is_deleted: 0 });
+  });
+
   it('세션 없이는 목록과 되살리기를 막는다', async () => {
     const memoryId = createTestMemory(db, { content: 'guarded', type: 'semantic' });
     softDeleteMemoryItem(db, memoryId, { reason: 'test', policy: 'test' });
