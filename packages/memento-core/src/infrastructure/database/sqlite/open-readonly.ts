@@ -21,6 +21,14 @@ export async function openReadonlyDatabase(dbPath: string): Promise<Database.Dat
   const db = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
     db.pragma('busy_timeout = 60000');
+
+    // vec0 표는 확장을 로드해야 읽힌다. 없으면 재색인 --dry-run 이 주인 없는 행을 0건으로 낸다 (#1893).
+    try {
+      const { getLoadablePath } = await import('sqlite-vec');
+      db.loadExtension(getLoadablePath());
+    } catch (error) {
+      process.stderr.write(`sqlite-vec 확장 로드 실패, 벡터 표는 읽지 않습니다: ${String(error)}\n`);
+    }
     // 감지기는 조회 실패를 「적용된 버전 없음」으로 보고, 버전 테이블이 없으면 만들려고 한다.
     // 열 수 없는 파일(원래 오류)과 테이블 없는 DB 는 여기서 끝낸다.
     const versionTable = db

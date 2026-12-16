@@ -92,6 +92,58 @@ describe('write CLI results reach vector search (#1890)', () => {
     300_000,
   );
 
+  it.each([REINDEX, 'packages/memento-server/src/scripts/reindex-embeddings.ts'])(
+    '%s removes vec rows that have no memory_embedding row, and only counts them on --dry-run (#1893)',
+    async (script) => {
+      const { dir, dbPath } = await newDb({ withMemory: true });
+      runCli(dir, dbPath, [script]);
+
+      const vec = async <T>(run: (db: Awaited<ReturnType<typeof initializeDatabase>>) => T): Promise<T> => {
+        const db = await initializeDatabase(dbPath);
+        try {
+          return run(db);
+        } finally {
+          closeDatabase(db);
+        }
+      };
+      const counts = () =>
+        vec((db) =>
+          ['minilm', 'tfidf'].map(
+            (name) =>
+              db
+                .prepare(
+                  `SELECT COUNT(*) AS total,
+                     COALESCE(SUM(rowid NOT IN (SELECT id FROM memory_embedding)), 0) AS orphan
+                   FROM memory_item_vec_${name}`,
+                )
+                .get() as { total: number; orphan: number },
+          ),
+        );
+      // rowid 를 크게 잡아 재색인이 새로 만드는 memory_embedding.id 와 겹치지 않게 한다.
+      await vec((db) => {
+        for (const [name, dimensions] of [['minilm', 384], ['tfidf', 512]] as const) {
+          db.prepare(`INSERT INTO memory_item_vec_${name} (rowid, embedding) VALUES (CAST(999999 AS INTEGER), ?)`)
+            .run(JSON.stringify(Array(dimensions).fill(0.1)));
+        }
+      });
+      const planted = [{ total: 2, orphan: 1 }, { total: 1, orphan: 1 }];
+      expect(await counts()).toEqual(planted);
+      const reindexed = (args: string[]) => {
+        const child = node(dir, dbPath, [join(repoRoot, script), ...args]);
+        expect(child.status, child.output).toBe(0);
+        return JSON.parse(child.stdout.trim().split('\n').at(-1)!) as { orphanVecRowCount: number };
+      };
+
+      expect(reindexed(['--dry-run']).orphanVecRowCount).toBe(2);
+      expect(await counts()).toEqual(planted);
+
+      expect(reindexed([]).orphanVecRowCount).toBe(2);
+      expect(await counts()).toEqual([{ total: 1, orphan: 0 }, { total: 0, orphan: 0 }]);
+      expect(vectorSearch(dir, dbPath)).toEqual([MEMORY_ID]);
+    },
+    300_000,
+  );
+
   // 내보내기에는 임베딩이 없다. 문서의 복원 절차대로 가져온 뒤 재색인한다.
   it('scripts/memory-import.ts, then reindex', async () => {
     const source = await newDb({ withMemory: true });
