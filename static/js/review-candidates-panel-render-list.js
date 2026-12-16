@@ -20,14 +20,14 @@
     }
     tbody.dataset.rcWired = '1';
     tbody.addEventListener('click', function (ev) {
-      if (ev.target && ev.target.closest && ev.target.closest('[data-candidate-select]')) {
+      if (ev.target && ev.target.closest && ev.target.closest('.rc-cell-select')) {
         return;
       }
       const tr = ev.target && ev.target.closest && ev.target.closest('tr[data-memory-id]');
       if (!tr) {
         return;
       }
-      ns.onRowActivate(tr);
+      activateByUser(tr);
     });
     tbody.addEventListener('keydown', function (ev) {
       if (
@@ -45,8 +45,21 @@
         return;
       }
       ev.preventDefault();
-      ns.onRowActivate(tr);
+      activateByUser(tr);
     });
+  }
+
+  // 1열 배치에서는 미리보기가 표 아래라 사용자가 고른 때만 옮겨 준다. scrollIntoView 는 바깥의 overflow:hidden 상자까지 민다.
+  function activateByUser(tr) {
+    ns.onRowActivate(tr);
+    const aside = $('rc-preview-aside');
+    if (!aside || !aside.closest || !global.matchMedia || !global.matchMedia('(max-width: 48rem)').matches) {
+      return;
+    }
+    const layout = aside.closest('.review-candidates-layout');
+    if (layout) {
+      layout.scrollTop += aside.getBoundingClientRect().top - layout.getBoundingClientRect().top;
+    }
   }
 
   function renderTable(candidates) {

@@ -359,3 +359,105 @@ test.describe('review queue table wrap (#1722)', () => {
     expect(liveText).not.toMatch(/\(1h\)|\(24h\)/);
   });
 });
+
+async function measureStack(page: Page) {
+  return page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const main = document.querySelector('.rc-main-col') as HTMLElement;
+    const aside = rect('#rc-preview-aside');
+    const filter = rect('#rc-filter-form');
+    const table = rect('#rc-table-wrap');
+    return {
+      squeezed: main.scrollHeight - main.clientHeight,
+      asideTop: aside.top,
+      asideLeft: aside.left,
+      filterBottom: filter.bottom,
+      tableBottom: table.bottom,
+      mainRight: main.getBoundingClientRect().right,
+    };
+  });
+}
+
+// #2065: stacked layout must not let the preview box cover the filter or the table.
+test.describe('review queue preview box (#2065)', () => {
+  for (const width of [390, 768] as const) {
+    test(`${width}px: no preview box without a selection`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installReviewRoutes(page);
+      await page.route('**/admin/memory/review-candidates?**', (route) =>
+        route.fulfill({
+          json: {
+            candidates: [],
+            pagination: { page: 1, page_size: 25, total_count: 0, total_pages: 0 },
+            timestamp: '2026-11-14T00:00:00Z',
+          },
+        }),
+      );
+      await page.goto('/dashboard');
+      const tab = page.locator('#dashboard-tab-review');
+      if (!(await tab.isVisible())) {
+        await page.locator('#dashboard-nav-toggle').click();
+      }
+      await tab.click();
+      await expect(page.locator('#rc-empty')).toBeVisible();
+
+      await expect(page.locator('#rc-preview-aside')).toBeHidden();
+      expect((await measureStack(page)).squeezed).toBeLessThanOrEqual(1);
+    });
+
+    test(`${width}px: selected preview sits below the filter and table`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installReviewRoutes(page);
+      await page.goto('/dashboard');
+      await openReviewTab(page);
+      await expect(page.locator('#rc-preview-aside')).toBeHidden();
+
+      await page.locator('#rc-table tbody tr').first().focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#rc-preview-aside')).toBeVisible();
+      await expect(page.locator('#rc-preview-aside h3')).toBeInViewport();
+
+      const stack = await measureStack(page);
+      expect(stack.squeezed).toBeLessThanOrEqual(1);
+      expect(stack.asideTop).toBeGreaterThanOrEqual(stack.filterBottom);
+      expect(stack.asideTop).toBeGreaterThanOrEqual(stack.tableBottom);
+    });
+  }
+
+  for (const { width, height } of [{ width: 768, height: 844 }, { width: 667, height: 375 }]) {
+    test(`${width}x${height}: a long memory keeps the actions reachable inside the preview`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installReviewRoutes(page);
+      await page.route('**/admin/memory/items/**', (route) =>
+        route.fulfill({ json: { memory: { type: 'semantic', content: '긴 본문 '.repeat(2000) } } }),
+      );
+      await page.goto('/dashboard');
+      await openReviewTab(page);
+      await page.locator('#rc-table tbody tr').first().click();
+      await expect(page.locator('#rc-preview-content')).toContainText('긴 본문');
+
+      await expect(page.locator('#rc-btn-review')).toBeInViewport();
+    });
+  }
+
+  test('390px: a near miss beside the row checkbox does not open the preview', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installReviewRoutes(page);
+    await page.goto('/dashboard');
+    await openReviewTab(page);
+    await page.locator('#rc-table tbody tr .rc-cell-select').first().click({ position: { x: 5, y: 5 } });
+
+    await expect(page.locator('#rc-preview-aside')).toBeHidden();
+  });
+
+  test('1280px: preview box stays beside the list without a selection', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await installReviewRoutes(page);
+    await page.goto('/dashboard');
+    await openReviewTab(page);
+
+    await expect(page.locator('#rc-preview-aside')).toBeVisible();
+    const stack = await measureStack(page);
+    expect(stack.asideLeft).toBeGreaterThanOrEqual(stack.mainRight);
+  });
+});
