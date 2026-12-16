@@ -41,6 +41,11 @@ function send(port: number, method: string, path: string, headers: Record<string
   });
 }
 
+function postForReply(port: number, path: string, headers: Record<string, string>, body: string): Promise<{ status: number; body: unknown }> {
+  return fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers, body })
+    .then(async (res) => ({ status: res.status, body: await res.json() }));
+}
+
 function sendWebSocket(port: number, payload: string): Promise<void> {
   return new Promise((done) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { headers: { Authorization: `Bearer ${TOKEN}` } });
@@ -122,6 +127,29 @@ describe('http server with malformed requests', () => {
     const reply = await replyOverWebSocket(port, '{"jsonrpc":"2.0","id":1,');
 
     expect(reply).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+  }, 60_000);
+
+  const BROKEN = '{"a": SENTMARK';
+
+  it.each(['/mcp', '/MCP/', '/messages?sessionId=none'])('answers a broken JSON body on %s with a JSON-RPC parse error', async (path) => {
+    const reply = await postForReply(port, path, json, BROKEN);
+
+    expect(reply).toEqual({ status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } } });
+  }, 60_000);
+
+  it('answers a broken JSON body on a REST path with fixed text and keeps the body out of the log', async () => {
+    const reply = await postForReply(port, '/tools/recall', json, BROKEN);
+    await new Promise((r) => setTimeout(r, 500));
+
+    expect(reply).toMatchObject({ status: 400, body: { message: 'Invalid JSON in request body' } });
+    expect(JSON.stringify(reply.body)).not.toContain('SENTMARK');
+    expect(output).not.toContain('SENTMARK');
+  }, 60_000);
+
+  it.each(['{"a":1}', '[1]', 'false'])('answers a WebSocket request whose id is %s with a null id', async (id) => {
+    const reply = await replyOverWebSocket(port, `{"jsonrpc":"2.0","id":${id},"method":"tools/list"}`);
+
+    expect(reply).toMatchObject({ id: null, result: { tools: expect.any(Array) } });
   }, 60_000);
 
   it('keeps id 0 on a failed WebSocket tool call', async () => {
