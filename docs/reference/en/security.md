@@ -85,6 +85,12 @@ The HTTP admin server uses **several trust surfaces at once**: cookie sessions f
 - **Key (whose budget is it)**: `express-rate-limit` keys on `req.ip` alone, so behind Docker port publishing or a reverse proxy every browser, tab, device and script shared **one counter** (#1161). The key is now resolved as **API key (hashed `Authorization: Bearer` / `X-API-Key`) → dashboard session id hash → IP**. Different sessions get independent budgets; tabs of the same session share one. Credentials and session ids are hashed, never stored verbatim.
 - **`MEMENTO_TRUST_PROXY`**: only unauthenticated requests fall back to the IP, so behind a proxy that share collapses into the proxy's single IP unless this is set. It is **unset by default**, and while unset `X-Forwarded-For` is **ignored** — trusting the header would let anyone forge it to rotate their key and bypass the limit. Accepted values match Express `trust proxy`: hop count (`1`), `loopback`/`linklocal`/`uniquelocal`, a comma-separated IP/CIDR list, `true`/`false`. `true` trusts every header, so it logs a warning and is not recommended. Unparseable values are ignored with a warning (headers stay untrusted).
 
+## Request body limits
+
+- HTTP JSON bodies and WebSocket messages are accepted up to 1MB. A larger WebSocket message closes the connection with `1009`.
+- JSON in HTTP bodies and WebSocket messages may nest up to 64 levels. Deeper input gets `400` over HTTP and a JSON-RPC `-32600 Invalid Request` (id `null`) over WebSocket, and is not processed. `/api/v1/agent` answers in the agent error format (`reason_code: INVALID_PAYLOAD`, `retryable: false`) and logs one warning line on the server (method and path, never the body). `POST /api/v1/agent/observations:ingest` applies the limit to each event: only the deeper events get `INVALID` (`INVALID_PAYLOAD`) in the results and the rest are stored. A batch envelope (outside `events`) deeper than the limit refuses the whole batch. `POST /api/v1/agent/transcripts/import` applies the same limit to each JSONL line and reports the offending `line`.
+- Tool arguments that carry JSON as text (`steps`, `trigger_conditions`, `reflection_notes`) get the same limit after parsing that text, on every transport, stdio included. Deeper text gets JSON-RPC `-32602 Invalid params`. Tool arguments, JSON-RPC envelope included, nest about 5 levels, well inside the limit.
+
 ## File-based secrets
 
 In production, prefer **not** putting API keys and tokens as plaintext environment variables.

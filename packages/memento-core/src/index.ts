@@ -356,6 +356,7 @@ export {
   AgentLifecycleService,
 } from './domains/agent-integration/services/agent-lifecycle-service.js';
 export { toNfc } from './shared/utils/unicode-nfc.js';
+export { exceedsJsonDepth, JSON_DEPTH_MESSAGE, MAX_JSON_DEPTH } from './shared/utils/json-depth.js';
 export {
   AgentMemoryPromotionService,
 } from './domains/agent-integration/services/agent-memory-promotion-service.js';

@@ -6,6 +6,8 @@ import {
   type AgentSession,
   type CaptureResult,
   type PersistedAgentEventInput,
+  exceedsJsonDepth,
+  JSON_DEPTH_MESSAGE,
 } from '@memento/core';
 
 interface TranscriptRepository {
@@ -166,11 +168,17 @@ export class AgentTranscriptImporter {
       .map((source, index) => ({ source, line: index + 1 }))
       .filter(item => item.source.trim() !== '')
       .map(({ source, line }) => {
+        let value: unknown;
         try {
-          return { value: JSON.parse(source) as unknown, line };
+          value = JSON.parse(source) as unknown;
         } catch {
           throw safeError('Transcript contains malformed JSON', 'INVALID_PAYLOAD', 400, line);
         }
+        // 줄마다 따로 파싱하므로 본문 검사와 같은 상한을 여기서도 본다
+        if (exceedsJsonDepth(value)) {
+          throw safeError(JSON_DEPTH_MESSAGE, 'INVALID_PAYLOAD', 400, line);
+        }
+        return { value, line };
       });
 
     if (parsed.length === 0) {
