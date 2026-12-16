@@ -1941,6 +1941,12 @@ body {
     display: flex;
   }
 
+  /* 카드형에서는 말줄임 대신 줄바꿈한다. 터치 화면에는 title 을 볼 길이 없다 (#2007) */
+  #rc-deleted-section td.sc-cell-preview {
+    max-width: none;
+    white-space: normal;
+  }
+
   /* 1726 r3: settings cards stack full-width — not label | narrow value. */
   #settings-table td {
     display: flex;

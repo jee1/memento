@@ -19,7 +19,16 @@ class FakeEl {
   open = false;
   type = '';
   hidden = false;
+  title = '';
+  attributes: Record<string, string> = {};
   private ownText = '';
+  constructor(private readonly doc: { activeElement: FakeEl | null } = { activeElement: null }) {}
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+  focus(): void {
+    this.doc.activeElement = this;
+  }
   classList = { toggle: (_name: string, force: boolean) => { this.hidden = force; } };
   get textContent(): string {
     return this.ownText + this.children.map(child => child.textContent).join('|');
@@ -52,8 +61,10 @@ const item = {
 
 function harness(respond: (url: string, init?: RequestInit) => { status: number; body: unknown }) {
   const elements = new Map<string, FakeEl>();
+  const body = new FakeEl();
+  const doc = { activeElement: body as FakeEl | null, body };
   const el = (id: string) => {
-    if (!elements.has(id)) elements.set(id, new FakeEl());
+    if (!elements.has(id)) elements.set(id, new FakeEl(doc));
     return elements.get(id)!;
   };
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -63,7 +74,7 @@ function harness(respond: (url: string, init?: RequestInit) => { status: number;
   const window: Record<string, unknown> = { mementoAdminFetch: fetch };
   vm.runInNewContext(panelJs, {
     window,
-    document: { getElementById: el, createElement: () => new FakeEl() },
+    document: Object.assign(doc, { getElementById: el, createElement: () => new FakeEl(doc) }),
     Date,
     Math,
     Number,
@@ -74,7 +85,7 @@ function harness(respond: (url: string, init?: RequestInit) => { status: number;
     el('rc-deleted-section').open = true;
     await el('rc-deleted-section').listeners.toggle!();
   };
-  return { el, fetch, openSection };
+  return { el, fetch, openSection, doc };
 }
 
 const listBody = (items: unknown[]) => ({ status: 200, body: { total: items.length, items } });
@@ -161,5 +172,95 @@ describe('삭제된 기억 구역', () => {
     await next();
     expect(fetch.mock.calls.at(-1)![0]).toBe('/admin/forgetting/soft-deleted?limit=50&offset=100');
     expect(el('dm-status-line').textContent).toBe('');
+  });
+
+  const second = { ...item, id: 'mem_2', content_preview: '둘째 기억' };
+  const restored = { status: 200, body: { ok: true } };
+
+  it('되살린 뒤 초점은 다시 그린 표의 같은 자리 버튼으로 간다', async () => {
+    let listed = 0;
+    const { el, openSection, doc } = harness((_url, init) => {
+      if (init?.method === 'POST') return restored;
+      listed += 1;
+      return listBody(listed === 1 ? [item, second] : [second]);
+    });
+    await openSection();
+    const clicked = el('dm-table-body').buttons()[0]!;
+    clicked.focus();
+
+    await clicked.listeners.click!();
+
+    const next = el('dm-table-body').buttons()[0]!;
+    expect(next).not.toBe(clicked);
+    expect(doc.activeElement).toBe(next);
+  });
+
+  it('같은 자리에 행이 없으면 초점은 상태 줄로 간다', async () => {
+    let listed = 0;
+    const { el, openSection, doc } = harness((_url, init) => {
+      if (init?.method === 'POST') return restored;
+      listed += 1;
+      return listBody(listed === 1 ? [item] : []);
+    });
+    await openSection();
+
+    await el('dm-table-body').buttons()[0]!.listeners.click!();
+
+    expect(doc.activeElement).toBe(el('dm-status-line'));
+    expect(dashboardHtml).toMatch(/id="dm-status-line"[^>]*tabindex="-1"/);
+  });
+
+  it('기다리는 동안 다른 곳으로 옮긴 초점은 그대로 둔다', async () => {
+    const { el, openSection, doc } = harness((_url, init) => (init?.method === 'POST' ? restored : listBody([item])));
+    await openSection();
+
+    const pending = el('dm-table-body').buttons()[0]!.listeners.click!();
+    el('dm-refresh-btn').focus();
+    await pending;
+
+    expect(doc.activeElement).toBe(el('dm-refresh-btn'));
+  });
+
+  it('되살린 뒤 목록을 못 읽어도 되살린 결과 문구가 남는다', async () => {
+    let listed = 0;
+    const { el, openSection, doc } = harness((_url, init) => {
+      if (init?.method === 'POST') return { status: 200, body: { hidden_by_supersede: true } };
+      listed += 1;
+      return listed === 1 ? listBody([item]) : { status: 500, body: {} };
+    });
+    await openSection();
+
+    await el('dm-table-body').buttons()[0]!.listeners.click!();
+
+    expect(el('dm-status-line').textContent).toContain('검색에는 나오지 않습니다');
+    expect(el('dm-status-line').textContent).toContain('불러오지 못했습니다');
+    expect(doc.activeElement).toBe(el('dm-status-line'));
+  });
+
+  it('버튼 이름에 내용 앞부분이 들어가고, 내용 칸은 말줄임과 title 을 갖는다', async () => {
+    const long = { ...item, content_preview: '첫 줄\n둘째 줄 ' + 'x'.repeat(80) };
+    const { el, openSection } = harness(() => listBody([long]));
+
+    await openSection();
+
+    const label = el('dm-table-body').buttons()[0]!.attributes['aria-label']!;
+    expect(label.startsWith('되살리기: 첫 줄 둘째 줄 x')).toBe(true);
+    expect(label.length).toBeLessThanOrEqual(50);
+    const content = el('dm-table-body').children[0]!.children[2]!;
+    expect(content.className).toBe('sc-cell-preview');
+    expect(content.title).toBe(long.content_preview);
+  });
+
+  it('목록이 비면 표를 숨기고, 있으면 보인다', async () => {
+    let items: unknown[] = [];
+    const { el, openSection } = harness(() => listBody(items));
+
+    await openSection();
+    expect(el('dm-table-wrap').hidden).toBe(true);
+
+    items = [item];
+    await el('dm-refresh-btn').listeners.click!();
+    expect(el('dm-table-wrap').hidden).toBe(false);
+    expect(dashboardHtml).toContain('id="dm-table-wrap"');
   });
 });

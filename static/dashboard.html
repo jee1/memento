@@ -369,9 +369,9 @@
               </div>
               <button type="button" id="dm-refresh-btn" class="m-button m-button--secondary">새로고침</button>
             </header>
-            <p id="dm-status-line" class="review-candidates-status" aria-live="polite"></p>
+            <p id="dm-status-line" class="review-candidates-status" aria-live="polite" tabindex="-1"></p>
             <div id="dm-empty" class="m-empty hidden">삭제된 기억이 없습니다.</div>
-            <div class="review-candidates-table-wrap m-table-wrap">
+            <div id="dm-table-wrap" class="review-candidates-table-wrap m-table-wrap">
               <table class="m-table m-table--dense" aria-label="삭제된 기억 목록">
                 <thead>
                   <tr>
