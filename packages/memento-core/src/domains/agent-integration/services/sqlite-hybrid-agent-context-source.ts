@@ -148,8 +148,11 @@ function scopeSearchFilters(scope: AgentContextScope, owner?: string): MemorySea
     );
   }
   filters.push(
-    { privacy_scope: ['private'], ...ownerFilter(scope.ownerId) },
+    // project 가 있는 private 은 세션 project 의 것만 고르므로(위 검색) 여기서는 project 없는 것만 찾는다
+    { privacy_scope: ['private'], ...ownerFilter(scope.ownerId), project_absent: true },
+    // public 은 다른 project 의 것도 같은 세션, process 이면 고른다. project 없는 것은 따로 찾아 밀리지 않게 한다
     { privacy_scope: ['public'], ...ownerFilter(scope.ownerId) },
+    { privacy_scope: ['public'], ...ownerFilter(scope.ownerId), project_absent: true },
   );
   return filters;
 }

@@ -58,6 +58,26 @@ describe('memory-filter-sql contract (#998)', () => {
     }
   });
 
+  it('project_absent keeps only rows with no project (null or empty), and is not a recall filter key', async () => {
+    const db = await setupTestDatabase();
+    try {
+      const insert = db.prepare(`INSERT INTO memory_item (id, type, content, project_id) VALUES (?, 'semantic', ?, ?)`);
+      insert.run('m-none', 'no project', null);
+      insert.run('m-empty', 'empty project', '');
+      insert.run('m-project', 'in a project', 'project-b');
+      const ids = (filters: MemorySearchFilters) => {
+        const { clauses, params } = buildMemoryFilterSql(filters, { itemAlias: 'm' });
+        const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+        return (db.prepare(`SELECT id FROM memory_item m ${where} ORDER BY id`).all(...params) as Array<{ id: string }>).map((row) => row.id);
+      };
+      expect(ids({ project_absent: true })).toEqual(['m-empty', 'm-none']);
+      expect(ids({})).toEqual(['m-empty', 'm-none', 'm-project']);
+      expect(getAppliedRecallFilters({ project_absent: true })).not.toHaveProperty('project_absent');
+    } finally {
+      db.close();
+    }
+  });
+
   it('one malformed tags value does not abort a tag filter (#1390)', () => {
     const db = new Database(':memory:');
     try {

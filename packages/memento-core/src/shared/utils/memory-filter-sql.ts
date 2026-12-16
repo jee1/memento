@@ -161,6 +161,9 @@ function appendScopeClauses(out: FilterSql, filters: MemorySearchFilters, a: str
   if (filters.owner_absent === true) {
     out.clauses.push(`(${a}.owner_id IS NULL OR ${a}.owner_id = '')`);
   }
+  if (filters.project_absent === true) {
+    out.clauses.push(`(${a}.project_id IS NULL OR ${a}.project_id = '')`);
+  }
 }
 
 export function buildMemoryFilterSql(

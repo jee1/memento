@@ -1454,6 +1454,40 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(await injectionAmongOtherOwners(port, SECRET_PROJECT, 'scope-off')).toEqual({ own: true, recorded: { read: true, telemetry: true }, outside: [] });
   }, 120_000);
 
+  it('injects the own memories of no project to a token bound to an agent and a project, past its own memories of other projects', async () => {
+    const port = await startRealHttpServer();
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, ?, ?, 'agent-c', ?, CURRENT_TIMESTAMP, 0)
+    `);
+    const copyEmbedding = ctx!.db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by)
+      SELECT ?, embedding_provider, projection_type, embedding, dim, model, dimensions, precision, normalized, version, created_by
+      FROM memory_embedding WHERE memory_id = 'mem_own_c2'
+    `);
+    for (const privacy of ['private', 'public']) {
+      for (let i = 0; i < 80; i += 1) {
+        const id = `mem_elsewhere_${privacy}_${String(i).padStart(2, '0')}`;
+        insert.run(id, PROBE_TEXT, 1.0, privacy, 'proj-elsewhere');
+        copyEmbedding.run(id);
+      }
+      insert.run(`mem_noproject_${privacy}`, `${PROBE_TEXT} own ${privacy} of no project`, 0.8, privacy, null);
+      copyEmbedding.run(`mem_noproject_${privacy}`);
+    }
+    const c = { label: 'noproject', session: 'ses-noproject', seq: (() => { let n = 0; return () => ++n; })(), project: 'proj-c' };
+    const start = await postJson(port, agentEvent('SESSION_START', c), SECRET_AGENT_PROJECT, undefined, '/api/v1/agent/sessions');
+    const compact = await postJson(port, agentEvent('PRE_COMPACT', c), SECRET_AGENT_PROJECT, undefined, `/api/v1/agent/sessions/${c.session}:pre-compact`);
+    type Bundle = { items?: Array<{ memory_id: string }> } | null | undefined;
+    const picked = {
+      start: ((JSON.parse(start.body).initial_injection as Bundle)?.items ?? []).map((item) => item.memory_id),
+      compact: ((JSON.parse(compact.body).injection as Bundle)?.items ?? []).map((item) => item.memory_id),
+    };
+    for (const [trigger, ids] of Object.entries(picked)) {
+      expect({ trigger, own: ['mem_noproject_private', 'mem_noproject_public'].filter((id) => ids.includes(id)), elsewhere: ids.filter((id) => id.startsWith('mem_elsewhere_')) })
+        .toEqual({ trigger, own: ['mem_noproject_private', 'mem_noproject_public'], elsewhere: [] });
+    }
+  }, 120_000);
+
   it('reads back the injection records of its own session with candidates inside its own scope only', async () => {
     const port = await startRealHttpServer();
     const record = ctx!.db.prepare(`
