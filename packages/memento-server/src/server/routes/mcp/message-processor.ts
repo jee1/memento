@@ -354,12 +354,7 @@ async function handleResourcesList(
     logger.error('resources/list processing error', {
       error: error instanceof Error ? error.message : String(error)
     });
-    return createJsonRpcError(
-      message.id,
-      -32603,
-      'Internal error',
-      error instanceof Error ? error.message : 'Unknown error'
-    );
+    return createJsonRpcError(message.id, -32603, 'Internal error');
   }
 }
 
@@ -406,12 +401,7 @@ async function handleResourcesRead(
     logger.error('resources/read processing error', {
       error: error instanceof Error ? error.message : String(error)
     });
-    return createJsonRpcError(
-      message.id,
-      -32603,
-      'Internal error',
-      error instanceof Error ? error.message : 'Unknown error'
-    );
+    return createJsonRpcError(message.id, -32603, 'Internal error');
   }
 }
 

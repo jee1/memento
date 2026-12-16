@@ -43,8 +43,7 @@ export function createToolsRouter(
         error: error instanceof Error ? error.message : String(error)
       });
       res.status(500).json({
-        error: 'Failed to get tools',
-        message: error instanceof Error ? error.message : 'Unknown error'
+        error: 'Failed to get tools'
       });
     }
   });

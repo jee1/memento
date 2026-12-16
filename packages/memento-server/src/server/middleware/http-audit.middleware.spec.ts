@@ -324,3 +324,29 @@ describe('createHttpAuditMiddleware finish listener', () => {
     }
   });
 });
+
+describe('도구 마운트 경로의 대소문자', () => {
+  it.each(['/TOOLS/forget', '/Tools/forget', '/tools/forget'])('%s 요청의 감사 행은 도구 이름과 action 이 같다', async path => {
+    const { default: express } = await import('express');
+    const dir = await mkdtemp(join(tmpdir(), 'memento-http-audit-'));
+    const db = new Database(':memory:');
+    await new AuditHashChainMigration().up(db);
+    const app = express();
+    app.use('/tools', createHttpAuditMiddleware({ logPath: join(dir, 'audit.jsonl'), database: db }), (_req, res) => {
+      res.json({ ok: true });
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    const { port } = server.address() as import('node:net').AddressInfo;
+
+    await (await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST' })).text();
+
+    await vi.waitFor(() => {
+      expect(db.prepare('SELECT tool_or_endpoint, action FROM audit_log').get())
+        .toEqual({ tool_or_endpoint: 'forget', action: 'delete' });
+    });
+    server.close();
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+});

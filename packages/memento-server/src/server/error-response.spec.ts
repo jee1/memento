@@ -1,0 +1,86 @@
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const DETAIL = 'internal-detail-marker';
+
+vi.mock('./routes/mcp/message-processor.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('./routes/mcp/message-processor.js')>()),
+  processMcpMessage: vi.fn(async () => { throw new Error('internal-detail-marker'); }),
+}));
+
+async function call(app: express.Express, path: string, init?: RequestInit) {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, init);
+    return { status: response.status, body: await response.text() };
+  } finally {
+    server.close();
+  }
+}
+
+describe('오류 응답 문구', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('5xx 응답에는 내부 오류 문구와 stack 을 싣지 않는다', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const { errorHandler } = await import('./middleware/error-handler.middleware.js');
+    const app = express();
+    app.get('/x', () => { throw new Error(DETAIL); });
+    app.use(errorHandler);
+
+    const { status, body } = await call(app, '/x');
+
+    expect(status).toBe(500);
+    expect(body).not.toContain(DETAIL);
+    expect(body).not.toContain('details');
+  });
+
+  it('4xx 응답의 문구는 그대로 둔다', async () => {
+    const { errorHandler } = await import('./middleware/error-handler.middleware.js');
+    const app = express();
+    app.get('/x', () => { throw Object.assign(new Error('limit must be positive'), { statusCode: 400 }); });
+    app.use(errorHandler);
+
+    const { status, body } = await call(app, '/x');
+
+    expect(status).toBe(400);
+    expect(body).toContain('limit must be positive');
+  });
+
+  it('MCP HTTP 처리 실패 응답에는 내부 오류 문구를 싣지 않는다', async () => {
+    const { handleSseMessagePost } = await import('./routes/mcp/handlers.js');
+    const written: string[] = [];
+    const transport = { res: { writableEnded: false, write: (chunk: string) => written.push(chunk) } };
+    const app = express();
+    app.use(express.json());
+    app.post('/messages', (req, res) => handleSseMessagePost(req, res, null, null, { s1: transport as never }));
+
+    await call(app, '/messages?sessionId=s1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+
+    expect(written.join('')).toContain('Internal error');
+    expect(written.join('')).not.toContain(DETAIL);
+  });
+
+  it('strict 감사 점검 실패 응답에는 내부 오류 문구를 싣지 않는다', async () => {
+    vi.stubEnv('MEMENTO_AUDIT_MODE', 'strict');
+    const { createStrictAuditCoverageMiddleware } = await import('./middleware/http-audit.middleware.js');
+    const database = { prepare: () => { throw new Error(DETAIL); } };
+    const app = express();
+    app.use((req, _res, next) => { req.programmaticAuth = { keyId: 'k1' } as never; next(); });
+    app.use('/tools', createStrictAuditCoverageMiddleware({ database: database as never }), (_req, res) => { res.json({}); });
+
+    const { status, body } = await call(app, '/tools/forget', { method: 'POST' });
+
+    expect(status).toBe(503);
+    expect(body).not.toContain(DETAIL);
+  });
+});

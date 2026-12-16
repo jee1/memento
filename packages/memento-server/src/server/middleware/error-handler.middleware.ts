@@ -14,7 +14,6 @@ import type { NextFunction,Request,Response } from 'express';
 interface ErrorResponse {
   error: string;
   message: string;
-  details?: string;
   timestamp: string;
 }
 
@@ -50,11 +49,11 @@ function resolveSeverityAndCategory(
     } else if (codeUpper.includes('VALIDATION') || cat === ErrorCategory.VALIDATION) {
       severity = ErrorSeverity.LOW;
       category = ErrorCategory.VALIDATION;
-    } else if (cat === ErrorCategory.TOOL_EXECUTION || req.path?.startsWith('/tools/')) {
+    } else if (cat === ErrorCategory.TOOL_EXECUTION || req.path?.toLowerCase().startsWith('/tools/')) {
       category = ErrorCategory.TOOL_EXECUTION;
     }
   }
-  if (category === ErrorCategory.UNKNOWN && req.path?.startsWith('/tools/')) {
+  if (category === ErrorCategory.UNKNOWN && req.path?.toLowerCase().startsWith('/tools/')) {
     category = ErrorCategory.TOOL_EXECUTION;
   }
   return { severity, category };
@@ -112,16 +111,13 @@ export function errorHandler(
     });
   }
 
+  const statusCode = resolveStatusCode(error, req);
+  // 5xx 는 원인을 위에서 로그로만 남긴다. 4xx 는 호출자가 고칠 내용이라 문구를 돌려준다.
   const errorResponse: ErrorResponse = {
     error: 'Internal Server Error',
-    message: errorMessage,
+    message: statusCode >= 500 ? 'Internal Server Error' : errorMessage,
     timestamp: new Date().toISOString()
   };
-  if (process.env.NODE_ENV === 'development' && errorStack) {
-    errorResponse.details = errorStack;
-  }
-
-  const statusCode = resolveStatusCode(error, req);
   res.status(statusCode).json(errorResponse);
 }
 

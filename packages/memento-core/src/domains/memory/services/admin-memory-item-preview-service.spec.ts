@@ -80,3 +80,10 @@ describe('admin-memory-item-preview-service', () => {
     }
   });
 });
+
+describe('parseAdminMemoryItemIdParam 입력', () => {
+  it('라우터가 푼 값을 다시 풀지 않고 형식 검사만 한다', () => {
+    expect(parseAdminMemoryItemIdParam('%E0%A4%A')).toMatchObject({ status: 400 });
+    expect(parseAdminMemoryItemIdParam('mem%5Fabc')).toMatchObject({ status: 400 });
+  });
+});

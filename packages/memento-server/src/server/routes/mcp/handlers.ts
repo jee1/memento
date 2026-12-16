@@ -321,8 +321,7 @@ export async function handleStreamableMcpPost(
     const errorResponse = createJsonRpcError(
       message?.id ?? null,
       -32603,
-      'Internal error',
-      error instanceof Error ? error.message : 'Unknown error'
+      'Internal error'
     );
     if (modernClaim) {
       sendModernJsonRpc(res, errorResponse);
@@ -383,8 +382,7 @@ export async function handleSseMessagePost(
       id: message?.id || null,
       error: {
         code: -32603,
-        message: 'Internal error',
-        data: error instanceof Error ? error.message : 'Unknown error'
+        message: 'Internal error'
       }
     };
     writeSseJson(transport, errorResponse, 'SSE error response send failed');

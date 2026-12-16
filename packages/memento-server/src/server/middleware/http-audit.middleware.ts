@@ -109,8 +109,9 @@ function decodePathSegment(segment: string): string {
 }
 
 export function extractHttpAuditToolName(req: Request): string | null {
-  const base = req.baseUrl ?? '';
-  if (base === '/tools' || base.startsWith('/tools')) {
+  // 라우터는 경로 대소문자를 가리지 않는다. 마운트 비교도 같게 한다(도구 이름은 디스패치가 가린다).
+  const base = (req.baseUrl ?? '').toLowerCase();
+  if (base.startsWith('/tools')) {
     const segments = req.path.split('/').filter(Boolean);
     if (segments.length >= 1) {
       return decodePathSegment(segments[0]!);
@@ -118,7 +119,7 @@ export function extractHttpAuditToolName(req: Request): string | null {
   }
 
   const route = extractRoute(req);
-  const match = route.match(/^\/tools\/([^/?]+)/);
+  const match = route.match(/^\/tools\/([^/?]+)/i);
   return match ? decodePathSegment(match[1]!) : null;
 }
 
@@ -338,7 +339,8 @@ export function createStrictAuditCoverageMiddleware(config: StrictAuditCoverageM
       next();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      res.status(503).json({ error: 'Audit coverage unavailable', message });
+      process.stderr.write(`[memento-http-audit] strict coverage check failed: ${message}\n`);
+      res.status(503).json({ error: 'Audit coverage unavailable' });
     }
   };
 }
