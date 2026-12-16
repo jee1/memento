@@ -22,6 +22,8 @@ const SECRET_AGENT = 'secret-a-0123456789012345678901234';
 const SECRET_PROJECT = 'secret-p-0123456789012345678901234';
 const SECRET_AGENT_PROJECT = 'secret-c-0123456789012345678901234';
 const SECRET_UNBOUND = 'secret-u-0123456789012345678901234';
+const SECRET_HANGUL_PROJECT = 'secret-k-0123456789012345678901234';
+const HANGUL_PROJECT = '한글-저장소'.normalize('NFC');
 
 /** Rows owned by another agent in another project. */
 const OTHER_COUNT = 1213;
@@ -698,6 +700,7 @@ describe('bound tokens see only their own scope in every tool', () => {
         { id: 'p', secret: SECRET_PROJECT, scopes: SCOPES, project_id: 'proj-a' },
         { id: 'c', secret: SECRET_AGENT_PROJECT, scopes: SCOPES, agent_id: 'agent-c', project_id: 'proj-c' },
         { id: 'u', secret: SECRET_UNBOUND, scopes: SCOPES },
+        { id: 'k', secret: SECRET_HANGUL_PROJECT, scopes: SCOPES, project_id: HANGUL_PROJECT },
       ]),
     );
     vi.resetModules();
@@ -881,7 +884,7 @@ describe('bound tokens see only their own scope in every tool', () => {
     expect(ctx!.db.prepare(`SELECT owner_id, project_id FROM agent_session`).all()).toEqual([{ owner_id: null, project_id: 'proj-a' }]);
   }, 60_000);
 
-  it('checks an owner given inside filters like one given at the top level, over /mcp and /tools', async () => {
+  it('checks an owner or project given inside filters like one given at the top level, over /mcp and /tools', async () => {
     const port = await startRealHttpServer();
     const calls: Array<[Caller, string, Record<string, unknown>]> = CALLERS.flatMap((caller) => [
       [caller, 'remember', { type: 'semantic', content: `filters probe ${caller.label}` }],
@@ -898,6 +901,18 @@ describe('bound tokens see only their own scope in every tool', () => {
       }
     }
     expect(ctx!.db.prepare(`SELECT COUNT(*) AS c FROM memory_item WHERE content LIKE 'filters probe%' OR owner_id = 'agent-w'`).get()).toEqual({ c: 0 });
+
+    // project 도 같다: 다른 project 는 400, 묶인 project 는 꼴(NFC, NFD)과 무관하게 통과한다
+    const hangul = { label: 'hangul project', token: SECRET_HANGUL_PROJECT, own: '', own2: '', writes: { owner: null, project: HANGUL_PROJECT } } as Caller;
+    for (const caller of [...CALLERS.filter((c) => c.writes.project), hangul]) {
+      const recall = (project: string) => ({ query: 'scope probe', type: 'semantic', filters: { project_id: project } });
+      const other = await postJson(port, recall('proj-z'), caller.token, headerAgentOf(caller), '/tools/recall');
+      expect({ caller: caller.label, status: other.statusCode, names: other.body.includes('project_id') }).toEqual({ caller: caller.label, status: 400, names: true });
+      for (const form of ['NFC', 'NFD'] as const) {
+        const own = await postJson(port, recall(caller.writes.project!.normalize(form)), caller.token, headerAgentOf(caller), '/tools/recall');
+        expect({ caller: caller.label, form, status: own.statusCode }).toEqual({ caller: caller.label, form, status: 200 });
+      }
+    }
   }, 60_000);
 
   it('records only the owner it writes in the audit target, whatever owner or URI the call names', async () => {
@@ -910,6 +925,11 @@ describe('bound tokens see only their own scope in every tool', () => {
           await postJson(port, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, caller.token, headerAgentOf(caller));
           await postJson(port, args, caller.token, headerAgentOf(caller), `/tools/${name}`);
         }
+      }
+      // agent 에 묶인 토큰이 다른 agent 를 헤더로 대면 인증 단계에서 403 이다. 그 감사 행도 토큰의 바인딩을 적는다
+      if (caller.writes.owner) {
+        const denied = await postJson(port, { query: 'scope probe', type: 'semantic', owner_id: 'agent-w', uri: 'memento://agent-w/memory/mem_x' }, caller.token, HEADER_AGENT, '/tools/recall');
+        expect({ caller: caller.label, status: denied.statusCode }).toEqual({ caller: caller.label, status: 403 });
       }
     }
     const rows = ctx!.db.prepare(`SELECT tool_or_endpoint, owner_id, agent_id, target_uri FROM audit_log`).all() as Row[];

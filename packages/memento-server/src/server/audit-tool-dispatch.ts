@@ -13,6 +13,7 @@ import {
   mementoConfig,
   parseMementoResourceUri,
   projectWriteBinding,
+  toNfcInput,
   toolAccess,
   type ApiScope,
   type ToolAccess,
@@ -344,8 +345,8 @@ export function createToolDispatcher(options: {
     let executionStarted = false;
     let args = rawArgs;
     try {
-      // filters 안의 owner, project 도 검사를 지나게 펼친 인자를 본다. executeTool 의 펼침은 다시 해도 같다
-      args = scopeArgsToBoundAgent(name, flattenNestedToolFilters(rawArgs), auditContext.boundAgentId, auditContext.boundProjectId);
+      // 검사는 처리기가 받을 꼴(filters 를 펼치고 NFC 로 맞춘 인자)을 본다. executeTool 이 다시 해도 같다
+      args = scopeArgsToBoundAgent(name, toNfcInput(flattenNestedToolFilters(rawArgs)), auditContext.boundAgentId, auditContext.boundProjectId);
       assertToolAuditCoverage(db, name, args, auditContext);
       executionStarted = true;
       assertToolScope(name, auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId);
