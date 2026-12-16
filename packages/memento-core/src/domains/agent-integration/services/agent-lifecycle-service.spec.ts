@@ -242,7 +242,7 @@ describe('AgentLifecycleService', () => {
 
     const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
     let checks = 0;
-    expect(await late.sweepExpiredSessions(() => checks++ >= 2)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
+    expect(await late.sweepExpiredSessions(() => checks++ >= 3)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
     expect(await late.sweepExpiredSessions()).toBe(3);
     // 후보는 묶음마다 한 번 고른다
     expect(listCandidates).toHaveBeenCalledTimes(3);
@@ -256,6 +256,13 @@ describe('AgentLifecycleService', () => {
     const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
     expect(await service.sweepExpiredSessions()).toBe(0);
     expect(listCandidates).not.toHaveBeenCalled();
+  });
+
+  it('does not touch the database once told to stop', async () => {
+    const closedDb = new Database(':memory:');
+    const closedService = new AgentLifecycleService(new SqliteAgentIntegrationRepository(closedDb));
+    closedDb.close();
+    expect(await closedService.sweepExpiredSessions(() => true)).toBe(0);
   });
 
   it('ends a batch early when slow summaries use up its time budget', async () => {
@@ -276,7 +283,7 @@ describe('AgentLifecycleService', () => {
     }, { summarize });
 
     let checks = 0;
-    const firstBatch = await late.sweepExpiredSessions(() => checks++ >= 1);
+    const firstBatch = await late.sweepExpiredSessions(() => checks++ >= 2);
     expect(firstBatch).toBeGreaterThan(0);
     expect(firstBatch).toBeLessThan(EXPIRED_SESSION_BATCH_SIZE);
   });

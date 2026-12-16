@@ -163,7 +163,7 @@ export class SqliteAgentIntegrationRepository implements AgentIntegrationReposit
     return this.sessions.listExpiredIds(cutoff, limit);
   }
 
-  markExpiredSessionsAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
+  markExpiredSessionAbandoned(cutoff: string, now: string, sessionId: string): boolean {
     return this.sessions.markExpiredAbandoned(cutoff, now, sessionId);
   }
 

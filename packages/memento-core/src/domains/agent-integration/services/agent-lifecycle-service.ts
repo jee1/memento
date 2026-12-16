@@ -143,8 +143,8 @@ export class AgentLifecycleService {
    * 다른 요청이 답을 받는다. shouldStop 이 참이면 다음 묶음을 돌지 않는다.
    */
   async sweepExpiredSessions(shouldStop: () => boolean = () => false): Promise<number> {
-    // 에이전트 표가 없는 DB 에서는 정리할 세션도 없다
-    if (!this.schemaReady()) return 0;
+    // 멈추라는 뒤에는 DB 를 읽지 않는다. 에이전트 표가 없는 DB 에서는 정리할 세션도 없다
+    if (shouldStop() || !this.schemaReady()) return 0;
     const at = this.now();
     let total = 0;
     while (!shouldStop()) {
@@ -166,7 +166,7 @@ export class AgentLifecycleService {
     let abandoned = 0;
     for (const [index, sessionId] of candidates.entries()) {
       if (index > 0 && Date.now() - startedAt >= EXPIRED_SESSION_BATCH_BUDGET_MS) return { abandoned, more: true };
-      abandoned += this.abandonExpired(at, sessionId).length;
+      if (this.abandonExpired(at, sessionId)) abandoned += 1;
     }
     return { abandoned, more: candidates.length === EXPIRED_SESSION_BATCH_SIZE };
   }
@@ -175,13 +175,11 @@ export class AgentLifecycleService {
     return new Date(at.getTime() - this.abandonedTtlMs).toISOString();
   }
 
-  private abandonExpired(at: Date, sessionId?: string): string[] {
-    const cutoff = this.expiryCutoff(at);
-    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId);
-    for (const id of sessionIds) {
-      this.trySummarize(id);
-    }
-    return sessionIds;
+  /** 그 세션이 아직 만료 대상이면 닫아 확정하고 요약한다. */
+  private abandonExpired(at: Date, sessionId: string): boolean {
+    const closed = this.repository.markExpiredSessionAbandoned(this.expiryCutoff(at), at.toISOString(), sessionId);
+    if (closed) this.trySummarize(sessionId);
+    return closed;
   }
 
   private trySummarize(sessionId: string): void {

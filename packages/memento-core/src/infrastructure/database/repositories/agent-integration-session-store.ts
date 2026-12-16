@@ -240,29 +240,17 @@ export class AgentIntegrationSessionStore {
     return rows.map(row => row.id);
   }
 
-  /** sessionId 를 주면 그 세션이 아직 만료 대상일 때만 닫는다. 없으면 만료 세션 전부를 닫는다. */
-  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
-    const rows = (sessionId === undefined
-      ? this.db.prepare(`
-        UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-        WHERE (
-            status IN ('ACTIVE', 'COMPACTING')
-            OR (status = 'DEGRADED' AND ended_at IS NULL)
-          )
-          AND last_event_at < ?
-        RETURNING id
-      `).all(now, cutoff)
-      : this.db.prepare(`
-        UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-        WHERE id = ?
-          AND (
-            status IN ('ACTIVE', 'COMPACTING')
-            OR (status = 'DEGRADED' AND ended_at IS NULL)
-          )
-          AND last_event_at < ?
-        RETURNING id
-      `).all(now, sessionId, cutoff)) as Array<{ id: string }>;
-    return rows.map(row => row.id);
+  /** 그 세션이 아직 만료 대상일 때만 닫는다. 닫았으면 true. */
+  markExpiredAbandoned(cutoff: string, now: string, sessionId: string): boolean {
+    return this.db.prepare(`
+      UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
+      WHERE id = ?
+        AND (
+          status IN ('ACTIVE', 'COMPACTING')
+          OR (status = 'DEGRADED' AND ended_at IS NULL)
+        )
+        AND last_event_at < ?
+    `).run(now, sessionId, cutoff).changes > 0;
   }
 
   delete(id: string, markProvenanceSourceDeleted: (sessionId: string) => number): boolean {

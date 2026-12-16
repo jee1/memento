@@ -104,8 +104,8 @@ export interface AgentIntegrationRepository {
   }): { memoryId: string; created: boolean };
   /** 만료 후보를 오래 쉰 순으로 limit 개까지 고른다. */
   listExpiredSessionIds(cutoff: string, limit: number): string[];
-  /** sessionId 를 주면 그 세션만 본다. */
-  markExpiredSessionsAbandoned(cutoff: string, now: string, sessionId?: string): string[];
+  /** 그 세션이 아직 만료 대상이면 ABANDONED 로 닫는다. 닫았으면 true. */
+  markExpiredSessionAbandoned(cutoff: string, now: string, sessionId: string): boolean;
   clearExpiredObservationPayloads(cutoff: string): number;
   createProvenance(input: {
     id: string;
