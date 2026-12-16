@@ -4,8 +4,9 @@
 
 import type { Router, Request, Response } from 'express';
 import type Database from 'better-sqlite3';
-import { ExportMemoriesTool, logger, createToolContext } from '@memento/core';
+import { ExportMemoriesTool, createToolContext } from '@memento/core';
 import type { ServerServices } from '../../bootstrap.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 const MEMORY_ITEM_TYPES = new Set(['working', 'episodic', 'semantic', 'procedural']);
 
@@ -59,13 +60,7 @@ export function registerAdminExportRoutes(
       res.setHeader('Content-Disposition', 'attachment; filename="memento-export.md"');
       return res.send(resultData.content);
     } catch (error) {
-      logger.error('Memory export failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: '기억보내기 실패',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Memory export failed', '기억보내기 실패', error);
     }
   });
 }

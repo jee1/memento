@@ -4,8 +4,8 @@
 
 import type { Router } from 'express';
 import type Database from 'better-sqlite3';
-import { logger } from '@memento/core';
 import { buildGraphResponse, type GraphFilter } from './admin-graph-response.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 export function registerAdminGraphRoute(router: Router, db: Database.Database | null): void {
   router.get('/graph', (req, res) => {
@@ -91,13 +91,7 @@ export function registerAdminGraphRoute(router: Router, db: Database.Database | 
       const graphData = buildGraphResponse(db, filters);
       return res.json(graphData);
     } catch (error) {
-      logger.error('Graph data fetch failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: '그래프 데이터 조회 실패',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Graph data fetch failed', '그래프 데이터 조회 실패', error);
     }
   });
 }

@@ -14,6 +14,7 @@ import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { comparablePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
+import { MemoryNotFoundError } from '../services/memory-neighbor-service.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
 const ZERO_FILL_DESCRIPTION =
@@ -85,7 +86,7 @@ export class WipeMemoryTool extends BaseTool {
     const selectCandidates = (): string[] => {
       if (id) {
         if (!this.memoryRepo.findById(context.db, id, scope)) {
-          throw new Error(`Memory with ID ${id} not found`);
+          throw new MemoryNotFoundError(id, `Memory with ID ${id} not found`);
         }
         return [id];
       }

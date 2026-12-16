@@ -2,6 +2,7 @@ import {
   countActiveMemoryItems,
   EmbeddingReindexService,
   getBatchScheduler,
+  logger,
   rebaselineRejectionGate,
   type EmbeddingProvider,
 } from '@memento/core';
@@ -114,7 +115,8 @@ export function createMaintenanceRouter(db: Database.Database, serverServices: S
           job.status = 'completed';
         } catch (error) {
           job.status = 'failed';
-          job.error = error instanceof Error ? error.message : 'Unknown reindex failure';
+          logger.error('Embedding reindex job failed', { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+          job.error = `Embedding reindex failed. Search the server log for job ${job.id}.`;
         } finally {
           job.completedAt = new Date().toISOString();
         }
@@ -159,7 +161,8 @@ export function createMaintenanceRouter(db: Database.Database, serverServices: S
           job.status = 'completed';
         } catch (error) {
           job.status = 'failed';
-          job.error = error instanceof Error ? error.message : 'Unknown backfill failure';
+          logger.error('Relation endpoint backfill job failed', { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+          job.error = `Relation endpoint backfill failed. Search the server log for job ${job.id}.`;
         } finally {
           job.completedAt = new Date().toISOString();
         }

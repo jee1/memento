@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { resolveCallerAgentId } from '../../../tools/caller-scope.js';
@@ -122,7 +123,7 @@ export class RestoreAnchorsTool extends BaseTool {
       this.logError(error as Error, '앵커 복원 실패', { params });
       
       if (error instanceof z.ZodError) {
-        throw new Error(`입력 검증 실패: ${error.issues.map(e => e.message).join(', ')}`, { cause: error });
+        throw new ToolInputValidationError(`입력 검증 실패: ${error.issues.map(e => e.message).join(', ')}`, { cause: error });
       }
       
       throw error;

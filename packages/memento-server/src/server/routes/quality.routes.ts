@@ -10,6 +10,7 @@ import { QualityAssuranceService, QualityThresholdManager, REPORT_FORMATS, isRep
 import type Database from 'better-sqlite3';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import { respondInternalError } from '../utils/respond-internal-error.js';
 
 function createQualityServices(db: Database.Database | null): {
   qualityService: QualityAssuranceService | null;
@@ -85,13 +86,7 @@ function getQualityReport(qualityService: QualityAssuranceService | null) {
 
       return res.send(report);
     } catch (error) {
-      logger.error('품질 리포트 생성 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to generate quality report',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '품질 리포트 생성 실패', 'Failed to generate quality report', error);
     }
   };
 }
@@ -127,13 +122,7 @@ function getQualityReportData(qualityService: QualityAssuranceService | null) {
 
       return res.json(reportData);
     } catch (error) {
-      logger.error('품질 리포트 데이터 조회 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get quality report data',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '품질 리포트 데이터 조회 실패', 'Failed to get quality report data', error);
     }
   };
 }
@@ -171,13 +160,7 @@ function getQualityHistory(qualityService: QualityAssuranceService | null) {
         limit
       });
     } catch (error) {
-      logger.error('측정 이력 조회 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get measurement history',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '측정 이력 조회 실패', 'Failed to get measurement history', error);
     }
   };
 }
@@ -209,13 +192,7 @@ function listQualityThresholds(qualityService: QualityAssuranceService | null) {
         context
       });
     } catch (error) {
-      logger.error('임계값 조회 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get thresholds',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '임계값 조회 실패', 'Failed to get thresholds', error);
     }
   };
 }
@@ -259,13 +236,7 @@ function getQualityThreshold(
 
       return res.json(threshold);
     } catch (error) {
-      logger.error('임계값 조회 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get threshold',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '임계값 조회 실패', 'Failed to get threshold', error);
     }
   };
 }
@@ -328,13 +299,7 @@ function putQualityThreshold(qualityService: QualityAssuranceService | null) {
         threshold
       });
     } catch (error) {
-      logger.error('임계값 설정 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to set threshold',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '임계값 설정 실패', 'Failed to set threshold', error);
     }
   };
 }
@@ -373,13 +338,7 @@ function deleteQualityThreshold(qualityService: QualityAssuranceService | null) 
         });
       }
     } catch (error) {
-      logger.error('임계값 삭제 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to delete threshold',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '임계값 삭제 실패', 'Failed to delete threshold', error);
     }
   };
 }
@@ -411,13 +370,7 @@ function getQualityMetrics(qualityService: QualityAssuranceService | null) {
         context
       });
     } catch (error) {
-      logger.error('최신 품질 지표 조회 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get latest metrics',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '최신 품질 지표 조회 실패', 'Failed to get latest metrics', error);
     }
   };
 }
@@ -448,6 +401,20 @@ function postQualityMeasure(qualityService: QualityAssuranceService | null) {
         record = true
       } = req.body;
 
+      if (!['batch', 'test', 'manual'].includes(measurement_type)) {
+        return res.status(400).json({
+          error: 'Invalid measurement_type',
+          message: 'measurement_type은 "batch", "test", "manual" 중 하나여야 합니다'
+        });
+      }
+
+      if (namespaces !== undefined && (!Array.isArray(namespaces) || !namespaces.every((n) => typeof n === 'string'))) {
+        return res.status(400).json({
+          error: 'Invalid namespaces',
+          message: 'namespaces는 문자열 배열이어야 합니다'
+        });
+      }
+
       const result = await qualityService.measureQuality({
         measurement_type,
         context,
@@ -460,13 +427,7 @@ function postQualityMeasure(qualityService: QualityAssuranceService | null) {
         result
       });
     } catch (error) {
-      logger.error('품질 측정 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to measure quality',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '품질 측정 실패', 'Failed to measure quality', error);
     }
   };
 }
@@ -499,13 +460,7 @@ function postQualityThresholdInit(qualityService: QualityAssuranceService | null
         overwrite
       });
     } catch (error) {
-      logger.error('기본 임계값 초기화 실패', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to initialize default thresholds',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, '기본 임계값 초기화 실패', 'Failed to initialize default thresholds', error);
     }
   };
 }

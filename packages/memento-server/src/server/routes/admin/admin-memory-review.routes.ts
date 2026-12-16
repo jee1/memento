@@ -25,6 +25,7 @@ import {
 } from '@memento/core';
 import { attachReviewCandidatesSse } from '../../review-candidates-sse-hub.js';
 import { broadcastReviewCandidatesChanged } from '../../review-candidates-changed-fanout.js';
+import { respondInternalError } from '../../utils/respond-internal-error.js';
 
 const MEMORY_REVIEW_STATUSES: MemoryReviewCandidateStatus[] = [
   'pending',
@@ -307,13 +308,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('Admin memory item preview failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to load memory item',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Admin memory item preview failed', 'Failed to load memory item', error);
     }
   };
 }
@@ -350,13 +345,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
         timestamp: new Date().toISOString()
       });
     } catch (error) {
-      logger.error('List review candidates failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to list review candidates',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'List review candidates failed', 'Failed to list review candidates', error);
     }
   };
 }
@@ -390,13 +379,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('Review queue metrics failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to load review queue metrics',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Review queue metrics failed', 'Failed to load review queue metrics', error);
     }
   };
 }
@@ -408,15 +391,12 @@ function getMemoryItemPreview(db: Database.Database | null) {
       attachReviewCandidatesSse(res);
       return;
     } catch (error) {
+      if (!res.headersSent) {
+        return respondInternalError(res, 'Review candidates SSE attach failed', 'Failed to open review candidates stream', error);
+      }
       logger.error('Review candidates SSE attach failed', {
         error: error instanceof Error ? error.message : String(error)
       });
-      if (!res.headersSent) {
-        return res.status(500).json({
-          error: 'Failed to open review candidates stream',
-          message: error instanceof Error ? error.message : 'Unknown error'
-        });
-      }
       return;
     }
   };
@@ -440,13 +420,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
       }
       return res.json({ ok: true, action: 'dismiss', ...result, timestamp: nowIso });
     } catch (error) {
-      logger.error('Bulk dismiss review candidates failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to bulk dismiss review candidates',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Bulk dismiss review candidates failed', 'Failed to bulk dismiss review candidates', error);
     }
   };
 }
@@ -469,13 +443,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
       }
       return res.json({ ok: true, action: 'expire', ...result, timestamp: nowIso });
     } catch (error) {
-      logger.error('Bulk expire review candidates failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to bulk expire review candidates',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Bulk expire review candidates failed', 'Failed to bulk expire review candidates', error);
     }
   };
 }
@@ -500,13 +468,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
       if (error instanceof MemoryReviewCandidateError) {
         return res.status(error.statusCode).json({ error: error.message, code: error.code });
       }
-      logger.error('Review candidate review failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to mark reviewed',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Review candidate review failed', 'Failed to mark reviewed', error);
     }
   };
 }
@@ -531,13 +493,7 @@ function getMemoryItemPreview(db: Database.Database | null) {
       if (error instanceof MemoryReviewCandidateError) {
         return res.status(error.statusCode).json({ error: error.message, code: error.code });
       }
-      logger.error('Review candidate dismiss failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to mark dismissed',
-        message: error instanceof Error ? error.message : 'Unknown error'
-      });
+      return respondInternalError(res, 'Review candidate dismiss failed', 'Failed to mark dismissed', error);
     }
   };
 }

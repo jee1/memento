@@ -24,6 +24,7 @@
  */
 
 import { z } from 'zod';
+import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { callerIntrospectionHint, callerMemoryScope, filterCallerOwnedIds } from '../../../tools/caller-scope.js';
@@ -165,7 +166,7 @@ export class GetMetaMemoryStatsTool extends BaseTool {
           const path = e.path.length > 0 ? e.path.join('.') : 'root';
           return `${path}: ${e.message}`;
         }).join(', ');
-        throw new Error(`파라미터 검증 실패: ${errorMessages}`, { cause: error });
+        throw new ToolInputValidationError(`파라미터 검증 실패: ${errorMessages}`, { cause: error });
       }
       
       // 기타 에러는 원본 메시지 포함

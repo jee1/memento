@@ -2324,7 +2324,7 @@ describe('admin.routes memory review candidates', () => {
       try {
         const res = await postAdminJson(port, '/admin/batch/run', { jobType: 'cleanup' });
         expect(res.statusCode).toBe(500);
-        expect(JSON.parse(res.body)).toEqual({ error: '배치 작업 실행 실패', message: 'boom' });
+        expect(JSON.parse(res.body)).toEqual({ error: '배치 작업 실행 실패', message: 'Internal Server Error' });
 
         const hist = JSON.parse((await getAdmin(port, '/admin/batch/run-history')).body) as {
           entries: Array<{ jobType: string; success: boolean }>;

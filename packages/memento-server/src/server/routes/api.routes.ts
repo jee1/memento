@@ -14,8 +14,8 @@ import {
   MemoryNeighborService,
   MemoryNotFoundError,
   getVectorSearchEngine,
-  logger,
 } from '@memento/core';
+import { respondInternalError } from '../utils/respond-internal-error.js';
 
 function getAnchorAgents(db: Database.Database | null) {
   return (_req: Request, res: Response) => {
@@ -36,13 +36,7 @@ function getAnchorAgents(db: Database.Database | null) {
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('Anchor agent list retrieval failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to list anchor agent ids',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Anchor agent list retrieval failed', 'Failed to list anchor agent ids', error);
     }
   };
 }
@@ -71,15 +65,7 @@ function getAnchorMap(db: Database.Database | null, serverServices: ServerServic
 
       return res.json(mapData);
     } catch (error) {
-      logger.error('Anchor Map data retrieval failed', {
-        agentId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get anchor map data',
-        message: error instanceof Error ? error.message : 'Unknown error',
-        agent_id: agentId
-      });
+      return respondInternalError(res, 'Anchor Map data retrieval failed', 'Failed to get anchor map data', error, { agent_id: agentId });
     }
   };
 }
@@ -109,13 +95,7 @@ function postAnchorSearch(db: Database.Database | null, serverServices: ServerSe
         timestamp: new Date().toISOString(),
       });
     } catch (error) {
-      logger.error('Anchor search failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return res.status(500).json({
-        error: 'Failed to search anchors',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
+      return respondInternalError(res, 'Anchor search failed', 'Failed to search anchors', error);
     }
   };
 }
@@ -191,15 +171,7 @@ function getMemoryNeighbors(db: Database.Database | null, serverServices: Server
         });
       }
 
-      logger.error('Memory neighbors retrieval failed', {
-        memoryId: id,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return res.status(500).json({
-        error: 'Failed to get memory neighbors',
-        message: error instanceof Error ? error.message : 'Unknown error',
-        memory_id: id
-      });
+      return respondInternalError(res, 'Memory neighbors retrieval failed', 'Failed to get memory neighbors', error, { memory_id: id });
     }
   };
 }
