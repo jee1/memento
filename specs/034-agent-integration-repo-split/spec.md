@@ -43,7 +43,7 @@ agent lifecycle·session summary·memory promotion 서비스가 repository를 �
 
 - **FR-001**: `agent-integration-row-utils.ts` — Row types, row→domain 매핑, `normalizePromotionContent`.
 - **FR-002**: `agent-integration-cursor-utils.ts` — observation/session cursor encode·decode, `emptySessionObservationAggregate`.
-- **FR-003**: `agent-integration-session-store.ts` — session CRUD, `listSessions`, `getDashboardAggregate`, `markExpiredSessionsAbandoned`, `deleteSession`.
+- **FR-003**: `agent-integration-session-store.ts` — session CRUD, `listSessions`, `getDashboardAggregate`, `listExpiredSessionIds`, `markExpiredSessionAbandoned`, `deleteSession`.
 - **FR-004**: `agent-integration-observation-store.ts` — observation CRUD, listing, `clearExpiredObservationPayloads`.
 - **FR-005**: `agent-integration-promotion-store.ts` — promotion candidate CRUD, approve/reject, `persistSessionSummary`, `findScopedMemoryByContent`.
 - **FR-006**: `agent-integration-provenance-store.ts` — provenance CRUD, `markProvenanceSourceDeleted`, session export용 조회.
