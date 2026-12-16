@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { AgentMemoryPromotionSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/036-agent-memory-promotion-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
+import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
 import {
   AgentMemoryPromotionService,
@@ -286,6 +287,7 @@ describe('AgentMemoryPromotionService', () => {
 
     expect(approved.status).toBe('approved');
     expect(approved.memoryId).toBeTruthy();
+    expect(approved.memoryId).toMatch(new RegExp(MEMORY_ID_PATTERN, 'v'));
     expect(approvedAgain).toEqual(approved);
     expect(db.prepare('SELECT type, content FROM memory_item WHERE id = ?')
       .get(approved.memoryId)).toEqual({

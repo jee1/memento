@@ -1,12 +1,12 @@
 import type Database from 'better-sqlite3';
-import { ANY_MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
+import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 
 /**
  * Admin 단건 조회용 `memory_id` 경로 파라미터 (SQL 인젝션·경로 조작 방지).
  * 에이전트 세션 요약과 승격 서비스는 접두 없는 UUID 로, reflexion 절차 기억은 `mem_<UUID>` 로 기억을 만든다.
  */
 // eslint-disable-next-line security/detect-non-literal-regexp -- memory-id.ts 의 고정 상수로만 만든다
-const MEMORY_ID_PARAM_RE = new RegExp(ANY_MEMORY_ID_PATTERN, 'i');
+const MEMORY_ID_PARAM_RE = new RegExp(MEMORY_ID_PATTERN, 'i');
 
 export type AdminMemoryItemPreview = {
   id: string;

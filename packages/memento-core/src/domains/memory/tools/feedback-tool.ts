@@ -97,7 +97,7 @@ export class FeedbackTool extends BaseTool {
             description: '피드백 대상 기억 ID',
             pattern: MEMORY_ID_PATTERN
           },
-          helpful: { type: 'boolean', description: 'true=helpful, false=not_helpful' },
+          helpful: { type: 'boolean' },
           comment: {
             type: 'string',
             description: `선택 코멘트, 최대 ${FEEDBACK_COMMENT_MAX_LEN}자`,

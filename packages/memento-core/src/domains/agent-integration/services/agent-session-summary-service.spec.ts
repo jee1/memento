@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
+import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
 import {
   AgentSessionSummaryService,
@@ -120,6 +121,7 @@ describe('AgentSessionSummaryService', () => {
 
     expect(result).toMatchObject({ status: 'CREATED', observationCount: 3 });
     expect(session?.summaryMemoryId).toBe(result.memoryId);
+    expect(result.memoryId).toMatch(new RegExp(MEMORY_ID_PATTERN, 'v'));
     expect(memory).toMatchObject({
       type: 'episodic',
       owner_id: 'owner-1',
