@@ -1175,9 +1175,16 @@ body {
   min-height: 0;
 }
 
+/* #2065: 1열에서는 바깥 layout 이 스크롤한다. 눌리면 미리보기가 필터를 덮는다. */
 @media (max-width: 48rem) {
   .review-candidates-body {
     grid-template-columns: 1fr;
+    flex: none;
+  }
+
+  /* 고른 행이 없으면 쌓인 미리보기는 안내문뿐이라 자리를 주지 않는다. */
+  .rc-preview-aside:has(#rc-preview-detail.hidden) {
+    display: none;
   }
 
   .rc-preview-aside {
