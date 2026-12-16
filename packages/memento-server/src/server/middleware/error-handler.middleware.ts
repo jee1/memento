@@ -80,6 +80,14 @@ function resolveStatusCode(error: unknown, req: Request): number {
   return 500;
 }
 
+/** 오류 객체가 4xx 를 직접 선언했거나 검증, 인증 분류인지 본다. */
+function declaresClientError(error: unknown, req: Request): boolean {
+  const statusCode = (error as { statusCode?: unknown } | null)?.statusCode;
+  if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) return true;
+  const { category } = resolveSeverityAndCategory(error, req);
+  return category === ErrorCategory.VALIDATION || category === ErrorCategory.AUTHENTICATION;
+}
+
 export function errorHandler(
   error: Error | unknown,
   req: Request,
@@ -112,10 +120,11 @@ export function errorHandler(
   }
 
   const statusCode = resolveStatusCode(error, req);
-  // 5xx 는 원인을 위에서 로그로만 남긴다. 4xx 는 호출자가 고칠 내용이라 문구를 돌려준다.
+  // 원인은 위에서 로그로 남긴다. 호출자가 고칠 내용이라고 오류가 직접 알린 4xx 만 문구를 돌려준다.
+  // 문구를 보고 짐작한 상태 코드는 내부 오류일 수 있어 문구를 싣지 않는다.
   const errorResponse: ErrorResponse = {
     error: 'Internal Server Error',
-    message: statusCode >= 500 ? 'Internal Server Error' : errorMessage,
+    message: statusCode < 500 && declaresClientError(error, req) ? errorMessage : 'Internal Server Error',
     timestamp: new Date().toISOString()
   };
   res.status(statusCode).json(errorResponse);

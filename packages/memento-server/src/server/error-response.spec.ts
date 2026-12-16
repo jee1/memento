@@ -27,8 +27,9 @@ describe('오류 응답 문구', () => {
   });
 
   it('5xx 응답에는 내부 오류 문구와 stack 을 싣지 않는다', async () => {
-    vi.stubEnv('NODE_ENV', 'development');
+    // core 를 먼저 읽는다. development 로 바꾼 뒤 처음 읽으면 저장소 .env 가 시험에 올라온다.
     const { errorHandler } = await import('./middleware/error-handler.middleware.js');
+    vi.stubEnv('NODE_ENV', 'development');
     const app = express();
     app.get('/x', () => { throw new Error(DETAIL); });
     app.use(errorHandler);
@@ -52,6 +53,18 @@ describe('오류 응답 문구', () => {
     expect(body).toContain('limit must be positive');
   });
 
+  it('문구로 짐작한 4xx 는 상태만 쓰고 문구는 싣지 않는다', async () => {
+    const { errorHandler } = await import('./middleware/error-handler.middleware.js');
+    const app = express();
+    app.get('/x', () => { throw new Error(`file not found: ${DETAIL}`); });
+    app.use(errorHandler);
+
+    const { status, body } = await call(app, '/x');
+
+    expect(status).toBe(404);
+    expect(body).not.toContain(DETAIL);
+  });
+
   it('MCP HTTP 처리 실패 응답에는 내부 오류 문구를 싣지 않는다', async () => {
     const { handleSseMessagePost } = await import('./routes/mcp/handlers.js');
     const written: string[] = [];
@@ -63,9 +76,10 @@ describe('오류 응답 문구', () => {
     await call(app, '/messages?sessionId=s1', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'tools/list' }),
     });
 
+    expect(written.join('')).toContain('"id":0');
     expect(written.join('')).toContain('Internal error');
     expect(written.join('')).not.toContain(DETAIL);
   });
@@ -82,5 +96,17 @@ describe('오류 응답 문구', () => {
 
     expect(status).toBe(503);
     expect(body).not.toContain(DETAIL);
+  });
+
+  it('strict 감사의 요건 부족 문구는 호출자에게 알려 준다', async () => {
+    vi.stubEnv('MEMENTO_AUDIT_MODE', 'strict');
+    const { createStrictAuditCoverageMiddleware } = await import('./middleware/http-audit.middleware.js');
+    const app = express();
+    app.use('/tools', createStrictAuditCoverageMiddleware({ database: {} as never }), (_req, res) => { res.json({}); });
+
+    const { status, body } = await call(app, '/tools/forget', { method: 'POST' });
+
+    expect(status).toBe(503);
+    expect(body).toContain('actor');
   });
 });

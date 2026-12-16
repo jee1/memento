@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   AuditHashChainService,
   assertAuditCoverage,
+  AuditCoverageError,
   callerRecordOwnerId,
   getAuditMode,
   isStrictAuditAction,
@@ -15,6 +16,7 @@ import {
 import type Database from 'better-sqlite3';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { auditActionForTool } from '../audit-tool-dispatch.js';
+import { decodePathSegment } from '../utils/decode-path-segment.js';
 
 export type HttpAuditEntry = {
   ts: string;
@@ -97,15 +99,6 @@ function extractRoute(req: Request): string {
     return original;
   }
   return `${req.baseUrl ?? ''}${req.path}`;
-}
-
-/** 깨진 percent 인코딩은 받은 그대로 기록한다. */
-function decodePathSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
 }
 
 export function extractHttpAuditToolName(req: Request): string | null {
@@ -340,7 +333,8 @@ export function createStrictAuditCoverageMiddleware(config: StrictAuditCoverageM
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       process.stderr.write(`[memento-http-audit] strict coverage check failed: ${message}\n`);
-      res.status(503).json({ error: 'Audit coverage unavailable' });
+      // 요건 부족은 호출자가 고칠 내용이라 문구를 준다. 그 밖의 실패 원인은 로그에만 둔다.
+      res.status(503).json({ error: 'Audit coverage unavailable', ...(error instanceof AuditCoverageError ? { message } : {}) });
     }
   };
 }

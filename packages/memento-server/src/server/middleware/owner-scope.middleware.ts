@@ -5,6 +5,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { logger, mementoConfig } from '@memento/core';
 import { OWNER_FILTER_TOOLS } from '../owner-filter-tools.js';
+import { decodePathSegment } from '../utils/decode-path-segment.js';
 
 function hasOwnerIdInBody(body: unknown): boolean {
   if (!body || typeof body !== 'object') {
@@ -28,7 +29,7 @@ function isOwnerScopedToolRequest(req: Request): boolean {
     return false;
   }
   const toolName = req.path.replace(/^\/+|\/+$/g, '');
-  return OWNER_FILTER_TOOLS.has(toolName);
+  return OWNER_FILTER_TOOLS.has(decodePathSegment(toolName));
 }
 
 /**
