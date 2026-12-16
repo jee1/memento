@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
-import { ANY_MEMORY_ID_PATTERN } from '../packages/memento-core/src/shared/validation/memory-id.js';
+import { MEMORY_ID_PATTERN } from '../packages/memento-core/src/shared/validation/memory-id.js';
 
 export const ALLOWED_KOREAN_GOLD_TAGS = [
   'particle_agglutination',
@@ -20,7 +20,7 @@ export type KoreanGoldTag = (typeof ALLOWED_KOREAN_GOLD_TAGS)[number];
 
 const KO_MEM_ID = /^ko_mem_/;
 /** Live-looking ids: mem_ without ko_ prefix, or UUID-like. */
-const LIVE_LOOKING_ID = new RegExp(ANY_MEMORY_ID_PATTERN, 'i');
+const LIVE_LOOKING_ID = new RegExp(MEMORY_ID_PATTERN, 'i');
 
 const MIN_QUERIES = 15;
 
