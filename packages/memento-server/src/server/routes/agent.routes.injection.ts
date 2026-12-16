@@ -1,4 +1,4 @@
-import { selectIdsInScope, type CallerMemoryScope, type PersistedAgentEventInput } from '@memento/core';
+import { selectInjectionRecordIds, type CallerMemoryScope, type PersistedAgentEventInput } from '@memento/core';
 import type Database from 'better-sqlite3';
 import { parsePayload, safeNumber, safeRecord } from './agent.routes.utils.js';
 
@@ -24,11 +24,11 @@ export function injectionScope(prepared: PersistedAgentEventInput) {
 
 function inReaderScope(db: Database.Database, scope: CallerMemoryScope, items: unknown[]): unknown[] {
   const idOf = (item: unknown) => safeRecord(item).memory_id;
-  const visible = selectIdsInScope(db, scope, items.map(idOf).filter((id): id is string => typeof id === 'string'));
+  const visible = selectInjectionRecordIds(db, scope, items.map(idOf).filter((id): id is string => typeof id === 'string'));
   return items.filter((item) => visible.has(idOf(item) as string));
 }
 
-/** `readerScope` 는 읽는 토큰의 범위(callerMemoryScope). 묶인 토큰이 읽으면 고른 항목과 제외 항목을 그 범위로 거른다. */
+/** `readerScope` 는 읽는 토큰의 범위(callerMemoryScope). 묶인 토큰이 읽으면 고른 항목과 제외 항목을 세션 주입과 같은 범위(inInjectionRecordScope)로 거른다. */
 export function buildInjectionDetails(
   db: Database.Database,
   sessionId: string,

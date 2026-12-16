@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@memento/core', async importOriginal => ({
   ...(await importOriginal<typeof import('@memento/core')>()),
-  selectIdsInScope: (_db: unknown, _scope: unknown, ids: string[]) => new Set(ids.filter(id => id.startsWith('mine'))),
+  selectInjectionRecordIds: (_db: unknown, _scope: unknown, ids: string[]) => new Set(ids.filter(id => id.startsWith('mine'))),
 }));
 
 const { buildInjectionDetails } = await import('./agent.routes.injection.js');

@@ -1349,19 +1349,18 @@ describe('bound tokens see only their own scope in every tool', () => {
         read: { picked: recordIds, named: ownerBound ? recordIds : [] },
       };
       const { picked, absent } = expected[caller.label]!;
-      // 되읽기는 읽는 토큰의 범위(project 가 맞는 행)로 걸러 project 없는 자기 기억은 싣지 않는다
-      const inProject = (id: string) => !id.startsWith('mem_share_none_');
+      // 되읽기는 주입과 같은 범위로 걸러 project 없는 자기 기억도 싣는다 (#2085)
       for (const [where, found] of Object.entries(seen)) {
-        const want = where === 'read' ? picked.filter(inProject) : picked;
-        expect({ caller: caller.label, where, picked: want.filter((id) => found.picked.includes(id)), absent: absent.filter((id) => found.named.includes(id)) })
-          .toEqual({ caller: caller.label, where, picked: want, absent: [] });
+        expect({ caller: caller.label, where, picked: picked.filter((id) => found.picked.includes(id)), absent: absent.filter((id) => found.named.includes(id)) })
+          .toEqual({ caller: caller.label, where, picked, absent: [] });
       }
-      // agent 에 묶인 토큰은 되읽기와 recall 이 공유 행에서 같은 집합을 본다
+      // agent 에 묶인 토큰의 되읽기는 공유 행에서 주입과 같은 집합, 곧 recall 이 보는 행과 project 없는 자기 행을 본다
       if (ownerBound) {
         const recall = await postJson(port, { query: PROBE_TEXT, type: 'semantic', limit: 50 }, caller.token, headerAgentOf(caller), '/tools/recall');
         const shareIds = rows.map(([id]) => id);
-        expect({ caller: caller.label, recall: shareIds.filter((id) => recall.body.includes(id)).sort() })
-          .toEqual({ caller: caller.label, recall: shareIds.filter((id) => recordIds.includes(id)).sort() });
+        const ownNoProject = rows.filter(([, , owner, project]) => owner === caller.writes.owner && project === null).map(([id]) => id);
+        expect({ caller: caller.label, read: shareIds.filter((id) => recordIds.includes(id)).sort() })
+          .toEqual({ caller: caller.label, read: shareIds.filter((id) => recall.body.includes(id) || ownNoProject.includes(id)).sort() });
       }
     }
   }, 120_000);
@@ -1505,6 +1504,50 @@ describe('bound tokens see only their own scope in every tool', () => {
       const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${session}/injections`, 'GET');
       const ids = (JSON.parse(read.body).injections as Array<{ candidates: Array<{ memory_id: string }> }>).flatMap((item) => item.candidates.map((c) => c.memory_id));
       expect({ caller: caller.label, status: read.statusCode, ids }).toEqual({ caller: caller.label, status: 200, ids: [caller.own, caller.own] });
+    }
+  }, 60_000);
+
+  it('reads back the injection records a session injection could pick for the token (#2085)', async () => {
+    const port = await startRealHttpServer();
+    const insert = ctx!.db.prepare(`
+      INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id, project_id, created_at, is_deleted)
+      VALUES (?, 'semantic', ?, 0.8, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+    `);
+    const rows = [
+      ['mem_rb_noproject', 'private', 'agent-c', null, 0],
+      ['mem_rb_noproject_empty', 'private', 'agent-c', '', 0],
+      ['mem_rb_noproject_team', 'team', 'agent-c', null, 0],
+      ['mem_rb_noproject_gone', 'private', 'agent-c', null, 1],
+      ['mem_rb_c_elsewhere', 'public', 'agent-c', 'proj-z', 0],
+      ['mem_rb_a_elsewhere', 'public', 'agent-a', 'proj-z', 0],
+      ['mem_rb_z_noproject', 'public', 'agent-z', null, 0],
+      ['mem_rb_shared', 'public', 'agent-z', 'proj-a', 0],
+      ['mem_rb_z1', 'private', 'agent-z', 'proj-a', 0],
+      ['mem_rb_noowner', 'private', null, 'proj-a', 0],
+      ['mem_rb_noowner_empty', 'private', '', 'proj-a', 0],
+    ] as const;
+    for (const [id, privacy, owner, project, gone] of rows) insert.run(id, `readback ${id}`, privacy, owner, project, gone);
+    const record = ctx!.db.prepare(`
+      INSERT INTO telemetry_events (id, event_type, request_id, owner_id, latency_ms, outcome, error_code, extra_data, created_at)
+      VALUES (?, 'agent.injection.completed', ?, NULL, 1, 'success', NULL, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    `);
+    const shown: Record<string, string[]> = {
+      agent: ['mem_own_a', 'mem_rb_a_elsewhere'],
+      project: ['mem_own_p', 'mem_rb_noowner', 'mem_rb_noowner_empty', 'mem_rb_shared'],
+      'agent+project': ['mem_own_c', 'mem_rb_noproject', 'mem_rb_noproject_empty'],
+    };
+    for (const caller of CALLERS) {
+      const session = `ses-rb-${caller.label.replace('+', '-')}`;
+      insertSession(ctx!.db, session, caller.writes.owner, caller.writes.project ?? null);
+      const ids = [caller.own, ...rows.map(([id]) => id)];
+      const selected = ids.map((memory_id) => ({ memory_id, score: 1, token_estimate: 9, selection_reason: 'selected_by_score' }));
+      const exclusions = ids.map((memory_id) => ({ memory_id, reason: 'scope_mismatch', score: 0, token_estimate: 9 }));
+      record.run(`evt-rb-${session}`, `agent-injection:inj-${session}`, JSON.stringify({ injection_id: `inj-${session}`, session_id: session, trigger: 'session_start', selected, exclusions }));
+      const read = await postJson(port, {}, caller.token, headerAgentOf(caller), `/api/v1/agent/sessions/${session}/injections`, 'GET');
+      const candidates = (JSON.parse(read.body).injections as Array<{ candidates: Array<{ memory_id: string; decision: string }> }>).flatMap((item) => item.candidates);
+      const of = (decision: string) => candidates.filter((c) => c.decision === decision).map((c) => c.memory_id).sort();
+      expect({ caller: caller.label, status: read.statusCode, selected: of('selected'), excluded: of('excluded') })
+        .toEqual({ caller: caller.label, status: 200, selected: shown[caller.label], excluded: shown[caller.label] });
     }
   }, 60_000);
 

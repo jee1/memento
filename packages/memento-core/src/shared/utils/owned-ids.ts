@@ -52,6 +52,40 @@ export function inInjectableScope(scope: CallerMemoryScope, ownerId: string | nu
   return projectId === scope.project_id;
 }
 
+/**
+ * Whether an injection record may show a row to a caller of `scope`: a row session injection could pick for it
+ * (inInjectableScope), shared rows by their privacy as injection shares them (public, team with a project), other
+ * rows only of the caller's own owner. An unbound caller (`{}`) is shown every row.
+ * An empty owner or project counts as none, as injection reads it.
+ */
+export function inInjectionRecordScope(
+  scope: CallerMemoryScope,
+  row: { ownerId: string | null; projectId: string | null; privacyScope: string | null },
+): boolean {
+  if (scope.owner_id === undefined && scope.project_id === undefined) return true;
+  const ownerId = row.ownerId || null;
+  const projectId = row.projectId || null;
+  if (!inInjectableScope(scope, ownerId, projectId)) return false;
+  if (row.privacyScope === 'public') return true;
+  if (row.privacyScope === 'team') return projectId !== null;
+  return ownerId === (scope.owner_id ?? null);
+}
+
+/** The subset of live `ids` an injection record may show to a caller of `scope` (inInjectionRecordScope). */
+export function selectInjectionRecordIds(db: Database.Database, scope: CallerMemoryScope, ids: readonly string[]): Set<string> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Set();
+  const rows = db
+    .prepare(
+      `SELECT id, owner_id, project_id, privacy_scope FROM memory_item
+       WHERE id IN (${unique.map(() => '?').join(',')}) AND COALESCE(is_deleted, 0) = 0`,
+    )
+    .all(...unique) as Array<{ id: string; owner_id: string | null; project_id: string | null; privacy_scope: string | null }>;
+  return new Set(rows
+    .filter((row) => inInjectionRecordScope(scope, { ownerId: row.owner_id, projectId: row.project_id, privacyScope: row.privacy_scope }))
+    .map((row) => row.id));
+}
+
 /** The subset of `ids` that are live (not soft-deleted) and inside `scope`. */
 export function selectIdsInScope(db: Database.Database, scope: CallerMemoryScope, ids: readonly string[]): Set<string> {
   const unique = [...new Set(ids)];

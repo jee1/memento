@@ -1,7 +1,7 @@
 import type { MemoryType, PrivacyScope } from '../../../shared/types/memory.types.js';
 import { clamp01 } from '../../../shared/utils/clamp.js';
 import { DAY_MS } from '../../../shared/utils/date.js';
-import { inCallerMemoryScope, inInjectableScope, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { inInjectableScope, inInjectionRecordScope, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 
 export type AgentContextScopeLevel = 'session' | 'process' | 'project' | 'owner';
 export type AgentContextStatus = 'ok' | 'empty' | 'degraded';
@@ -169,9 +169,9 @@ export class AgentContextRecallService {
       });
     });
 
-    // 고를 수 없는 후보는 호출 범위 안의 것만 제외 항목에 싣는다. 고를 수 있는 후보는 고른 항목과 같은 규칙이라 그대로 싣는다
+    // 고를 수 없는 후보는 기록 되읽기와 같은 범위(inInjectionRecordScope)의 것만 제외 항목에 싣는다. 고를 수 있는 후보는 고른 항목과 같은 규칙이라 그대로 싣는다
     const excluded: ExcludedAgentContextItem[] = [];
-    const reportable = (item: AgentContextCandidate) => inCallerMemoryScope(callerScope, item.ownerId, item.projectId);
+    const reportable = (item: AgentContextCandidate) => inInjectionRecordScope(callerScope, item);
     const eligible = candidates.flatMap((item) => {
       const privacyReason = getPrivacyExclusionReason(item, scope);
       if (privacyReason) {
