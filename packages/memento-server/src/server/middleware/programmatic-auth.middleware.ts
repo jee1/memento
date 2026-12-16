@@ -1,4 +1,4 @@
-import { mementoConfig, type ApiScope } from '@memento/core';
+import { mementoConfig, toNfc, type ApiScope } from '@memento/core';
 import type { NextFunction, Request, Response } from 'express';
 
 import {
@@ -6,7 +6,7 @@ import {
   hasScope,
   type ApiTokenRegistry,
 } from '../auth/api-token-registry.js';
-import { decodeProjectIdHeader } from '../utils/project-id-header.js';
+import { decodeIdHeader, readAgentIdHeader } from '../utils/id-header.js';
 
 declare global {
   namespace Express {
@@ -134,20 +134,11 @@ function writeProjectMismatch(
   });
 }
 
-/** Client-claimed agent id: X-Memento-Agent-Id, then X-Agent-Id (#1258). */
-function readAgentIdHeader(req: Request): string | null {
-  for (const name of ['x-memento-agent-id', 'x-agent-id']) {
-    const value = req.headers[name];
-    if (typeof value === 'string' && value.trim() !== '') return value.trim();
-  }
-  return null;
-}
-
 /** Client-claimed project id: X-Memento-Project-Id, then X-Project-Id (#1094). */
 function readProjectIdHeader(req: Request): string | null {
   for (const name of ['x-memento-project-id', 'x-project-id']) {
     const value = req.headers[name];
-    if (typeof value === 'string' && value.trim() !== '') return decodeProjectIdHeader(value.trim());
+    if (typeof value === 'string' && value.trim() !== '') return decodeIdHeader(value.trim());
   }
   return null;
 }
@@ -232,7 +223,8 @@ export function createProgrammaticAuthMiddleware(config: ProgrammaticAuthMiddlew
     }
 
     const claimedAgentId = readAgentIdHeader(req);
-    if (resolved.agentId && claimedAgentId !== null && claimedAgentId !== resolved.agentId) {
+    // 헤더에서 푼 값은 NFC 다. 토큰 설정의 agent 는 적힌 꼴 그대로라 NFC 로 맞춰 비교한다
+    if (resolved.agentId && claimedAgentId !== null && claimedAgentId !== toNfc(resolved.agentId)) {
       writeAgentMismatch(res, config.errorFormat);
       return;
     }

@@ -69,6 +69,8 @@ Identifiers used on HTTP `/tools`:
 
 Values from the header or env land on `ToolContext.agentId` and, in `strict`/`warn`, are used automatically when recall omits `owner_id`.
 
+Send a non-ASCII agent id (such as Korean) percent-encoded (`encodeURIComponent`) in the header. The server decodes it to NFC and uses that one value for records, the owner, and the check against the agent bound to the token. `X-Agent-Id` works the same way. Send ASCII ids as they are.
+
 > `X-Agent-Id` is for MCP HTTP and audit paths. For `/tools` owner scope, use `X-Memento-Agent-Id` (plus `MEMENTO_HTTP_DEFAULT_AGENT_ID`).
 
 ### Marking the search caller (`X-Memento-Caller`)

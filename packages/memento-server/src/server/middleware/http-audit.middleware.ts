@@ -17,6 +17,7 @@ import type Database from 'better-sqlite3';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { auditActionForTool, auditTargetUri } from '../audit-tool-dispatch.js';
 import { decodePathSegment } from '../utils/decode-path-segment.js';
+import { readAgentIdHeader } from '../utils/id-header.js';
 
 export type HttpAuditEntry = {
   ts: string;
@@ -135,15 +136,8 @@ function extractOwnerId(req: Request): string | null {
 function extractAgentId(req: Request): string | null {
   if (req.programmaticAuth?.agentId) return req.programmaticAuth.agentId;
 
-  const mementoAgentHeader = req.headers['x-memento-agent-id'];
-  if (typeof mementoAgentHeader === 'string' && mementoAgentHeader.trim() !== '') {
-    return mementoAgentHeader.trim();
-  }
-
-  const header = req.headers['x-agent-id'];
-  if (typeof header === 'string' && header.trim() !== '') {
-    return header.trim();
-  }
+  const header = readAgentIdHeader(req);
+  if (header) return header;
 
   const body = req.body;
   if (body && typeof body === 'object') {
