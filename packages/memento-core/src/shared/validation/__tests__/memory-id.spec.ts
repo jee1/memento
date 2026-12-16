@@ -45,6 +45,16 @@ describe('memory id shape (#2067)', () => {
     expect(parseAdminMemoryItemIdParam(id)).toHaveProperty('error');
   });
 
+  it('accepts 220 characters after mem_ and rejects 221', () => {
+    for (const [length, valid] of [[220, true], [221, false]] as const) {
+      const id = `mem_${'a'.repeat(length)}`;
+      for (const pattern of patterns) {
+        expect(new RegExp(pattern, 'u').test(id), pattern).toBe(valid);
+      }
+      expect(validateSource(`memento://memory/${id}`).isValid).toBe(valid);
+    }
+  });
+
   it.each(REJECTED.slice(0, 5))('rejects %j as a source uri', (id) => {
     expect(validateSource(`memento://memory/${id}`).isValid).toBe(false);
   });
