@@ -327,8 +327,12 @@ export class BatchScheduler implements IBatchScheduler {
     if (!sweep) {
       return;
     }
-    // 멈추거나 정리를 거두거나 바꾸면 다음 묶음을 돌지 않는다
-    const job = async () => ({ abandoned_sessions: await sweep(() => !this.isRunning || this.agentSessionSweep !== sweep) });
+    // 멈추거나 정리를 거두거나 바꾸면, 또는 잡 시간 한도의 절반을 쓰면 다음 묶음을 돌지 않는다. 남은 세션은 다음 실행이 맡는다
+    const job = async () => {
+      const startedAt = Date.now();
+      const stop = () => !this.isRunning || this.agentSessionSweep !== sweep || Date.now() - startedAt > this.config.jobTimeout / 2;
+      return { abandoned_sessions: await sweep(stop) };
+    };
     if (this.pausedJobs.has(AGENT_SESSION_SWEEP_JOB)) {
       this.infrastructureJobs.set(AGENT_SESSION_SWEEP_JOB, { interval: AGENT_SESSION_SWEEP_INTERVAL_MS, job, priority: 3 });
       return;

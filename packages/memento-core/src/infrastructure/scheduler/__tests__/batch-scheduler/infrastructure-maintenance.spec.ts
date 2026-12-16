@@ -133,6 +133,30 @@ describe('BatchScheduler infrastructure maintenance', () => {
     db.close();
   });
 
+  it('tells a sweep to stop after half of the job time limit so the next run picks up the rest', async () => {
+    const db = new Database(':memory:');
+    const scheduler = new BatchScheduler({ enableLogging: false, jobTimeout: 60_000 });
+    schedulers.push(scheduler);
+    let shouldStop: () => boolean = () => true;
+    let finish: () => void = () => {};
+    scheduler.setAgentSessionSweep((stop) => new Promise<number>((resolve) => { shouldStop = stop; finish = () => resolve(0); }));
+    await scheduler.start(db, undefined, false);
+    const now = vi.spyOn(Date, 'now');
+    const startedAt = Date.now();
+    now.mockReturnValue(startedAt);
+    const running = scheduler.runJob('agent_session_sweep');
+    expect(shouldStop()).toBe(false);
+    now.mockReturnValue(startedAt + 29_000);
+    expect(shouldStop()).toBe(false);
+    now.mockReturnValue(startedAt + 31_000);
+    expect(shouldStop()).toBe(true);
+    now.mockRestore();
+    finish();
+    await running;
+    await scheduler.stop();
+    db.close();
+  });
+
   function createStaleStatsDb(): Database.Database {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE item (project_id TEXT, type TEXT)');

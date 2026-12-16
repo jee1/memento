@@ -37,8 +37,10 @@ function boundedNumber(value: number | undefined, fallback: number, min: number,
   return Math.min(Math.max(value, min), max);
 }
 
-/** 정리 한 묶음의 세션 수. 한 묶음이 이벤트 루프를 200ms 넘게 막지 않게 실측으로 정했다. */
+/** 정리 한 묶음의 세션 수 상한. 한 묶음이 이벤트 루프를 200ms 넘게 막지 않게 실측으로 정했다. */
 export const EXPIRED_SESSION_BATCH_SIZE = 16;
+/** 관찰이 많은 세션이 끼면 묶음을 이 시간에서 끝내고 양보한다. */
+const EXPIRED_SESSION_BATCH_BUDGET_MS = 50;
 
 export class AgentLifecycleService {
   private readonly retentionDays: number;
@@ -130,9 +132,9 @@ export class AgentLifecycleService {
   abandonExpiredSessions(at = this.now()): number {
     let total = 0;
     for (;;) {
-      const abandoned = this.abandonExpiredBatch(at);
+      const { abandoned, more } = this.abandonExpiredBatch(at);
       total += abandoned;
-      if (abandoned < EXPIRED_SESSION_BATCH_SIZE) return total;
+      if (!more) return total;
     }
   }
 
@@ -144,17 +146,26 @@ export class AgentLifecycleService {
     const at = this.now();
     let total = 0;
     while (!shouldStop()) {
-      const abandoned = this.abandonExpiredBatch(at);
+      const { abandoned, more } = this.abandonExpiredBatch(at);
       total += abandoned;
-      if (abandoned < EXPIRED_SESSION_BATCH_SIZE) break;
+      if (!more) break;
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     return total;
   }
 
-  /** 상태 변경과 요약을 한 트랜잭션으로 묶어, 도중에 프로세스가 끝나면 그 묶음은 닫히지 않은 채 다음 정리를 기다린다. */
-  private abandonExpiredBatch(at: Date): number {
-    return this.repository.runInTransaction(() => this.abandonExpired(at, undefined, EXPIRED_SESSION_BATCH_SIZE)).length;
+  /**
+   * 오래 쉰 세션부터 하나씩 닫아 바로 확정하고 요약한다. 도중에 프로세스가 끝나도 요약이 빠지는 세션은 하나이고,
+   * 닫힌 세션은 다음 정리가 다시 고르지 않는다. 묶음 크기나 시간 예산을 채우면 멈춘다.
+   */
+  private abandonExpiredBatch(at: Date): { abandoned: number; more: boolean } {
+    const startedAt = Date.now();
+    let abandoned = 0;
+    while (abandoned < EXPIRED_SESSION_BATCH_SIZE && Date.now() - startedAt < EXPIRED_SESSION_BATCH_BUDGET_MS) {
+      if (this.abandonExpired(at, undefined, 1).length === 0) return { abandoned, more: false };
+      abandoned += 1;
+    }
+    return { abandoned, more: true };
   }
 
   private abandonExpired(at: Date, sessionId?: string, limit?: number): string[] {

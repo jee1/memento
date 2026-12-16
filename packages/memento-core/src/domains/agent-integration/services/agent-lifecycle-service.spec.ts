@@ -221,10 +221,13 @@ describe('AgentLifecycleService', () => {
     expect(summarize).toHaveBeenCalledWith('session-1');
   });
 
-  it('sweeps expired sessions in batches, summarizing each batch in the transaction that closes it', async () => {
+  it('sweeps expired sessions in batches, committing each close before summarizing that one session', async () => {
     const total = EXPIRED_SESSION_BATCH_SIZE * 2 + 3;
-    const inTransaction: boolean[] = [];
-    const summarize = vi.fn(() => { inTransaction.push(db.inTransaction); });
+    const closedAtSummary: Array<{ committed: boolean; closed: number }> = [];
+    const summarize = vi.fn(() => {
+      const { n } = db.prepare(`SELECT COUNT(*) AS n FROM agent_session WHERE status = 'ABANDONED'`).get() as { n: number };
+      closedAtSummary.push({ committed: !db.inTransaction, closed: n });
+    });
     service = new AgentLifecycleService(repository, {
       abandonedTtlMs: 60_000,
       now: () => new Date('2026-06-06T00:00:10.000Z'),
@@ -241,7 +244,31 @@ describe('AgentLifecycleService', () => {
     expect(await late.sweepExpiredSessions(() => checks++ >= 2)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
     expect(await late.sweepExpiredSessions()).toBe(3);
     expect(summarize).toHaveBeenCalledTimes(total);
-    expect(inTransaction.every(Boolean)).toBe(true);
+    // 요약할 때마다 닫힌 세션은 지금 요약하는 세션까지다
+    expect(closedAtSummary).toEqual(closedAtSummary.map((_, i) => ({ committed: true, closed: i + 1 })));
+  });
+
+  it('ends a batch early when slow summaries use up its time budget', async () => {
+    const summarize = vi.fn(() => {
+      const until = Date.now() + 40;
+      while (Date.now() < until) { /* 관찰이 많은 세션의 요약처럼 오래 걸린다 */ }
+    });
+    service = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:00:10.000Z'),
+    }, { summarize });
+    for (let i = 0; i < EXPIRED_SESSION_BATCH_SIZE; i++) {
+      service.capture({ ...startEvent, sessionId: `session-slow-${i}`, eventId: `evt-slow-${i}` });
+    }
+    const late = new AgentLifecycleService(repository, {
+      abandonedTtlMs: 60_000,
+      now: () => new Date('2026-06-06T00:01:01.000Z'),
+    }, { summarize });
+
+    let checks = 0;
+    const firstBatch = await late.sweepExpiredSessions(() => checks++ >= 1);
+    expect(firstBatch).toBeGreaterThan(0);
+    expect(firstBatch).toBeLessThan(EXPIRED_SESSION_BATCH_SIZE);
   });
 
   it('rejects events that do not match the session adapter contract or scope', () => {
