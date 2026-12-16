@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { formatOpsSummaryHuman, runOpsReport } from './ops-report-core.js';
@@ -101,6 +101,10 @@ describe('ops-report-cli bootstrap guard', () => {
 });
 
 describe('ops-report --timeout-ms 상한 (#2046)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('타이머 상한을 넘는 값은 거부한다', async () => {
     const { runOpsReportCommand } = await import('../ops-report-cli.js');
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -109,6 +113,5 @@ describe('ops-report --timeout-ms 상한 (#2046)', () => {
 
     expect(code).toBe(1);
     expect(stderr.mock.calls.flat().join('')).toContain('--timeout-ms');
-    stderr.mockRestore();
   });
 });
