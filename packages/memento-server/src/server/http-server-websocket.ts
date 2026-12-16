@@ -94,7 +94,7 @@ export function setupWebSocketServer(
       try {
         message = JSON.parse(data.toString()) as WebSocketMessage;
       } catch {
-        logger.warn('WebSocket 메시지 파싱 실패');
+        logger.warn('WebSocket 메시지 파싱 실패', { length: data.toString().length });
         ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
         return;
       }
@@ -102,6 +102,11 @@ export function setupWebSocketServer(
         if (exceedsJsonDepth(message)) {
           ws.send(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request', data: JSON_DEPTH_MESSAGE } }));
           return;
+        }
+
+        // JSON-RPC 의 id 는 문자열, 숫자, null 뿐이라 다른 값은 되돌려 주지 않는다
+        if (message.id !== undefined && typeof message.id !== 'string' && typeof message.id !== 'number') {
+          (message as { id: unknown }).id = null;
         }
 
         if (message.method === 'subscribe' && message.params?.type === 'anchor_map_updates') {

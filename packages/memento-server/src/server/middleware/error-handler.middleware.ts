@@ -94,12 +94,33 @@ function declaresClientError(error: unknown, req: Request): boolean {
   return category === ErrorCategory.VALIDATION || category === ErrorCategory.AUTHENTICATION;
 }
 
+/** 본문 파서의 JSON 오류. 파서 문구와 stack 에는 보낸 글 조각이 섞여 로그와 응답에 싣지 않는다. */
+function handleBodyParseError(error: Record<string, unknown>, req: Request, res: Response): void {
+  const length = typeof error.body === 'string' ? error.body.length : undefined;
+  logger.warn('요청 본문 JSON 파싱 실패', { method: req.method, path: req.path, length });
+  if (/^\/(mcp|messages)(\/|$)/i.test(req.path)) {
+    res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+    return;
+  }
+  const body: ErrorResponse = {
+    error: 'Internal Server Error',
+    message: 'Invalid JSON in request body',
+    timestamp: new Date().toISOString()
+  };
+  res.status(400).json(body);
+}
+
 export function errorHandler(
   error: Error | unknown,
   req: Request,
   res: Response,
   _next: NextFunction
 ): void {
+  const fields = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+  if (fields?.type === 'entity.parse.failed') {
+    handleBodyParseError(fields, req, res);
+    return;
+  }
   const errorMessage = error instanceof Error ? error.message : String(error);
   const errorStack = error instanceof Error ? error.stack : undefined;
 
