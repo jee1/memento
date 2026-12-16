@@ -14,7 +14,7 @@ import { QueryFilterService } from './query-filter-service.js';
 import { FallbackSearchService } from './fallback-search-service.js';
 import type { VectorSearchEngine } from '../../../search/algorithms/vector-search-engine.js';
 import type { HybridSearchEngine } from '../../../search/algorithms/hybrid-search-engine.js';
-import { setupTestDatabase, createTestMemory, cleanupTestDatabase } from '../../../../test/helpers/test-database.js';
+import { setupTestDatabase, cleanupTestDatabase } from '../../../../test/helpers/test-database.js';
 
 describe('LocalSearchService', () => {
   let service: LocalSearchService;

@@ -28,6 +28,16 @@ describe('AnchorCacheService', () => {
     await cleanupTestDatabase(db);
   });
 
+  it('getAnchorEmbedding 은 조회가 실패하면 null 을 돌려준다', async () => {
+    const broken = new AnchorCacheService({
+      prepare: () => {
+        throw new Error('stub lookup failure');
+      },
+    } as never);
+
+    await expect(broken.getAnchorEmbedding('mem_x')).resolves.toBeNull();
+  });
+
   describe('updateCache', () => {
     it('캐시를 업데이트해야 함', () => {
       // Given: 메모리 ID

@@ -18,9 +18,6 @@ import { RelationGraphTraversal } from '../../../relation/services/relation-grap
 import { RelationGraphCache } from '../../../relation/services/relation-graph-cache.js';
 import { NHopLinkedMemoryService } from './n-hop-linked-memory-service.js';
 import { LocalSearchService } from './local-search-service.js';
-import { NHopSearchService } from './n-hop-search-service.js';
-import { QueryFilterService } from './query-filter-service.js';
-import { FallbackSearchService } from './fallback-search-service.js';
 import { findAnchorMemorySummaryById, findMemoryResourceRowById, listRecentMemoryResourceIds, queryMemoryGraphNodes } from '../../../memory/repositories/memory-item-repository.js';
 import { buildMemoryFilterSql } from '../../../../shared/utils/memory-filter-sql.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';

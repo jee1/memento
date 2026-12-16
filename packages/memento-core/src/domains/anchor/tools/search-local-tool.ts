@@ -140,12 +140,9 @@ export class SearchLocalTool extends BaseTool {
           anchor_info: searchResult.anchor_info
         });
       } catch (searchError: unknown) {
-        // 앵커가 없거나 앵커 메모리에 임베딩이 없으면 fallback
+        // 앵커가 없으면 fallback
         const searchMsg = searchError instanceof Error ? searchError.message : '';
-        if (query && (
-          searchMsg.includes('Anchor not found') ||
-          searchMsg.includes('Embedding not found')
-        )) {
+        if (query && searchMsg.includes('Anchor not found')) {
           if (!context.services.hybridSearchEngine) {
             throw new Error('HybridSearchEngine is not available for fallback', { cause: searchError });
           }

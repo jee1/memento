@@ -123,4 +123,10 @@ describe('http server with malformed requests', () => {
 
     expect(reply).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
   }, 60_000);
+
+  it('keeps id 0 on a failed WebSocket tool call', async () => {
+    const reply = await replyOverWebSocket(port, '{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"no_such_tool"}}');
+
+    expect(reply).toMatchObject({ id: 0, error: { code: expect.any(Number) } });
+  }, 60_000);
 });
