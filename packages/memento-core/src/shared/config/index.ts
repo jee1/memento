@@ -2,7 +2,7 @@
  * Memento MCP Server 설정 관리
  */
 
-import { capTimerMs } from '../utils/timer-delay.js';
+import { clampTimerMs } from '../utils/timer-delay.js';
 import { config } from 'dotenv';
 import type { EmbeddingProvider } from '../types/embedding.types.js';
 import type { LLMProvider, MementoConfig } from '../types/memory.types.js';
@@ -197,9 +197,9 @@ export function resolveProceduralExtractionStrategy(): MementoConfig['procedural
 
 const adminApiKey = resolveCredentialEnv('ADMIN_API_KEY');
 
-/** 타이머에 들어가는 ms 환경 변수. 상한을 넘으면 경고하고 맞춘다 (#2005). */
+/** 타이머에 들어가는 ms 환경 변수. 상한을 넘거나 1 보다 작으면 경고하고 맞춘다 (#2005, #2046). 0 을 「끔」으로 쓰는 키는 여기에 없다. */
 function resolveTimerMs(key: string, options?: Parameters<typeof resolveNumber>[1]): number {
-  return capTimerMs(resolveNumber(key, options), key);
+  return clampTimerMs(resolveNumber(key, options), key);
 }
 
 export const mementoConfig: MementoConfig = {

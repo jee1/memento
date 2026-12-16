@@ -1,5 +1,6 @@
 import { getRetryOptions, RetryManager } from '@memento/core';
 import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
+import { MAX_TIMER_MS } from '@memento/core/shared/utils/timer-delay.js';
 import {
   readServerInfo,
   resolveServerInfoConfigDir,
@@ -77,7 +78,9 @@ function parseOptions(argv: readonly string[]): OpsReportOptions {
       parsed.period = value as OpsReportPeriod;
     } else if (arg === '--timeout-ms') {
       const n = Number(value);
-      if (!Number.isFinite(n) || n < 1) throw new Error('--timeout-ms must be positive');
+      if (!Number.isFinite(n) || n < 1 || n > MAX_TIMER_MS) {
+        throw new Error(`--timeout-ms must be between 1 and ${MAX_TIMER_MS}`);
+      }
       parsed.timeoutMs = n;
     } else {
       throw new Error(`Unknown option: ${arg}`);
@@ -99,7 +102,7 @@ function printHelp(): void {
       '  --api-key    ADMIN_API_KEY (POST /auth/session, then cookie for /admin)',
       '  --period     24h | 7d | 30d (default 24h)',
       '  --json       Machine-readable output',
-      '  --timeout-ms Request timeout (default 10000)',
+      '  --timeout-ms Request timeout, 1 to 2147483647 (default 10000)',
       '',
     ].join('\n'),
   );

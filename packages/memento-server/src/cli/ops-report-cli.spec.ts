@@ -99,3 +99,16 @@ describe('ops-report-cli bootstrap guard', () => {
     expect(core.includes('createMementoCore')).toBe(false);
   });
 });
+
+describe('ops-report --timeout-ms 상한 (#2046)', () => {
+  it('타이머 상한을 넘는 값은 거부한다', async () => {
+    const { runOpsReportCommand } = await import('../ops-report-cli.js');
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    const code = await runOpsReportCommand(['--timeout-ms', '2147483648']);
+
+    expect(code).toBe(1);
+    expect(stderr.mock.calls.flat().join('')).toContain('--timeout-ms');
+    stderr.mockRestore();
+  });
+});
