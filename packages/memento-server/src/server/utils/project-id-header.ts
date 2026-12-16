@@ -1,22 +1,17 @@
 import { toNfc } from '@memento/core';
 import type { Request } from 'express';
 
+import { decodePercentEncodedId } from './id-header.js';
+
 const MAX_PROJECT_ID_LENGTH = 200;
 
 /**
- * `connect project` percent-encodes only non-ASCII names (#2037) and so sends plain ASCII. A value that already
- * has non-ASCII bytes, or decodes to trimmed plain ASCII, control characters or invalid UTF-8, is not ours and
- * stays as sent (old clients may send `%` literally).
+ * `connect project` percent-encodes only non-ASCII names (#2037). A decoded name is stored in NFC, like project_id
+ * arguments; a value that is not percent-encoded non-ASCII stays as sent.
  */
 export function decodeProjectIdHeader(value: string): string {
-  if (/\P{ASCII}/u.test(value)) return value;
-  try {
-    const decoded = decodeURIComponent(value);
-    const id = decoded.trim();
-    return /\P{ASCII}/u.test(id) && !/\p{Cc}/u.test(decoded) ? toNfc(id) : value;
-  } catch {
-    return value;
-  }
+  const id = decodePercentEncodedId(value);
+  return id === null ? value : toNfc(id);
 }
 
 /** #1270, #1094: X-Memento-Project-Id or X-Project-Id → default project_id for new memories. Blank or over-length values are ignored. */

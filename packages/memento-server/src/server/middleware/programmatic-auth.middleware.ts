@@ -6,6 +6,7 @@ import {
   hasScope,
   type ApiTokenRegistry,
 } from '../auth/api-token-registry.js';
+import { readAgentIdHeader } from '../utils/id-header.js';
 import { decodeProjectIdHeader } from '../utils/project-id-header.js';
 
 declare global {
@@ -132,15 +133,6 @@ function writeProjectMismatch(
     message,
     timestamp: new Date().toISOString(),
   });
-}
-
-/** Client-claimed agent id: X-Memento-Agent-Id, then X-Agent-Id (#1258). */
-function readAgentIdHeader(req: Request): string | null {
-  for (const name of ['x-memento-agent-id', 'x-agent-id']) {
-    const value = req.headers[name];
-    if (typeof value === 'string' && value.trim() !== '') return value.trim();
-  }
-  return null;
 }
 
 /** Client-claimed project id: X-Memento-Project-Id, then X-Project-Id (#1094). */

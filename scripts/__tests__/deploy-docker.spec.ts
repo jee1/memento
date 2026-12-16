@@ -324,7 +324,7 @@ describe('deploy-docker (#1798, #1802)', () => {
     expect(server.seen.recall).toBe(2);
   });
 
-  it('prefers a token not bound to an agent and sends the bound agent id otherwise', async () => {
+  it('prefers a token not bound to an agent and sends no agent header with a bound one', async () => {
     const t = setup();
     const server = await fakeServer();
     const bound = { id: 'bound', secret: `${SECRET}-b`, scopes: ['tools:invoke'], agent_id: 'claude-code' };
@@ -334,7 +334,16 @@ describe('deploy-docker (#1798, #1802)', () => {
     expect(server.seen).toMatchObject({ auth: `Bearer ${SECRET}-f`, agent: 'deploy-check' });
 
     await runDeploy({ ...t.env, MCP_SERVER_PORT: server.port, MEMENTO_API_TOKENS: JSON.stringify([bound]) }, ['--skip-build']);
-    expect(server.seen).toMatchObject({ auth: `Bearer ${SECRET}-b`, agent: 'claude-code' });
+    expect(server.seen).toMatchObject({ auth: `Bearer ${SECRET}-b`, agent: '' });
+  });
+
+  it('sends no agent header with a token bound to a non-ASCII agent (#2083)', async () => {
+    const t = setup();
+    const server = await fakeServer();
+    const bound = { id: 'bound', secret: `${SECRET}-b`, scopes: ['tools:invoke'], agent_id: '배포에이전트' };
+
+    await runDeploy({ ...t.env, MCP_SERVER_PORT: server.port, MEMENTO_API_TOKENS: JSON.stringify([bound]) }, ['--skip-build']);
+    expect(server.seen).toMatchObject({ recall: 2, auth: `Bearer ${SECRET}-b`, agent: '' });
   });
 
   it('accepts a tools:read token for the recall check', async () => {

@@ -26,6 +26,7 @@ import { applyModernSuccessEnvelope } from './modern-response.js';
 import type { ToolAuditContext } from '../../audit-tool-dispatch.js';
 import { mcpClientSessions, readClientInfo } from '../../mcp-client-sessions.js';
 import { CLIENT_INFO_META_KEY, countConnectionSignal, type UsageConnection } from '../../usage-recording.js';
+import { readAgentIdHeader } from '../../utils/id-header.js';
 import { readProjectIdHeader } from '../../utils/project-id-header.js';
 import { readCallerHeader } from '../../utils/caller-header.js';
 import type { JsonRpcResponse, SSETransport } from './types.js';
@@ -75,7 +76,7 @@ function buildMcpHttpAuditContext(req: Request, usage?: UsageConnection): ToolAu
     ...(usage ? { usage } : {}),
     actorId: req.programmaticAuth?.keyId,
     scopes: req.programmaticAuth?.scopes,
-    agentId: req.programmaticAuth?.agentId ?? req.get('x-memento-agent-id') ?? req.get('x-agent-id'),
+    agentId: req.programmaticAuth?.agentId ?? readAgentIdHeader(req),
     boundAgentId: req.programmaticAuth?.agentId,
     boundProjectId: req.programmaticAuth?.projectId,
     projectId: req.programmaticAuth?.projectId ?? readProjectIdHeader(req),

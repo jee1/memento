@@ -149,7 +149,8 @@ const recall = token => () =>
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${token.secret}`,
-      'x-memento-agent-id': token.agentId || 'deploy-check',
+      // 묶인 토큰은 헤더 없이도 토큰의 agent 로 답한다. 헤더를 보내면 서버 판본과 agent 표기에 따라 403 이 난다 (#2083)
+      ...(token.agentId ? {} : { 'x-memento-agent-id': 'deploy-check' }),
     },
     body: JSON.stringify({ query: 'deploy readiness check', type: 'episodic', limit: 1, auto_set_anchor: false }),
     signal: AbortSignal.timeout(60_000),

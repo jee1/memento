@@ -405,6 +405,28 @@ describe('createProgrammaticAuthMiddleware', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
+  it('bound token: a percent-encoded agent header matches the bound agent only in the same Unicode form (#2050)', () => {
+    const bound = '한글'.normalize('NFC');
+    for (const [sent, passed] of [['한글'.normalize('NFC'), 1], ['한글'.normalize('NFD'), 0]] as const) {
+      for (const header of ['x-memento-agent-id', 'x-agent-id']) {
+        const middleware = createProgrammaticAuthMiddleware({
+          registry: createApiTokenRegistry([
+            { id: 'agent-tok', secret: 's1', scopes: ['tools:invoke'], agentId: bound },
+          ]),
+          requiredScope: 'tools:invoke',
+        });
+        const req = { headers: { authorization: 'Bearer s1', [header]: encodeURIComponent(sent) } } as unknown as Request;
+        const res = createMockResponse();
+        const next = vi.fn<Parameters<NextFunction>, ReturnType<NextFunction>>();
+
+        middleware(req, res, next);
+
+        expect({ sent: sent.length, header, passed: next.mock.calls.length, status: vi.mocked(res.status).mock.calls })
+          .toEqual({ sent: sent.length, header, passed, status: passed ? [] : [[403]] });
+      }
+    }
+  });
+
   it('bound token: mismatched X-Memento-Project-Id returns 403', () => {
     const middleware = createProgrammaticAuthMiddleware({
       registry: createApiTokenRegistry([
