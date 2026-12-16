@@ -569,6 +569,7 @@ describe('SleepConsolidationService', () => {
         insertEpisodic(db, `e${i}`, { owner: 'agent-x', content: templateContent(`topic ${i}`) });
         insertEmbedding(db, `e${i}`, emb, provider);
       }
+      db.prepare("UPDATE memory_item SET created_at = datetime(created_at, '+1 second') WHERE id = 'e204'").run();
       const { uni, svc } = setupService();
       let callCount = 0;
       let savedMidRun = -1;
@@ -656,8 +657,10 @@ describe('SleepConsolidationService', () => {
         callCount++;
         return callCount === 1 ? { embedding: [1, 0, 0, 0], provider } : { embedding: [0, 1, 0, 0], provider: 'other-provider' };
       });
+      db.prepare("UPDATE memory_item SET created_at = datetime(created_at, '+1 second') WHERE id = 'e2'").run();
 
       const result = await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
+      expect(callCount).toBe(2);
       expect(result.clustersFound).toBe(1);
     });
 
