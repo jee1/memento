@@ -570,9 +570,11 @@ describe('SleepConsolidationService', () => {
         insertEmbedding(db, `e${i}`, emb, provider);
       }
       const { uni, svc } = setupService();
+      let callCount = 0;
       let savedMidRun = -1;
-      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => {
-        if (text.includes('topic 204')) {
+      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async () => {
+        callCount++;
+        if (callCount === 205) {
           savedMidRun = (db.prepare('SELECT COUNT(*) AS n FROM consolidation_label_free_vector').get() as { n: number }).n;
         }
         return { embedding: [1, 0, 0, 0], provider };
@@ -649,9 +651,10 @@ describe('SleepConsolidationService', () => {
 
       const { uni, svc, getCurrentProviderName } = setupService();
       getCurrentProviderName.mockReturnValue(null);
-      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async text => {
-        const alpha = text.includes('alpha');
-        return { embedding: alpha ? [1, 0, 0, 0] : [0, 1, 0, 0], provider: alpha ? provider : 'other-provider' };
+      let callCount = 0;
+      vi.spyOn(uni, 'generateEmbedding').mockImplementation(async () => {
+        callCount++;
+        return callCount === 1 ? { embedding: [1, 0, 0, 0], provider } : { embedding: [0, 1, 0, 0], provider: 'other-provider' };
       });
 
       const result = await svc.run({ dryRun: true, ownerIdFilter: 'agent-x' });
