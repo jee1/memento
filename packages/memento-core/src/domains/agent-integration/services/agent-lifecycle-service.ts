@@ -155,22 +155,27 @@ export class AgentLifecycleService {
   }
 
   /**
-   * 오래 쉰 세션부터 하나씩 닫아 바로 확정하고 요약한다. 도중에 프로세스가 끝나도 요약이 빠지는 세션은 하나이고,
-   * 닫힌 세션은 다음 정리가 다시 고르지 않는다. 묶음 크기나 시간 예산을 채우면 멈춘다.
+   * 오래 쉰 세션을 묶음 크기만큼 한 번에 고르고, 하나씩 닫아 바로 확정한 뒤 요약한다. 도중에 프로세스가 끝나도
+   * 요약이 빠지는 세션은 하나이고, 닫힌 세션은 다음 정리가 다시 고르지 않는다. 시간 예산을 채우면 일찍 멈춘다.
    */
   private abandonExpiredBatch(at: Date): { abandoned: number; more: boolean } {
     const startedAt = Date.now();
+    const candidates = this.repository.listExpiredSessionIds(this.expiryCutoff(at), EXPIRED_SESSION_BATCH_SIZE);
     let abandoned = 0;
-    while (abandoned < EXPIRED_SESSION_BATCH_SIZE && Date.now() - startedAt < EXPIRED_SESSION_BATCH_BUDGET_MS) {
-      if (this.abandonExpired(at, undefined, 1).length === 0) return { abandoned, more: false };
-      abandoned += 1;
+    for (const [index, sessionId] of candidates.entries()) {
+      if (index > 0 && Date.now() - startedAt >= EXPIRED_SESSION_BATCH_BUDGET_MS) return { abandoned, more: true };
+      abandoned += this.abandonExpired(at, sessionId).length;
     }
-    return { abandoned, more: true };
+    return { abandoned, more: candidates.length === EXPIRED_SESSION_BATCH_SIZE };
   }
 
-  private abandonExpired(at: Date, sessionId?: string, limit?: number): string[] {
-    const cutoff = new Date(at.getTime() - this.abandonedTtlMs).toISOString();
-    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId, limit);
+  private expiryCutoff(at: Date): string {
+    return new Date(at.getTime() - this.abandonedTtlMs).toISOString();
+  }
+
+  private abandonExpired(at: Date, sessionId?: string): string[] {
+    const cutoff = this.expiryCutoff(at);
+    const sessionIds = this.repository.markExpiredSessionsAbandoned(cutoff, at.toISOString(), sessionId);
     for (const id of sessionIds) {
       this.trySummarize(id);
     }

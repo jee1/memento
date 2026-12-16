@@ -240,9 +240,12 @@ describe('AgentLifecycleService', () => {
       now: () => new Date('2026-06-06T00:01:01.000Z'),
     }, { summarize });
 
+    const listCandidates = vi.spyOn(repository, 'listExpiredSessionIds');
     let checks = 0;
     expect(await late.sweepExpiredSessions(() => checks++ >= 2)).toBe(EXPIRED_SESSION_BATCH_SIZE * 2);
     expect(await late.sweepExpiredSessions()).toBe(3);
+    // 후보는 묶음마다 한 번 고른다
+    expect(listCandidates).toHaveBeenCalledTimes(3);
     expect(summarize).toHaveBeenCalledTimes(total);
     // 요약할 때마다 닫힌 세션은 지금 요약하는 세션까지다
     expect(closedAtSummary).toEqual(closedAtSummary.map((_, i) => ({ committed: true, closed: i + 1 })));

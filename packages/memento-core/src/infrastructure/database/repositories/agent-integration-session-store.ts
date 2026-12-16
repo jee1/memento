@@ -225,23 +225,39 @@ export class AgentIntegrationSessionStore {
     return this.get(id)!;
   }
 
-  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string, limit?: number): string[] {
+  /** 만료 후보를 오래 쉰 순으로 limit 개까지 고른다. 바꾸지는 않는다. */
+  listExpiredIds(cutoff: string, limit: number): string[] {
     const rows = this.db.prepare(`
-      UPDATE agent_session
-      SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
-      WHERE id IN (
-        SELECT id FROM agent_session
-        WHERE (
-            status IN ('ACTIVE', 'COMPACTING')
-            OR (status = 'DEGRADED' AND ended_at IS NULL)
-          )
-          AND last_event_at < ?
-          AND (? IS NULL OR id = ?)
-        ORDER BY last_event_at
-        LIMIT ?
-      )
-      RETURNING id
-    `).all(now, cutoff, sessionId ?? null, sessionId ?? null, limit ?? -1) as Array<{ id: string }>;
+      SELECT id FROM agent_session
+      WHERE (
+          status IN ('ACTIVE', 'COMPACTING')
+          OR (status = 'DEGRADED' AND ended_at IS NULL)
+        )
+        AND last_event_at < ?
+      ORDER BY last_event_at
+      LIMIT ?
+    `).all(cutoff, limit) as Array<{ id: string }>;
+    return rows.map(row => row.id);
+  }
+
+  /** sessionId 를 주면 그 세션이 아직 만료 대상일 때만 닫는다. 없으면 만료 세션 전부를 닫는다. */
+  markExpiredAbandoned(cutoff: string, now: string, sessionId?: string): string[] {
+    const condition = `(
+          status IN ('ACTIVE', 'COMPACTING')
+          OR (status = 'DEGRADED' AND ended_at IS NULL)
+        )
+        AND last_event_at < ?`;
+    const rows = (sessionId === undefined
+      ? this.db.prepare(`
+        UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
+        WHERE ${condition}
+        RETURNING id
+      `).all(now, cutoff)
+      : this.db.prepare(`
+        UPDATE agent_session SET status = 'ABANDONED', ended_at = last_event_at, updated_at = ?
+        WHERE id = ? AND ${condition}
+        RETURNING id
+      `).all(now, sessionId, cutoff)) as Array<{ id: string }>;
     return rows.map(row => row.id);
   }
 
