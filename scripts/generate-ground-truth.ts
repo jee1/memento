@@ -341,9 +341,6 @@ async function main(): Promise<void> {
     db.close();
   } catch (error) {
     console.error('❌ 오류 발생:', error instanceof Error ? error.message : String(error));
-    if (error instanceof Error && error.stack) {
-      console.error(error.stack);
-    }
     process.exit(1);
   }
 }

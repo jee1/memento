@@ -69,6 +69,10 @@ function caseDir(): { dir: string; dbPath: string } {
 function writeBenchmarkQueries(dir: string): void {
   mkdirSync(join(dir, 'bench'));
   writeFileSync(join(dir, 'bench', 'queries.json'), JSON.stringify([{ query_id: 'q1', query: 'zebra' }]));
+  writeFileSync(
+    join(dir, 'bench', 'corpus.jsonl'),
+    `${JSON.stringify({ benchmark_id: 'bench_seed', source_memory_id: 'mem_seed', type: 'semantic', tags: [], created_at: '2026-01-01 00:00:00', content: 'zebra note' })}\n`,
+  );
 }
 
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -95,6 +99,20 @@ beforeAll(() => {
   execFileSync(process.execPath, ['--input-type=module', '-e', insert], { cwd: root, env: env(root, template), stdio: 'pipe' });
 }, 60_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+// 두 생성 스크립트는 검색 실패를 경고로 넘기고 exit 0 이라, 결과에 기억이 담겼는지 본다.
+it.each([
+  [['scripts/generate-ground-truth.ts', '--strategy', 'search', '--queries', 'zebra', '--output', 'gt.json'], 'gt.json', 'mem_seed'],
+  [['scripts/generate-search-quality-candidates.ts', '--benchmark-dir', 'bench', '--random-negatives', '0'], 'bench/label-candidates.json', 'bench_seed'],
+])('searches a read-only DB and writes what it found: %s (#1878)', (command, output, expected) => {
+  const { dir, dbPath } = caseDir();
+  chmodSync(dbPath, 0o444);
+
+  const result = run(command, dir, dbPath);
+
+  expect(result.status, result.output).toBe(0);
+  expect(readFileSync(join(dir, output), 'utf8')).toContain(expected);
+}, 90_000);
 
 describe.each(COMMANDS)('query-only CLI %s %s (#1874)', (...command) => {
   it('reads a read-only DB file without changing it', () => {
