@@ -20,6 +20,8 @@ import { isMain, parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.j
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { intOption } from './lib/int-option.js';
+import { causeText } from './lib/cause-text.js';
+import { buildMemoryFilterSql } from '@memento/core/shared/utils/memory-filter-sql.js';
 import { openReadonlyDatabase, mementoConfig, DatabaseUtils, sqliteRepositoryProvider } from '@memento/core';
 import {
   generateGroundTruth,
@@ -74,7 +76,11 @@ function parseArgs(): CliOptions {
       help: { type: 'boolean', short: 'h' },
     },
   });
-  const text = (name: string): string | undefined => values[name] as string | undefined;
+  const text = (name: string): string | undefined => {
+    const value = values[name] as string | undefined;
+    if (value !== undefined && !value.trim()) throw new Error(`--${name} 값이 비었습니다.`);
+    return value;
+  };
 
   const strategy = text('strategy') as CliOptions['strategy'];
   if (strategy !== undefined && !STRATEGIES.includes(strategy)) {
@@ -91,7 +97,7 @@ function parseArgs(): CliOptions {
     autoQueries: values['auto-queries'] === true,
     queryCount: intOption('query-count', text('query-count'), 1),
   };
-  if (strategy === 'search' && !options.help && !options.autoQueries && !options.queries?.trim()) {
+  if (strategy === 'search' && !options.help && !options.autoQueries && !options.queries) {
     throw new Error('--strategy search 에는 --queries 나 --auto-queries 가 필요합니다.');
   }
   return options;
@@ -134,13 +140,19 @@ Ground Truth 데이터 생성 CLI
 `);
 }
 
+/** 검색이 돌려주는 기억만 정답 후보다. 삭제됐거나 대체된 기억은 뺀다. */
+const LIVE_MEMORY_SQL = [
+  'COALESCE(mi.is_deleted, 0) = 0',
+  ...buildMemoryFilterSql(undefined, { itemAlias: 'mi' }).clauses,
+].join(' AND ');
+
 /**
  * 데이터베이스에서 메모리 ID 목록 조회
  */
 async function getMemoryIds(db: CliDatabase, limit: number = 1000): Promise<string[]> {
   const memories = await DatabaseUtils.all(
     db,
-    'SELECT id FROM memory_item WHERE COALESCE(is_deleted, 0) = 0 ORDER BY created_at DESC LIMIT ?',
+    `SELECT mi.id FROM memory_item mi WHERE ${LIVE_MEMORY_SQL} ORDER BY mi.created_at DESC LIMIT ?`,
     [limit]
   );
   
@@ -224,7 +236,7 @@ async function generateGroundTruthFromSearch(
       }
     } catch (error) {
       // 일부만 담긴 정답은 측정을 조용히 틀리게 하므로 파일을 쓰지 않는다
-      throw new Error(`쿼리 "${query}" 검색 실패: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`쿼리 "${query}" 검색 실패: ${causeText(error)}`, { cause: error });
     }
   }
 
@@ -283,7 +295,7 @@ async function main(): Promise<void> {
       console.log('🔍 메모리 내용에서 키워드 추출 중...');
       const memories = await DatabaseUtils.all(
         db,
-        'SELECT content FROM memory_item WHERE COALESCE(is_deleted, 0) = 0 ORDER BY created_at DESC LIMIT 100'
+        `SELECT mi.content FROM memory_item mi WHERE ${LIVE_MEMORY_SQL} ORDER BY mi.created_at DESC LIMIT 100`
       );
       
       const queryCount = options.queryCount || 5;
@@ -324,13 +336,17 @@ async function main(): Promise<void> {
       };
 
       console.log('🔧 Ground Truth 생성 중...');
-      console.log(`   시드: ${generationOptions.seed || 12345}`);
+      console.log(`   시드: ${generationOptions.seed ?? 12345}`);
       console.log(`   쿼리 수: ${queries?.length || 5}`);
       console.log(`   쿼리당 관련 결과 수: ${generationOptions.relevantCountPerQuery || 5}`);
       console.log(`   선택 전략: ${generationOptions.selectionStrategy || 'random'}`);
 
       groundTruths = generateGroundTruth(memoryIds, generationOptions);
     }
+
+    const answered = new Set(groundTruths.filter((t) => t.relevantIds.length > 0).map((t) => t.queryId));
+    const unanswered = (queries ?? []).filter((query) => !answered.has(query));
+    if (unanswered.length > 0) console.warn(`⚠️  정답이 없는 쿼리: ${unanswered.join(', ')}`);
 
     if (!groundTruths.some((truth) => truth.relevantIds.length > 0)) {
       throw new Error('정답이 하나도 없어 파일을 쓰지 않습니다.');

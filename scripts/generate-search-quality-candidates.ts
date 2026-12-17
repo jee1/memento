@@ -4,6 +4,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 import { writeFileSync, mkdirSync } from 'fs';
 import { isAbsolute, join } from 'path';
 import { intOption } from './lib/int-option.js';
+import { causeText } from './lib/cause-text.js';
 import { openReadonlyDatabase, mementoConfig, sqliteRepositoryProvider } from '@memento/core';
 import { HybridSearchFactory } from '@memento/core/domains/search/factories/hybrid-search.factory.js';
 import {
@@ -33,7 +34,11 @@ function parseArgs(): CliOptions {
       help: { type: 'boolean', short: 'h' },
     },
   });
-  const text = (name: string): string | undefined => values[name] as string | undefined;
+  const text = (name: string): string | undefined => {
+    const value = values[name] as string | undefined;
+    if (value !== undefined && !value.trim()) throw new Error(`--${name} 값이 비었습니다.`);
+    return value;
+  };
   const dir = text('benchmark-dir')
     ?? join(process.cwd(), 'tests', 'fixtures', 'search-quality', 'benchmark-v3');
 
@@ -132,6 +137,7 @@ async function main(): Promise<void> {
     const searchEngine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
 
     const entries: LabelCandidateEntry[] = [];
+    let matched = 0;
 
     for (const q of limitedQueries) {
       const hybridTop: string[] = [];
@@ -142,9 +148,10 @@ async function main(): Promise<void> {
           if (bid) hybridTop.push(bid);
         }
       } catch (err) {
-        throw new Error(`Search failed for query_id=${q.query_id}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+        throw new Error(`Search failed for query_id=${q.query_id}: ${causeText(err)}`, { cause: err });
       }
 
+      matched += hybridTop.length;
       const excludeSet = new Set(hybridTop);
       const negatives = sampleDeterministicNegatives(
         allBenchmarkIds,
@@ -159,6 +166,11 @@ async function main(): Promise<void> {
         query: q.query,
         candidate_benchmark_ids,
       });
+    }
+
+    if (matched === 0) {
+      // 빈 corpus 거나 DB_PATH 가 corpus 의 원본 DB 가 아니다
+      throw new Error('검색 결과가 corpus 와 하나도 맞지 않아 파일을 쓰지 않습니다.');
     }
 
     const outPath = join(options.benchmarkDir, 'label-candidates.json');

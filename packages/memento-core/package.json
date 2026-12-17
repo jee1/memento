@@ -72,6 +72,11 @@
       "import": "./dist/shared/utils/path-validator.js",
       "default": "./dist/shared/utils/path-validator.js"
     },
+    "./shared/utils/memory-filter-sql.js": {
+      "types": "./dist/shared/utils/memory-filter-sql.d.ts",
+      "import": "./dist/shared/utils/memory-filter-sql.js",
+      "default": "./dist/shared/utils/memory-filter-sql.js"
+    },
     "./shared/utils/stopwords.js": {
       "types": "./dist/shared/utils/stopwords.d.ts",
       "import": "./dist/shared/utils/stopwords.js",

@@ -144,6 +144,7 @@ describe('생성 스크립트는 잘못된 입력과 실패에 파일을 남기�
     [[...truth, '--seed', 'abc'], '--seed'],
     [[...truth, '--queries'], '--queries'],
     [[...truth, '--querys', 'zebra'], '--querys'],
+    [[...truth, '--queries', ''], '--queries'],
   ])('ground truth 인자 거절: %s', (command, message) => {
     expectRejected(command, 'out.json', message);
   }, 90_000);
@@ -162,6 +163,35 @@ describe('생성 스크립트는 잘못된 입력과 실패에 파일을 남기�
 
   it('후보 생성 검색이 실패하면 exit 1 이다', () => {
     expectRejected(candidates, candidateFile, 'q1', true);
+  }, 90_000);
+
+  it('검색 결과가 corpus 와 맞지 않으면 후보 파일을 덮지 않는다', () => {
+    const { dir, dbPath } = caseDir();
+    writeFileSync(join(dir, 'bench', 'corpus.jsonl'), '');
+    writeFileSync(join(dir, candidateFile), 'keep');
+
+    const result = run(candidates, dir, dbPath);
+
+    expect(result.status, result.output).toBe(1);
+    expect(readFileSync(join(dir, candidateFile), 'utf8')).toBe('keep');
+  }, 90_000);
+
+  it('대체된 기억은 정답 후보에 넣지 않는다', () => {
+    const { dir, dbPath } = caseDir();
+    const db = new Database(dbPath);
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>) {
+      db.exec(`DROP TRIGGER "${name}"`);
+    }
+    db.prepare("INSERT INTO memory_item (id, type, content) VALUES ('mem_new', 'semantic', 'zebra new')").run();
+    db.prepare("UPDATE memory_item SET superseded_by = 'mem_new' WHERE id = 'mem_seed'").run();
+    db.close();
+
+    const result = run([...truth, '--strategy', 'first'], dir, dbPath);
+
+    expect(result.status, result.output).toBe(0);
+    const written = readFileSync(join(dir, 'out.json'), 'utf8');
+    expect(written).toContain('mem_new');
+    expect(written).not.toContain('mem_seed');
   }, 90_000);
 
   it('삭제된 기억은 정답 후보에 넣지 않는다', () => {
