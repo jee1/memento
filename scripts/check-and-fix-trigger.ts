@@ -4,7 +4,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 /**
  * 트리거 상태 확인 및 수정 스크립트
  * memory_embedding_vec_* 트리거의 TF-IDF 차원 조건·mock vec 포함 여부를 확인하고
- * 필요시 @memento/core vec-schema 원본으로 재생성합니다.
+ * 필요시 @memento/core vec-schema 원본으로 재생성합니다. --fix 는 빠진 vec 행도 채웁니다.
  *
  * 사용법:
  *   npx tsx scripts/check-and-fix-trigger.ts [--fix]
@@ -16,6 +16,8 @@ import {
   listExistingVecTables,
   mementoConfig,
   recreateVecTriggers,
+  repopulateVecTable,
+  VEC_TRIGGER_NAMES,
 } from '@memento/core';
 
 interface TriggerInfo {
@@ -70,6 +72,20 @@ function fixTriggers(db: CliDatabase): void {
   console.log(
     `✅ 트리거 수정 완료 (tables: ${existing.map(t => t.name).join(', ')})\n`,
   );
+}
+
+/**
+ * 트리거가 고장 난 동안 저장한 임베딩은 vec 표에 없다. 없는 행만 넣는다 (#1894).
+ */
+function fillVecRows(db: CliDatabase): void {
+  let filled = 0;
+  for (const table of listExistingVecTables(db)) {
+    const count = () => (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}`).get() as { c: number }).c;
+    const before = count();
+    repopulateVecTable(db, table);
+    filled += count() - before;
+  }
+  console.log(`📌 빠진 vec 행 ${filled}건을 채웠습니다.\n`);
 }
 
 /**
@@ -150,23 +166,18 @@ async function main() {
     const insertTrigger = getTriggerInfo(db, 'memory_embedding_vec_insert');
     const updateTrigger = getTriggerInfo(db, 'memory_embedding_vec_update');
 
-    if (!insertTrigger) {
-      console.log('❌ memory_embedding_vec_insert 트리거가 존재하지 않습니다.');
-      process.exitCode = 1;
-      return;
-    }
-
-    if (!updateTrigger) {
-      console.log('❌ memory_embedding_vec_update 트리거가 존재하지 않습니다.');
-      process.exitCode = 1;
-      return;
+    const missing = VEC_TRIGGER_NAMES.filter((name) => !getTriggerInfo(db!, name));
+    if (missing.length > 0) {
+      console.log(`❌ 트리거가 존재하지 않습니다: ${missing.join(', ')}\n`);
     }
 
     console.log('📊 트리거 상태:');
-    console.log(`   memory_embedding_vec_insert: ${insertTrigger.hasCorrectTfidfDimension ? '✅ 올바름 (dimensions = 512)' : '❌ 잘못됨 (dimensions = 384)'}${insertTrigger.hasMockVec ? '' : ' · ❌ mock vec 누락'}`);
-    console.log(`   memory_embedding_vec_update: ${updateTrigger.hasCorrectTfidfDimension ? '✅ 올바름 (dimensions = 512)' : '❌ 잘못됨 (dimensions = 384)'}${updateTrigger.hasMockVec ? '' : ' · ❌ mock vec 누락'}\n`);
+    if (insertTrigger) console.log(`   memory_embedding_vec_insert: ${insertTrigger.hasCorrectTfidfDimension ? '✅ 올바름 (dimensions = 512)' : '❌ 잘못됨 (dimensions = 384)'}${insertTrigger.hasMockVec ? '' : ' · ❌ mock vec 누락'}`);
+    if (updateTrigger) console.log(`   memory_embedding_vec_update: ${updateTrigger.hasCorrectTfidfDimension ? '✅ 올바름 (dimensions = 512)' : '❌ 잘못됨 (dimensions = 384)'}${updateTrigger.hasMockVec ? '' : ' · ❌ mock vec 누락'}\n`);
 
-    if (!triggersHealthy(insertTrigger, updateTrigger)) {
+    const healthy =
+      missing.length === 0 && !!insertTrigger && !!updateTrigger && triggersHealthy(insertTrigger, updateTrigger);
+    if (!healthy) {
       console.log('⚠️  트리거에 문제가 있습니다. TF-IDF 차원(512) 또는 memory_item_vec_mock이 맞지 않습니다.\n');
 
       if (shouldFix) {
@@ -177,6 +188,7 @@ async function main() {
         const fixedUpdateTrigger = getTriggerInfo(db, 'memory_embedding_vec_update');
 
         const fixedOk =
+          VEC_TRIGGER_NAMES.every((name) => getTriggerInfo(db!, name)) &&
           !!fixedInsertTrigger &&
           !!fixedUpdateTrigger &&
           triggersHealthy(fixedInsertTrigger, fixedUpdateTrigger);
@@ -190,6 +202,7 @@ async function main() {
         );
 
         if (fixedOk) {
+          fillVecRows(db);
           console.log('✅ 트리거가 성공적으로 수정되었습니다!');
           process.exitCode = 0;
         } else {
@@ -203,6 +216,7 @@ async function main() {
       }
     } else {
       console.log('✅ 모든 트리거가 올바르게 설정되어 있습니다!');
+      if (shouldFix) fillVecRows(db);
       process.exitCode = 0;
     }
   } catch (error) {

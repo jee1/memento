@@ -505,6 +505,8 @@ export {
 export {
   listExistingVecTables,
   recreateVecTriggers,
+  repopulateVecTable,
+  VEC_TRIGGER_NAMES,
 } from './infrastructure/database/sqlite/vec-schema.js';
 export type { VecCardinalityRow } from './infrastructure/database/sqlite/vec-schema.js';
 export {

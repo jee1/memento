@@ -54,6 +54,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         );
         return 0;
       }
+      const { load } = await import('sqlite-vec');
+      load(db);
       const deleted = applyDimensionsZeroCleanup(db);
       process.stdout.write(
         `${JSON.stringify({ ok: true, mode: 'apply', deleted, preview_ids: preview.ids }, null, 2)}\n`,
