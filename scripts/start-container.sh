@@ -13,7 +13,7 @@ fi
 # 서버 사용자를 바꾼 설치(예: root 로 띄우다 uid 1001 로)는 앞 사용자의 DB, -wal, -shm, 임시 폴더가 남아
 # DB 가 readonly 로 열리거나 첨부가 실패한다 (#2111). 서버 오류보다 먼저 원인과 고치는 명령을 알린다.
 # 서버 사용자 파일인데 쓰기 비트만 빠진 DB 파일은 주인 쓰기만 되돌린다(데이터 폴더 안에서 바꾸는 유일한 권한).
-# 링크인 파일의 권한은 바꾸지 않는다.
+# 파일 자체가 링크면 대상의 권한을 바꾸지 않고 알리기만 한다.
 # 주인은 서버가 쓰는 경로만 본다: 롤백 사본이나 받는 폴더처럼 사람이 둔 파일은 서버가 쓰지 않는다.
 server_uid=$(id -u)
 server_gid=$(id -g)
@@ -31,7 +31,10 @@ if [ -z "$blocked" ]; then
 fi
 if [ -n "$blocked" ]; then
   owner=$(stat -c %u "$blocked" 2>/dev/null)
-  if [ "$owner" = "$server_uid" ]; then
+  if [ -L "$blocked" ] && [ ! -w "$blocked" ]; then
+    echo "⚠️ 서버 사용자(uid $server_uid)가 링크가 가리키는 파일에 쓸 수 없습니다: $blocked -> $(readlink -f "$blocked") (대상 주인 uid $(stat -L -c %u "$blocked" 2>/dev/null))" >&2
+    echo "   시작 스크립트는 링크 대상의 권한을 바꾸지 않습니다. 대상 파일의 주인과 쓰기 권한을 직접 고치십시오." >&2
+  elif [ "$owner" = "$server_uid" ]; then
     echo "⚠️ 서버 사용자(uid $server_uid)의 파일인데 쓸 수 없습니다: $blocked. 읽기 전용 마운트나 변경 불가 속성(chattr +i)을 확인하십시오." >&2
   else
     echo "⚠️ 서버 사용자(uid $server_uid)와 주인이 다른 파일이 데이터 폴더에 있습니다: $blocked (주인 uid $owner)" >&2

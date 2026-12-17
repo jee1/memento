@@ -4,3 +4,4 @@ Fixed
 - Docker 서버를 root 로 띄워 쓰던 설치는 올린 뒤 서버를 멈추고 데이터 폴더 전체의 주인을 한 번 맞춰야 첨부가 된다.
   예전 시작 스크립트가 기동마다 데이터 폴더의 주인을 uid 1001 로 바꿔 놓았기 때문이다:
   `docker compose run --rm --no-deps --user 0 --entrypoint chown memento-mcp-server -R 0:0 /app/data` (#2109, #2111).
+- Docker 설치에서 DB, `-wal`, `-shm` 을 링크로 둔 경우 시작 스크립트는 빠진 쓰기 비트를 자동으로 되돌리지 않는다. 쓸 수 없으면 기동 로그에 링크 대상을 적는다 (#2115).
