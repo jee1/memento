@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { parseArgs as parseCliArgs } from './lib/cli.js';
+import { announceDbWrite, parseArgs as parseCliArgs } from './lib/cli.js';
 /**
  * Import JSONL memory export into a fresh (or empty) database.
  *
@@ -13,6 +13,7 @@ import { resolve } from 'path';
 import {
   closeDatabase,
   initializeDatabase,
+  mementoConfig,
   importMemoryJsonl,
   MemoryJsonlChecksumError,
   MemoryJsonlSchemaError,
@@ -107,6 +108,7 @@ async function main(): Promise<void> {
   let db = null;
 
   try {
+    announceDbWrite(targetPath ?? mementoConfig.dbPath);
     db = await initializeDatabase(targetPath);
     const content = readFileSync(inputPath, 'utf-8');
     const result = importMemoryJsonl(db, content, {

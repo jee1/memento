@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { openDb, isMain, resolveDbPath } from './lib/cli.js';
+import { announceDbWrite, openDb, isMain, resolveDbPath } from './lib/cli.js';
 import { vacuumAndMeasure } from './lib/quarantine-run.js';
 
 export async function main(): Promise<number> {
   const dbPath = resolveDbPath();
+  announceDbWrite(dbPath);
   const db = openDb(dbPath);
   try {
     const result = vacuumAndMeasure(db, dbPath);

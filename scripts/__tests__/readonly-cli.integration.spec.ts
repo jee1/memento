@@ -171,6 +171,8 @@ it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)
 
   expect(result.status, result.output).toBe(0);
   expect(versions(dbPath)).toContainEqual({ version: '70.0' });
+  // scripts/ 의 쓰기 명령은 여는 DB 를 먼저 알린다 (#2093).
+  if (command[0].startsWith('scripts/')) expect(result.output).toContain(`DB (쓰기): ${dbPath}`);
 }, 90_000);
 
 /**
