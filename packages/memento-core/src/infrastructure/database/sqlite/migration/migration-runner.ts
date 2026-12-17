@@ -320,7 +320,10 @@ export class MigrationRunner {
    */
   private removeRepeatedBackups(backup: BackupResult): void {
     if (!verifiedPath(backup)) return;
+    const busyTimeout = this.db.pragma('busy_timeout', { simple: true }) as number;
     try {
+      // 정리는 기다리지 않는다. 잠금을 쥔 쪽이 있으면 바로 건너뛴다.
+      this.db.pragma('busy_timeout = 0');
       // 다른 실행기가 마이그레이션 중이면 쓰기 잠금을 못 잡아 건너뛴다. 그쪽이 롤백 실패 때 안내할 백업이 남는다.
       const removed = this.db
         .transaction(() => this.backupManager?.removeOlderIdenticalBackups(backup.backupPath) ?? 0)
@@ -329,6 +332,8 @@ export class MigrationRunner {
     } catch (error) {
       const masked = normalizeCleanupError(error);
       logger.warn('중복 백업 정리 실패', { error: masked.message, errorName: masked.name });
+    } finally {
+      this.db.pragma(`busy_timeout = ${busyTimeout}`);
     }
   }
 

@@ -4,6 +4,7 @@ import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { BackupManager } from './backup-manager.js';
 import { MigrationRunner } from './migration-runner.js';
 import type { Migration } from './types.js';
 
@@ -79,9 +80,44 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     expect(backups()).toHaveLength(2);
   });
 
-  it('leaves a backup when two boots run at once', async () => {
+  it('leaves one or two copies of the pre-migration DB when two boots run at once', async () => {
+    write();
+
     await Promise.all([boot({ up: fail }), boot({ up: fail })]);
-    expect(backups().length).toBeGreaterThanOrEqual(1);
+
+    // 잠금 경합으로 정리를 건너뛰면 둘, 아니면 하나다.
+    expect([1, 2]).toContain(backups().length);
+    for (const name of backups()) {
+      const copy = new Database(join(dir, 'backups', name), { readonly: true });
+      expect(copy.pragma('integrity_check', { simple: true })).toBe('ok');
+      expect(copy.prepare('SELECT n FROM data').pluck().all()).toEqual([1]);
+      expect(copy.prepare('SELECT COUNT(*) FROM memento_schema_version').pluck().get()).toBe(0);
+      copy.close();
+    }
+  });
+
+  it('skips the cleanup at once while another connection holds the write lock', async () => {
+    const db = new Database(dbPath);
+    const holder = new Database(dbPath);
+    try {
+      db.pragma('busy_timeout = 5000');
+      const manager = new BackupManager(join(dir, 'backups'));
+      await manager.createBackup(db, '1.0');
+      await delay(2);
+      const newer = await manager.createBackup(db, '1.0');
+      holder.exec('BEGIN IMMEDIATE');
+
+      const started = Date.now();
+      // 정리만 잰다. 전체 기동은 마이그레이션 잠금도 기다린다.
+      (new MigrationRunner(db) as unknown as { removeRepeatedBackups(backup: typeof newer): void }).removeRepeatedBackups(newer);
+
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(backups()).toHaveLength(2);
+      expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
+    } finally {
+      holder.close();
+      db.close();
+    }
   });
 
   it('keeps the backup of a boot that is still migrating', async () => {
