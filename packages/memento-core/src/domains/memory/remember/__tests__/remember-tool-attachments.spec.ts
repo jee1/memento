@@ -12,6 +12,9 @@ import { mementoConfig } from '../../../../shared/config/index.js';
 import { getExposedTools } from '../../../../tools/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
 import { RememberTool } from '../remember-tool.js';
+import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attachment-errors.js';
+import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
+import { TelemetryService } from '../../../telemetry/services/telemetry-service.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 
@@ -276,5 +279,84 @@ describe('remember 도구 정의', () => {
     const attachments = (tool.getDefinition().inputSchema as { properties: { attachments: { maxItems: number; items: { properties: { description: { maxLength: number } } } } } }).properties.attachments;
     expect(attachments.maxItems).toBe(mementoConfig.attachmentMaxPerCall);
     expect(attachments.items.properties.description.maxLength).toBe(2000);
+  });
+});
+
+describe('remember attachments: 실패 기록 (#2110)', () => {
+  let events: Database.Database;
+  let repository: TelemetryRepository;
+  let withTelemetry: ToolContext;
+
+  beforeEach(() => {
+    events = new Database(':memory:');
+    events.exec(`CREATE TABLE telemetry_events (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, request_id TEXT NOT NULL, owner_id TEXT,
+      latency_ms INTEGER, outcome TEXT NOT NULL, error_code TEXT, extra_data TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE telemetry_daily_metrics (id TEXT PRIMARY KEY, date TEXT, event_type TEXT, owner_id TEXT, event_count INTEGER,
+      avg_latency_ms REAL, error_count INTEGER, updated_at TEXT, UNIQUE(date, event_type, owner_id))`);
+    repository = new TelemetryRepository(events);
+    withTelemetry = { db, services: { telemetryService: new TelemetryService(repository) }, agentId: 'owner-secret' } as unknown as ToolContext;
+  });
+
+  afterEach(() => events.close());
+
+  const recorded = async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return events.prepare(`SELECT * FROM telemetry_events WHERE event_type = 'memory.attachment.failed'`).all() as Array<Record<string, string | null>>;
+  };
+
+  const expectOne = async (code: string, kind: string) => {
+    const found = await recorded();
+    expect(found.map((e) => [e.outcome, e.error_code, e.owner_id, JSON.parse(e.extra_data!)])).toEqual([['failure', code, null, { kind }]]);
+    expect(JSON.stringify(found)).not.toMatch(/secret/);
+  };
+
+  it('판별 전 실패는 kind unknown 이고 경로, 본문, owner 를 남기지 않는다', async () => {
+    await remember({ content: 'secret body', attachments: [{ path: 'secret-name.png', description: 'secret desc' }] }, withTelemetry);
+    await expectOne('attachment_not_found', 'unknown');
+  });
+
+  it('받지 않는 형식은 unknown, 글자 없는 그림은 image', async () => {
+    writeFileSync(path.join(inbox, 'secret.bin'), 'plain text');
+    await remember({ attachments: [{ path: 'secret.bin' }] }, withTelemetry);
+    await expectOne('attachment_type_unsupported', 'unknown');
+    events.exec('DELETE FROM telemetry_events');
+    writeFileSync(path.join(inbox, 'secret-blank.pdf'), await blankImage());
+    await remember({ attachments: [{ path: 'secret-blank.pdf' }] }, withTelemetry);
+    await expectOne('attachment_conversion_empty', 'image');
+  });
+
+  it('PDF 로 판별된 파일의 변환 실패는 확장자와 상관없이 pdf', async () => {
+    writeFileSync(path.join(inbox, 'broken.png'), '%PDF-1.7 broken');
+    const result = await remember({ attachments: [{ path: 'broken.png' }] }, withTelemetry);
+    await expectOne(result.error as string, 'pdf');
+  });
+
+  it('꺼진 설치의 시도도 남긴다', async () => {
+    mementoConfig.attachmentsEnabled = false;
+    await remember({ content: 'secret', attachments: [{ path: 'secret.png' }] }, withTelemetry);
+    await expectOne('attachments_disabled', 'unknown');
+  });
+
+  it('성공과 첨부 아닌 오류는 남기지 않는다', async () => {
+    writeFileSync(path.join(inbox, 'ok.png'), await textImage('HELLO'));
+    expect((await remember({ attachments: [{ path: 'ok.png' }] }, withTelemetry)).error).toBeUndefined();
+    await remember({ type: 'nope' }, withTelemetry).catch(() => undefined);
+    expect(await recorded()).toEqual([]);
+  });
+
+  it('텔레메트리가 없거나 쓰기가 던져도 응답은 같다', async () => {
+    const without = await remember({ attachments: [{ path: 'none.png' }] });
+    vi.spyOn(repository, 'insertEventSync').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    const broken = await remember({ attachments: [{ path: 'none.png' }] }, withTelemetry);
+    expect(payload(broken)).toEqual(payload(without));
+    expect(await recorded()).toEqual([]);
+  });
+
+  it('목록 밖 코드는 attachment_unknown', () => {
+    expect(toAttachmentFailureCode('/home/secret: ENOENT')).toBe('attachment_unknown');
+    expect(toAttachmentFailureCode('toString')).toBe('attachment_unknown');
+    expect(toAttachmentFailureCode(new AttachmentError('attachment_busy').code)).toBe('attachment_busy');
   });
 });

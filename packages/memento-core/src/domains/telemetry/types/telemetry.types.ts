@@ -11,6 +11,7 @@ export type EventType =
   | 'memory.search.failed'
   | 'memory.search.gate_drift'
   | 'memory.injection.item_filtered'
+  | 'memory.attachment.failed'
   | 'memory.write.requested'
   | 'memory.write.completed'
   | 'memory.write.inplace_updated'

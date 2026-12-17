@@ -46,6 +46,7 @@
     search_empty_no_result: '검색 빈 결과(결과 없음)',
     gate_drift_alert: '게이트 드리프트',
     relation_extraction_failures: '관계 추출 실패',
+    attachment_failure_count: '첨부 실패',
     review_pending_total: '검토 대기',
     review_last_human_decision_at: '마지막 사람 결정',
     review_net_flow_1h: '검토 순유입 (1시간)',
@@ -65,6 +66,7 @@
     search_empty_rejected: '기각 게이트가 막아 빈 결과가 된 검색 횟수',
     search_empty_no_result: '후보가 없어 빈 결과가 된 검색 횟수',
     relation_extraction_failures: '관계 추출 LLM 호출이 실패한 횟수',
+    attachment_failure_count: '첨부를 넣거나 받아쓰지 못한 횟수(꺼진 설치의 거절은 뺌)',
   };
 
   const LINKS = {
@@ -116,6 +118,30 @@
     rate_limited: '호출 한도',
   };
 
+  const ATTACHMENT_CODE_LABELS = {
+    attachments_disabled: '기능 꺼짐',
+    attachment_bound_token_unsupported: '묶인 토큰',
+    attachment_platform_unsupported: '지원하지 않는 운영체제',
+    attachment_inbox_missing: '받는 폴더 없음',
+    attachment_path_not_allowed: '허용하지 않는 경로',
+    attachment_not_found: '파일 없음',
+    attachment_unreadable: '읽기 권한 없음',
+    attachment_too_large: '상한 초과',
+    attachment_type_unsupported: '받지 않는 형식',
+    attachment_conversion_empty: '뽑은 글 없음',
+    attachment_conversion_failed: '변환 실패',
+    attachment_conversion_timeout: '변환 시간 초과',
+    attachment_busy: '대기열 참',
+    attachment_transcription_interrupted: '받아쓰기 중단',
+    attachment_unknown: '알 수 없는 실패',
+  };
+
+  function attachmentCodeOf(key) {
+    const match = /^attachment_failure_code_(.+)$/.exec(String(key));
+    return match ? match[1] : null;
+  }
+
+  ns.ATTACHMENT_CODE_LABELS = ATTACHMENT_CODE_LABELS;
   ns.ZONE_KEY_LABELS = LABELS;
   ns.LLM_FEATURE_LABELS = LLM_FEATURE_LABELS;
   ns.LLM_METRIC_LABELS = LLM_METRIC_LABELS;
@@ -125,6 +151,9 @@
     if (LABELS[key]) {
       return true;
     }
+    if (attachmentCodeOf(key)) {
+      return Boolean(ATTACHMENT_CODE_LABELS[attachmentCodeOf(key)]);
+    }
     const llm = /^llm_(.+)_(attempts|other_failures|rate_limited)$/.exec(String(key));
     return Boolean(llm && LLM_FEATURE_LABELS[llm[1]] && LLM_METRIC_LABELS[llm[2]]);
   };
@@ -132,6 +161,9 @@
   ns.labelForKey = function (key) {
     if (LABELS[key]) {
       return LABELS[key];
+    }
+    if (attachmentCodeOf(key)) {
+      return LABELS.attachment_failure_count + ' / ' + (ATTACHMENT_CODE_LABELS[attachmentCodeOf(key)] || '기타');
     }
     const llm = /^llm_(.+)_(attempts|other_failures|rate_limited)$/.exec(String(key));
     if (llm) {

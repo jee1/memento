@@ -252,6 +252,42 @@ function countRelationExtractionFailures(
   }
 }
 
+/**
+ * 첨부 실패(#2110). remember 의 이벤트와 받아쓰기 job_run 을 합친다. owner 를 남기지 않는 기록이라 owner 로 거르지 않는다.
+ * 꺼진 설치의 거절은 고장이 아니라 합계에서 빼고 코드별에만 둔다
+ */
+function readAttachmentFailures(
+  db: Database.Database,
+  window: OpsSummaryTimeWindow,
+): { total: number; byCode: Array<{ code: string; count: number; asOf: string }>; asOf: string | null } {
+  const sources: string[] = [];
+  const params: string[] = [];
+  if (tableExists(db, 'telemetry_events')) {
+    sources.push(`SELECT error_code AS code, created_at AS at FROM telemetry_events
+      WHERE event_type = 'memory.attachment.failed' AND created_at >= ? AND created_at <= ?`);
+    params.push(window.since, window.until);
+  }
+  if (tableExists(db, 'job_run')) {
+    sources.push(`SELECT json_extract(details_json, '$.code') AS code, ended_at AS at FROM job_run
+      WHERE job_name = 'attachment_transcription' AND success = 0 AND ended_at >= ? AND ended_at <= ?`);
+    params.push(window.since, window.until);
+  }
+  const rows = sources.length
+    ? (db
+        .prepare(`SELECT code, COUNT(*) AS count, MAX(at) AS asOf FROM (${sources.join(' UNION ALL ')}) GROUP BY code ORDER BY code`)
+        .all(...params) as Array<{ code: string | null; count: number; asOf: string }>)
+    : [];
+  const byCode = rows.filter((row): row is { code: string; count: number; asOf: string } =>
+    /^attachments?_[a-z_]+$/.test(row.code ?? ''),
+  );
+  const counted = byCode.filter((row) => row.code !== 'attachments_disabled');
+  return {
+    total: counted.reduce((sum, row) => sum + row.count, 0),
+    byCode,
+    asOf: counted.map((row) => row.asOf).sort().at(-1) ?? null,
+  };
+}
+
 function supersedePendingCount(db: Database.Database): number {
   try {
     const result = querySupersedeCandidates(db, { page: 1, page_size: 25 });
@@ -436,6 +472,7 @@ function buildDoingWorkZone(
   const gateDriftSeverity: OpsSummarySeverity =
     tel.gateDriftAlert === true ? 'warn' : tel.gateDriftAlert === false ? 'ok' : null;
   const relation = db ? countRelationExtractionFailures(db, window) : { fail: 0, asOf: null };
+  const attachment = db ? readAttachmentFailures(db, window) : { total: 0, byCode: [], asOf: null };
   const llmItems: OpsSummaryZoneItem[] = [];
   for (const row of llmPressure.by_feature ?? []) {
     llmItems.push(
@@ -458,6 +495,8 @@ function buildDoingWorkZone(
     item('gate_drift_alert', tel.gateDriftAlert, null, gateDriftSeverity, tel.gateDriftAsOf, window),
     ...llmItems,
     item('relation_extraction_failures', relation.fail, 'count', null, relation.asOf, window),
+    item('attachment_failure_count', attachment.total, 'count', null, attachment.asOf, window),
+    ...attachment.byCode.map((row) => item(`attachment_failure_code_${row.code}`, row.count, 'count', null, row.asOf, window)),
   ];
 }
 

@@ -56,6 +56,10 @@ export async function startAttachmentTranscription(
       recordRun?.(on, result.transcriptionRunOf(job, outcome, written, Date.now()));
       return written;
     },
+    recordWriteFailure: (on, job, outcome) => {
+      const error = 'error' in outcome ? outcome.error : 'attachment_conversion_failed';
+      recordRun?.(on, result.transcriptionRunOf(job, { ok: false, error }, false, Date.now()));
+    },
     afterResult: augmentation ? (job) => result.augmentTranscribedMemory(db, job.memory_id, augmentation) : undefined,
     ...options,
     runner,

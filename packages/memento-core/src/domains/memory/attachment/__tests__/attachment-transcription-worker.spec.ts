@@ -84,6 +84,19 @@ describe.skipIf(process.platform !== 'linux')('TranscriptionWorker (spec 19.2)',
     expect(hasSpoolFile(root, jobId, 'wav')).toBe(false);
   });
 
+  it('결과 쓰기가 던지면 실패 기록 훅을 한 번 부르고 행을 지운다 (#2110)', async () => {
+    const { jobId } = seedJob(db, root);
+    const failures: string[] = [];
+    startWorker(db, fakeRunner('sleep 0.1').runner, {
+      writeResult: () => {
+        throw new Error('write failed');
+      },
+      recordWriteFailure: (_db, job) => failures.push(job.id),
+    });
+    await waitFor(() => readJob(db, jobId) === null, 8000, 'row deleted');
+    expect(failures).toEqual([jobId]);
+  });
+
   it('쓰기 규칙: 같은 연결에 열린 트랜잭션이 있으면 미루고, 그 트랜잭션이 되돌려져도 일꾼 쓰기는 남는다', async () => {
     expect(workerWrite(db, () => 1)).toBe(1);
     db.exec('BEGIN');

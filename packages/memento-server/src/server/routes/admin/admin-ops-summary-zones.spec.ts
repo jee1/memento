@@ -18,6 +18,7 @@ function ensureTelemetryTable(db: Database.Database): void {
       request_id TEXT,
       owner_id TEXT,
       outcome TEXT,
+      error_code TEXT,
       extra_data TEXT,
       created_at TEXT NOT NULL
     );
@@ -579,5 +580,43 @@ describe('ops summary zones (#1698)', () => {
     expect(byKey(zones.system_ok, 'migration_backup_file_count').value).toBeNull();
     expect(byKey(zones.system_ok, 'db_size_mb').value).toBeNull();
     expect(byKey(zones.system_ok, 'wal_size_mb').value).toBeNull();
+  });
+});
+
+describe('ops summary zones: 첨부 실패 (#2110)', () => {
+  it('두 출처를 합치고 꺼진 설치는 합계에서, target_missing 과 성공과 기간 밖은 모두에서 뺀다', () => {
+    const db = new Database(':memory:');
+    resetBatchScheduler();
+    ensureTelemetryTable(db);
+    db.exec(`CREATE TABLE job_run (id TEXT PRIMARY KEY, job_name TEXT, trigger TEXT, started_at TEXT, ended_at TEXT,
+      success INTEGER, duration_ms INTEGER, processed INTEGER, error_count INTEGER, details_json TEXT)`);
+    const at = '2026-11-12T12:00:00.000Z';
+    const event = db.prepare(`INSERT INTO telemetry_events (id, event_type, owner_id, outcome, error_code, created_at)
+      VALUES (?, 'memory.attachment.failed', NULL, 'failure', ?, ?)`);
+    event.run('e1', 'attachment_conversion_failed', at);
+    event.run('e2', 'attachments_disabled', at);
+    event.run('e3', 'attachment_conversion_failed', '2026-11-01T00:00:00.000Z');
+    const run = db.prepare(`INSERT INTO job_run (id, job_name, trigger, started_at, ended_at, success, duration_ms, details_json)
+      VALUES (?, 'attachment_transcription', 'schedule', ?, ?, ?, 1, ?)`);
+    run.run('j1', at, at, 0, JSON.stringify({ code: 'attachment_conversion_failed' }));
+    run.run('j2', at, at, 0, JSON.stringify({ code: 'transcription_target_missing' }));
+    run.run('j3', at, at, 1, null);
+
+    const zones = buildOpsSummaryZones({
+      db,
+      serverServices: null,
+      window: WINDOW,
+      ownerId: 'someone',
+      nowMs: Date.parse(WINDOW.until),
+      llmPressure: { by_feature: [] } as never,
+      adminStatus: buildAdminStatus(db, null),
+    } as Parameters<typeof buildOpsSummaryZones>[0]);
+    const items = zones.doing_work.filter((i) => i.key.startsWith('attachment_failure'));
+    expect(items.map((i) => [i.key, i.value])).toEqual([
+      ['attachment_failure_count', 2],
+      ['attachment_failure_code_attachment_conversion_failed', 2],
+      ['attachment_failure_code_attachments_disabled', 1],
+    ]);
+    db.close();
   });
 });

@@ -8,6 +8,7 @@
  * 분해 (#582): 각 메모리 타입 로직은 remember-tool-*.ts 모듈로 분리됨.
  */
 
+import { randomUUID } from 'node:crypto';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
@@ -24,7 +25,7 @@ import { handleVaultMemory } from './remember-tool-vault.js';
 import { handleMemoryItem, type MemoryItemContext } from './remember-tool-memory-item.js';
 import { validateReflectionNotesJson } from './remember-tool-reflection.js';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
-import { AttachmentError } from '../attachment/attachment-errors.js';
+import { AttachmentError, toAttachmentFailureCode, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
 import type { IngestedAttachments } from './remember-tool-attachments.js';
 import { readJob } from '../attachment/attachment-transcription-job.js';
 import { sameAudioPayload } from './remember-tool-audio.js';
@@ -299,7 +300,20 @@ export class RememberTool extends BaseTool {
     };
   }
 
-  private attachmentErrorResult(error: AttachmentError): ToolResult {
+  /** 실패 코드와 종류만 남긴다(#2110). owner 와 요청 id 를 비워 내용 해시가 든 행과 잇지 않는다 */
+  private recordAttachmentFailure(context: ToolContext, code: string, kind: AttachmentFailureKind): void {
+    context.services.telemetryService?.record({
+      eventType: 'memory.attachment.failed',
+      outcome: 'failure',
+      errorCode: toAttachmentFailureCode(code),
+      extraData: { kind },
+      ownerId: null,
+      requestId: randomUUID(),
+    });
+  }
+
+  private attachmentErrorResult(error: AttachmentError, context: ToolContext, kind = error.kind ?? 'unknown'): ToolResult {
+    this.recordAttachmentFailure(context, error.code, kind);
     this.logWarning('remember 첨부 실패', { code: error.code, attachment_index: error.attachmentIndex ?? null });
     return this.host.createErrorResult(error.code, error.message, {
       ...(error.attachmentIndex !== undefined ? { attachment_index: error.attachmentIndex } : {}),
@@ -312,6 +326,7 @@ export class RememberTool extends BaseTool {
     try {
       // 꺼진 설치에 억지로 넣은 attachments 는 모양 검증보다 먼저 attachments_disabled 로 답한다 (spec 16)
       if (!mementoConfig.attachmentsEnabled && (params as { attachments?: unknown }).attachments !== undefined) {
+        this.recordAttachmentFailure(context, 'attachments_disabled', 'unknown');
         return this.host.createErrorResult('attachments_disabled', new AttachmentError('attachments_disabled').message);
       }
       const parsedParams = RememberSchema.parse(params);
@@ -332,7 +347,7 @@ export class RememberTool extends BaseTool {
           attachments = ingested;
         } catch (error) {
           if (!(error instanceof AttachmentError)) throw error;
-          return this.attachmentErrorResult(error);
+          return this.attachmentErrorResult(error, context);
         }
       }
       const origin_source = JSON.stringify({
@@ -371,7 +386,8 @@ export class RememberTool extends BaseTool {
       } catch (error) {
         // 넣는 트랜잭션 안에서 다시 본 대기열 상한(attachment_busy)
         if (!(error instanceof AttachmentError)) throw error;
-        return this.attachmentErrorResult(error);
+        // 여기서 나는 것은 소리 작업의 대기열 상한뿐이다
+        return this.attachmentErrorResult(error, context, audio ? 'audio' : error.kind);
       } finally {
         // 작업 행이 커밋되지 않았으면(같은 소리, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다
         try {

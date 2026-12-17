@@ -26,6 +26,9 @@ export type TranscriptionErrorCode =
 /** attachment_too_large 가 어느 상한인지. audio_seconds 는 소리 길이, audio_per_call 은 한 호출의 소리 하나(19.4) */
 export type AttachmentLimit = 'bytes' | 'pixels' | 'pages' | 'audio_seconds' | 'audio_per_call';
 
+/** 실패 기록의 종류(#2110). 서버가 앞 바이트를 판별한 뒤에만 안다 */
+export type AttachmentFailureKind = 'image' | 'pdf' | 'audio' | 'unknown';
+
 /** 변환 패키지를 첨부 모듈 폴더에 설치하는 명령. 변환기 PR 이 type_unsupported 안내에 붙인다. */
 export const ATTACHMENT_MODULES_INSTALL_COMMAND =
   'npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 sharp@0.35.6';
@@ -52,6 +55,11 @@ const ATTACHMENT_ERROR_MESSAGES: Record<AttachmentErrorCode, string> = {
   attachment_busy: '다른 첨부 변환이 밀려 있습니다. 잠시 뒤 다시 보내십시오.',
 };
 
+/** 실패 기록에는 정해진 코드만 남긴다. 목록 밖 값(오류 글 등)은 attachment_unknown (#2110) */
+export function toAttachmentFailureCode(code: string): AttachmentErrorCode | 'attachment_unknown' {
+  return Object.hasOwn(ATTACHMENT_ERROR_MESSAGES, code) ? (code as AttachmentErrorCode) : 'attachment_unknown';
+}
+
 export interface AttachmentErrorOptions {
   /** attachment_too_large 가 어느 상한인지 */
   limit?: AttachmentLimit;
@@ -59,6 +67,7 @@ export interface AttachmentErrorOptions {
   attachmentIndex?: number;
   /** 고정 문구 뒤에 붙는 안내(설치 명령 등). 경로나 자식 stderr 를 넣지 않는다. */
   detail?: string;
+  kind?: AttachmentFailureKind;
 }
 
 export class AttachmentError extends Error {
@@ -66,6 +75,7 @@ export class AttachmentError extends Error {
   readonly limit?: AttachmentLimit;
   readonly attachmentIndex?: number;
   readonly detail?: string;
+  readonly kind?: AttachmentFailureKind;
 
   constructor(code: AttachmentErrorCode, options: AttachmentErrorOptions = {}) {
     const base = ATTACHMENT_ERROR_MESSAGES[code];
@@ -75,6 +85,7 @@ export class AttachmentError extends Error {
     this.limit = options.limit;
     this.attachmentIndex = options.attachmentIndex;
     this.detail = options.detail;
+    this.kind = options.kind;
   }
 }
 
