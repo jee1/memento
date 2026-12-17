@@ -417,10 +417,11 @@ describe('agent operations CLI', () => {
     ['demo', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다'],
     ['status', 401, 'key-value', 'MEMENTO_API_TOKENS 에 없습니다'],
     ['status', 401, undefined, 'API key 를 보내지 않았습니다'],
-  ] as const)('%s 의 %i 안내는 원인을 말하고 키 값은 싣지 않는다', async (command, status, apiKey, hint) => {
+    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다', 'FORBIDDEN'],
+  ] as const)('%s 의 %i 안내는 원인을 말하고 키 값은 싣지 않는다', async (command, status, apiKey, hint, reasonCode = 'AUTH_FAILED') => {
     const output: string[] = [];
     const code = await runAgentOpsCommand(command, ['--json'], {
-      request: async () => ({ status, body: { reason_code: 'AUTH_FAILED' } }),
+      request: async () => ({ status, body: { reason_code: reasonCode } }),
       resolveEndpoint: async () => 'http://127.0.0.1:9',
       writeStdout: (message) => { output.push(message); },
       writeStderr: (message) => { output.push(message); },
