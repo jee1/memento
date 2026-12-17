@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -267,6 +267,54 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     expect(backups()).toEqual([]);
   });
 
+  it('leaves an empty file at 0 bytes with --apply', () => {
+    writeFileSync(dbPath, '');
+
+    expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'not-applicable' });
+    expect(statSync(dbPath).size).toBe(0);
+    expect(backups()).toEqual([]);
+  });
+
+  it('leaves the main file of another kind of DB untouched with --apply when a killed writer left its -wal behind', () => {
+    restore('created-by-2.3.10');
+    // 쓰던 프로세스가 체크포인트 없이 죽어 -wal 이 남은 상태를 만든다
+    const script = `const Database = (await import('better-sqlite3')).default; const db = new Database(process.env.DB_PATH);
+      db.pragma('journal_mode = WAL'); db.pragma('wal_autocheckpoint = 0');
+      db.exec("INSERT INTO memory_item (id, type, content, created_at) VALUES ('wal-only', 'semantic', 'x', '2026-01-01T00:00:00.000Z')");
+      process.kill(process.pid, 'SIGKILL');`;
+    spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, DB_PATH: dbPath }, timeout: 60_000 });
+    expect(existsSync(`${dbPath}-wal`)).toBe(true);
+    const before = readFileSync(dbPath);
+
+    expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'not-applicable' });
+    expect(readFileSync(dbPath).equals(before)).toBe(true);
+    expect(existsSync(`${dbPath}-wal`)).toBe(true);
+    expect(backups()).toEqual([]);
+  });
+
+  it('makes the backup no more open than the DB, whatever the umask', () => {
+    restore('created-by-1.22.0');
+    chmodSync(dbPath, 0o600);
+    const umask = process.umask(0o002);
+    try {
+      expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'recorded' });
+    } finally {
+      process.umask(umask);
+    }
+    expect(backups()).toHaveLength(1);
+    expect(statSync(join(dir, 'data', 'backups', backups()[0]!)).mode & 0o777).toBe(0o600);
+  });
+
+  it('puts the backup next to the real DB when the path is a symbolic link', () => {
+    restore('created-by-1.22.0');
+    const link = join(dir, 'link.db');
+    symlinkSync(dbPath, link);
+
+    expect(recordOldSchemaBaseline(link, { apply: true })).toMatchObject({ status: 'recorded' });
+    expect(backups()).toHaveLength(1);
+    expect(existsSync(join(dir, 'backups'))).toBe(false);
+  });
+
   // SQLite 의 잠금은 같은 프로세스의 다른 연결에도 걸려, 따로 뜬 서버 대신 연결 하나로 잰다
   it('writes nothing while another connection (a server) has the DB open', () => {
     restore('created-by-1.22.0');
@@ -289,6 +337,19 @@ describe('db:record-old-schema-baseline (#1881)', () => {
 
     expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'backup-failed' });
     expect(versions(dbPath).map((v) => v.version)).toEqual(['2.0']);
+  });
+
+  it('removes the half-written backup when the backup runs out of room', () => {
+    restore('created-by-1.22.0');
+    // ulimit -f 로 파일 크기를 막아 VACUUM INTO 가 중간에 실패하게 한다
+    const result = spawnSync('sh', ['-c', `ulimit -f 8; exec "${process.execPath}" --import "${TSX}" "${SCRIPT}" "${dbPath}" --apply`], {
+      encoding: 'utf8',
+      timeout: 120_000,
+    });
+
+    expect(result.status).toBe(3);
+    expect(versions(dbPath).map((v) => v.version)).toEqual(['2.0']);
+    expect(backups()).toEqual([]);
   });
 
   it('rolls back and reports the backup when the records cannot be written (read-only DB file)', () => {

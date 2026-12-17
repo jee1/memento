@@ -19,8 +19,8 @@
  */
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const OLD_SCHEMA_SQL_BASELINE_CHECKSUM = 'old-schema-sql-1.19.3-1.22.0';
@@ -160,14 +160,15 @@ function missingContainedObjects(db: Database.Database): string[] {
 
 export function recordOldSchemaBaseline(dbPath: string, options: { apply: boolean }): RecordOutcome {
   const versions = CONTAINED_IN_OLD_SCHEMA_SQL.map((c) => c.version);
-  if (!options.apply) {
-    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
-    try {
-      const reasons = reasonsNotOldSchemaSql(db);
-      return reasons.length > 0 ? { status: 'not-applicable', reasons } : { status: 'applicable', versions };
-    } finally {
-      db.close();
-    }
+  // --apply 여도 먼저 읽기 전용으로 판정한다. 쓰기로 열면 빈 파일에 머리글이 생기고 남은 -wal 이 본 파일로 옮겨져,
+  // 해당 없는 DB 의 바이트가 바뀐다. 해당할 때만 쓰기로 연다.
+  const readonly = new Database(dbPath, { readonly: true, fileMustExist: true });
+  try {
+    const reasons = reasonsNotOldSchemaSql(readonly);
+    if (reasons.length > 0) return { status: 'not-applicable', reasons };
+    if (!options.apply) return { status: 'applicable', versions };
+  } finally {
+    readonly.close();
   }
 
   const db = new Database(dbPath, { fileMustExist: true });
@@ -185,19 +186,28 @@ export function recordOldSchemaBaseline(dbPath: string, options: { apply: boolea
       throw error;
     }
 
+    // 읽기 전용 판정과 잠금 사이에 바뀌었을 수 있어 잠금 안에서 다시 본다
     const reasons = reasonsNotOldSchemaSql(db);
     if (reasons.length > 0) return { status: 'not-applicable', reasons };
 
+    // 심볼릭 링크면 실제 DB 옆(-wal, -shm 과 같은 폴더)에 둔다
     const backupPath = join(
-      dirname(resolve(dbPath)),
+      dirname(realpathSync(dbPath)),
       'backups',
       `memory-backup-old-schema-baseline-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.db`,
     );
+    let created = false;
     try {
       mkdirSync(dirname(backupPath), { recursive: true });
+      // 백업에는 기억과 vault 가 모두 든다. 원본 DB 보다 넓게 열리지 않도록 원본의 권한으로 먼저 빈 파일을 만든다(VACUUM INTO 는 빈 파일을 받는다).
+      // 원본이 읽기 전용이어도 VACUUM INTO 가 쓸 수 있게 주인 읽기, 쓰기만 더한다.
+      writeFileSync(backupPath, '', { flag: 'wx', mode: (statSync(dbPath).mode & 0o777) | 0o600 });
+      created = true;
       // 배타 잠금 안이라 백업과 아래 기록 사이에 다른 프로세스가 쓰지 못한다.
       db.prepare('VACUUM INTO ?').run(backupPath);
     } catch (error) {
+      // 덜 쓴 파일이 정식 백업 이름으로 남지 않게 지운다
+      if (created) rmSync(backupPath, { force: true });
       return { status: 'backup-failed', backupPath, reason: error instanceof Error ? error.message : String(error) };
     }
 
