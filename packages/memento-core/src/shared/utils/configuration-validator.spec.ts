@@ -24,6 +24,19 @@ describe('configuration-validator', () => {
     expect(result.errors).toHaveLength(0);
   });
 
+  it('accepts port 0 only for the HTTP sidecar', () => {
+    const check = () => validateConfiguration(
+      { ...baseConfig, port: 0 },
+      { throwOnError: false, logger: { warn: vi.fn(), error: vi.fn() } }
+    ).errors.map(err => err.code);
+
+    vi.stubEnv('MEMENTO_HTTP_SIDECAR', '');
+    expect(check()).toContain('PORT_INVALID');
+    vi.stubEnv('MEMENTO_HTTP_SIDECAR', '1');
+    expect(check()).not.toContain('PORT_INVALID');
+    vi.unstubAllEnvs();
+  });
+
   it('detects missing API key for OpenAI provider', () => {
     const config: MementoConfig = {
       ...baseConfig,
