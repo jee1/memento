@@ -373,10 +373,11 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 - `npm run db:residue -- report`, `cleanup-embeddings`, `cleanup-rule-relations` (`--apply` 는 씁니다. 대기 중인 마이그레이션을 먼저 적용하므로, 서버 기동처럼 `dimensions` 0 행에 값이 채워지면 preview 보다 적게 지웁니다)
 - `DB_PATH` 는 환경 변수, 없으면 현재 폴더의 `.env` 를 씁니다. 저장소 `scripts/` 의 쓰기 명령은 여는 DB 경로를 stderr 에 먼저 냅니다. 둘 다 없으면 명령에 따라 기본 경로가 `~/.memento/memory.db` 또는 `~/.memento/data/memory.db` 로 다르니 `DB_PATH` 를 적어 두세요.
 - `npm run quality:thresholds list`, `get` / `npm run quality:report -- --skip-measure`
-- `npm run quality -- benchmark export`
+- `npm run quality -- benchmark export`, `benchmark candidates`
+- `npm run quality:ground-truth:generate`
 - `reindex-embeddings` 의 `--dry-run` (저장소용과 배포판 모두)
 
-WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다. ground truth 와 검색 후보 생성은 아직 DB 를 초기화합니다.
+WAL DB 는 `-wal`, `-shm` 파일이 없고 폴더가 읽기 전용이면 열리지 않습니다.
 
 ## 파이프라인 템플릿 semantic 격리 (#804)
 

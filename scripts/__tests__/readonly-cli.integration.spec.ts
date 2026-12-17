@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -31,6 +31,8 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['scripts/quality-report.ts', '--skip-measure'],
   ['scripts/db-residue-cleanup.ts', 'report'],
   ['scripts/db-residue-cleanup.ts', 'cleanup-embeddings'],
+  ['scripts/generate-ground-truth.ts', '--strategy', 'search', '--queries', 'zebra'],
+  ['scripts/generate-search-quality-candidates.ts', '--benchmark-dir', 'bench'],
 ];
 
 function env(dir: string, dbPath: string): NodeJS.ProcessEnv {
@@ -59,7 +61,14 @@ function caseDir(): { dir: string; dbPath: string } {
   const dir = mkdtempSync(join(root, 'case-'));
   const dbPath = join(dir, 'm.db');
   copyFileSync(template, dbPath);
+  writeBenchmarkQueries(dir);
   return { dir, dbPath };
+}
+
+/** 후보 생성은 DB 를 열기 전에 queries.json 을 읽는다. */
+function writeBenchmarkQueries(dir: string): void {
+  mkdirSync(join(dir, 'bench'));
+  writeFileSync(join(dir, 'bench', 'queries.json'), JSON.stringify([{ query_id: 'q1', query: 'zebra' }]));
 }
 
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -75,6 +84,15 @@ function versions(dbPath: string): unknown[] {
 
 beforeAll(() => {
   execFileSync(process.execPath, [initJs], { cwd: root, env: env(root, template), stdio: 'pipe' });
+  // ground truth 생성은 기억이 하나도 없으면 exit 1 이다.
+  // 트리거가 연결에 등록한 SQL 함수를 부르므로 서버와 같은 연결로 넣는다.
+  const insert = `
+    const { initializeDatabase, closeDatabase } = await import(${JSON.stringify(pathToFileURL(initJs).href)});
+    const db = await initializeDatabase();
+    db.prepare("INSERT INTO memory_item (id, type, content) VALUES ('mem_seed', 'semantic', 'zebra note')").run();
+    closeDatabase(db);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', insert], { cwd: root, env: env(root, template), stdio: 'pipe' });
 }, 60_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -109,6 +127,7 @@ describe.each(COMMANDS)('query-only CLI %s %s (#1874)', (...command) => {
   it('does not create a missing DB', () => {
     const dir = mkdtempSync(join(root, 'missing-'));
     const dbPath = join(dir, 'm.db');
+    writeBenchmarkQueries(dir);
 
     const result = run(command, dir, dbPath);
 
@@ -208,9 +227,6 @@ const MAY_CHANGE_THE_DB = [
   'scripts/ranking-preview.ts',
   'scripts/replay-supersede-scan-budget.ts', // 사본 DB 에 가짜 판정을 쓴다. 운영 DB 는 입구에서 거부 (#1957)
   'scripts/verify-supersede-integration.ts',
-  // 남은 조회 성격 명령. 검색이 DB 에 쓰는지 확인하지 않았다
-  'scripts/generate-ground-truth.ts',
-  'scripts/generate-search-quality-candidates.ts',
 ];
 
 it('lists every CLI that may change the DB (#1874)', () => {

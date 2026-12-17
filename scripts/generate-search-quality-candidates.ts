@@ -3,7 +3,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 import { writeFileSync, mkdirSync } from 'fs';
 import { isAbsolute, join } from 'path';
-import { initializeDatabase, closeDatabase, sqliteRepositoryProvider } from '@memento/core';
+import { openReadonlyDatabase, mementoConfig, sqliteRepositoryProvider } from '@memento/core';
 import { HybridSearchFactory } from '@memento/core/domains/search/factories/hybrid-search.factory.js';
 import {
   loadBenchmarkQueries,
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     const memoryToBenchmark = buildMemoryIdToBenchmarkIdMap(corpus);
     const allBenchmarkIds = corpus.map((e) => e.benchmark_id);
 
-    db = await initializeDatabase();
+    db = await openReadonlyDatabase(mementoConfig.dbPath);
     const searchEngine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
 
     const entries: LabelCandidateEntry[] = [];
@@ -185,7 +185,7 @@ async function main(): Promise<void> {
     console.log(`Written: ${outPath}`);
   } finally {
     if (db) {
-      closeDatabase(db);
+      db.close();
     }
   }
 }

@@ -19,7 +19,7 @@ import { isMain, parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.j
 
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { initializeDatabase, DatabaseUtils, sqliteRepositoryProvider } from '@memento/core';
+import { openReadonlyDatabase, mementoConfig, DatabaseUtils, sqliteRepositoryProvider } from '@memento/core';
 import {
   generateGroundTruth,
   saveGroundTruth,
@@ -237,9 +237,9 @@ async function main(): Promise<void> {
   }
 
   try {
-    // 데이터베이스 초기화
-    console.log('🗄️  SQLite 데이터베이스 초기화 중...');
-    const db = await initializeDatabase();
+    // 조회만 하므로 읽기 전용으로 연다 (#1878)
+    console.log('🗄️  SQLite 데이터베이스 여는 중(읽기 전용)...');
+    const db = await openReadonlyDatabase(mementoConfig.dbPath);
 
     // 메모리 ID 목록 조회
     console.log('📋 메모리 ID 목록 조회 중...');
