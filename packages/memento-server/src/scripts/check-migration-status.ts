@@ -96,8 +96,17 @@ function tableExists(db: Database.Database, tableName: string): boolean {
  * 마이그레이션 상태 확인
  */
 async function checkMigrationStatus(): Promise<void> {
-  // 명령줄 인자로 경로가 제공된 경우 사용
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    process.stdout.write(
+      `사용법: npm run db:check-migration [-- <DB 경로>]
+DB 를 읽기 전용으로 열어 적용된 마이그레이션과 남은 마이그레이션을 보여 줍니다.
+DB 경로를 주지 않으면 DB_PATH, 없으면 설정의 기본 경로를 씁니다.
+`,
+    );
+    process.exit(0);
+  }
+  // 명령줄 인자로 경로가 제공된 경우 사용
   const customDbPath = args.find(arg => !arg.startsWith('--'));
   
   const dbPath = customDbPath || mementoConfig.dbPath;

@@ -21,7 +21,6 @@ const template = join(root, 'template.db');
 const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['packages/memento-server/src/telemetry-cli.ts'],
   ['packages/memento-server/src/scripts/reindex-embeddings.ts', '--dry-run'],
-  ['scripts/reindex-embeddings.ts', '--dry-run'],
   ['scripts/forgetting-events-query.ts'],
   ['scripts/memory-export.ts', '--output', 'export.jsonl', '--include-relations'],
   ['scripts/debug-embeddings.js'],
@@ -153,7 +152,6 @@ it('a mistyped quality-thresholds command leaves an outdated DB as it was (#1874
 /** 조회 모드만 읽기 전용이다. 같은 진입점의 쓰기 모드는 전처럼 대기 중인 마이그레이션을 적용한다. */
 const WRITE_MODES: ReadonlyArray<readonly [string, ...string[]]> = [
   ['packages/memento-server/src/scripts/reindex-embeddings.ts'],
-  ['scripts/reindex-embeddings.ts'],
   ['scripts/check-and-fix-trigger.ts', '--fix'],
   ['scripts/quality-thresholds.ts', 'init'],
   ['scripts/quality-report.ts'],
@@ -171,8 +169,10 @@ it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)
 
   expect(result.status, result.output).toBe(0);
   expect(versions(dbPath)).toContainEqual({ version: '70.0' });
-  // scripts/ 의 쓰기 명령은 여는 DB 를 먼저 알린다 (#2093).
-  if (command[0].startsWith('scripts/')) expect(result.output).toContain(`DB (쓰기): ${dbPath}`);
+  // 쓰기 명령은 여는 DB 를 먼저 알린다 (#2093, #2091).
+  if (command[0].startsWith('scripts/') || command[0].endsWith('/reindex-embeddings.ts')) {
+    expect(result.output).toContain(`DB (쓰기): ${dbPath}`);
+  }
 }, 90_000);
 
 /**
@@ -191,7 +191,6 @@ const MAY_CHANGE_THE_DB = [
   'scripts/db-residue-cleanup.ts',
   'scripts/quality-report.ts',
   'scripts/quality-thresholds.ts',
-  'scripts/reindex-embeddings.ts',
   // 설치, 임시 DB, 벤치마크 전용 DB
   'packages/memento-server/src/server/test/helpers/test-database.ts',
   'scripts/agent-memory-production-adapter.ts',

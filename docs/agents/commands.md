@@ -206,6 +206,29 @@ npm run docker:down               # 컨테이너 삭제 — 아래 주의 참고
 
 DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](../operations/ko/db-retention-policy.md)에 정리되어 있습니다.
 
+### 컨테이너에서 운영 명령 돌리기 (#2091)
+
+이미지에는 `tsx` 와 TypeScript 원본이 없습니다. 이미지 안에서는 빌드된 진입점을 부르는 명령만 돕니다: `db:check-migration`, `reindex-embeddings`, `telemetry`, `ops-report`. 다른 운영 명령은 아직 저장소에서 돌립니다.
+
+조회 명령은 떠 있는 컨테이너에서 돌립니다.
+
+```bash
+docker compose exec memento-mcp-server npm run --silent db:check-migration
+docker compose exec memento-mcp-server npm run --silent telemetry
+docker compose exec memento-mcp-server npm run --silent reindex-embeddings -- --dry-run
+```
+
+DB 를 쓰는 명령은 서버를 멈추고 백업한 뒤 일회용 컨테이너에서 돌립니다. 같은 DB 를 서버와 함께 쓰지 않게 하기 위해서입니다.
+
+```bash
+docker compose stop memento-mcp-server
+npm run db:backup:docker
+docker compose run --rm --no-deps -T memento-mcp-server npm run --silent reindex-embeddings
+docker compose up -d memento-mcp-server
+```
+
+일회용 컨테이너는 `start-container.sh` 를 거치지 않아 `*_FILE` secret 이 주입되지 않습니다. 로컬 임베딩 모델에는 상관없고, 원격 제공자 키를 `*_FILE` 로만 주는 설치는 키를 env 로 함께 넘깁니다. 각 명령의 인자는 `-- --help` 로 봅니다. 저장소에서 빌드하지 않고 부르면 `먼저 npm run build 를 실행하세요.` 가 나옵니다.
+
 ## 핵심 환경 변수
 
 자주 쓰는 환경 변수 네 가지를 정리합니다. `DB_PATH`는 SQLite 파일 경로로, 프로덕션에서는 반드시 절대 경로를 써야 합니다(`~`는 확장되지 않음). `ADMIN_API_KEY`는 브라우저 대시보드 로그인 키로 프로덕션에서는 필수이고, programmatic HTTP 는 `MEMENTO_API_TOKENS` 로 인증합니다. `MEMENTO_HTTP_BIND_HOST`는 HTTP 서버의 바인드 주소로 기본값은 `127.0.0.1`입니다.
@@ -330,25 +353,9 @@ DB_PATH=/절대/경로/memory.db node dist/scripts/reindex-embeddings.js
 ```
 
 이 진입점은 `packages/memento-server/src/scripts/reindex-embeddings.ts` 가 빌드된 것이고, `dist` 는
-`files` 에 들어가므로 설치본에 그대로 실립니다. 저장소용 `npm run reindex-embeddings` 는 `tsx` 와
-`scripts/reindex-embeddings.ts` 를 쓰는데 둘 다 설치본에 없어 거기서는 돌지 않습니다.
+`files` 에 들어가므로 설치본에 그대로 실립니다. 저장소의 `npm run reindex-embeddings` 도 이 진입점을 부르므로 먼저 빌드합니다(#2091).
 
-컨테이너는 경로가 다릅니다. `Dockerfile` 이 루트 `dist/` 가 아니라 `packages/memento-server/dist` 를
-복사하므로 이렇게 부릅니다:
-
-```bash
-# 조회(서버가 떠 있어도 됩니다)
-docker compose exec memento-mcp-server \
-  node packages/memento-server/dist/scripts/reindex-embeddings.js --dry-run
-
-# 재색인: 서버를 멈추고 일회용 컨테이너에서 돌린 뒤 다시 띄웁니다
-docker compose stop memento-mcp-server
-docker compose run --rm --no-deps memento-mcp-server \
-  node packages/memento-server/dist/scripts/reindex-embeddings.js
-docker compose up -d memento-mcp-server
-```
-
-일회용 컨테이너는 `start-container.sh` 를 거치지 않아 `*_FILE` secret 이 주입되지 않습니다. 로컬 임베딩 모델에는 상관없고, 원격 제공자 키를 `*_FILE` 로만 주는 설치는 키를 env 로 함께 넘깁니다.
+컨테이너에서는 [컨테이너에서 운영 명령 돌리기](#컨테이너에서-운영-명령-돌리기-2091) 절차를 따릅니다.
 
 **서버를 멈추고 돌리세요.** 재색인은 임베딩 모델을 로드하고 `memory_embedding` 을 다시 씁니다.
 마이그레이션이 이 일을 하지 않는 이유도 같습니다 — 시작 경로에서 돌면 서버 기동이 블록되고

@@ -34,8 +34,8 @@ DB_PATH=/home/jee1lee/git/data/memento.db npm run db:check-migration
 # 권장: 루트에서 DB 마이그레이션 상태 점검 스크립트 실행
 npm run db:check-migration [database-path]
 
-# 또는 tsx로 직접 실행 (저장소 루트에서 `packages/memento-server/src/scripts`)
-tsx packages/memento-server/src/scripts/check-migration-status.ts [database-path]
+# 또는 빌드된 진입점을 직접 실행 (먼저 npm run build)
+node packages/memento-server/dist/scripts/check-migration-status.js [database-path]
 ```
 
 **표시되는 정보:**

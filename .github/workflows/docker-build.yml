@@ -20,6 +20,11 @@ on:
       - 'apps/*/package.json'
       - 'scripts/start-container.sh'
       - 'scripts/docker-smoke.mjs'
+      - 'scripts/check-built.mjs'
+      # 이미지 안에서 도는 운영 명령의 진입점 (#2091).
+      - 'packages/memento-server/src/telemetry-cli.ts'
+      - 'packages/memento-server/src/ops-report-cli.ts'
+      - 'packages/memento-server/src/scripts/**'
       # smoke 가 로컬 임베딩 모델 정의를 읽고 모델 패키지 파일을 이 해시와 대조한다 (#1729).
       - 'packages/memento-core/src/shared/config/embedding-models.ts'
       - 'models/memento-embedding-e5-small-ko-v2/sha256.json'
@@ -42,6 +47,17 @@ jobs:
       # 모델은 npm 의존 패키지로 이미지에 들어간다. smoke 가 파일 해시와 원격을 끈 임베딩으로 확인한다 (#1729).
       - name: Native dependency smoke
         run: docker run --rm --entrypoint node memento-ci:smoke /app/scripts/docker-smoke.mjs
+
+      # 이미지 안에서 돌린다고 문서에 적은 운영 명령이 --omit=dev 설치로 뜨는지, 도움말이 DB 를 만들지 않는지 본다 (#2091).
+      - name: Ops commands run inside the image
+        run: |
+          docker run --rm --entrypoint sh memento-ci:smoke -c '
+            set -e
+            for cmd in db:check-migration reindex-embeddings telemetry ops-report; do
+              npm run --silent "$cmd" -- --help > /dev/null
+            done
+            test ! -e "$DB_PATH"
+          '
 
       # 이미지를 compose 없이 그대로 띄워 EXPOSE·HEALTHCHECK·CMD 가 실제 동작과 맞는지 본다 (#1012).
       # compose 가 PORT·DB_PATH·TRANSPORT_TYPE·MEMENTO_HTTP_BIND_HOST 를 전부 덮어써서
