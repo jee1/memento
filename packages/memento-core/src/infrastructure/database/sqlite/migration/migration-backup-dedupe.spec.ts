@@ -136,6 +136,20 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     expect(stillThere).toBe(true);
   }, 180_000);
 
+  it('compares at most five older copies in one boot', async () => {
+    await boot({ up: fail });
+    const first = join(dir, 'backups', backups()[0]!);
+    for (let hours = 1; hours <= 7; hours++) {
+      const stamp = new Date(Date.now() - hours * 3_600_000).toISOString().replace(/[:.]/g, '-');
+      copyFileSync(first, join(dir, 'backups', `memory-backup-1.0-${stamp}.db`));
+    }
+
+    await boot({ up: fail });
+
+    // 옛 것 8개 중 새것부터 5개를 지우고 3개와 새 백업이 남는다.
+    expect(backups()).toHaveLength(4);
+  });
+
   it('never removes operator backups or other versions', async () => {
     await boot({ up: fail });
     const first = join(dir, 'backups', backups()[0]!);

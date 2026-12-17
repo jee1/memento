@@ -523,6 +523,9 @@ function buildCleanupReport(
   };
 }
 
+/** 한 번에 비교하는 옛 백업 수. 쓰기 잠금을 쥔 채 읽으므로 묶는다. 남은 것은 다음 기동이 지운다. */
+const MAX_DUPLICATE_CANDIDATES = 5;
+
 /** 두 파일의 내용이 같은지 1 MiB 씩 비교한다. */
 function sameContent(left: string, right: string): boolean {
   if (fs.statSync(left).size !== fs.statSync(right).size) return false;
@@ -588,10 +591,18 @@ export class BackupManager {
     const keptAt = getAutomaticBackupCreatedAt(keptName);
     if (!version || keptAt === null) return 0;
 
+    // 같은 버전의 이름은 시각만 달라 이름 역순이 최신순이다.
+    const candidates = fs.readdirSync(this.backupsDir)
+      .filter(name => {
+        const createdAt = getAutomaticBackupCreatedAt(name);
+        return createdAt !== null && createdAt < keptAt && name.match(AUTOMATIC_NAME)?.[1] === version;
+      })
+      .sort()
+      .reverse()
+      .slice(0, MAX_DUPLICATE_CANDIDATES);
+
     let removed = 0;
-    for (const name of fs.readdirSync(this.backupsDir)) {
-      const createdAt = getAutomaticBackupCreatedAt(name);
-      if (createdAt === null || createdAt >= keptAt || name.match(AUTOMATIC_NAME)?.[1] !== version) continue;
+    for (const name of candidates) {
       const path = join(this.backupsDir, name);
       try {
         if (!sameContent(path, keptPath)) continue;

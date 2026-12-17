@@ -184,7 +184,7 @@ export class MigrationRunner {
             logger.error('❌ 트랜잭션 롤백 실패', { error: maskedRollbackError.message, errorName: maskedRollbackError.name });
             const recoveryBackup = backupPath ?? context.verifiedBackupPath;
             if (recoveryBackup) {
-              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일', { backupPath: PIIMasker.mask(recoveryBackup).masked });
+              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일(없으면 같은 폴더의 같은 버전 가운데 가장 새 파일이 같은 내용입니다)', { backupPath: PIIMasker.mask(recoveryBackup).masked });
             }
           }
         }
@@ -324,12 +324,16 @@ export class MigrationRunner {
     try {
       // 정리는 기다리지 않는다. 잠금을 쥔 쪽이 있으면 바로 건너뛴다.
       this.db.pragma('busy_timeout = 0');
-      // 다른 실행기가 마이그레이션 중이면 쓰기 잠금을 못 잡아 건너뛴다. 그쪽이 롤백 실패 때 안내할 백업이 남는다.
+      // 다른 실행기가 마이그레이션 중이면 쓰기 잠금을 못 잡아 건너뛴다.
       const removed = this.db
         .transaction(() => this.backupManager?.removeOlderIdenticalBackups(backup.backupPath) ?? 0)
         .immediate();
       if (removed > 0) logger.info(`내용이 같은 이전 백업 ${removed}개를 지웠습니다`);
     } catch (error) {
+      if ((error as { code?: string }).code?.startsWith('SQLITE_BUSY')) {
+        logger.info('다른 연결이 쓰는 중이라 중복 백업 정리를 건너뜁니다');
+        return;
+      }
       const masked = normalizeCleanupError(error);
       logger.warn('중복 백업 정리 실패', { error: masked.message, errorName: masked.name });
     } finally {
