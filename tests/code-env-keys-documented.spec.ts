@@ -130,6 +130,8 @@ const NOT_DOCUMENTED: Record<string, string> = {
   // 마이그레이션 사전 점검 — 배포 절차가 다룬다
   MEMENTO_DB_PRECHECK_OK: '043 마이그레이션 전에 운영자가 백업과 integrity_check 를 따로 마쳤다는 표시. 서버 기동과 설치는 실행기의 자동 백업 성공으로 대신한다(#1903).',
   MEMENTO_SKIP_EMBEDDING_BLOB_PRECHECK: '043 마이그레이션 사전 점검을 건너뛴다. 운영 우회용이라 템플릿에 두지 않는다.',
+  // 더 쓰이지 않지만 공개 설정 필드라 읽기만 남긴 값
+  MEMENTO_FTS5_FALLBACK_ENABLED: '#2090 부터 검색에 효과가 없다. 공개 설정 필드(mementoConfig.fts5FallbackEnabled)라 읽기만 남겼다. 남아 있어도 해가 없다.',
   // 테스트·측정 전용
   DISABLE_CONFIG_VALIDATION: '테스트·빌드 단계용. 설정 검증을 끈다.',
   SKIP_CONFIG_VALIDATION: '테스트·빌드 단계용. DISABLE_CONFIG_VALIDATION 과 같은 스위치다.',
