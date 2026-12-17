@@ -18,7 +18,8 @@ COPY apps/experimental-example/package*.json ./apps/experimental-example/
 RUN npm ci --ignore-scripts
 
 # Copy source (모노레포: 루트 src/ 없음 — packages·apps·scripts)
-COPY scripts/ ./scripts/
+# builder 는 build:packages 가 쓰는 루트 스크립트만 넣는다. 다른 스크립트가 바뀔 때 다시 빌드하지 않는다.
+COPY scripts/sync-root-server-dist.js ./scripts/
 COPY packages/ ./packages/
 COPY apps/ ./apps/
 # copy-assets.js 가 저장소 루트의 config/ 를 dist/config/ 로 옮긴다. 안 넣으면 조용히 건너뛴다.
@@ -47,21 +48,16 @@ RUN apt-get update && apt-get install -y \
 # Set working directory
 WORKDIR /app
 
-# Copy package files and scripts
-COPY package*.json ./
-COPY scripts/ ./scripts/
+# Create group and user
+RUN groupadd -g 1001 nodejs
+RUN useradd -r -u 1001 -g nodejs memento
 
-# 빌드 산출물: 워크스페이스 패키지 (런타임은 memento-server 진입점 사용)
-COPY --from=builder /app/packages/memento-core/dist ./packages/memento-core/dist
-COPY --from=builder /app/packages/memento-core/package.json ./packages/memento-core/package.json
-COPY --from=builder /app/packages/memento-server/dist ./packages/memento-server/dist
-COPY --from=builder /app/packages/memento-server/package.json ./packages/memento-server/package.json
-COPY --from=builder /app/packages/memento-agent-integration/dist ./packages/memento-agent-integration/dist
-COPY --from=builder /app/packages/memento-agent-integration/package.json ./packages/memento-agent-integration/package.json
-COPY --from=builder /app/package*.json ./
-
-# smoke 가 이미지 안 모델 파일을 대조할 해시. 모델 패키지(npm)에는 실리지 않는다 (#1729).
-COPY models/memento-embedding-e5-small-ko-v2/sha256.json ./scripts/model-sha256.json
+# chown -R 을 따로 돌리면 /app 전체가 새 층으로 한 번 더 복사된다. 주인은 COPY --chown 과 파일을 만든 RUN 안에서 맞춘다.
+# 코드가 바뀌어도 npm ci 층을 다시 쓰도록 package 파일만 먼저 넣는다.
+COPY --from=builder --chown=memento:nodejs /app/package*.json ./
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-core/package.json ./packages/memento-core/package.json
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-server/package.json ./packages/memento-server/package.json
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-agent-integration/package.json ./packages/memento-agent-integration/package.json
 
 # Install production dependencies and rebuild native modules for Debian/Linux
 # better-sqlite3: try prebuilt binaries first (much faster), fallback to source compile
@@ -88,7 +84,8 @@ RUN npm ci --omit=dev --ignore-scripts && \
            /app/node_modules/onnxruntime-node/bin/napi-v6/darwin \
            /app/node_modules/onnxruntime-node/bin/napi-v6/win32 \
            /app/node_modules/onnxruntime-web && \
-    npm cache clean --force
+    npm cache clean --force && \
+    chown -R memento:nodejs /app
 
 # 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 109MB, 압축 약 48MB).
 # docker/attachment-modules 의 잠금 파일로 npm ci 해 전이 의존까지 판을 고정한다. sharp 는 이미 /app/node_modules 에 있어
@@ -98,19 +95,27 @@ COPY docker/attachment-modules/package.json docker/attachment-modules/package-lo
 RUN if [ "$MEMENTO_ATTACHMENT_MODULES" = "1" ]; then \
       mkdir -p /app/attachment-modules && cp /tmp/attachment-modules/package.json /tmp/attachment-modules/package-lock.json /app/attachment-modules/ && \
       npm ci --prefix /app/attachment-modules --omit=optional --ignore-scripts --no-audit --no-fund && \
-      npm cache clean --force; \
+      npm cache clean --force && \
+      chown -R memento:nodejs /app/attachment-modules; \
     fi && rm -rf /tmp/attachment-modules
 ENV MEMENTO_ATTACHMENT_MODULES_DIR=/app/attachment-modules
 
 # Create data directory
-RUN mkdir -p /app/data /app/.memento
+RUN mkdir -p /app/data /app/.memento && chown memento:nodejs /app/data /app/.memento
 
-# Create non-root user
-RUN groupadd -g 1001 nodejs
-RUN useradd -r -u 1001 -g nodejs memento
+# 빌드 산출물: 워크스페이스 패키지 (런타임은 memento-server 진입점 사용)
+COPY --chown=memento:nodejs scripts/ ./scripts/
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-core/dist ./packages/memento-core/dist
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-server/dist ./packages/memento-server/dist
+COPY --from=builder --chown=memento:nodejs /app/packages/memento-agent-integration/dist ./packages/memento-agent-integration/dist
+# smoke 가 이미지 안 모델 파일을 대조할 해시. 모델 패키지(npm)에는 실리지 않는다 (#1729).
+COPY --chown=memento:nodejs models/memento-embedding-e5-small-ko-v2/sha256.json ./scripts/model-sha256.json
 
-# Change ownership (data directory will be mounted, so we'll set permissions at runtime)
-RUN chown -R memento:nodejs /app
+# npm ci 는 dist 가 없을 때 돌아 bin 링크와 실행 권한을 건너뛴다. dist 를 넣은 뒤 memento-server 것만 다시 건다.
+RUN npm rebuild --ignore-scripts --omit=dev memento-server && \
+    chown -h memento:nodejs node_modules/.bin/memento* && \
+    rm -rf /root/.npm/_logs
+
 USER memento
 
 # 이미지를 compose 없이 그대로 띄웠을 때의 기본값 (#1012).
@@ -136,6 +141,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
   CMD node -e "const http = require('http'); const req = http.get('http://localhost:9001/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }); req.on('error', () => { process.exit(1); });" || exit 1
 
 # Copy startup script
+# 아래 COPY 셋(시작 스크립트 둘, static)은 --chown 없이 root 소유로 둔다. 서버 사용자가 바꾸지 못한다.
 COPY --chmod=755 scripts/start-container.sh /app/start-container.sh
 COPY --chmod=755 scripts/inject-file-secrets.sh /app/inject-file-secrets.sh
 
