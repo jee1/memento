@@ -113,6 +113,75 @@ it.each([
   expect(readFileSync(join(dir, output), 'utf8')).toContain(expected);
 }, 90_000);
 
+describe('생성 스크립트는 잘못된 입력과 실패에 파일을 남기지 않는다 (#2107)', () => {
+  const truth = ['scripts/generate-ground-truth.ts', '--output', 'out.json', '--force'];
+  const candidates = ['scripts/generate-search-quality-candidates.ts', '--benchmark-dir', 'bench'];
+  const candidateFile = 'bench/label-candidates.json';
+
+  function expectRejected(command: string[], output: string, message: string, breakDb = false): void {
+    const { dir, dbPath } = caseDir();
+    if (breakDb) {
+      const db = new Database(dbPath);
+      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>) {
+        db.exec(`DROP TRIGGER "${name}"`);
+      }
+      db.exec('ALTER TABLE memory_item RENAME COLUMN importance TO x_importance');
+      db.close();
+    }
+    writeFileSync(join(dir, output), 'keep');
+
+    const result = run(command, dir, dbPath);
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(message);
+    expect(readFileSync(join(dir, output), 'utf8')).toBe('keep');
+  }
+
+  it.each([
+    [[...truth, '--strategy', 'search'], '--queries'],
+    [[...truth, '--strategy', 'serach'], '--strategy'],
+    [[...truth, '--relevant-count', '0'], '--relevant-count'],
+    [[...truth, '--seed', 'abc'], '--seed'],
+    [[...truth, '--queries'], '--queries'],
+    [[...truth, '--querys', 'zebra'], '--querys'],
+  ])('ground truth 인자 거절: %s', (command, message) => {
+    expectRejected(command, 'out.json', message);
+  }, 90_000);
+
+  it.each([
+    [[...candidates, '--limit', 'abc'], '--limit'],
+    [[...candidates, '--limit', '3O'], '--limit'],
+    [[...candidates, '--random-negatives', '-1'], '--random-negatives'],
+  ])('후보 생성 인자 거절: %s', (command, message) => {
+    expectRejected(command, candidateFile, message);
+  }, 90_000);
+
+  it('ground truth 검색이 실패하면 exit 1 이다', () => {
+    expectRejected([...truth, '--strategy', 'search', '--queries', 'zebra'], 'out.json', 'zebra', true);
+  }, 90_000);
+
+  it('후보 생성 검색이 실패하면 exit 1 이다', () => {
+    expectRejected(candidates, candidateFile, 'q1', true);
+  }, 90_000);
+
+  it('삭제된 기억은 정답 후보에 넣지 않는다', () => {
+    const { dir, dbPath } = caseDir();
+    const db = new Database(dbPath);
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as Array<{ name: string }>) {
+      db.exec(`DROP TRIGGER "${name}"`);
+    }
+    db.prepare("INSERT INTO memory_item (id, type, content, is_deleted) VALUES ('mem_gone', 'semantic', 'zebra gone', 1)").run();
+    db.close();
+
+    const result = run([...truth, '--strategy', 'first'], dir, dbPath);
+
+    expect(result.status, result.output).toBe(0);
+    const written = readFileSync(join(dir, 'out.json'), 'utf8');
+    expect(written).toContain('mem_seed');
+    expect(written).not.toContain('mem_gone');
+  }, 90_000);
+});
+
 describe.each(COMMANDS)('query-only CLI %s %s (#1874)', (...command) => {
   it('reads a read-only DB file without changing it', () => {
     const { dir, dbPath } = caseDir();
