@@ -7,7 +7,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SearchEngine, type SearchQuery } from '../search-engine.js';
 import { buildFTSQuery, makeFTSSafe, preprocessQuery } from '../search-engine/search-engine-fts-query.js';
 import { applyRanking, generateRecallReason } from '../search-engine/search-engine-ranking.js';
-import { mementoConfig } from '../../../../shared/config/index.js';
 import { HYBRID_SEARCH } from '../../../../shared/config/constants.js';
 import { mcpLogger } from '../../../../shared/utils/mcp-logger.js';
 import { setupTestDatabase } from '../../../../../test/helpers/test-database.js';
@@ -16,7 +15,6 @@ import { sqliteRepositoryProvider } from '../../../../infrastructure/database/fa
 function createCountingSearchDb() {
   const counters = {
     ftsAvailabilityChecks: 0,
-    reflectionNotesAvailabilityChecks: 0,
   };
 
   const searchRows = [
@@ -69,30 +67,6 @@ function createCountingSearchDb() {
         };
       }
 
-      if (sql.includes(`SELECT sql FROM sqlite_master`) && sql.includes(`name='memory_item_fts'`)) {
-        return {
-          get: () => {
-            counters.reflectionNotesAvailabilityChecks += 1;
-            return {
-              sql: 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content, reflection_notes)'
-            };
-          }
-        };
-      }
-
-      if (sql.includes(`name='fts5_migration_status'`)) {
-        return {
-          get: () => ({ name: 'fts5_migration_status' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
-
-      if (sql.includes('SELECT status FROM fts5_migration_status')) {
-        return {
-          get: () => ({ status: 'completed' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
 
       return {
         all: () => searchRows,
@@ -108,14 +82,11 @@ function createCountingSearchDb() {
 function createRecoverableSearchDb() {
   const counters = {
     ftsAvailabilityChecks: 0,
-    reflectionNotesAvailabilityChecks: 0,
   };
 
   const state = {
     ftsTableAvailable: false,
     ftsHasData: false,
-    reflectionNotesAvailable: false,
-    migrationStatus: 'completed' as 'pending' | 'completed' | 'failed',
   };
 
   const db = {
@@ -141,32 +112,6 @@ function createRecoverableSearchDb() {
         };
       }
 
-      if (sql.includes(`SELECT sql FROM sqlite_master`) && sql.includes(`name='memory_item_fts'`)) {
-        return {
-          get: () => {
-            counters.reflectionNotesAvailabilityChecks += 1;
-            return {
-              sql: state.reflectionNotesAvailable
-                ? 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content, reflection_notes)'
-                : 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content)'
-            };
-          }
-        };
-      }
-
-      if (sql.includes(`name='fts5_migration_status'`)) {
-        return {
-          get: () => ({ name: 'fts5_migration_status' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
-
-      if (sql.includes('SELECT status FROM fts5_migration_status')) {
-        return {
-          get: () => ({ status: state.migrationStatus }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
 
       return {
         all: () => [],
@@ -209,30 +154,18 @@ function createSearchRows(count = 2) {
 describe('SearchEngine', () => {
   let searchEngine: SearchEngine;
   let testDb: Database.Database;
-  let originalFallbackEnabled: boolean;
-  let originalFallbackEnv: string | undefined;
   let originalNodeEnv: string | undefined;
 
   beforeEach(async () => {
     searchEngine = new SearchEngine(sqliteRepositoryProvider);
     testDb = await setupTestDatabase();
     vi.spyOn(searchEngine as any, 'executeQuery').mockResolvedValue(createSearchRows());
-    originalFallbackEnabled = mementoConfig.fts5FallbackEnabled;
-    originalFallbackEnv = process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
     originalNodeEnv = process.env.NODE_ENV;
-    (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = false;
-    delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
   });
 
   afterEach(() => {
     testDb.close();
     vi.restoreAllMocks();
-    (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = originalFallbackEnabled;
-    if (originalFallbackEnv === undefined) {
-      delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
-    } else {
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = originalFallbackEnv;
-    }
     if (originalNodeEnv === undefined) {
       delete process.env.NODE_ENV;
     } else {
@@ -635,8 +568,6 @@ describe('SearchEngine', () => {
 
       state.ftsTableAvailable = true;
       state.ftsHasData = true;
-      state.reflectionNotesAvailable = true;
-      state.migrationStatus = 'completed';
 
       let callIndex = 0;
       executeQuerySpy.mockImplementation(async (_db: unknown, sql: string) => {

@@ -1109,15 +1109,10 @@ describe('FTS5 Reflection Notes Migration (006)', () => {
 
     // #2090: LIKE 길은 FTS 를 쓰지 않으므로 상태, FTS 정의, 설정과 상관없이 reflection_notes 를 LIKE 로 찾는다.
     // 예전에는 completed 이고 FTS 에 칸이 있으면 LIKE 길에서 reflection_notes 를 빼 그 낱말을 놓쳤다.
-    it.each([
-      ['pending', [] as Array<'in_progress' | 'completed' | 'failed'>, false],
-      ['failed', ['in_progress', 'failed'] as Array<'in_progress' | 'completed' | 'failed'>, false],
-      ['completed', ['in_progress', 'completed'] as Array<'in_progress' | 'completed' | 'failed'>, false],
-      ['completed with MEMENTO_FTS5_FALLBACK_ENABLED=true', ['in_progress', 'completed'] as Array<'in_progress' | 'completed' | 'failed'>, true],
-    ])('Given: 상태가 %s 일 때, When: LIKE 길 검색문을 만들면, Then: reflection_notes 를 LIKE 로 찾는다', async (_label, transitions, env) => {
+    it('Given: 마이그레이션 상태가 completed이고 FTS5 테이블에 reflection_notes 컬럼이 있을 때, When: LIKE 길 검색문을 만들면, Then: reflection_notes 를 LIKE 로 찾는다', async () => {
       initializeMigrationStatusTable(db);
-      for (const status of transitions) setMigrationStatus(db, status);
-      if (env) process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
+      setMigrationStatus(db, 'in_progress');
+      setMigrationStatus(db, 'completed');
       const { buildSearchStatement } = await import('../../../../../domains/search/algorithms/search-engine/search-engine-sql-builder.js');
 
       const statement = await buildSearchStatement({

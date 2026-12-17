@@ -106,13 +106,6 @@ export async function buildSearchStatement(
           FROM memory_item m
         `;
 
-    if (!hasIdFilter && searchQuery.trim().length > 0) {
-      const likeQuery = `%${searchQuery}%`;
-
-      // #2090: LIKE 경로는 reflection_notes 도 LIKE 로 찾는다
-      sql += ` WHERE (m.content LIKE ? OR m.reflection_notes LIKE ?)`;
-      sqlParams.push(likeQuery, likeQuery);
-    }
   }
 
   const conditions: string[] = ['(COALESCE(m.is_deleted, 0) = 0)'];

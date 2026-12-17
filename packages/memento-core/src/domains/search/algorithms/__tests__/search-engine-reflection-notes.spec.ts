@@ -251,7 +251,7 @@ describe('SearchEngine reflection_notes 검색 통합 테스트', () => {
         expect(found).toBe(true);
       });
 
-      it('Given: 환경 변수 MEMENTO_FTS5_FALLBACK_ENABLED=true일 때, When: reflection_notes 검색하면, Then: LIKE 쿼리 사용', async () => {
+      it('Given: 더 쓰이지 않는 환경 변수 MEMENTO_FTS5_FALLBACK_ENABLED=true 가 남아 있을 때, When: 검색하면, Then: 검색이 깨지지 않는다 (#2090)', async () => {
         // Given: 환경 변수 설정
         process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
         // completed 상태로 설정하려면 in_progress를 거쳐야 함
@@ -282,7 +282,7 @@ describe('SearchEngine reflection_notes 검색 통합 테스트', () => {
         const result = await searchEngine.search(db, query);
 
         // Then: 검색 결과가 반환되어야 함 (LIKE 쿼리 사용)
-        // 환경 변수로 인해 Fallback이 활성화되므로 LIKE 쿼리 사용
+        // #2090 부터 이 값은 검색에 쓰이지 않는다. 남아 있어도 해가 없어야 한다
         expect(result).toBeDefined();
         expect(result.items).toBeDefined();
         expect(Array.isArray(result.items)).toBe(true);
@@ -327,14 +327,14 @@ describe('SearchEngine reflection_notes 검색 통합 테스트', () => {
         db.exec(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('rebuild')`);
         vi.spyOn(mcpLogger, 'logServer').mockImplementation(() => {});
         const engine = searchEngine as unknown as {
-          executeQuery: (database: Database.Database, sql: string, params: unknown[]) => Promise<unknown[]>;
+          executeQuery: (database: Database.Database, sql: string, ...rest: unknown[]) => Promise<unknown[]>;
         };
         const originalExecute = engine.executeQuery.bind(searchEngine);
-        const executeSpy = vi.spyOn(engine, 'executeQuery').mockImplementation(async (database, sql, params) => {
+        const executeSpy = vi.spyOn(engine, 'executeQuery').mockImplementation(async (database, sql, ...rest) => {
           if (sql.includes('memory_item_fts MATCH ?')) {
             throw new Error('fts5: syntax error');
           }
-          return originalExecute(database, sql, params);
+          return originalExecute(database, sql, ...rest);
         });
 
         const result = await searchEngine.search(db, { query: 'timeout', limit: 10 });
