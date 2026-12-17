@@ -18,6 +18,7 @@ export function resolveDirectiveRecallPort(options: {
   readonly home: string;
   readonly serverPort?: number;
   readonly apiKey?: string;
+  readonly onUnauthorized?: () => void;
 }): RecallPort | null {
   const casesDir = options.env.MEMENTO_DIRECTIVES_CASES_DIR?.trim();
   if (casesDir) {
@@ -27,6 +28,7 @@ export function resolveDirectiveRecallPort(options: {
     return createDirectiveRecallPort({
       port: options.serverPort,
       apiKey: options.apiKey,
+      ...(options.onUnauthorized ? { onUnauthorized: options.onUnauthorized } : {}),
     });
   }
   return null;

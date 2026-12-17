@@ -1,3 +1,5 @@
+import { stripControlChars } from './api-key.js';
+
 export type AgentOpsRequest = (
   path: string,
   init?: RequestInit,
@@ -61,6 +63,18 @@ const REASON_GUIDES: Record<string, Omit<ReasonGuide, 'reason_code'>> = {
   AUTH_FAILED: {
     category: 'auth',
     action: 'CLI의 API key(MEMENTO_API_KEY)가 서버 MEMENTO_API_TOKENS 의 토큰 secret 과 일치하는지 확인하세요.',
+  },
+  FORBIDDEN: {
+    category: 'auth',
+    action: 'API 토큰의 scopes 를 확인하세요.',
+  },
+  AGENT_ID_MISMATCH: {
+    category: 'auth',
+    action: 'API 토큰에 묶인 agent 를 확인하세요.',
+  },
+  PROJECT_ID_MISMATCH: {
+    category: 'auth',
+    action: 'API 토큰에 묶인 project 를 확인하세요.',
   },
   SCHEMA_NOT_READY: {
     category: 'schema',
@@ -422,5 +436,6 @@ export function humanResult(result: Record<string, unknown>): string {
     const entry = objectBody(raw);
     lines.push(`GUIDE ${String(entry.reason_code)}: ${String(entry.action)}`);
   }
-  return `${lines.join('\n')}\n`;
+  // 줄마다 서버에서 온 값이 섞인다. 제어 문자가 터미널에 닿지 않게 한다.
+  return `${lines.map(stripControlChars).join('\n')}\n`;
 }

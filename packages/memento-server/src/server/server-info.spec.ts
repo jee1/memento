@@ -119,4 +119,20 @@ describe('callToolViaHttp', () => {
       headers: { 'Content-Type': 'application/json' },
     }));
   });
+
+  it.each([
+    ['', 'API key 를 보내지 않았습니다'],
+    ['wrong-key-value', 'MEMENTO_API_TOKENS 에 없습니다'],
+  ])('401 은 키 "%s" 에 맞는 안내를 붙이고 키 값은 싣지 않는다', async (apiKey, hint) => {
+    vi.stubEnv('MEMENTO_API_KEY', apiKey);
+    vi.stubEnv('ADMIN_API_KEY', '');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      Response.json({ message: 'Unauthorized' }, { status: 401 }),
+    ));
+
+    const error = await callToolViaHttp(51764, 'recall', {}).catch((e: Error) => e.message);
+
+    expect(error).toContain(hint);
+    expect(error).not.toContain('wrong-key-value');
+  });
 });

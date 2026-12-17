@@ -13,17 +13,19 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
+import { authFailureHint, resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 type Fetcher = (
   input: string,
   init: RequestInit,
-) => Promise<Pick<Response, 'ok' | 'json'>>;
+) => Promise<Pick<Response, 'ok' | 'json' | 'status'>>;
 
 interface HttpTransportOptions {
   port: number;
   apiKey?: string;
   fetcher?: Fetcher;
+  onUnauthorized?: () => void;
 }
 
 const CAPTURE_REASONS = new Set<CaptureReason>([
@@ -97,6 +99,7 @@ export function createAgentHookHttpTransport(
         },
       );
       if (response.ok) return { ok: true };
+      if (response.status === 401) options.onUnauthorized?.();
       const payload = await response.json() as { reason_code?: unknown };
       const reason = typeof payload.reason_code === 'string'
         && CAPTURE_REASONS.has(payload.reason_code as CaptureReason)
@@ -123,9 +126,12 @@ export async function runAgentHookCommand(
   const input = await readStream(stream);
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
-  const apiKey = process.env.MEMENTO_API_KEY?.trim() || process.env.ADMIN_API_KEY?.trim();
+  // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
+  const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
+  let unauthorized = false;
+  const onUnauthorized = (): void => { unauthorized = true; };
   const transport: Transport = serverInfo
-    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey })
+    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onUnauthorized })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });
   const result = await runHook({
     input,
@@ -140,11 +146,13 @@ export async function runAgentHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
+        onUnauthorized,
       }),
       now: Date.now,
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
+  if (unauthorized) process.stderr.write(`Memento: ${authFailureHint(401, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }

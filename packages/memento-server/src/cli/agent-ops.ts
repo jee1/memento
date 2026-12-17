@@ -11,8 +11,10 @@ import {
   runStatus,
   type AgentOpsOptions,
   type AgentOpsRequest,
+  objectBody,
 } from './agent-ops-core.js';
 import { runDemo } from './agent-ops-demo.js';
+import { authFailureHint, cleanServerText, optionLabel, resolveCliApiKey } from './api-key.js';
 
 export type { AgentOpsRequest };
 export { reasonGuide };
@@ -54,14 +56,18 @@ function parseOptions(argv: readonly string[]): AgentOpsOptions {
       continue;
     }
     const value = argv[index + 1];
-    if (!value) throw new Error(`${arg} requires a value`);
+    const name = optionLabel(String(arg));
+    if (!value) throw new Error(`${name} requires a value`);
     if (arg === '--endpoint') parsed.endpoint = value;
-    else if (arg === '--api-key') parsed.apiKey = value;
+    else if (arg === '--api-key') {
+      if (!value.trim()) throw new Error('--api-key requires a value');
+      parsed.apiKey = value.trim();
+    }
     else if (arg === '--timeout-ms') {
       parsed.timeoutMs = parsePositiveInteger(value, '--timeout-ms', 60_000);
     } else if (arg === '--since') parsed.since = value;
     else if (arg === '--limit') parsed.limit = parsePositiveInteger(value, '--limit', 100);
-    else throw new Error(`Unknown agent operations option: ${arg}`);
+    else throw new Error(`Unknown agent operations option: ${name}`);
     index += 1;
   }
   return parsed;
@@ -81,15 +87,30 @@ function isLoopbackEndpoint(endpoint: string): boolean {
   return host === '127.0.0.1' || host === '::1' || host === 'localhost';
 }
 
-function apiKeyForEndpoint(
-  endpoint: string,
-  explicitApiKey: string | undefined,
+/** 거절 응답의 안내. 서버 글이 없는 403 은 Memento 가 아닌 프록시가 낸 것일 수 있다. */
+function rejectionAction(
+  status: 401 | 403,
+  body: unknown,
+  apiKey: string | undefined,
   env: NodeJS.ProcessEnv,
-): string | undefined {
-  if (explicitApiKey !== undefined) return explicitApiKey;
-  if (env.MEMENTO_API_KEY !== undefined) return env.MEMENTO_API_KEY.trim();
-  if (!isLoopbackEndpoint(endpoint)) return undefined;
-  return env.ADMIN_API_KEY?.trim();
+): string {
+  const { message, reason_code: reasonCode } = objectBody(body);
+  if (status === 403 && typeof message !== 'string' && typeof reasonCode !== 'string') {
+    return '403 을 받았지만 Memento 서버의 응답 형식이 아닙니다. endpoint 와 중간 프록시를 확인하세요.';
+  }
+  const hint = authFailureHint(status, apiKey, env);
+  return typeof message === 'string' ? `${hint} 서버: ${message}` : hint;
+}
+
+/** 서버가 준 message, reason_code 는 출력에 실리기 전에 여기서 한 번 정리한다. */
+function cleanBody(body: unknown, apiKey: string | undefined): unknown {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const cleaned: Record<string, unknown> = { ...body };
+  for (const key of ['message', 'reason_code']) {
+    const value = cleaned[key];
+    if (typeof value === 'string') cleaned[key] = cleanServerText(value, apiKey);
+  }
+  return cleaned;
 }
 
 async function defaultResolveEndpoint(
@@ -149,9 +170,22 @@ export async function runAgentOpsCommand(
       options.endpoint,
       env,
     );
-    const apiKey = apiKeyForEndpoint(endpoint, options.apiKey, env);
-    const request = dependencies.request
+    const apiKey = options.apiKey ?? resolveCliApiKey(env, {
+      blankBlocksFallback: true,
+      allowAdminKey: isLoopbackEndpoint(endpoint),
+      warn: writeStderr,
+    });
+    const send = dependencies.request
       ?? createRequest(endpoint, apiKey, options.timeoutMs);
+    let rejectedAction: string | undefined;
+    const request: AgentOpsRequest = async (path, init) => {
+      const response = await send(path, init);
+      const body = cleanBody(response.body, apiKey);
+      if (response.status === 401 || response.status === 403) {
+        rejectedAction = rejectionAction(response.status, body, apiKey, env);
+      }
+      return { status: response.status, body };
+    };
     const now = dependencies.now ?? (() => new Date());
     const randomId = dependencies.randomId ?? randomUUID;
     const result = command === 'doctor'
@@ -159,6 +193,12 @@ export async function runAgentOpsCommand(
       : command === 'status'
         ? await runStatus(endpoint, request, options, now)
         : await runDemo(endpoint, request, now, randomId);
+    if (rejectedAction) {
+      const action = rejectedAction;
+      result.guidance = result.guidance.map(
+        guide => guide.category === 'auth' ? { ...guide, action } : guide,
+      );
+    }
     await writeStdout(
       options.json
         ? `${JSON.stringify(result)}\n`
