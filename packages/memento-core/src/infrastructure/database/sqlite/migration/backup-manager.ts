@@ -523,6 +523,32 @@ function buildCleanupReport(
   };
 }
 
+/** 한 번에 비교하는 옛 백업 수. 쓰기 잠금을 쥔 채 읽으므로 묶는다. 남은 것은 다음 기동이 지운다. */
+const MAX_DUPLICATE_CANDIDATES = 5;
+
+/** 두 파일의 내용이 같은지 1 MiB 씩 비교한다. */
+function sameContent(left: string, right: string): boolean {
+  if (fs.statSync(left).size !== fs.statSync(right).size) return false;
+  const a = fs.openSync(left, 'r');
+  try {
+    const b = fs.openSync(right, 'r');
+    try {
+      const chunkA = Buffer.alloc(1024 * 1024);
+      const chunkB = Buffer.alloc(chunkA.length);
+      for (;;) {
+        const readA = fs.readSync(a, chunkA, 0, chunkA.length, null);
+        const readB = fs.readSync(b, chunkB, 0, chunkB.length, null);
+        if (!chunkA.subarray(0, readA).equals(chunkB.subarray(0, readB))) return false;
+        if (readA === 0) return true;
+      }
+    } finally {
+      fs.closeSync(b);
+    }
+  } finally {
+    fs.closeSync(a);
+  }
+}
+
 /**
  * 백업 관리자
  */
@@ -552,6 +578,42 @@ export class BackupManager {
       });
       throw backupFailure('backup-dir-unavailable');
     }
+  }
+
+  /**
+   * 방금 만든 keptPath 와 바이트까지 같은, 먼저 만든 같은 버전의 자동 백업을 지운다 (#1888). 새 것을 남겨야
+   * 보존 기간이 다시 시작된다. 자기보다 옛 것만 지우므로 함께 떠도 가장 새 사본은 남는다.
+   * 다른 버전과 운영자 백업은 건드리지 않는다.
+   */
+  removeOlderIdenticalBackups(keptPath: string): number {
+    const keptName = basename(keptPath);
+    const version = keptName.match(AUTOMATIC_NAME)?.[1];
+    const keptAt = getAutomaticBackupCreatedAt(keptName);
+    if (!version || keptAt === null) return 0;
+
+    // 같은 버전의 이름은 시각만 달라 이름 역순이 최신순이다.
+    const candidates = fs.readdirSync(this.backupsDir)
+      .filter(name => {
+        const createdAt = getAutomaticBackupCreatedAt(name);
+        return createdAt !== null && createdAt < keptAt && name.match(AUTOMATIC_NAME)?.[1] === version;
+      })
+      .sort()
+      .reverse()
+      .slice(0, MAX_DUPLICATE_CANDIDATES);
+
+    let removed = 0;
+    for (const name of candidates) {
+      const path = join(this.backupsDir, name);
+      try {
+        if (!sameContent(path, keptPath)) continue;
+        fs.unlinkSync(path);
+        removed += 1;
+      } catch (error) {
+        // 못 읽는 파일이나 다른 프로세스가 먼저 지운 파일 하나 때문에 나머지를 멈추지 않는다.
+        if (!isEnoent(error)) logger.warn('옛 백업 정리 실패', { errorName: error instanceof Error ? error.name : 'Error' });
+      }
+    }
+    return removed;
   }
 
   /**

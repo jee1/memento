@@ -340,6 +340,8 @@ docker compose up -d memento-mcp-server
 | `memory-backup-<버전>-<타임스탬프>.db` | 마이그레이션 러너 | 30일 또는 최근 200개 |
 | `memory-backup-<타임스탬프>.db` | `npm run db:backup` · 배포 게이트 | 최근 10개 |
 
+마이그레이션 백업을 만든 직후에는 바이트까지 같은 옛 자동 백업(같은 버전, 한 번에 최대 5개)을 지웁니다. 30일이 안 된 파일도 지워질 수 있습니다.
+
 두 경로 모두 백업이 성공한 직후에 정리를 돌린다. 정리에 실패해도 백업은 성공으로 처리된다.
 
 상한 외에 zero-byte 백업, 고아 sidecar, 중단된 백업 시도도 정리 대상이다. 선택 이유는 cleanup report의 `reason` 필드에 `expired-automatic` · `surplus-automatic` · `surplus-operator` · `zero-byte-backup` · `orphaned-sidecar` · `interrupted-attempt` 중 하나로 실린다.
