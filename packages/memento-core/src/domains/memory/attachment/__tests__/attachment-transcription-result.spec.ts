@@ -264,7 +264,7 @@ describe.runIf(linux)('일꾼과 받아쓰기 명령으로 끝까지 (#1937 spec
     expect(row.origin_source).toBe(s.origin);
     expect(row.version).toBe(1);
     // 본문 쓰기의 job_run 은 되돌아가고, 행을 지우는 트랜잭션이 실패 한 줄만 남긴다 (#2110)
-    expect(runs()).toEqual([expect.objectContaining({ success: 0, details_json: '{"code":"attachment_conversion_failed"}' })]);
+    expect(runs()).toEqual([expect.objectContaining({ success: 0, details_json: '{"code":"attachment_write_failed"}' })]);
     expect(createAndStoreEmbedding).not.toHaveBeenCalled();
   });
 

@@ -241,7 +241,7 @@ export class TranscriptionWorker {
       const row = readJob(this.db, job.id);
       if (!row || row.state !== 'running' || row.lease_owner !== this.owner) return false;
       wrote = withResult && this.deps.writeResult?.(this.db, row, outcome) === true;
-      if (!withResult) this.deps.recordWriteFailure?.(this.db, row, outcome);
+      if (!withResult) this.tryRecordWriteFailure(row, outcome);
       if (outcome.ok && withResult) markJobDone(this.db, job.id, this.owner);
       else deleteJob(this.db, job.id);
       return true;
@@ -262,6 +262,15 @@ export class TranscriptionWorker {
       if (this.root) removeJobFiles(this.root, job.id);
     } else {
       this.lose(job, active);
+    }
+  }
+
+  /** 기록이 던져도 행은 지워야 대기열이 막히지 않는다 */
+  private tryRecordWriteFailure(job: TranscriptionJobRow, outcome: TranscriptionOutcome): void {
+    try {
+      this.deps.recordWriteFailure?.(this.db, job, outcome);
+    } catch (error) {
+      logger.warn('받아쓰기 실패 기록을 남기지 못했습니다', { code: errorCode(error) });
     }
   }
 

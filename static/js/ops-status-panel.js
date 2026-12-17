@@ -133,6 +133,7 @@
     attachment_conversion_timeout: '변환 시간 초과',
     attachment_busy: '대기열 참',
     attachment_transcription_interrupted: '받아쓰기 중단',
+    attachment_write_failed: '결과 저장 실패',
     attachment_unknown: '알 수 없는 실패',
   };
 

@@ -91,7 +91,10 @@ describe.skipIf(process.platform !== 'linux')('TranscriptionWorker (spec 19.2)',
       writeResult: () => {
         throw new Error('write failed');
       },
-      recordWriteFailure: (_db, job) => failures.push(job.id),
+      recordWriteFailure: (_db, job) => {
+        failures.push(job.id);
+        throw new Error('record failed');
+      },
     });
     await waitFor(() => readJob(db, jobId) === null, 8000, 'row deleted');
     expect(failures).toEqual([jobId]);
