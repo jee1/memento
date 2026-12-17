@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+/* eslint-disable security/detect-non-literal-fs-filename -- 운영자가 정한 DB 경로만 본다 */
+import { existsSync } from 'node:fs';
 import { announceDbWrite, openDb, isMain, resolveDbPath } from './lib/cli.js';
 import { vacuumAndMeasure } from './lib/vacuum.js';
 
@@ -12,6 +14,11 @@ async function main(): Promise<number> {
     return 0;
   }
   const dbPath = resolveDbPath();
+  // 경로를 잘못 적으면 빈 DB 를 만들고 성공으로 끝나지 않게 한다.
+  if (!existsSync(dbPath)) {
+    process.stderr.write(`${JSON.stringify({ ok: false, error: `DB 파일이 없습니다: ${dbPath}` })}\n`);
+    return 1;
+  }
   announceDbWrite(dbPath);
   const db = openDb(dbPath);
   try {

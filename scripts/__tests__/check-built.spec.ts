@@ -60,6 +60,7 @@ it.each(['telemetry', 'ops-report', 'db:check-migration', 'reindex-embeddings', 
   'npm run %s checks and runs the same built entry point',
   (name) => {
     const scripts = (JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
-    expect(scripts[name]).toMatch(/^node scripts\/check-built\.mjs (packages\/memento-server\/dist\/\S+\.js) && node \1( --fix)?$/);
+    const args = name === 'db:fix-trigger' ? ' --fix' : '';
+    expect(scripts[name]).toMatch(new RegExp(`^node scripts/check-built\\.mjs (packages/memento-server/dist/\\S+\\.js) && node \\1${args}$`));
   },
 );

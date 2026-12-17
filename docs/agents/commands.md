@@ -229,7 +229,7 @@ docker compose run --rm --no-deps -T memento-mcp-server npm run --silent reindex
 docker compose up -d memento-mcp-server
 ```
 
-`db:fix-trigger`, `db:vacuum`, `db:residue -- <하위 명령> --apply`, `db:record-old-schema-baseline -- /app/data/memory.db --apply` 도 같은 순서로 `reindex-embeddings` 자리에 넣어 돌립니다.
+`db:fix-trigger`, `db:vacuum`, `db:residue -- <하위 명령> --apply`, `db:record-old-schema-baseline -- /app/data/memory.db --apply`(저장소 1.19.3~1.22.0 판으로 만든 DB 를 볼륨에 옮겨 쓰는 경우만, 해당 없으면 아무것도 쓰지 않고 1 로 끝납니다)도 같은 순서로 `reindex-embeddings` 자리에 넣어 돌립니다.
 
 `exec` 와 `run` 으로 띄운 명령은 `start-container.sh` 를 거치지 않아 `*_FILE` secret 이 주입되지 않습니다. 로컬 임베딩 모델에는 상관없고, 원격 제공자 키를 `*_FILE` 로만 주는 설치는 호스트 환경 변수를 `-e 키이름` 처럼 이름만 넘깁니다(값을 명령줄에 쓰면 셸 기록에 남습니다). 각 명령의 인자는 `-- --help` 로 봅니다. 저장소에서 빌드하지 않고 부르면 `먼저 npm run build 를 실행하세요.` 가, 소스를 고친 뒤 다시 빌드하지 않았으면 빌드가 오래됐다는 경고가 나옵니다.
 

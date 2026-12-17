@@ -47,7 +47,6 @@ export {
   buildDbResidueReport,
   previewDimensionsZeroCleanup,
   previewRuleRelationCleanup,
-  type DbResidueReport,
 } from './infrastructure/database/sqlite/db-residue.js';
 export { applyStoredSettingOverrides } from './domains/settings/setting-override-service.js';
 export { createToolContext, createServerContext } from './context.js';

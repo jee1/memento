@@ -9,6 +9,9 @@ import { executeTool } from '@memento/core';
 import type { CliDatabase } from './cli.js';
 import { listTargetIds } from './quarantine-targets.js';
 
+// db:vacuum 과 같은 회수 측정. 빌드되는 운영 명령 쪽에 둔다 (#2091).
+export { vacuumAndMeasure } from '../../packages/memento-server/src/scripts/lib/vacuum.js';
+
 export interface BatchOutcome {
   successful: string[];
   failed: Array<{ id: string; error: string }>;
@@ -150,8 +153,6 @@ export function readDeletedIds(progressFile: string): string[] {
     .filter((line) => line.trim().length > 0)
     .flatMap((line) => (JSON.parse(line) as ProgressRow).ok);
 }
-
-export { vacuumAndMeasure } from '../../packages/memento-server/src/scripts/lib/vacuum.js';
 
 export interface ProbeEntry {
   query: string;

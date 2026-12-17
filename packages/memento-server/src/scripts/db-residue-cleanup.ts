@@ -2,13 +2,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
 import { announceDbWrite, parseArgs, isMain, resolveDbPath } from './lib/cli.js';
 import { existsSync } from 'node:fs';
-import {
-  applyDimensionsZeroCleanup,
-  applyRuleRelationCleanup,
-  buildDbResidueReport,
-  previewDimensionsZeroCleanup,
-  previewRuleRelationCleanup,
-} from '@memento/core';
 
 function printHelp(): void {
   process.stdout.write(`Usage:
@@ -42,8 +35,17 @@ async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   // 조회는 읽기 전용이고, 지우는 모드만 초기화한다 (#1874). 초기화는 sqlite-vec 를 로드해 삭제 트리거가 돌고,
   // 대기 중인 마이그레이션을 적용한다.
   const writes = values.apply && (subcommand === 'cleanup-embeddings' || subcommand === 'cleanup-rule-relations');
-  // 대상 경로는 resolveDbPath 가 .env 까지 보고 정한다 (#2093).
-  const { initializeDatabase, openReadonlyDatabase } = await import('@memento/core');
+  // 대상 경로는 resolveDbPath 가 .env 까지 보고 정한다 (#2093). core 는 불러올 때 .env 를 먼저 읽으므로
+  // 경로를 정한 뒤에 부른다(정적 import 면 시험이 resolveDbPath 의 .env 읽기를 보지 못한다).
+  const {
+    applyDimensionsZeroCleanup,
+    applyRuleRelationCleanup,
+    buildDbResidueReport,
+    initializeDatabase,
+    openReadonlyDatabase,
+    previewDimensionsZeroCleanup,
+    previewRuleRelationCleanup,
+  } = await import('@memento/core');
   let db: Awaited<ReturnType<typeof initializeDatabase>> | undefined;
 
   try {

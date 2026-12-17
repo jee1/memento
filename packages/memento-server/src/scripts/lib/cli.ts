@@ -1,7 +1,7 @@
 // scripts/lib/cli-runtime.js 와 같은 규칙을 memento-server 의 빌드되는 운영 명령에서 쓴다 (#2091). 두 곳은 cli-parity 시험이 맞춘다.
 import Database from 'better-sqlite3';
 import { parse } from 'dotenv';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,14 @@ export function parseArgs<T extends ParseArgsConfig = ParseArgsConfig>(
 // 이 모듈이 직접 실행된 진입점인지 판별한다.
 export function isMain(moduleUrl: string): boolean {
   const entrypoint = process.argv[1];
-  return entrypoint !== undefined && resolve(entrypoint) === fileURLToPath(moduleUrl);
+  if (entrypoint === undefined) return false;
+  // Node 는 메인 모듈 URL 을 실제 경로로 만든다. 링크를 거친 경로로 불러도 맞도록 실제 경로끼리 비교한다.
+  try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 실행한 진입점 경로와 이 모듈 경로만 푼다
+    return realpathSync(resolve(entrypoint)) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return resolve(entrypoint) === fileURLToPath(moduleUrl);
+  }
 }
 
 // better-sqlite3 핸들을 연다.
