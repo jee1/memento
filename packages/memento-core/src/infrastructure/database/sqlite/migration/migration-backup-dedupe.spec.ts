@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { MigrationRunner } from './migration-runner.js';
+import type { Migration } from './types.js';
+
+const fail = async () => {
+  throw new Error('boom');
+};
+const migration = (overrides: Partial<Migration> = {}): Migration => ({
+  version: '1.0',
+  name: 'fake',
+  description: 'fake',
+  validateBefore: async () => {},
+  up: async () => {},
+  down: async () => {},
+  validateAfter: async () => {},
+  ...overrides,
+});
+
+describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
+  let dir: string;
+  let dbPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'memento-backup-dedupe-'));
+    dbPath = join(dir, 'm.db');
+    const db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    db.exec(`CREATE TABLE memento_schema_version (version TEXT PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      migration_name TEXT NOT NULL, checksum TEXT, applied_by TEXT, description TEXT);
+      CREATE TABLE data (n INTEGER)`);
+    db.close();
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  async function boot(overrides: Partial<Migration>) {
+    await delay(2); // 백업 파일 이름은 ms 단위 시각이다
+    const db = new Database(dbPath);
+    try {
+      return await new MigrationRunner(db).runMigrations([migration(overrides)], {
+        createBackup: true,
+        autoRollback: true,
+        validate: true,
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  const backups = () => readdirSync(join(dir, 'backups')).filter((name) => name.endsWith('.db')).sort();
+  const write = () => {
+    const db = new Database(dbPath);
+    db.exec('INSERT INTO data VALUES (1)');
+    db.close();
+  };
+
+  it.each([{ up: fail }, { validateBefore: fail }])('keeps one verified backup over three failed boots: %o', async (overrides) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect((await boot(overrides))[0]!.success).toBe(false);
+    }
+
+    expect(backups()).toHaveLength(1);
+    const copy = new Database(join(dir, 'backups', backups()[0]!), { readonly: true });
+    expect(copy.pragma('integrity_check', { simple: true })).toBe('ok');
+    copy.close();
+  });
+
+  it('keeps the backup of the earlier content when the DB changed between boots', async () => {
+    await boot({ up: fail });
+    write();
+    await boot({ up: fail });
+    expect(backups()).toHaveLength(2);
+
+    await boot({ up: fail });
+    expect(backups()).toHaveLength(2);
+  });
+
+  it('leaves a backup when two boots run at once', async () => {
+    await Promise.all([boot({ up: fail }), boot({ up: fail })]);
+    expect(backups().length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never removes operator backups or other versions', async () => {
+    await boot({ up: fail });
+    const first = join(dir, 'backups', backups()[0]!);
+    copyFileSync(first, join(dir, 'backups', 'memory-backup-2020-01-01T00-00-00-000Z.db'));
+    copyFileSync(first, join(dir, 'backups', 'memory-backup-0.9-2999-01-01T00-00-00-000Z.db'));
+
+    await boot({ up: fail });
+
+    expect(backups()).toHaveLength(3);
+    expect(backups()).toContain('memory-backup-2020-01-01T00-00-00-000Z.db');
+  });
+
+  it('keeps earlier backups after a successful upgrade', async () => {
+    await boot({ up: fail });
+    expect((await boot({}))[0]!.success).toBe(true);
+    expect(backups()).toHaveLength(2);
+  });
+});

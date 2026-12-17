@@ -81,4 +81,5 @@ CREATE TABLE IF NOT EXISTS memento_schema_version (
 
 마이그레이션 전 자동 백업은 `data/backups/memory-backup-{timestamp}.db`에 저장됩니다.
 백업 보존 기간: 기본 30일 (설정 가능)
+마이그레이션이 실패한 기동은 내용이 같은 옛 자동 백업을 지워, 같은 실패가 되풀이돼도 백업이 늘지 않는다.
 

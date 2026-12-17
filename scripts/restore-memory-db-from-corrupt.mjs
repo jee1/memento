@@ -280,7 +280,7 @@ if (tablesToCopy.includes('memory_embedding')) {
           .prepare(`INSERT INTO ${table.name}(rowid, embedding) SELECT id, embedding FROM memory_embedding WHERE ${fits}`)
           .run().changes;
         const skipped = tgt
-          .prepare(`SELECT count(*) AS c FROM memory_embedding WHERE ${table.filter} AND NOT (length(embedding) = ${table.dimension * 4})`)
+          .prepare(`SELECT count(*) AS c FROM memory_embedding WHERE ${table.filter} AND (length(embedding) = ${table.dimension * 4}) IS NOT TRUE`)
           .get().c;
         return { inserted, skipped };
       })();

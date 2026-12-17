@@ -270,7 +270,25 @@ export class MigrationRunner {
       }
     }
 
+    if (createBackup && context.verifiedBackupPath && results.some(r => !r.success)) {
+      this.removeRepeatedBackups(context.verifiedBackupPath);
+    }
+
     return results;
+  }
+
+  /**
+   * 같은 상태에서 되풀이 실패하는 기동은 바이트가 같은 백업을 만든다. 새 사본이 완성된 뒤에 옛 것을
+   * 지우므로 백업이 없는 순간이 없다 (#1888).
+   */
+  private removeRepeatedBackups(keptPath: string): void {
+    try {
+      const removed = this.backupManager?.removeOlderIdenticalBackups(keptPath) ?? 0;
+      if (removed > 0) logger.info(`내용이 같은 이전 백업 ${removed}개를 지웠습니다`);
+    } catch (error) {
+      const masked = normalizeCleanupError(error);
+      logger.warn('중복 백업 정리 실패', { error: masked.message, errorName: masked.name });
+    }
   }
 
   /**

@@ -526,6 +526,29 @@ function buildCleanupReport(
 /**
  * 백업 관리자
  */
+/** 두 파일의 내용이 같은지 1 MiB 씩 비교한다. */
+function sameContent(left: string, right: string): boolean {
+  if (fs.statSync(left).size !== fs.statSync(right).size) return false;
+  const a = fs.openSync(left, 'r');
+  try {
+    const b = fs.openSync(right, 'r');
+    try {
+      const chunkA = Buffer.alloc(1024 * 1024);
+      const chunkB = Buffer.alloc(chunkA.length);
+      for (;;) {
+        const readA = fs.readSync(a, chunkA, 0, chunkA.length, null);
+        const readB = fs.readSync(b, chunkB, 0, chunkB.length, null);
+        if (!chunkA.subarray(0, readA).equals(chunkB.subarray(0, readB))) return false;
+        if (readA === 0) return true;
+      }
+    } finally {
+      fs.closeSync(b);
+    }
+  } finally {
+    fs.closeSync(a);
+  }
+}
+
 export class BackupManager {
   private backupsDir: string;
 
@@ -552,6 +575,33 @@ export class BackupManager {
       });
       throw backupFailure('backup-dir-unavailable');
     }
+  }
+
+  /**
+   * keptPath 보다 먼저 만든 같은 버전의 자동 백업 가운데 내용이 바이트까지 같은 것을 지운다 (#1888).
+   * 더 새 백업, 다른 버전, 운영자 백업은 건드리지 않는다.
+   */
+  removeOlderIdenticalBackups(keptPath: string): number {
+    const keptName = basename(keptPath);
+    const version = keptName.match(AUTOMATIC_NAME)?.[1];
+    const keptAt = getAutomaticBackupCreatedAt(keptName);
+    if (!version || keptAt === null) return 0;
+
+    let removed = 0;
+    for (const name of fs.readdirSync(this.backupsDir)) {
+      const createdAt = getAutomaticBackupCreatedAt(name);
+      if (createdAt === null || createdAt >= keptAt || name.match(AUTOMATIC_NAME)?.[1] !== version) continue;
+      const path = join(this.backupsDir, name);
+      try {
+        if (!sameContent(path, keptPath)) continue;
+        fs.unlinkSync(path);
+        removed += 1;
+      } catch (error) {
+        // 함께 뜬 다른 프로세스가 먼저 지웠다.
+        if (!isEnoent(error)) throw error;
+      }
+    }
+    return removed;
   }
 
   /**
