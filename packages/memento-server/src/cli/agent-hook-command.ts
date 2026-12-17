@@ -13,7 +13,9 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
-import { hookAuthFailureHint, resolveCliApiKey } from './api-key.js';
+import {
+  type HookRejection, hookAuthFailureHint, isMementoRejection, resolveCliApiKey,
+} from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 type Fetcher = (
@@ -26,7 +28,7 @@ interface HttpTransportOptions {
   apiKey?: string;
   fetcher?: Fetcher;
   /** 401, 403 을 받았을 때. 안내 글은 호출자가 stderr 에 적는다. */
-  onAuthFailure?: (status: 401 | 403) => void;
+  onAuthFailure?: (rejection: HookRejection) => void;
 }
 
 const CAPTURE_REASONS = new Set<CaptureReason>([
@@ -100,10 +102,11 @@ export function createAgentHookHttpTransport(
         },
       );
       if (response.ok) return { ok: true };
-      // 거절은 본문의 reason_code(FORBIDDEN, AGENT_ID_MISMATCH 등)와 상관없이 AUTH_FAILED 다.
+      // Memento 의 거절은 reason_code(FORBIDDEN, AGENT_ID_MISMATCH 등)와 상관없이 AUTH_FAILED 다.
       if (response.status === 401 || response.status === 403) {
-        options.onAuthFailure?.(response.status);
-        return { ok: false, reason: 'AUTH_FAILED' };
+        const fromMemento = isMementoRejection(await response.json().catch(() => null));
+        options.onAuthFailure?.({ status: response.status, fromMemento });
+        return { ok: false, reason: fromMemento ? 'AUTH_FAILED' : 'SERVER_UNAVAILABLE' };
       }
       const payload = await response.json() as { reason_code?: unknown };
       const reason = typeof payload.reason_code === 'string'
@@ -133,8 +136,8 @@ export async function runAgentHookCommand(
   const serverInfo = await readServerInfo(configDir);
   // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
   const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
-  let rejected: 401 | 403 | undefined;
-  const onAuthFailure = (status: 401 | 403): void => { rejected = status; };
+  let rejected: HookRejection | undefined;
+  const onAuthFailure = (rejection: HookRejection): void => { rejected = rejection; };
   const transport: Transport = serverInfo
     ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onAuthFailure })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });

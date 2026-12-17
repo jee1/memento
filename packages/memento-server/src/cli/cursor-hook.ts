@@ -10,7 +10,7 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
-import { hookAuthFailureHint, resolveCliApiKey } from './api-key.js';
+import { type HookRejection, hookAuthFailureHint, resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 async function readStream(stream: Readable): Promise<string> {
@@ -30,7 +30,7 @@ export async function runCursorHookCommand(
   const sends = serverInfo && !process.env.MEMENTO_DIRECTIVES_CASES_DIR?.trim()
     && parseDirectiveConfig(process.env, homedir()).enabled;
   const apiKey = resolveCliApiKey(process.env, sends ? {} : { warn: () => {} });
-  let rejected: 401 | 403 | undefined;
+  let rejected: HookRejection | undefined;
   const result = await runCursorHook({
     input,
     directives: {
@@ -40,7 +40,7 @@ export async function runCursorHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
-        onAuthFailure: (status) => { rejected = status; },
+        onAuthFailure: (rejection) => { rejected = rejection; },
       }),
       now: Date.now,
     },

@@ -2,7 +2,9 @@ import { homedir } from 'os';
 import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
 import { join } from 'path';
 
-import { authFailureHint, cleanServerText, resolveCliApiKey } from '../cli/api-key.js';
+import {
+  authFailureHint, cleanServerText, foreignRejectionHint, isMementoRejection, resolveCliApiKey,
+} from '../cli/api-key.js';
 
 interface ServerInfo {
   port: number;
@@ -106,8 +108,12 @@ export async function callToolViaHttp(
     signal: AbortSignal.timeout(30_000),
   });
 
-  const body = await res.json() as Record<string, unknown>;
+  const rejected = res.status === 401 || res.status === 403 ? res.status : undefined;
+  const body = await (rejected ? res.json().catch(() => ({})) : res.json()) as Record<string, unknown>;
 
+  if (rejected && !isMementoRejection(body)) {
+    throw new Error(foreignRejectionHint(rejected, 'Memento 서버가 켜져 있는지, server.json 의 port 를 확인하세요.'));
+  }
   if (!res.ok) {
     const message = typeof body.message === 'string'
       ? cleanServerText(body.message, apiKey, 2000)

@@ -1,5 +1,7 @@
 import type { RecallPort } from '@memento/agent-integration';
 
+import { type HookRejection, isMementoRejection } from './api-key.js';
+
 interface ToolCallResponse {
   readonly error?: { readonly code?: unknown; readonly message?: unknown };
   readonly result?: {
@@ -16,7 +18,7 @@ export function createDirectiveRecallPort(options: {
   readonly port: number;
   readonly apiKey?: string;
   /** 401, 403 은 recall 실패로 삼켜지므로 따로 알린다. */
-  readonly onAuthFailure?: (status: 401 | 403) => void;
+  readonly onAuthFailure?: (rejection: HookRejection) => void;
 }): RecallPort {
   return async (request, signal) => {
     const response = await fetch(`http://127.0.0.1:${options.port}/mcp`, {
@@ -35,11 +37,14 @@ export function createDirectiveRecallPort(options: {
       }),
       signal,
     });
-    if (response.status === 401 || response.status === 403) options.onAuthFailure?.(response.status);
+    if (response.status === 401 || response.status === 403) {
+      const fromMemento = isMementoRejection(await response.json().catch(() => null));
+      options.onAuthFailure?.({ status: response.status, fromMemento });
+    }
     if (!response.ok) throw new Error(`recall HTTP ${response.status}`);
     const body = await response.json() as ToolCallResponse;
     // granular scope 거절은 HTTP 200 에 JSON-RPC -32003 으로 온다.
-    if (body.error?.code === -32003) options.onAuthFailure?.(403);
+    if (body.error?.code === -32003) options.onAuthFailure?.({ status: 403, fromMemento: true });
     if (body.error) throw new Error(`recall JSON-RPC error: ${String(body.error.message)}`);
     const text = body.result?.content?.[0]?.text;
     if (body.result?.isError || typeof text !== 'string') throw new Error('recall returned no text content');

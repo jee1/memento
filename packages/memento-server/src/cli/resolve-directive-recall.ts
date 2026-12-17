@@ -4,6 +4,7 @@ import {
 } from '@memento/agent-integration';
 import { join } from 'node:path';
 
+import type { HookRejection } from './api-key.js';
 import { createDirectiveRecallPort } from './directive-recall.js';
 
 const expandHome = (path: string, home: string): string =>
@@ -18,7 +19,7 @@ export function resolveDirectiveRecallPort(options: {
   readonly home: string;
   readonly serverPort?: number;
   readonly apiKey?: string;
-  readonly onAuthFailure?: (status: 401 | 403) => void;
+  readonly onAuthFailure?: (rejection: HookRejection) => void;
 }): RecallPort | null {
   const casesDir = options.env.MEMENTO_DIRECTIVES_CASES_DIR?.trim();
   if (casesDir) {
