@@ -55,12 +55,6 @@ function createCountingSearchDb() {
         };
       }
 
-      if (sql.includes('SELECT COUNT(*) as count FROM memory_item_fts')) {
-        return {
-          get: () => ({ count: 1 })
-        };
-      }
-
       if (sql.includes('SELECT * FROM memory_item_fts LIMIT 1')) {
         return {
           get: () => ({ rowid: 1 })
@@ -239,6 +233,7 @@ describe('SearchEngine', () => {
     });
 
     it('FTS5 사용 불가능한 경우 기본 검색', async () => {
+      testDb.exec('DROP TABLE memory_item_fts');
       const query: SearchQuery = {
         query: 'test',
         limit: 10
@@ -249,6 +244,7 @@ describe('SearchEngine', () => {
       expect(result).toBeDefined();
       expect(result.items).toBeDefined();
       expect(Array.isArray(result.items)).toBe(true);
+      expect(result.used_fts_query).toBe(false);
     });
 
     it('ID 필터가 있는 경우', async () => {
