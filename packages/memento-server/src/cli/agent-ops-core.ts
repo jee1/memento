@@ -1,4 +1,4 @@
-import { stripControlChars } from './api-key.js';
+import { isMementoRejection, stripControlChars } from './api-key.js';
 
 export type AgentOpsRequest = (
   path: string,
@@ -144,7 +144,7 @@ export function responseReason(status: number, body: unknown): string {
   const record = objectBody(body);
   if (typeof record.reason_code === 'string') return record.reason_code;
   if (status === 0) return 'SERVER_UNAVAILABLE';
-  if (status === 401 || status === 403) return 'AUTH_FAILED';
+  if (status === 401 || status === 403) return isMementoRejection(body) ? 'AUTH_FAILED' : 'SERVER_UNAVAILABLE';
   if (status === 503) return 'SCHEMA_NOT_READY';
   if (status >= 400) return 'INTERNAL_ERROR';
   return 'NONE';

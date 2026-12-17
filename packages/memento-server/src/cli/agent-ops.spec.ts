@@ -558,4 +558,18 @@ describe('agent operations CLI', () => {
     expect(output.join('')).toContain('인자 requires a value');
     expect(output.join('')).not.toContain('some-value');
   });
+
+  it.each([401, 403])('Memento 형식이 아닌 %i 은 SERVER_UNAVAILABLE 로 적는다', async (status) => {
+    const output: string[] = [];
+    await runAgentOpsCommand('status', ['--json'], {
+      request: async () => ({ status, body: null }),
+      resolveEndpoint: async () => 'http://127.0.0.1:9',
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: { MEMENTO_API_KEY: 'key-value' },
+    });
+
+    expect(output.join('')).toContain('"reason_code":"SERVER_UNAVAILABLE"');
+    expect(output.join('')).toContain('프록시');
+  });
 });

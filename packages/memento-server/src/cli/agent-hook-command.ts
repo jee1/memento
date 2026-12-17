@@ -13,7 +13,9 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
-import { authFailureHint, resolveCliApiKey } from './api-key.js';
+import {
+  type HookRejection, hookAuthFailureHint, isMementoRejection, resolveCliApiKey,
+} from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 type Fetcher = (
@@ -25,7 +27,8 @@ interface HttpTransportOptions {
   port: number;
   apiKey?: string;
   fetcher?: Fetcher;
-  onUnauthorized?: () => void;
+  /** 401, 403 을 받았을 때. 안내 글은 호출자가 stderr 에 적는다. */
+  onAuthFailure?: (rejection: HookRejection) => void;
 }
 
 const CAPTURE_REASONS = new Set<CaptureReason>([
@@ -99,7 +102,12 @@ export function createAgentHookHttpTransport(
         },
       );
       if (response.ok) return { ok: true };
-      if (response.status === 401) options.onUnauthorized?.();
+      // Memento 의 거절은 reason_code(FORBIDDEN, AGENT_ID_MISMATCH 등)와 상관없이 AUTH_FAILED 다.
+      if (response.status === 401 || response.status === 403) {
+        const fromMemento = isMementoRejection(await response.json().catch(() => null));
+        options.onAuthFailure?.({ status: response.status, fromMemento });
+        return { ok: false, reason: fromMemento ? 'AUTH_FAILED' : 'SERVER_UNAVAILABLE' };
+      }
       const payload = await response.json() as { reason_code?: unknown };
       const reason = typeof payload.reason_code === 'string'
         && CAPTURE_REASONS.has(payload.reason_code as CaptureReason)
@@ -128,10 +136,13 @@ export async function runAgentHookCommand(
   const serverInfo = await readServerInfo(configDir);
   // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
   const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
-  let unauthorized = false;
-  const onUnauthorized = (): void => { unauthorized = true; };
+  let rejected: HookRejection | undefined;
+  // 이벤트 거절의 안내가 recall 거절보다 넓어 먼저 남긴다.
+  const onAuthFailure = (rejection: HookRejection): void => {
+    if (!rejected || rejected.recall) rejected = rejection;
+  };
   const transport: Transport = serverInfo
-    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onUnauthorized })
+    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onAuthFailure })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });
   const result = await runHook({
     input,
@@ -146,13 +157,13 @@ export async function runAgentHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
-        onUnauthorized,
+        onAuthFailure,
       }),
       now: Date.now,
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
-  if (unauthorized) process.stderr.write(`Memento: ${authFailureHint(401, apiKey)}\n`);
+  if (rejected) process.stderr.write(`Memento: ${hookAuthFailureHint(rejected, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }

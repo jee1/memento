@@ -14,7 +14,9 @@ import {
   objectBody,
 } from './agent-ops-core.js';
 import { runDemo } from './agent-ops-demo.js';
-import { authFailureHint, cleanServerText, optionLabel, resolveCliApiKey } from './api-key.js';
+import {
+  authFailureHint, cleanServerText, foreignRejectionHint, isMementoRejection, optionLabel, resolveCliApiKey,
+} from './api-key.js';
 
 export type { AgentOpsRequest };
 export { reasonGuide };
@@ -94,10 +96,8 @@ function rejectionAction(
   apiKey: string | undefined,
   env: NodeJS.ProcessEnv,
 ): string {
-  const { message, reason_code: reasonCode } = objectBody(body);
-  if (status === 403 && typeof message !== 'string' && typeof reasonCode !== 'string') {
-    return '403 을 받았지만 Memento 서버의 응답 형식이 아닙니다. endpoint 와 중간 프록시를 확인하세요.';
-  }
+  const { message } = objectBody(body);
+  if (!isMementoRejection(body)) return foreignRejectionHint(status, 'endpoint 와 중간 프록시를 확인하세요.');
   const hint = authFailureHint(status, apiKey, env);
   return typeof message === 'string' ? `${hint} 서버: ${message}` : hint;
 }
@@ -178,11 +178,14 @@ export async function runAgentOpsCommand(
     const send = dependencies.request
       ?? createRequest(endpoint, apiKey, options.timeoutMs);
     let rejectedAction: string | undefined;
+    // 다른 프로그램의 401, 403 은 SERVER_UNAVAILABLE(connectivity)이라 그쪽 안내를 바꾼다.
+    let rejectedCategory: 'auth' | 'connectivity' = 'auth';
     const request: AgentOpsRequest = async (path, init) => {
       const response = await send(path, init);
       const body = cleanBody(response.body, apiKey);
       if (response.status === 401 || response.status === 403) {
         rejectedAction = rejectionAction(response.status, body, apiKey, env);
+        rejectedCategory = isMementoRejection(body) ? 'auth' : 'connectivity';
       }
       return { status: response.status, body };
     };
@@ -196,7 +199,7 @@ export async function runAgentOpsCommand(
     if (rejectedAction) {
       const action = rejectedAction;
       result.guidance = result.guidance.map(
-        guide => guide.category === 'auth' ? { ...guide, action } : guide,
+        guide => guide.category === rejectedCategory ? { ...guide, action } : guide,
       );
     }
     await writeStdout(

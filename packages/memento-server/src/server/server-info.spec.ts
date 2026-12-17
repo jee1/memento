@@ -135,4 +135,14 @@ describe('callToolViaHttp', () => {
     expect(error).toContain(hint);
     expect(error).not.toContain('wrong-key-value');
   });
+
+  it.each([401, 403])('다른 프로그램의 %i(JSON 아님)은 port 를 확인하라고 한다', async (status) => {
+    vi.stubEnv('MEMENTO_API_KEY', 'key-value');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>denied</html>', { status })));
+
+    const error = await callToolViaHttp(51764, 'recall', {}).catch((e: Error) => e.message);
+
+    expect(error).toContain('server.json 의 port');
+    expect(error).not.toContain('토큰');
+  });
 });
