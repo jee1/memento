@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable security/detect-non-literal-fs-filename */
 import { announceDbWrite, parseArgs, isMain, resolveDbPath } from './lib/cli.js';
 import { existsSync } from 'node:fs';
 import {
@@ -7,7 +8,7 @@ import {
   buildDbResidueReport,
   previewDimensionsZeroCleanup,
   previewRuleRelationCleanup,
-} from './lib/db-residue.js';
+} from '@memento/core';
 
 function printHelp(): void {
   process.stdout.write(`Usage:

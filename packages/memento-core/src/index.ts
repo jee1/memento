@@ -38,8 +38,17 @@ export function closeDatabase(db: import('better-sqlite3').Database): void {
   closeDb(db);
 }
 
+export { createBackupFile, ensureBackupDir } from './shared/utils/backup-file-mode.js';
 export { initializeDatabase } from './infrastructure/database/sqlite/init.js';
 export { openReadonlyDatabase } from './infrastructure/database/sqlite/open-readonly.js';
+export {
+  applyDimensionsZeroCleanup,
+  applyRuleRelationCleanup,
+  buildDbResidueReport,
+  previewDimensionsZeroCleanup,
+  previewRuleRelationCleanup,
+  type DbResidueReport,
+} from './infrastructure/database/sqlite/db-residue.js';
 export { applyStoredSettingOverrides } from './domains/settings/setting-override-service.js';
 export { createToolContext, createServerContext } from './context.js';
 export {

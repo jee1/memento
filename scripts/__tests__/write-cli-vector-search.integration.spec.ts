@@ -163,7 +163,7 @@ describe('write CLI results reach vector search (#1890)', () => {
     { trigger: 'insert', embedded: false },
     { trigger: 'update', embedded: true },
   ])(
-    'scripts/check-and-fix-trigger.ts --fix restores the $trigger trigger that fills the vector table',
+    'packages/memento-server/src/scripts/check-and-fix-trigger.ts --fix restores the $trigger trigger that fills the vector table',
     async ({ embedded }) => {
       async function brokenDb() {
         const target = await newDb({ withMemory: true });
@@ -184,7 +184,7 @@ describe('write CLI results reach vector search (#1890)', () => {
       expect(vectorSearch(control.dir, control.dbPath)).toEqual([]);
 
       const { dir, dbPath } = await brokenDb();
-      runCli(dir, dbPath, ['scripts/check-and-fix-trigger.ts', '--fix']);
+      runCli(dir, dbPath, ['packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix']);
       runCli(dir, dbPath, [REINDEX]);
 
       expect(vectorSearch(dir, dbPath)).toEqual([MEMORY_ID]);

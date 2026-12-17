@@ -19,7 +19,7 @@ function residueApply(cwd: string, extra: NodeJS.ProcessEnv = {}) {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: cwd, ...extra };
   delete env.NODE_ENV;
   if (!('DB_PATH' in extra)) delete env.DB_PATH;
-  const script = join(repoRoot, 'scripts/db-residue-cleanup.ts');
+  const script = join(repoRoot, 'packages/memento-server/src/scripts/db-residue-cleanup.ts');
   return spawnSync(process.execPath, ['--import', tsx, script, 'cleanup-embeddings', '--apply'], {
     cwd,
     env,

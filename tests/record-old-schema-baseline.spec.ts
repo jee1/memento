@@ -22,10 +22,10 @@ import {
   CONTAINED_IN_OLD_SCHEMA_SQL,
   OLD_SCHEMA_SQL_BASELINE_CHECKSUM,
   recordOldSchemaBaseline,
-} from '../scripts/record-old-schema-baseline.js';
+} from '../packages/memento-server/src/scripts/record-old-schema-baseline.js';
 
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');
-const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'record-old-schema-baseline.ts');
+const SCRIPT = join(import.meta.dirname, '..', 'packages', 'memento-server', 'src', 'scripts', 'record-old-schema-baseline.ts');
 const TSX = import.meta.resolve('tsx');
 const CORE_ENTRY = join(import.meta.dirname, '..', 'packages/memento-core/src/index.ts');
 const OLD_TAGS = ['1.19.3', '1.20.0', '1.21.0', '1.22.0'];

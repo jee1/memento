@@ -16,6 +16,7 @@ import ts from 'typescript';
  * 2026-11-30 047, 068 의 행 보정을 import 와 나누는 파일을 더해 71파일 (#1872).
  * 2026-12-11 받아쓰기 같은 소리 찾기가 후보 기억을 current-state 로 확인하는 파일을 더해 72파일 (#1937).
  * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 73파일 (#2028).
+ * 2026-12-17 db:residue 의 잔재 SQL 을 저장소 scripts 에서 core 로 옮겨(검사 범위 안으로 들어와) 74파일 (#2091).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -245,6 +246,10 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '기존 저장·스키마 검증·업그레이드 경로; 이번 server 이관 범위 밖',
   },
   {
+    path: 'packages/memento-core/src/infrastructure/database/sqlite/db-residue.ts',
+    rationale: 'DB 잔재 진단과 dimensions=0, rule 관계 정리 운영 명령(db:residue). #2091 에서 scripts 에서 옮겨 새 SQL 은 아니다',
+  },
+  {
     path: 'packages/memento-core/src/infrastructure/database/sqlite/migration/idempotent-ddl.ts',
     rationale: 'migration 054/057 up() 전용 idempotent DDL; 운영 서비스 경로에서 호출하지 않음 (#1535)',
   },
@@ -319,7 +324,7 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
 ] as const;
 
 /** 허용 목록 증가 방지 가드 — 리뷰 없이 올리지 않는다 (#1531). */
-const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 73;
+const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 74;
 
 /**
  * 문자열 리터럴 안의 `memory_item` 테이블 참조.

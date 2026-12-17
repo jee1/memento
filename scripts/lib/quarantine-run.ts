@@ -4,7 +4,7 @@
  * 삭제 로직은 재구현하지 않는다. executeTool 로 기존 forget 도구를 부른다 (FR-005).
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { executeTool } from '@memento/core';
 import type { CliDatabase } from './cli.js';
 import { listTargetIds } from './quarantine-targets.js';
@@ -151,17 +151,7 @@ export function readDeletedIds(progressFile: string): string[] {
     .flatMap((line) => (JSON.parse(line) as ProgressRow).ok);
 }
 
-/** FR-010: 잔재 정리가 VACUUM 보다 앞이어야 한다 — 아니면 감소량이 크게 과소 보고된다. */
-export function vacuumAndMeasure(db: CliDatabase, dbPath: string): {
-  before: number; after: number; reclaimed: number;
-} {
-  // -wal 을 본체로 접어 넣지 않으면 statSync 가 사이드카를 놓쳐 회수량이 어긋난다.
-  db.pragma('wal_checkpoint(TRUNCATE)');
-  const before = statSync(dbPath).size;
-  db.exec('VACUUM');
-  const after = statSync(dbPath).size;
-  return { before, after, reclaimed: before - after };
-}
+export { vacuumAndMeasure } from '../../packages/memento-server/src/scripts/lib/vacuum.js';
 
 export interface ProbeEntry {
   query: string;

@@ -1,3 +1,5 @@
+/* eslint-disable no-console */
+/* eslint-disable security/detect-non-literal-fs-filename */
 /**
  * #1881 — 저장소 코드 1.19.3~1.22.0 으로 만든 DB 에, 그 판의 schema.sql 에 이미 든 마이그레이션의 버전 기록을 적는다.
  *
@@ -24,7 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBackupFile, ensureBackupDir } from '../packages/memento-core/src/shared/utils/backup-file-mode.js';
+import { createBackupFile, ensureBackupDir } from '@memento/core';
 
 export const OLD_SCHEMA_SQL_BASELINE_CHECKSUM = 'old-schema-sql-1.19.3-1.22.0';
 

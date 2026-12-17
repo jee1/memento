@@ -56,10 +56,10 @@ describe('check-built.mjs', () => {
   });
 });
 
-it.each(['telemetry', 'ops-report', 'db:check-migration', 'reindex-embeddings'])(
+it.each(['telemetry', 'ops-report', 'db:check-migration', 'reindex-embeddings', 'db:check-trigger', 'db:fix-trigger', 'db:residue', 'db:vacuum', 'db:record-old-schema-baseline'])(
   'npm run %s checks and runs the same built entry point',
   (name) => {
     const scripts = (JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
-    expect(scripts[name]).toMatch(/^node scripts\/check-built\.mjs (packages\/memento-server\/dist\/\S+\.js) && node \1$/);
+    expect(scripts[name]).toMatch(/^node scripts\/check-built\.mjs (packages\/memento-server\/dist\/\S+\.js) && node \1( --fix)?$/);
   },
 );
