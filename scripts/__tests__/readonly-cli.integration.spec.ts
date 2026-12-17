@@ -234,6 +234,7 @@ const OPENS_FOR_WRITE = [
   'scripts/forgetting-dry-run.ts', // 사본 DB
   'scripts/lib/cli-runtime.js', // openDb 정의
   'scripts/measure-cluster-judge-restart.ts', // 측정용 DB
+  'scripts/record-old-schema-baseline.ts', // 004 전 DB 에 기준선을 쓴다. 쓰기 전 스키마를 직접 확인한다
   'scripts/restore-memory-db-from-corrupt.mjs', // 손상 DB 복구
 ];
 
