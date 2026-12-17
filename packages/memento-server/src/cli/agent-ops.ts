@@ -178,11 +178,14 @@ export async function runAgentOpsCommand(
     const send = dependencies.request
       ?? createRequest(endpoint, apiKey, options.timeoutMs);
     let rejectedAction: string | undefined;
+    // 다른 프로그램의 401, 403 은 SERVER_UNAVAILABLE(connectivity)이라 그쪽 안내를 바꾼다.
+    let rejectedCategory: 'auth' | 'connectivity' = 'auth';
     const request: AgentOpsRequest = async (path, init) => {
       const response = await send(path, init);
       const body = cleanBody(response.body, apiKey);
       if (response.status === 401 || response.status === 403) {
         rejectedAction = rejectionAction(response.status, body, apiKey, env);
+        rejectedCategory = isMementoRejection(body) ? 'auth' : 'connectivity';
       }
       return { status: response.status, body };
     };
@@ -196,8 +199,7 @@ export async function runAgentOpsCommand(
     if (rejectedAction) {
       const action = rejectedAction;
       result.guidance = result.guidance.map(
-        // 다른 프로그램의 401, 403 은 SERVER_UNAVAILABLE(connectivity)이다.
-        guide => guide.category === 'auth' || guide.category === 'connectivity' ? { ...guide, action } : guide,
+        guide => guide.category === rejectedCategory ? { ...guide, action } : guide,
       );
     }
     await writeStdout(
