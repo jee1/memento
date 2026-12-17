@@ -3,7 +3,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -69,7 +69,8 @@ describe('vector table repair CLIs (#1894)', () => {
     const { dbPath, id } = await dbWith({ dimensions: 0 });
     // 벡터가 남아 있으면 초기화가 dimensions 를 채운다. 지울 대상은 벡터가 빈 행이다.
     inspect(dbPath, (db) => db.prepare('UPDATE memory_embedding SET embedding = NULL WHERE id = ?').run(id));
-    inspect(dbPath, (db) => db.prepare('DELETE FROM memory_item_vec_tfidf').run());
+    // 초기화의 UPDATE 가 vec 행을 먼저 지우지 않게 해, delete 트리거가 지우는지 본다.
+    inspect(dbPath, (db) => db.exec('DROP TRIGGER memory_embedding_vec_update; DELETE FROM memory_item_vec_tfidf'));
     inspect(dbPath, (db) => db.prepare('INSERT INTO memory_item_vec_tfidf (rowid, embedding) VALUES (CAST(? AS INTEGER), ?)').run(id, vector));
     expect(state(dbPath)).toMatchObject({ embeddings: 1, vec: 1 });
 
@@ -175,5 +176,14 @@ describe('vector table repair CLIs (#1894)', () => {
     expect(fix.status, fix.output).toBe(0);
     inspect(dbPath, (db) => db.prepare('DELETE FROM memory_embedding').run());
     expect(state(dbPath).vec).toBe(0);
+  }, 120_000);
+
+  it('db-residue --apply fails on a missing DB instead of creating one', () => {
+    const dbPath = join(mkdtempSync(join(root, 'case-')), 'typo.db');
+
+    const child = run(dbPath, 'scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply');
+
+    expect(child.status, child.output).toBe(1);
+    expect(existsSync(dbPath)).toBe(false);
   }, 120_000);
 });

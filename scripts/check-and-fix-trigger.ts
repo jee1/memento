@@ -103,6 +103,8 @@ function rebuildVecTable(db: CliDatabase, table: VecTable, skipped: SkippedRow[]
       try {
         insertOne(row.id);
       } catch (error) {
+        // vec0 의 거절만 건너뛴다. 디스크 부족, I/O, 손상은 던져 표 전체를 되돌린다.
+        if ((error as { code?: string }).code !== 'SQLITE_ERROR' || !db.inTransaction) throw error;
         skipped.push({ ...row, reason: error instanceof Error ? error.message : String(error) });
       }
     }
@@ -123,21 +125,24 @@ function rebuildVecRows(db: CliDatabase): boolean {
   for (const table of listExistingVecTables(db)) {
     const count = (where = '') =>
       (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}${where}`).get() as { c: number }).c;
-    const before = count();
-    const orphans = count(' WHERE rowid NOT IN (SELECT id FROM memory_embedding)');
     const skipped: SkippedRow[] = [];
     try {
+      const before = count();
+      const orphans = count(' WHERE rowid NOT IN (SELECT id FROM memory_embedding)');
       rebuildVecTable(db, table, skipped);
       console.log(`📌 ${table.name}: ${before}행 → ${count()}행 (주인 없는 행 ${orphans}건 지움)`);
     } catch (error) {
       failedCount++;
-      console.log(`❌ ${table.name} 다시 채우기 실패, ${before}행 그대로: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
     for (const row of skipped) {
       console.log(`⚠️  건너뜀 ${table.name} memory_embedding id=${row.id}: ${row.reason}`);
       console.log(`   다음 할 일: npm run reindex-embeddings -- --provider ${row.provider}`);
     }
     skippedCount += skipped.length;
+  }
+  if (skippedCount > 0) {
+    console.log('   재색인은 그 제공자로 전체 기억을 다시 임베딩합니다(원격 제공자는 비용이 듭니다). 삭제 표시한 기억의 행은 재색인이 건너뜁니다.');
   }
   const complete = skippedCount === 0 && failedCount === 0;
   console.log(
