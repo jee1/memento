@@ -94,8 +94,8 @@ describe('callToolViaHttp', () => {
     }));
   });
 
-  it('MEMENTO_API_KEY를 trim한 Bearer 인증 헤더로 전송한다', async () => {
-    vi.stubEnv('MEMENTO_API_KEY', '  test-api-key  ');
+  it('ADMIN_API_KEY를 trim한 Bearer 인증 헤더로 전송한다', async () => {
+    vi.stubEnv('ADMIN_API_KEY', '  test-admin-key  ');
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ result: { id: 'memory-1' } }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -103,14 +103,13 @@ describe('callToolViaHttp', () => {
       .resolves.toEqual({ id: 'memory-1' });
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:51764/tools/remember', expect.objectContaining({
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-api-key' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-admin-key' },
       body: JSON.stringify({ content: 'test', type: 'episodic' }),
     }));
   });
 
-  it.each([undefined, '', '   '])('MEMENTO_API_KEY가 %s이면 ADMIN_API_KEY가 있어도 인증 헤더를 생략한다', async (apiKey) => {
-    vi.stubEnv('MEMENTO_API_KEY', apiKey);
-    vi.stubEnv('ADMIN_API_KEY', 'k-admin');
+  it.each([undefined, '', '   '])('ADMIN_API_KEY가 %s이면 인증 헤더를 생략한다', async (apiKey) => {
+    vi.stubEnv('ADMIN_API_KEY', apiKey);
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ result: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -126,7 +125,7 @@ describe('callToolViaHttp', () => {
     ['wrong-key-value', 'MEMENTO_API_TOKENS 에 없습니다'],
   ])('401 은 키 "%s" 에 맞는 안내를 붙이고 키 값은 싣지 않는다', async (apiKey, hint) => {
     vi.stubEnv('MEMENTO_API_KEY', apiKey);
-    vi.stubEnv('ADMIN_API_KEY', 'admin-key-value');
+    vi.stubEnv('ADMIN_API_KEY', '');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
       Response.json({ message: 'Unauthorized' }, { status: 401 }),
     ));
@@ -134,6 +133,6 @@ describe('callToolViaHttp', () => {
     const error = await callToolViaHttp(51764, 'recall', {}).catch((e: Error) => e.message);
 
     expect(error).toContain(hint);
-    expect(error).not.toMatch(/wrong-key-value|admin-key-value/);
+    expect(error).not.toContain('wrong-key-value');
   });
 });

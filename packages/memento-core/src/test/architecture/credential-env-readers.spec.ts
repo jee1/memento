@@ -23,10 +23,7 @@ const RAW_CREDENTIAL_READ = new RegExp(
 
 /** CLI 가 서버로 보낼 키를 고르는 자리. 서버의 인증 판단이 아니다. */
 const CLIENT_SIDE_READERS = new Set([
-  'memento-server/src/server/server-info.ts',
-  'memento-server/src/cli/agent-hook-command.ts',
-  'memento-server/src/cli/cursor-hook.ts',
-  'memento-server/src/cli/agent-ops.ts',
+  'memento-server/src/cli/api-key.ts',
   'memento-server/src/ops-report-cli.ts',
 ]);
 

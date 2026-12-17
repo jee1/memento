@@ -1,3 +1,5 @@
+import { stripControlChars } from './api-key.js';
+
 export type AgentOpsRequest = (
   path: string,
   init?: RequestInit,
@@ -434,5 +436,6 @@ export function humanResult(result: Record<string, unknown>): string {
     const entry = objectBody(raw);
     lines.push(`GUIDE ${String(entry.reason_code)}: ${String(entry.action)}`);
   }
-  return `${lines.join('\n')}\n`;
+  // 줄마다 서버에서 온 값이 섞인다. 제어 문자가 터미널에 닿지 않게 한다.
+  return `${lines.map(stripControlChars).join('\n')}\n`;
 }

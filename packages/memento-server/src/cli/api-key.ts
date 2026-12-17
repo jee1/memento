@@ -1,9 +1,42 @@
 /**
- * CLI·훅이 programmatic HTTP(/tools, /api/v1/agent, /mcp)에 보내는 키와 거절 안내.
- * ADMIN_API_KEY 는 #1241 뒤 대시보드 로그인 전용이라 여기서 읽지 않는다.
+ * CLI·훅이 programmatic HTTP(/tools, /api/v1/agent, /mcp)에 보내는 키를 고르고, 서버의 거절을 안내한다.
+ * ADMIN_API_KEY 폴백은 3.0 에서 지운다. 서버는 그 값이 MEMENTO_API_TOKENS 의 secret 일 때만 받는다 (#1241).
  */
-export function resolveCliApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.MEMENTO_API_KEY?.trim() || undefined;
+export interface CliKeyPolicy {
+  /** 빈 MEMENTO_API_KEY 도 지정한 것으로 보고 폴백하지 않는다 (status, demo, doctor). */
+  blankBlocksFallback?: boolean;
+  /** false 면 ADMIN_API_KEY 를 보지 않는다 (루프백이 아닌 endpoint). */
+  allowAdminKey?: boolean;
+  warn?: (line: string) => void;
+}
+
+const ADMIN_KEY_NOTICE =
+  'Memento: ADMIN_API_KEY 로 접속하는 방식은 3.0 에서 없어집니다. 같은 값을 MEMENTO_API_KEY 에 넣으세요.\n';
+
+export function resolveCliApiKey(
+  env: NodeJS.ProcessEnv = process.env,
+  policy: CliKeyPolicy = {},
+): string | undefined {
+  const own = env.MEMENTO_API_KEY?.trim();
+  if (own) return own;
+  if (policy.blankBlocksFallback && env.MEMENTO_API_KEY !== undefined) return undefined;
+  if (policy.allowAdminKey === false) return undefined;
+  const admin = env.ADMIN_API_KEY?.trim();
+  if (!admin) return undefined;
+  (policy.warn ?? ((line: string) => void process.stderr.write(line)))(ADMIN_KEY_NOTICE);
+  return admin;
+}
+
+/** 터미널에 찍을 글에서 제어 문자(개행 포함)를 공백으로 바꾼다. */
+export function stripControlChars(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
+}
+
+/** 서버가 준 글은 출력 전에 한 줄로 만들고, 보낸 키를 가리고, 길이를 줄인다. */
+export function cleanServerText(text: string, apiKey: string | undefined): string {
+  const line = stripControlChars(text);
+  return (apiKey ? line.split(apiKey).join('***') : line).slice(0, 200);
 }
 
 /** 401 은 키가 없거나 틀린 것이고, 403 은 키는 맞는데 토큰에 권한이 없는 것이다. */

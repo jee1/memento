@@ -10,7 +10,7 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
-import { resolveCliApiKey } from './api-key.js';
+import { authFailureHint, resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 async function readStream(stream: Readable): Promise<string> {
@@ -27,6 +27,7 @@ export async function runCursorHookCommand(
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
   const apiKey = resolveCliApiKey();
+  let unauthorized = false;
   const result = await runCursorHook({
     input,
     directives: {
@@ -36,11 +37,13 @@ export async function runCursorHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
+        onUnauthorized: () => { unauthorized = true; },
       }),
       now: Date.now,
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
+  if (unauthorized) process.stderr.write(`Memento: ${authFailureHint(401, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }

@@ -1,4 +1,3 @@
 Changed
-- CLI 와 훅(`recall`, `remember`, `status`, `demo`, `hook` 등)이 `MEMENTO_API_KEY` 가 없을 때 `ADMIN_API_KEY` 를 대신 보내지 않는다.
-  `ADMIN_API_KEY` 와 같은 값을 `MEMENTO_API_TOKENS` 의 secret 으로 쓰던 설치는 그 값을 `MEMENTO_API_KEY` 에도 넣어야 한다.
-  `ops report` 의 대시보드 로그인은 그대로 `ADMIN_API_KEY` 를 쓴다 (#1901)
+- `MEMENTO_API_KEY` 가 없을 때 CLI 와 훅이 `ADMIN_API_KEY` 를 대신 보내는 방식은 3.0 에서 없어진다. 지금은 그대로 동작하고 stderr 에 한 줄로
+  알린다. v2.0.0 업그레이드 1단계대로 같은 값을 토큰 secret 으로 쓰는 설치는 그 값을 `MEMENTO_API_KEY` 에도 넣고 `memento doctor` 로 확인한다 (#1901)

@@ -15,6 +15,8 @@ interface ToolCallResponse {
 export function createDirectiveRecallPort(options: {
   readonly port: number;
   readonly apiKey?: string;
+  /** 401 은 recall 실패로 삼켜지므로 따로 알린다. */
+  readonly onUnauthorized?: () => void;
 }): RecallPort {
   return async (request, signal) => {
     const response = await fetch(`http://127.0.0.1:${options.port}/mcp`, {
@@ -33,6 +35,7 @@ export function createDirectiveRecallPort(options: {
       }),
       signal,
     });
+    if (response.status === 401) options.onUnauthorized?.();
     if (!response.ok) throw new Error(`recall HTTP ${response.status}`);
     const body = await response.json() as ToolCallResponse;
     if (body.error) throw new Error(`recall JSON-RPC error: ${String(body.error.message)}`);

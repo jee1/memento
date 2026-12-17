@@ -380,9 +380,15 @@ describe('agent operations CLI', () => {
     }
   });
 
-  it.each(['http://127.0.0.1:9', 'http://localhost:9', 'http://[::1]:9', 'https://remote.example'])(
-    'sends no Authorization to %s when only ADMIN_API_KEY is set',
-    async (endpoint) => {
+  it.each([
+    ['http://127.0.0.1:9', 'Bearer admin-key'],
+    ['http://localhost:9', 'Bearer admin-key'],
+    ['http://[::1]:9', 'Bearer admin-key'],
+    ['https://remote.example', undefined],
+    ['https://localhost.example', undefined],
+  ] as const)(
+    'Authorization for %s is %s when only ADMIN_API_KEY is set',
+    async (endpoint, authorization) => {
       const fetchMock = vi.fn().mockResolvedValue({
         status: 200,
         text: async () => JSON.stringify({
@@ -404,35 +410,13 @@ describe('agent operations CLI', () => {
         expect(fetchMock).toHaveBeenCalled();
         for (const [, init] of fetchMock.mock.calls) {
           const headers = (init as RequestInit).headers as Record<string, string>;
-          expect(headers.Authorization).toBeUndefined();
+          expect(headers.Authorization).toBe(authorization);
         }
       } finally {
         vi.unstubAllGlobals();
       }
     },
   );
-
-  it.each([
-    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다'],
-    ['demo', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다'],
-    ['status', 401, 'key-value', 'MEMENTO_API_TOKENS 에 없습니다'],
-    ['status', 401, undefined, 'API key 를 보내지 않았습니다'],
-    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다', 'FORBIDDEN'],
-  ] as const)('%s 의 %i 안내는 원인을 말하고 키 값은 싣지 않는다', async (command, status, apiKey, hint, reasonCode = 'AUTH_FAILED') => {
-    const output: string[] = [];
-    const code = await runAgentOpsCommand(command, ['--json'], {
-      request: async () => ({ status, body: { reason_code: reasonCode, message: 'server-refusal-text' } }),
-      resolveEndpoint: async () => 'http://127.0.0.1:9',
-      writeStdout: (message) => { output.push(message); },
-      writeStderr: (message) => { output.push(message); },
-      env: { ...(apiKey ? { MEMENTO_API_KEY: apiKey } : {}), ADMIN_API_KEY: 'admin-key' },
-    });
-
-    expect(code).toBe(1);
-    expect(output.join('')).toContain(hint);
-    expect(output.join('').includes('server-refusal-text')).toBe(status === 403);
-    expect(output.join('')).not.toMatch(/key-value|admin-key/);
-  });
 
   it('sends MEMENTO_API_KEY to an explicit remote endpoint and omits ADMIN_API_KEY', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
@@ -498,5 +482,56 @@ describe('agent operations CLI', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it.each([
+    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다', 'AUTH_FAILED'],
+    ['demo', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다', 'AUTH_FAILED'],
+    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다', 'FORBIDDEN'],
+    ['status', 401, 'key-value', 'MEMENTO_API_TOKENS 에 없습니다', 'AUTH_FAILED'],
+    ['status', 401, undefined, 'API key 를 보내지 않았습니다', 'AUTH_FAILED'],
+  ] as const)('%s 의 %i 안내는 원인을 말하고 서버 글을 붙인다', async (command, status, apiKey, hint, reasonCode) => {
+    const output: string[] = [];
+    const code = await runAgentOpsCommand(command, ['--json'], {
+      request: async () => ({ status, body: { reason_code: reasonCode, message: 'server-refusal-text' } }),
+      resolveEndpoint: async () => 'http://127.0.0.1:9',
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: apiKey ? { MEMENTO_API_KEY: apiKey } : {},
+    });
+
+    expect(code).toBe(1);
+    expect(output.join('')).toContain(hint);
+    expect(output.join('')).toContain('server-refusal-text');
+    expect(output.join('')).not.toContain('key-value');
+  });
+
+  it('Memento 형식이 아닌 403 은 endpoint 와 프록시를 확인하라고 한다', async () => {
+    const output: string[] = [];
+    await runAgentOpsCommand('status', ['--json'], {
+      request: async () => ({ status: 403, body: null }),
+      resolveEndpoint: async () => 'http://127.0.0.1:9',
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: { MEMENTO_API_KEY: 'key-value' },
+    });
+
+    expect(output.join('')).toContain('프록시');
+    expect(output.join('')).not.toContain('바인딩');
+  });
+
+  it('공백뿐인 --api-key 는 거절한다', async () => {
+    const request = vi.fn();
+    const output: string[] = [];
+    const code = await runAgentOpsCommand('status', ['--api-key', '   '], {
+      request,
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: {},
+    });
+
+    expect(code).toBe(1);
+    expect(output.join('')).toContain('--api-key requires a value');
+    expect(request).not.toHaveBeenCalled();
   });
 });

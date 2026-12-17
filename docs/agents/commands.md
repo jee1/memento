@@ -53,7 +53,7 @@ npm run start:http   # 컴파일된 HTTP 서버
 }
 ```
 
-CLI와 훅을 실행하는 셸에는 그 secret 을 **`MEMENTO_API_KEY`** 로 설정해야 합니다(v2.0.0 부터 `ADMIN_API_KEY` 는 programmatic 인증에 쓰이지 않음, #1241).
+CLI와 훅을 실행하는 셸에는 그 secret 을 **`MEMENTO_API_KEY`** 로 설정해야 합니다(v2.0.0 부터 `ADMIN_API_KEY` 는 programmatic 인증에 쓰이지 않음, #1241). `MEMENTO_API_KEY` 가 없으면 CLI 와 훅이 `ADMIN_API_KEY` 값을 대신 보내지만(서버는 토큰 secret 과 같을 때만 받음) 3.0 에서 없어집니다.
 MCP 클라이언트의 `env`는 별도 셸로 전파되지 않습니다. `MEMENTO_CONFIG_DIR`를 지정했다면
 CLI·훅에도 같은 디렉터리를 지정하세요. HTTP 도구 호출은 Bearer 인증을 사용하며,
 토큰이 없으면 `/tools`·`/mcp`는 loopback에서도 401을 반환하고 서버 로그에 안내됩니다.
