@@ -55,12 +55,6 @@ function createCountingSearchDb() {
         };
       }
 
-      if (sql.includes('SELECT COUNT(*) as count FROM memory_item_fts')) {
-        return {
-          get: () => ({ count: 1 })
-        };
-      }
-
       if (sql.includes('SELECT * FROM memory_item_fts LIMIT 1')) {
         return {
           get: () => ({ rowid: 1 })
@@ -86,7 +80,6 @@ function createRecoverableSearchDb() {
 
   const state = {
     ftsTableAvailable: false,
-    ftsHasData: false,
   };
 
   const db = {
@@ -97,12 +90,6 @@ function createRecoverableSearchDb() {
             counters.ftsAvailabilityChecks += 1;
             return state.ftsTableAvailable ? { name: 'memory_item_fts' } : undefined;
           }
-        };
-      }
-
-      if (sql.includes('SELECT COUNT(*) as count FROM memory_item_fts')) {
-        return {
-          get: () => ({ count: state.ftsHasData ? 1 : 0 })
         };
       }
 
@@ -193,7 +180,6 @@ describe('SearchEngine', () => {
       await expect((searchEngine as any).ftsAvailability.checkFTS5Availability(db)).resolves.toBe(false);
 
       state.ftsTableAvailable = true;
-      state.ftsHasData = true;
 
       await expect((searchEngine as any).ftsAvailability.checkFTS5Availability(db)).resolves.toBe(true);
       await expect((searchEngine as any).ftsAvailability.checkFTS5Availability(db)).resolves.toBe(true);
@@ -247,6 +233,7 @@ describe('SearchEngine', () => {
     });
 
     it('FTS5 사용 불가능한 경우 기본 검색', async () => {
+      testDb.exec('DROP TABLE memory_item_fts');
       const query: SearchQuery = {
         query: 'test',
         limit: 10
@@ -257,6 +244,7 @@ describe('SearchEngine', () => {
       expect(result).toBeDefined();
       expect(result.items).toBeDefined();
       expect(Array.isArray(result.items)).toBe(true);
+      expect(result.used_fts_query).toBe(false);
     });
 
     it('ID 필터가 있는 경우', async () => {
@@ -501,28 +489,37 @@ describe('SearchEngine', () => {
   });
 
   describe('checkFTS5Availability', () => {
-    it('FTS5 사용 가능한 경우', async () => {
-      const result = await (searchEngine as any).ftsAvailability.checkFTS5Availability(testDb);
-      
-      expect(typeof result).toBe('boolean');
+    const check = (db: unknown): Promise<boolean> =>
+      (searchEngine as any).ftsAvailability.checkFTS5Availability(db);
+
+    it('표가 없으면 false', async () => {
+      testDb.exec('DROP TABLE memory_item_fts');
+
+      await expect(check(testDb)).resolves.toBe(false);
     });
 
-    it('FTS5 테이블이 없는 경우', async () => {
-      const result = await (searchEngine as any).ftsAvailability.checkFTS5Availability(testDb);
-      
-      expect(typeof result).toBe('boolean');
+    it('표는 있지만 질의가 실패하면 false', async () => {
+      const db = {
+        prepare: (sql: string) => ({
+          get: () => {
+            if (sql.includes('sqlite_master')) return { name: 'memory_item_fts' };
+            throw new Error('database disk image is malformed');
+          },
+        }),
+      };
+
+      await expect(check(db)).resolves.toBe(false);
     });
 
-    it('FTS5 테이블에 데이터가 없는 경우', async () => {
-      const result = await (searchEngine as any).ftsAvailability.checkFTS5Availability(testDb);
-      
-      expect(typeof result).toBe('boolean');
-    });
+    it('기억이 0건이어도 표가 있으면 true 이고 검색은 오류 없이 0건이다', async () => {
+      vi.restoreAllMocks();
+      expect(testDb.prepare('SELECT COUNT(*) AS count FROM memory_item').get()).toEqual({ count: 0 });
 
-    it('FTS5 쿼리 실패하는 경우', async () => {
-      const result = await (searchEngine as any).ftsAvailability.checkFTS5Availability(testDb);
-      
-      expect(typeof result).toBe('boolean');
+      await expect(check(testDb)).resolves.toBe(true);
+      await expect(searchEngine.search(testDb, { query: 'test', limit: 10 })).resolves.toMatchObject({
+        items: [],
+        used_fts_query: true,
+      });
     });
   });
 
@@ -567,7 +564,6 @@ describe('SearchEngine', () => {
       const executeQuerySpy = vi.spyOn(searchEngine as any, 'executeQuery');
 
       state.ftsTableAvailable = true;
-      state.ftsHasData = true;
 
       let callIndex = 0;
       executeQuerySpy.mockImplementation(async (_db: unknown, sql: string) => {
