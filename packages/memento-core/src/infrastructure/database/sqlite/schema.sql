@@ -134,15 +134,17 @@ CREATE TABLE IF NOT EXISTS relation_type_registry (
 CREATE INDEX IF NOT EXISTS idx_memory_relation_source_type ON memory_relation(source_id, relation_type);
 CREATE INDEX IF NOT EXISTS idx_memory_relation_target_type ON memory_relation(target_id, relation_type);
 CREATE INDEX IF NOT EXISTS idx_relation_type_registry_category ON relation_type_registry(category);
+-- #1882: 값은 마이그레이션 038 이 넣는 것과 같다(shared/types/relation.ts 의 지도에서 나온다). 1.29.0 부터 이 수정 전까지의 판으로 새로 만든 DB 는 옛 8행이 남는다(1.28.0 이전 판에서 올린 DB 는 038 이 돌아 같다).
 INSERT OR IGNORE INTO relation_type_registry (type_name, category, description, applicable_types, default_confidence, search_boost)
-VALUES ('CAUSES', 'Causal', '인과 관계', '["episodic", "semantic"]', 0.7, 1.2),
-       ('FOLLOWS', 'Temporal', '시간적 순서', '["episodic", "procedural"]', 0.7, 1.0),
-       ('DEPENDS_ON', 'Structural', '의존 관계', '["semantic", "procedural"]', 0.7, 1.1),
-       ('BELONGS_TO', 'Structural', '포함 관계', '["semantic", "episodic"]', 0.7, 1.0),
-       ('CONTRASTS_WITH', 'Semantic', '대조 관계', '["semantic", "episodic"]', 0.7, 0.9),
-       ('REFERENCES', 'Semantic', '참조 관계', '["working", "episodic", "semantic", "procedural"]', 0.7, 0.8),
-       ('extracted_from', 'Structural', 'Semantic→Episodic 출처(에피소딕에서 시맨틱 추출)', '["semantic", "episodic"]', 0.7, 1.0),
-       ('supported_by', 'Structural', 'Episodic→Semantic 지지(시맨틱이 에피소딕을 지지)', '["episodic", "semantic"]', 0.7, 1.0);
+VALUES ('CAUSES', 'Causal', '인과 관계: 한 기억이 다른 기억의 원인이 되는 관계', '["episodic"]', 0.7, 1.2),
+       ('FOLLOWS', 'Temporal', '시간적 순서: 한 기억이 다른 기억 이후에 발생하는 관계', '["episodic","procedural"]', 0.7, 1.0),
+       ('DEPENDS_ON', 'Structural', '의존 관계: 한 기억이 다른 기억에 의존하는 관계', '["semantic","procedural"]', 0.7, 1.1),
+       ('BELONGS_TO', 'Structural', '포함 관계: 한 기억이 다른 기억에 속하는 관계', '["episodic","semantic"]', 0.7, 1.0),
+       ('CONTRASTS_WITH', 'Semantic', '대조 관계: 한 기억이 다른 기억과 대조되는 관계', '["episodic","semantic"]', 0.7, 0.9),
+       ('REFERENCES', 'Semantic', '참조 관계: 한 기억이 다른 기억을 참조하는 관계', '["working","episodic","semantic","procedural"]', 0.7, 0.8),
+       ('VERSION_OF', 'Structural', '버전 관계: 새 절차 기억이 이전 절차 기억을 대체하는 관계', '["procedural"]', 0.7, 1.0),
+       ('extracted_from', 'Structural', '추출 근거 관계: 의미 기억이 원본 기억에서 추출된 관계', '[]', 0.7, 0.7),
+       ('supported_by', 'Structural', '근거 관계: 한 기억이 다른 기억의 근거가 되는 관계', '[]', 0.7, 0.7);
 
 -- 피드백 이벤트 테이블
 CREATE TABLE IF NOT EXISTS feedback_event (

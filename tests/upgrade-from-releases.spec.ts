@@ -11,7 +11,8 @@ import { gunzipSync } from 'node:zlib';
 import { closeDatabase, createMementoCore, createToolContext, initializeDatabase, shutdownServices } from '@memento/core';
 import { RememberTool } from '../packages/memento-core/src/domains/memory/remember/remember-tool.js';
 import { MigrationDetector } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migration-detector.js';
-import { diffSchemas, readSchemaShape, type SchemaDifference } from '../scripts/lib/schema-diff.js';
+import { RelationTypeRegistrySeedsMigration } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/038-relation-type-registry-seeds.js';
+import { diffSchemas, diffSeedRows, readSchemaShape, readSeedRows, seededTables, type SchemaDifference } from '../scripts/lib/schema-diff.js';
 
 /**
  * 올린 DB 와 새 DB 사이에 남아도 되는 차이 (#1882, #1883). 이 목록 밖의 차이는 시험이 실패한다.
@@ -19,12 +20,41 @@ import { diffSchemas, readSchemaShape, type SchemaDifference } from '../scripts/
  *   SQLite 는 표를 다시 만들지 않고 기본값을 바꿀 수 없다. 앱 코드의 memory_item INSERT 는 모두 created_at 을 직접 넣고
  *   (아래 시험이 고정), memory:import 는 export 행의 created_at 을 그대로 쓴다(export 는 모든 컬럼을 담는다).
  *   손으로 만든 JSONL 에 created_at 이 없을 때만 옛 기본값이 쓰인다.
+ * - relation_type_registry 행: 038 은 1.29.0 에서 들어왔다. 1.29.0 부터 새 DB 는 038 을 실행하지 않고 기록만 해서 schema.sql 의
+ *   옛 씨앗 행(VERSION_OF 없음)을 가졌다. 1.28.0 이전 판으로 만든 DB 는 올릴 때 038 이 실제로 돌아 새 DB 와 같아진다.
+ *   #1882 에서 schema.sql 을 038 출력과 같게 고쳤지만, 1.29.0 부터 이 수정 전까지의 판으로 새로 만든 DB 는 옛 8행이 남는다.
+ *   실행 코드는 이 표를 읽지 않는다.
+ *   옛 행을 고치려면 새 마이그레이션이 필요하다(따로 정한다).
+ * - rejection_gate_baseline 행 2개: 마이그레이션 066 이 기존 DB 에만 운영 측정 기준값을 넣는다(066 머리 주석). 새 DB 는 그 측정이
+ *   없어 빈 표로 시작하는 것이 설계다.
  */
+const MEMORY_ITEM_CREATED_AT: SchemaDifference = { change: 'differs', object: 'column', name: 'memory_item.created_at' };
+// diffSeedRows 의 출력 순서(localeCompare)로 적는다.
+const REGISTRY_SEEDED_BEFORE_038: SchemaDifference[] = [
+  'BELONGS_TO',
+  'CAUSES',
+  'CONTRASTS_WITH',
+  'DEPENDS_ON',
+  'extracted_from',
+  'FOLLOWS',
+  'REFERENCES',
+  'supported_by',
+  'VERSION_OF',
+].map((t) => ({
+  change: t === 'VERSION_OF' ? ('missing' as const) : ('differs' as const),
+  object: 'row' as const,
+  name: `relation_type_registry/${t}`,
+}));
+const REJECTION_GATE_BASELINE_SEEDED_BY_066: SchemaDifference[] = [1, 2].map((id) => ({
+  change: 'extra' as const,
+  object: 'row' as const,
+  name: `rejection_gate_baseline/${id}`,
+}));
 const ALLOWED_DIFFERENCES: Record<string, SchemaDifference[]> = {
-  '1.23.0': [{ change: 'differs', object: 'column', name: 'memory_item.created_at' }],
-  '1.29.0': [{ change: 'differs', object: 'column', name: 'memory_item.created_at' }],
-  '1.30.0-c': [{ change: 'differs', object: 'column', name: 'memory_item.created_at' }],
-  '2.3.10': [],
+  '1.23.0': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066],
+  '1.29.0': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
+  '1.30.0-c': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
+  '2.3.10': [...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
 };
 
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');
@@ -81,13 +111,33 @@ describe('upgrade a DB created by an older release (#1876)', () => {
     closeDatabase(await initializeDatabase(upgraded));
     const fresh = await initializeDatabase(join(dir, 'fresh.db'));
     const freshShape = readSchemaShape(fresh);
-    closeDatabase(fresh);
-
     const db = new Database(upgraded, { readonly: true });
     try {
-      expect(diffSchemas(freshShape, readSchemaShape(db))).toEqual(ALLOWED_DIFFERENCES[release]);
+      // 새 DB 에 씨앗이 있는 표와, 마이그레이션만 씨앗을 넣는 표(올린 DB 에만 행이 있음)를 함께 본다
+      const tables = [...new Set([...seededTables(fresh), ...seededTables(db)])].sort();
+      const freshRows = readSeedRows(fresh, tables);
+      expect([...diffSchemas(freshShape, readSchemaShape(db)), ...diffSeedRows(freshRows, readSeedRows(db, tables))]).toEqual(
+        ALLOWED_DIFFERENCES[release],
+      );
     } finally {
       db.close();
+      closeDatabase(fresh);
+    }
+  });
+
+  it('gives a fresh DB the relation_type_registry rows that migration 038 writes (#1882)', async () => {
+    const db = await initializeDatabase(join(dir, 'fresh-038.db'));
+    try {
+      const read = () => db.prepare(`SELECT * FROM relation_type_registry ORDER BY type_name`).all().map((r) => {
+        const { created_at: _createdAt, ...rest } = r as Record<string, unknown>;
+        return rest;
+      });
+      const before = read();
+      await new RelationTypeRegistrySeedsMigration().up(db);
+      expect(before.length).toBeGreaterThan(0);
+      expect(read()).toEqual(before);
+    } finally {
+      closeDatabase(db);
     }
   });
 
