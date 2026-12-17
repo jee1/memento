@@ -23,6 +23,7 @@ on:
       # 재시작 뒤 첨부 확인과 그 확인이 지나는 첨부 코드 (#2109).
       - 'scripts/docker-attachment-restart-smoke.sh'
       - 'scripts/docker-attachment-smoke-client.mjs'
+      - 'docker/attachment-modules/**'
       - 'packages/memento-core/src/domains/memory/attachment/*.ts'
       - 'scripts/check-built.mjs'
       # 이미지 안에서 도는 운영 명령의 진입점 (#2091).

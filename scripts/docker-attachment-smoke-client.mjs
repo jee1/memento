@@ -109,11 +109,12 @@ async function round() {
   // 일꾼이 실패하면 작업 행을 지우므로 행 상태만으로는 성공을 모른다. 가짜 명령의 문장이 그 기억 본문에 들어갔는지 본다.
   const deadline = Date.now() + 120_000;
   for (;;) {
-    const content = readDb((db) => db.prepare('SELECT content FROM memory_item WHERE id = ?').get(soundId)?.content ?? '');
-    if (content.includes('restart smoke transcript')) break;
+    // 작업 수를 본문보다 먼저 읽는다. 반대 순서면 두 읽기 사이에 끝난 작업을 「작업 없음」으로 잘못 본다.
     const pending = readDb((db) =>
       db.prepare(`SELECT count(*) AS n FROM attachment_transcription_job WHERE memory_id = ? AND state IN ('queued', 'running')`).get(soundId).n,
     );
+    const content = readDb((db) => db.prepare('SELECT content FROM memory_item WHERE id = ?').get(soundId)?.content ?? '');
+    if (content.includes('restart smoke transcript')) break;
     if (pending === 0 && Date.now() > deadline - 110_000) fail(`받아쓴 글이 기억에 들어가지 않음(작업 없음)`);
     if (Date.now() > deadline) fail('받아쓰기가 끝나지 않음');
     await new Promise((r) => setTimeout(r, 1000));

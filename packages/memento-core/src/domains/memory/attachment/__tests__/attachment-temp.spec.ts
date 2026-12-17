@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
@@ -154,9 +155,26 @@ describe('sweepStaleTemp', () => {
   it('그룹이나 남이 쓸 수 있던 뿌리는 좁히지 않고 거절한다 (#2109)', async () => {
     mkdirSync(tempRoot, { recursive: true });
     chmodSync(tempRoot, 0o775);
-    expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+    const error = await rejection(createJobDir({ tempRoot }));
+    expect(error.code).toBe('attachment_conversion_failed');
+    expect(error.message).not.toContain(sb.base);
     expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
     expect(mode(tempRoot)).toBe(0o775);
+    expect(readdirSync(tempRoot)).toEqual([]);
+  });
+
+  it('chmod 가 먹지 않는 마운트면 넓은 뿌리에 쓰지 않는다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o755);
+    const probe = await open(tempRoot, 'r');
+    const chmodNoop = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'chmod').mockResolvedValue(undefined);
+    await probe.close();
+    try {
+      expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+      expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    } finally {
+      chmodNoop.mockRestore();
+    }
     expect(readdirSync(tempRoot)).toEqual([]);
   });
 

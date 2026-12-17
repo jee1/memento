@@ -201,8 +201,21 @@ DB 옆(`~/.memento/data/backups`)이 아닌 이유: `~/.memento/data` 는 컨테
 바인드 마운트돼 컨테이너 사용자(uid 1001)가 소유하고, 보통 그룹 쓰기 권한이 없습니다
 (`stat -c '%a %u' ~/.memento/data` 로 확인합니다). 그러면 호스트 사용자(uid 1000)는 그 안에
 백업을 만들 수 없습니다 (#963).
-`start-container.sh` 는 데이터 폴더 안의 권한을 바꾸지 않습니다. 첨부 변환과 받아쓰기 폴더는
+`start-container.sh` 는 데이터 폴더 안의 권한과 주인을 바꾸지 않습니다. 첨부 변환과 받아쓰기 폴더는
 서버 사용자만 여는 0700 이어야 하기 때문입니다 (#2109).
+
+서버를 띄우는 사용자를 바꾸면(예: `user: root` 로 띄우다 기본 uid 1001 로) 앞 사용자가 만든 DB, `-wal`, `-shm`,
+임시 폴더가 남습니다. DB 를 쓸 수 없으면 서버가 `readonly database` 로 뜨지 않고, 남의 임시 폴더에서는 첨부가
+실패합니다. 기동 로그에 「쓸 수 없거나 다른 사용자 것인 파일」 경고가 나오면 서버를 멈춘 뒤 데이터 폴더 전체의 주인을
+새 사용자로 한 번 맞춥니다. 이름 볼륨과 바인드 마운트 모두 같은 명령입니다 (#2111).
+
+```bash
+docker compose stop memento-mcp-server
+docker compose run --rm --no-deps --user 0 --entrypoint chown memento-mcp-server -R 1001:1001 /app/data
+docker compose up -d memento-mcp-server
+```
+
+root 로 계속 띄울 설치라면 `1001:1001` 대신 `0:0` 입니다.
 
 WAL 모드에서는 SQLite 가 원본 DB 디렉터리에 `-shm` 사이드카를 만들어야 합니다.
 출력 백업 디렉터리가 아니라 **원본 디렉터리** 쓰기가 막히면 `source-dir-unwritable` 로

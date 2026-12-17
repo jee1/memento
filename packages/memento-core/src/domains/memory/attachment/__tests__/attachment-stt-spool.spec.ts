@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
@@ -71,6 +72,25 @@ describe('attachment-stt-spool', () => {
       expect(listSpoolEntries(root)).toEqual([]);
     } finally {
       uid.mockRestore();
+    }
+    expect(mode(root)).toBe(0o755);
+  });
+
+  it('chmod 가 먹지 않는 마운트면 넓은 뿌리에 쓰지 않는다 (#2109)', () => {
+    mkdirSync(root, { recursive: true });
+    chmodSync(root, 0o755);
+    writeFileSync(path.join(root, 'x.wav'), 'a');
+    // 모듈의 이름 있는 가져오기까지 바꾸려면 CommonJS 객체를 고친 뒤 syncBuiltinESMExports 를 부른다.
+    const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
+    const original = fs.fchmodSync;
+    fs.fchmodSync = () => undefined;
+    syncBuiltinESMExports();
+    try {
+      expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+      expect(listSpoolEntries(root)).toEqual([]);
+    } finally {
+      fs.fchmodSync = original;
+      syncBuiltinESMExports();
     }
     expect(mode(root)).toBe(0o755);
   });
