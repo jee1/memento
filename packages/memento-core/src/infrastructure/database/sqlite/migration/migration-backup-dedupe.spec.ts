@@ -98,11 +98,13 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     expect(backups()).toContain('memory-backup-2020-01-01T00-00-00-000Z.db');
   });
 
-  it('uses the backup of the failed boot when the unchanged DB upgrades later', async () => {
+  it('keeps only the newer copy when the unchanged DB upgrades later', async () => {
     await boot({ up: fail });
     const [kept] = backups();
     expect((await boot({}))[0]!.success).toBe(true);
-    expect(backups()).toEqual([kept]);
+    expect(backups()).toHaveLength(1);
+    // 새 이름이 남아야 30일 보존 기간이 다시 시작된다.
+    expect(backups()[0]! > kept!).toBe(true);
   });
 
   it('keeps one backup when boots are killed during the migration', async () => {

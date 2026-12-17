@@ -311,22 +311,21 @@ export class MigrationRunner {
         errorName: maskedCleanupError.name,
       });
     }
-    return this.reuseIdentical(backup);
+    this.removeRepeatedBackups(backup);
+    return backup;
   }
 
   /**
    * DB 가 그대로인 채 기동이 되풀이 실패하거나 도중에 죽어도 같은 백업이 쌓이지 않게, 백업 직후에 본다 (#1888).
    */
-  private reuseIdentical(backup: BackupResult): BackupResult {
-    if (!verifiedPath(backup)) return backup;
+  private removeRepeatedBackups(backup: BackupResult): void {
+    if (!verifiedPath(backup)) return;
     try {
-      const backupPath = this.backupManager?.reuseIdenticalBackup(backup.backupPath) ?? backup.backupPath;
-      if (backupPath !== backup.backupPath) logger.info(`내용이 같은 이전 백업을 씁니다: ${PIIMasker.mask(backupPath).masked}`);
-      return { ...backup, backupPath };
+      const removed = this.backupManager?.removeOlderIdenticalBackups(backup.backupPath) ?? 0;
+      if (removed > 0) logger.info(`내용이 같은 이전 백업 ${removed}개를 지웠습니다`);
     } catch (error) {
       const masked = normalizeCleanupError(error);
       logger.warn('중복 백업 정리 실패', { error: masked.message, errorName: masked.name });
-      return backup;
     }
   }
 

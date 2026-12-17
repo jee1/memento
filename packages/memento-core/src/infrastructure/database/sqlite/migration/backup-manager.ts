@@ -578,30 +578,31 @@ export class BackupManager {
   }
 
   /**
-   * 방금 만든 백업과 바이트까지 같은 같은 버전의 옛 자동 백업이 있으면 새 것을 지우고 옛 경로를 돌려준다
-   * (#1888). 자기가 만든 파일만 지우므로 함께 뜬 프로세스가 쓰는 백업은 남는다.
+   * 방금 만든 keptPath 와 바이트까지 같은, 먼저 만든 같은 버전의 자동 백업을 지운다 (#1888). 새 것을 남겨야
+   * 보존 기간이 다시 시작된다. 자기보다 옛 것만 지우므로 함께 떠도 가장 새 사본은 남는다.
+   * 다른 버전과 운영자 백업은 건드리지 않는다.
    */
-  reuseIdenticalBackup(newPath: string): string {
-    const newName = basename(newPath);
-    const version = newName.match(AUTOMATIC_NAME)?.[1];
-    const newAt = getAutomaticBackupCreatedAt(newName);
-    if (!version || newAt === null) return newPath;
+  removeOlderIdenticalBackups(keptPath: string): number {
+    const keptName = basename(keptPath);
+    const version = keptName.match(AUTOMATIC_NAME)?.[1];
+    const keptAt = getAutomaticBackupCreatedAt(keptName);
+    if (!version || keptAt === null) return 0;
 
-    for (const name of fs.readdirSync(this.backupsDir).sort().reverse()) {
+    let removed = 0;
+    for (const name of fs.readdirSync(this.backupsDir)) {
       const createdAt = getAutomaticBackupCreatedAt(name);
-      if (createdAt === null || createdAt >= newAt || name.match(AUTOMATIC_NAME)?.[1] !== version) continue;
+      if (createdAt === null || createdAt >= keptAt || name.match(AUTOMATIC_NAME)?.[1] !== version) continue;
       const path = join(this.backupsDir, name);
       try {
-        if (!sameContent(path, newPath)) continue;
+        if (!sameContent(path, keptPath)) continue;
+        fs.unlinkSync(path);
+        removed += 1;
       } catch (error) {
-        // 못 읽는 파일 하나 때문에 나머지 비교를 멈추지 않는다.
-        logger.warn('옛 백업 비교 실패', { errorName: error instanceof Error ? error.name : 'Error' });
-        continue;
+        // 못 읽는 파일이나 다른 프로세스가 먼저 지운 파일 하나 때문에 나머지를 멈추지 않는다.
+        if (!isEnoent(error)) logger.warn('옛 백업 정리 실패', { errorName: error instanceof Error ? error.name : 'Error' });
       }
-      fs.unlinkSync(newPath);
-      return path;
     }
-    return newPath;
+    return removed;
   }
 
   /**
