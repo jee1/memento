@@ -20,11 +20,10 @@ on:
       - 'apps/*/package.json'
       - 'scripts/start-container.sh'
       - 'scripts/docker-smoke.mjs'
-      # 재시작 뒤 첨부 확인과 그 확인이 보는 임시 폴더 코드 (#2109).
+      # 재시작 뒤 첨부 확인과 그 확인이 지나는 첨부 코드 (#2109).
       - 'scripts/docker-attachment-restart-smoke.sh'
       - 'scripts/docker-attachment-smoke-client.mjs'
-      - 'packages/memento-core/src/domains/memory/attachment/attachment-temp.ts'
-      - 'packages/memento-core/src/domains/memory/attachment/attachment-stt-spool.ts'
+      - 'packages/memento-core/src/domains/memory/attachment/*.ts'
       - 'scripts/check-built.mjs'
       # 이미지 안에서 도는 운영 명령의 진입점 (#2091).
       - 'packages/memento-server/src/telemetry-cli.ts'
@@ -129,6 +128,7 @@ jobs:
           docker build --build-arg MEMENTO_ATTACHMENT_MODULES=1 -t memento-ci:attachments .
           scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
           SMOKE_WIDEN=1 scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
+          SMOKE_USER=0 scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
 
       - name: Image size
         if: always()

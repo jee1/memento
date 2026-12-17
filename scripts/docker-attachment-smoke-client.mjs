@@ -78,14 +78,17 @@ async function remember(path) {
   const text = await res.text();
   const code = text.match(/"(attachments?_[a-z_]+)"/)?.[1];
   if (!res.ok || code) fail(`${path}: HTTP ${res.status} ${code ?? text.slice(0, 300)}`);
+  const id = text.match(/"(mem_[A-Za-z0-9_]+)"/)?.[1];
+  if (!id) fail(`${path}: 응답에 기억 id 가 없음 ${text.slice(0, 300)}`);
   process.stdout.write(`ok ${label} ${path}\n`);
+  return id;
 }
 
-function transcriptionStates() {
+function readDb(fn) {
   const Database = appRequire('better-sqlite3');
   const db = new Database(process.env.DB_PATH, { readonly: true, fileMustExist: true });
   try {
-    return db.prepare('SELECT state, count(*) AS n FROM attachment_transcription_job GROUP BY state').all();
+    return fn(db);
   } finally {
     db.close();
   }
@@ -102,16 +105,17 @@ async function round() {
   writeFileSync(join(inbox, `${label}.wav`), quietWav(1, label), { mode: 0o600 });
   await remember(`${label}.png`);
   await remember(`${label}.pdf`);
-  await remember(`${label}.wav`);
+  const soundId = await remember(`${label}.wav`);
+  // 일꾼이 실패하면 작업 행을 지우므로 행 상태만으로는 성공을 모른다. 가짜 명령의 문장이 그 기억 본문에 들어갔는지 본다.
   const deadline = Date.now() + 120_000;
   for (;;) {
-    const states = transcriptionStates();
-    const pending = states.filter((s) => s.state === 'queued' || s.state === 'running').reduce((n, s) => n + s.n, 0);
-    if (pending === 0) {
-      if (states.some((s) => s.state === 'cancelled')) fail(`받아쓰기 작업이 취소됨 ${JSON.stringify(states)}`);
-      break;
-    }
-    if (Date.now() > deadline) fail(`받아쓰기가 끝나지 않음 ${JSON.stringify(states)}`);
+    const content = readDb((db) => db.prepare('SELECT content FROM memory_item WHERE id = ?').get(soundId)?.content ?? '');
+    if (content.includes('restart smoke transcript')) break;
+    const pending = readDb((db) =>
+      db.prepare(`SELECT count(*) AS n FROM attachment_transcription_job WHERE memory_id = ? AND state IN ('queued', 'running')`).get(soundId).n,
+    );
+    if (pending === 0 && Date.now() > deadline - 110_000) fail(`받아쓴 글이 기억에 들어가지 않음(작업 없음)`);
+    if (Date.now() > deadline) fail('받아쓰기가 끝나지 않음');
     await new Promise((r) => setTimeout(r, 1000));
   }
   for (const dir of ['tmp/attachments', 'tmp/stt-spool']) {

@@ -30,10 +30,11 @@ function failed(): AttachmentError {
 }
 
 /**
- * 서버 사용자의 실제 폴더이면 0700 으로 좁히고 true (#2109). 링크(O_NOFOLLOW), 남의 폴더, 없는 경로는 false.
- * 넓어진 권한은 연 폴더 자체에 chmod 해서, 확인과 좁히기 사이에 경로가 바뀌어도 다른 곳을 고치지 않는다.
+ * 서버 사용자의 실제 폴더인지 보고, 남이 쓸 수 없는 넓은 권한(예: 0755)이면 0700 으로 좁힌다 (#2109).
+ * 0700 이 된 것을 다시 확인했을 때만 true. 링크(O_NOFOLLOW), 남의 폴더, 그룹이나 남이 쓸 수 있는 폴더,
+ * chmod 가 먹지 않는 마운트, 없는 경로는 false. 좁히기는 연 폴더 자체에 해서, 확인과 좁히기 사이에 경로가 바뀌어도 다른 곳을 고치지 않는다.
  */
-function isOwnedPrivateDir(p: string): boolean {
+function narrowOwnedDir(p: string): boolean {
   let fd: number;
   try {
     fd = openSync(p, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
@@ -44,8 +45,11 @@ function isOwnedPrivateDir(p: string): boolean {
     const st = fstatSync(fd);
     const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
     if (!st.isDirectory() || !uidOk) return false;
-    if ((st.mode & 0o777) !== SPOOL_ROOT_MODE) fchmodSync(fd, SPOOL_ROOT_MODE);
-    return true;
+    const mode = st.mode & 0o777;
+    if (mode === SPOOL_ROOT_MODE) return true;
+    if ((mode & 0o022) !== 0) return false;
+    fchmodSync(fd, SPOOL_ROOT_MODE);
+    return (fstatSync(fd).mode & 0o777) === SPOOL_ROOT_MODE;
   } catch {
     return false;
   } finally {
@@ -53,17 +57,17 @@ function isOwnedPrivateDir(p: string): boolean {
   }
 }
 
-/** 뿌리가 있으면 서버 사용자의 폴더인지 보고 0700 으로 맞추고, 없으면 만든다(umask 와 상관없이 0700). 아니면 attachment_conversion_failed */
+/** 뿌리가 없으면 만들고(umask 와 상관없이 0700), 서버 사용자의 0700 폴더가 되었는지 확인한다. 아니면 attachment_conversion_failed */
 export function ensureSpoolRoot(root: string): void {
   try {
     mkdirSync(path.dirname(root), { recursive: true, mode: SPOOL_ROOT_MODE });
     mkdirSync(root, { mode: SPOOL_ROOT_MODE });
     chmodSync(root, SPOOL_ROOT_MODE);
-    return;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw failed();
   }
-  if (!isOwnedPrivateDir(root)) throw failed();
+  // 새로 만든 뿌리도 같은 확인을 지난다: chmod 가 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
+  if (!narrowOwnedDir(root)) throw failed();
 }
 
 function assertJobId(id: string): void {
@@ -119,7 +123,7 @@ export function removeJobFiles(root: string, id: string): boolean {
   if (!isJobId(id)) return true;
   if (rootMissing(root)) return true;
   // 뿌리가 링크이거나 남의 폴더면 그 밖의 같은 이름을 지우게 되어 건드리지 않는다
-  if (!isOwnedPrivateDir(root)) return false;
+  if (!narrowOwnedDir(root)) return false;
   let removed = true;
   const targets = [...SPOOL_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
   for (const target of targets) {
@@ -145,7 +149,7 @@ export interface SpoolEntry {
 
 /** 뿌리가 없거나 서버 사용자의 폴더가 아니면 빈 목록(남의 폴더와 링크는 건드리지 않는다) */
 export function listSpoolEntries(root: string): SpoolEntry[] {
-  if (!isOwnedPrivateDir(root)) return [];
+  if (!narrowOwnedDir(root)) return [];
   let names: string[];
   try {
     names = readdirSync(root);

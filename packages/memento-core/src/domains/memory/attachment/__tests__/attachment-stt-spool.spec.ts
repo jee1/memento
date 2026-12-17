@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
 import {
   createWorkDir,
@@ -55,6 +55,24 @@ describe('attachment-stt-spool', () => {
     chmodSync(root, 0o755);
     ensureSpoolRoot(root);
     expect(mode(root)).toBe(0o700);
+  });
+
+  it('그룹이나 남이 쓸 수 있던 뿌리와 남의 뿌리는 좁히지 않고 거절한다 (#2109)', () => {
+    mkdirSync(root, { recursive: true });
+    chmodSync(root, 0o775);
+    writeFileSync(path.join(root, 'x.wav'), 'a');
+    expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+    expect(listSpoolEntries(root)).toEqual([]);
+    expect(mode(root)).toBe(0o775);
+    chmodSync(root, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    try {
+      expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+      expect(listSpoolEntries(root)).toEqual([]);
+    } finally {
+      uid.mockRestore();
+    }
+    expect(mode(root)).toBe(0o755);
   });
 
   it('뿌리가 링크이면 쓰지 않고 목록도 비우며 링크 너머의 권한을 바꾸지 않는다', () => {

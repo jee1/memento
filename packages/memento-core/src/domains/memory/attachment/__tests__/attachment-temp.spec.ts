@@ -151,6 +151,28 @@ describe('sweepStaleTemp', () => {
     expect(existsSync(stale)).toBe(false);
   });
 
+  it('그룹이나 남이 쓸 수 있던 뿌리는 좁히지 않고 거절한다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o775);
+    expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+    expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    expect(mode(tempRoot)).toBe(0o775);
+    expect(readdirSync(tempRoot)).toEqual([]);
+  });
+
+  it('남의 뿌리는 좁히지 않고 거절한다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    try {
+      expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+      expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    } finally {
+      uid.mockRestore();
+    }
+    expect(mode(tempRoot)).toBe(0o755);
+  });
+
   it('뿌리가 링크이면 정리하지 않고 거절하며 링크 너머의 권한을 바꾸지 않는다', async () => {
     const elsewhere = path.join(sb.base, 'elsewhere');
     mkdirSync(elsewhere, { mode: 0o755 });
