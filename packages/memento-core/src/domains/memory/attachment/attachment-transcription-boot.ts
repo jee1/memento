@@ -56,6 +56,11 @@ export async function startAttachmentTranscription(
       recordRun?.(on, result.transcriptionRunOf(job, outcome, written, Date.now()));
       return written;
     },
+    recordWriteFailure: (on, job, outcome) => {
+      const run = result.transcriptionRunOf(job, outcome, false, Date.now());
+      // 받아쓰기는 됐는데 저장만 실패한 것은 변환기 탓으로 보이지 않게 코드를 나눈다
+      recordRun?.(on, 'error' in outcome ? run : { ...run, details_json: JSON.stringify({ code: 'attachment_write_failed' }) });
+    },
     afterResult: augmentation ? (job) => result.augmentTranscribedMemory(db, job.memory_id, augmentation) : undefined,
     ...options,
     runner,

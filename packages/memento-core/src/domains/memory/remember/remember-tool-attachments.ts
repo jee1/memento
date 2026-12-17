@@ -19,7 +19,7 @@ import {
 } from '../attachment/attachment-body.js';
 import { detectAudioFormat, isCertainAudioHead } from '../attachment/attachment-audio-format.js';
 import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../attachment/attachment-converter.js';
-import { AttachmentError } from '../attachment/attachment-errors.js';
+import { AttachmentError, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
 import { sttConverterOf } from '../attachment/attachment-stt-converter.js';
 import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
@@ -81,22 +81,49 @@ function assertAttachmentsAllowed(context: ToolContext): void {
 }
 
 /** 첨부 하나에서 난 오류에 순번을 붙인다. 모르는 오류는 attachment_conversion_failed */
-async function atIndex<T>(index: number, run: () => Promise<T>): Promise<T> {
+async function atIndex<T>(index: number, run: () => Promise<T>, kind?: AttachmentFailureKind): Promise<T> {
   try {
     return await run();
   } catch (error) {
     const known = error instanceof AttachmentError ? error : new AttachmentError('attachment_conversion_failed');
-    throw new AttachmentError(known.code, { limit: known.limit, attachmentIndex: index + 1, detail: known.detail });
+    throw new AttachmentError(known.code, { limit: known.limit, attachmentIndex: index + 1, detail: known.detail, kind: known.kind ?? kind });
   }
 }
+
+/** 판별을 지난 뒤의 실패에 종류를 싣는다(#2110) */
+async function ofKind<T>(kind: AttachmentFailureKind, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const known = error instanceof AttachmentError ? error : new AttachmentError('attachment_conversion_failed');
+    throw new AttachmentError(known.code, { limit: known.limit, detail: known.detail, kind });
+  }
+}
+
+/** 앞 바이트 판별만 쓴다(확장자 아님) */
+const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>): AttachmentFailureKind => (kind === 'pdf' ? 'pdf' : 'image');
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
 async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, signal: AbortSignal): Promise<ConvertedAttachment> {
   const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
-    throw new AttachmentError('attachment_type_unsupported', isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail() } : {});
+    throw new AttachmentError(
+      'attachment_type_unsupported',
+      isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail(), kind: 'audio' } : {},
+    );
   }
+  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, signal));
+}
+
+async function convertDetected(
+  kind: NonNullable<ReturnType<typeof detectAttachmentKind>>,
+  bytes: Buffer,
+  sha256: string,
+  opened: OpenedInboxAttachment,
+  input: AttachmentInput,
+  signal: AbortSignal,
+): Promise<ConvertedAttachment> {
   const jobDir = await createJobDir().catch((error: unknown) => {
     process.stderr.write('[CONFIG WARN] 첨부 변환 폴더를 만들지 못했습니다. <DB 폴더>/tmp/attachments 의 소유자와 권한(0700)을 확인하십시오.\n');
     throw error;
@@ -160,9 +187,13 @@ async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> 
   const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes) });
   try {
     const head = await readAttachmentHead(opened.handle);
-    const audio = detectAttachmentKind(head) ? null : detectAudioFormat(head);
+    const image = detectAttachmentKind(head);
+    const audio = image ? null : detectAudioFormat(head);
     const limit = audio ? mementoConfig.sttMaxBytes : mementoConfig.attachmentMaxBytes;
-    if (opened.size > limit) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
+    if (opened.size > limit) {
+      const kind = image ? imageKindOf(image) : audio ? 'audio' : undefined;
+      throw new AttachmentError('attachment_too_large', { limit: 'bytes', kind });
+    }
     return { opened, audio };
   } catch (error) {
     await opened.handle.close().catch(() => undefined);
@@ -217,7 +248,7 @@ async function ingestWithAudio(
     let audioAt = -1;
     for (const [i, input] of inputs.entries()) {
       classified.push(await atIndex(i, () => openClassified(input)));
-      if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1 });
+      if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1, kind: 'audio' });
       if (classified[i]!.audio) audioAt = i;
     }
     if (audioAt >= 0) {
@@ -230,7 +261,7 @@ async function ingestWithAudio(
           maxSeconds: mementoConfig.sttMaxSeconds,
           signal,
         });
-      });
+      }, 'audio');
       const sha256 = spooled.sha256;
       // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
       const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));

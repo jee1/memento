@@ -253,7 +253,7 @@ describe.runIf(linux)('일꾼과 받아쓰기 명령으로 끝까지 (#1937 spec
     expect(memoryRow(s.memoryId).content).toContain('받아쓰기: 실패(attachment_conversion_empty)');
   });
 
-  it('끝내는 트랜잭션이 본문을 쓴 뒤 실패하면 본문, origin_source, version, job_run 이 모두 되돌아간다', async () => {
+  it('끝내는 트랜잭션이 본문을 쓴 뒤 실패하면 본문, origin_source, version, 성공 job_run 이 되돌아가고 실패 job_run 한 줄만 남는다', async () => {
     const s = seedAudio();
     db.exec(`CREATE TEMP TRIGGER fail_done BEFORE UPDATE OF state ON attachment_transcription_job
       WHEN NEW.state = 'done' BEGIN SELECT RAISE(ABORT, 'boom'); END`);
@@ -263,7 +263,8 @@ describe.runIf(linux)('일꾼과 받아쓰기 명령으로 끝까지 (#1937 spec
     expect(row.content).toBe(s.content);
     expect(row.origin_source).toBe(s.origin);
     expect(row.version).toBe(1);
-    expect(runs()).toEqual([]);
+    // 본문 쓰기의 job_run 은 되돌아가고, 행을 지우는 트랜잭션이 실패 한 줄만 남긴다 (#2110)
+    expect(runs()).toEqual([expect.objectContaining({ success: 0, details_json: '{"code":"attachment_write_failed"}' })]);
     expect(createAndStoreEmbedding).not.toHaveBeenCalled();
   });
 

@@ -48,6 +48,8 @@ export interface TranscriptionWorkerDeps {
    * 쓰지 않을 끝(그 소리 항목이 없음)이면 행을 스스로 지운다. 그때 아래 markJobDone 은 0행이다
    */
   writeResult?: (db: Database.Database, job: TranscriptionJobRow, outcome: TranscriptionOutcome) => boolean;
+  /** 결과 쓰기가 던져 행만 지우는 끝. 지우는 트랜잭션 안에서 불린다(#2110) */
+  recordWriteFailure?: (db: Database.Database, job: TranscriptionJobRow, outcome: TranscriptionOutcome) => void;
   /** 본문을 쓴 끝내기가 커밋된 뒤(임베딩, 관계 추출 같은 뒤처리) */
   afterResult?: (job: TranscriptionJobRow) => void;
   now?: () => number;
@@ -239,6 +241,7 @@ export class TranscriptionWorker {
       const row = readJob(this.db, job.id);
       if (!row || row.state !== 'running' || row.lease_owner !== this.owner) return false;
       wrote = withResult && this.deps.writeResult?.(this.db, row, outcome) === true;
+      if (!withResult) this.tryRecordWriteFailure(row, outcome);
       if (outcome.ok && withResult) markJobDone(this.db, job.id, this.owner);
       else deleteJob(this.db, job.id);
       return true;
@@ -259,6 +262,15 @@ export class TranscriptionWorker {
       if (this.root) removeJobFiles(this.root, job.id);
     } else {
       this.lose(job, active);
+    }
+  }
+
+  /** 기록이 던져도 행은 지워야 대기열이 막히지 않는다 */
+  private tryRecordWriteFailure(job: TranscriptionJobRow, outcome: TranscriptionOutcome): void {
+    try {
+      this.deps.recordWriteFailure?.(this.db, job, outcome);
+    } catch (error) {
+      logger.warn('받아쓰기 실패 기록을 남기지 못했습니다', { code: errorCode(error) });
     }
   }
 
