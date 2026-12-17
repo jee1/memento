@@ -4,7 +4,7 @@
  * half-initialized-by-2.3.14.db.gz 는 2.3.14 태그의 schema.sql 을 그 판의 bootstrap 처럼 빈 버전 표 뒤에 적용한 DB 다.
  */
 import Database from 'better-sqlite3';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -100,6 +100,22 @@ describe('a DB an old release left with tables but no migration baseline (#1986)
 
     expect(objects(path)).toEqual(before);
     expect(scalar(path, read)).toBe(value);
+  });
+
+  it.skipIf(process.platform === 'win32')('makes the backup no more open than the DB and its folder, whatever the umask', async () => {
+    await halfInitialized(path);
+    chmodSync(path, 0o600);
+    chmodSync(dir, 0o750);
+    const umask = process.umask(0o002);
+    try {
+      closeDatabase(await initializeDatabase(path));
+    } finally {
+      process.umask(umask);
+    }
+    const backups = readdirSync(join(dir, 'backups')).filter(f => f.startsWith('memory-backup-half-initialized-'));
+    expect(backups).toHaveLength(1);
+    expect(statSync(join(dir, 'backups', backups[0]!)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, 'backups')).mode & 0o777).toBe(0o750);
   });
 
   it('leaves a DB with some baseline rows untouched', async () => {

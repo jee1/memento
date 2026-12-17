@@ -184,7 +184,7 @@ export class MigrationRunner {
             logger.error('❌ 트랜잭션 롤백 실패', { error: maskedRollbackError.message, errorName: maskedRollbackError.name });
             const recoveryBackup = backupPath ?? context.verifiedBackupPath;
             if (recoveryBackup) {
-              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일(없으면 같은 폴더의 같은 버전 가운데 가장 새 파일이 같은 내용입니다)', { backupPath: PIIMasker.mask(recoveryBackup).masked });
+              logger.error('⚠️  수동 복구가 필요합니다. 백업 파일(없으면 같은 폴더의 같은 버전 가운데 가장 새 파일로도 복구할 수 있습니다. 그 파일의 시각을 확인하세요)', { backupPath: PIIMasker.mask(recoveryBackup).masked });
             }
           }
         }

@@ -19,6 +19,7 @@ import fs, {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -617,6 +618,83 @@ describe('BackupManager', () => {
       }
     });
 
+  });
+
+  describe.skipIf(process.platform === 'win32')('file modes', () => {
+    const modeOf = (path: string) => statSync(path).mode & 0o777;
+    let umask: number;
+
+    beforeEach(() => {
+      umask = process.umask(0o002);
+    });
+
+    afterEach(() => {
+      process.umask(umask);
+    });
+
+    it('makes the backup and a new backups folder no more open than the DB and its folder, whatever the umask', async () => {
+      chmodSync(testRoot, 0o750);
+      const freshBackupsDir = join(testRoot, 'fresh-backups');
+      const manager = new BackupManager(freshBackupsDir);
+      const fileDb = new Database(dbPath);
+      fileDb.pragma('journal_mode = WAL');
+      fileDb.exec(`CREATE TABLE t (x); INSERT INTO t VALUES (1);`);
+      chmodSync(dbPath, 0o600);
+      try {
+        const result = await manager.createBackup(fileDb, '2.0');
+        expect(modeOf(result.backupPath)).toBe(0o600);
+        expect(fs.readdirSync(freshBackupsDir)).toEqual([basename(result.backupPath)]);
+      } finally {
+        fileDb.close();
+      }
+      expect(modeOf(freshBackupsDir)).toBe(0o750);
+    });
+
+    it('keeps the backup no more open than the DB when the pre-created file is gone', async () => {
+      const fileDb = new Database(dbPath);
+      fileDb.exec(`CREATE TABLE t (x); INSERT INTO t VALUES (1);`);
+      chmodSync(dbPath, 0o600);
+      const original = fileDb.backup.bind(fileDb);
+      const backupSpy = vi.spyOn(fileDb, 'backup').mockImplementation(async (destination, options) => {
+        // 미리 만든 파일이 없는 경우
+        rmSync(destination as string, { force: true });
+        return original(destination as string, options);
+      });
+      try {
+        const result = await backupManager.createBackup(fileDb, '2.0');
+        expect(modeOf(result.backupPath)).toBe(0o600);
+      } finally {
+        backupSpy.mockRestore();
+        fileDb.close();
+      }
+    });
+
+    it('leaves the DB as it is when asked to restore the DB onto itself', async () => {
+      const fileDb = new Database(dbPath);
+      fileDb.exec(`CREATE TABLE t (x); INSERT INTO t VALUES (42);`);
+      fileDb.close();
+      const before = readFileSync(dbPath);
+
+      await backupManager.restoreBackup(dbPath, dbPath);
+
+      expect(readFileSync(dbPath).equals(before)).toBe(true);
+    });
+
+    it('keeps the DB mode when restoring a backup with a different mode', async () => {
+      writeFileSync(dbPath, 'current');
+      chmodSync(dbPath, 0o600);
+      const oldBackup = join(backupsDir, 'memory-backup-old.db');
+      writeFileSync(oldBackup, 'restored');
+      chmodSync(oldBackup, 0o644);
+
+      await backupManager.restoreBackup(oldBackup, dbPath);
+
+      expect(readFileSync(dbPath, 'utf8')).toBe('restored');
+      expect(modeOf(dbPath)).toBe(0o600);
+      const kept = fs.readdirSync(testRoot).filter(name => name.startsWith('memory.db.old-'));
+      expect(kept).toHaveLength(1);
+      expect(modeOf(join(testRoot, kept[0]!))).toBe(0o600);
+    });
   });
 
   describe('restoreBackup', () => {

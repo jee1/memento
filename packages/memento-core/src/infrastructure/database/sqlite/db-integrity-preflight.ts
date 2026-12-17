@@ -9,6 +9,7 @@ import fs from 'fs';
 import { basename, dirname, extname, join } from 'path';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { ensureBackupDir } from '../../../shared/utils/backup-file-mode.js';
 
 const CORRUPTION_SIGNAL_PATTERNS = [
   'malformed',
@@ -155,7 +156,8 @@ function quarantineDatabaseFile(dbPath: string, now: Date): string {
     return existing;
   }
   const quarantinePath = buildQuarantinePath(dbPath, now);
-  fs.mkdirSync(dirname(quarantinePath), { recursive: true });
+  // 새 격리 폴더는 DB 폴더의 권한보다 넓지 않게 만든다. 격리 사본은 copyFileSync 가 원본과 같은 권한으로 만든다.
+  ensureBackupDir(dirname(quarantinePath), dirname(dbPath));
   fs.copyFileSync(dbPath, quarantinePath);
   pruneQuarantineSnapshots(dbPath, QUARANTINE_RETENTION_COUNT);
   return quarantinePath;
