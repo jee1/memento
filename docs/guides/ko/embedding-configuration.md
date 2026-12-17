@@ -97,6 +97,8 @@ npm run reindex-embeddings -- --provider minilm --batch-size 100
 npm run reindex-embeddings -- --provider minilm --owner-id agent-42
 ```
 
+벡터 표의 주인 없는 행은 `--owner-id` 를 줘도 DB 전체에서 지웁니다. 서버의 maintenance 재색인도 같습니다. 결과의 `orphanVecRowCount` 는 다른 owner 범위를 포함한 전체 건수입니다.
+
 JSON 결과에는 누락된 임베딩, 차원 불일치, provider drift 개수가 담깁니다. 재색인은 요청한 provider의 네이티브 임베딩만 기록하며, 벡터 provider를 사용할 수 없는 동안에도 FTS는 계속 사용할 수 있습니다.
 
 환경 변수만 바꾸고 기존 데이터를 그대로 두지 마세요.

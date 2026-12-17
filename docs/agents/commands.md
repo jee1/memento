@@ -356,7 +356,7 @@ docker compose up -d memento-mcp-server
 
 ### 지운 임베딩 명령을 돌렸던 DB (#1890)
 
-`regenerate:embeddings`, `fix:vector-dimensions`, `fix:tfidf-dimensions` 가 쓴 행은 위 재색인 한 번으로 지금 설정의 제공자 행으로 다시 만들어집니다. 옛 명령이 벡터 표에 남긴 주인 없는 행도 이 재색인이 지웁니다.
+`regenerate:embeddings`, `fix:vector-dimensions`, `fix:tfidf-dimensions` 가 쓴 행은 위 재색인 한 번으로 지금 설정의 제공자 행으로 다시 만들어집니다. 옛 명령이 벡터 표에 남긴 주인 없는 행도 이 재색인이 지웁니다(`--owner-id` 를 줘도 DB 전체가 대상입니다).
 
 재색인은 결과 JSON 을 출력한 뒤 스스로 종료합니다 (#1165). 임베딩 런타임이 JS 에서 해제할 수 없는
 libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 않던 문제를, 결과를 다 흘려보낸 뒤
