@@ -48,6 +48,7 @@ function inspect<T>(dbPath: string, query: (db: Database.Database) => T): T {
   const db = new Database(dbPath);
   try {
     sqliteVec.load(db);
+    db.function('normalize_reflection_notes', { deterministic: true }, (notes) => notes); // memory_item 트리거가 부른다
     return query(db);
   } finally {
     db.close();
@@ -66,6 +67,9 @@ const TRIGGERS = ['memory_embedding_vec_delete', 'memory_embedding_vec_insert', 
 describe('vector table repair CLIs (#1894)', () => {
   it('db-residue cleanup-embeddings --apply deletes dimensions=0 rows and their vec rows', async () => {
     const { dbPath, id } = await dbWith({ dimensions: 0 });
+    // 벡터가 남아 있으면 초기화가 dimensions 를 채운다. 지울 대상은 벡터가 빈 행이다.
+    inspect(dbPath, (db) => db.prepare('UPDATE memory_embedding SET embedding = NULL WHERE id = ?').run(id));
+    inspect(dbPath, (db) => db.prepare('DELETE FROM memory_item_vec_tfidf').run());
     inspect(dbPath, (db) => db.prepare('INSERT INTO memory_item_vec_tfidf (rowid, embedding) VALUES (CAST(? AS INTEGER), ?)').run(id, vector));
     expect(state(dbPath)).toMatchObject({ embeddings: 1, vec: 1 });
 
@@ -130,5 +134,46 @@ describe('vector table repair CLIs (#1894)', () => {
     expect(vecRows()[0]!.first).toBeCloseTo(0.1);
     inspect(dbPath, (db) => db.prepare('DELETE FROM memory_embedding WHERE id = ?').run(id));
     expect(vecRows()).toEqual([]);
+  }, 120_000);
+
+  it('check-and-fix-trigger --fix fills the good rows and names the rows it cannot insert', async () => {
+    const { dbPath, id } = await dbWith({ breakSql: 'DROP TRIGGER memory_embedding_vec_insert' });
+    const short = Array(384).fill(0.1);
+    const bad = inspect(dbPath, (db) =>
+      [Buffer.from(new Float32Array(short).buffer), JSON.stringify(short), null].map((embedding, i) => {
+        db.prepare("INSERT INTO memory_item (id, type, content) VALUES (?, 'semantic', 'b')").run(`mem_bad${i}`);
+        return Number(
+          db
+            .prepare(
+              `INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding, dim, dimensions)
+               VALUES (?, 'tfidf', 'native', ?, 512, 512)`,
+            )
+            .run(`mem_bad${i}`, embedding).lastInsertRowid,
+        );
+      }),
+    );
+
+    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+
+    expect(fix.status, fix.output).toBe(1);
+    for (const skipped of bad) expect(fix.output).toContain(`memory_item_vec_tfidf memory_embedding id=${skipped}:`);
+    expect(fix.output).toContain('npm run reindex-embeddings -- --provider tfidf');
+    expect(fix.output).toContain('memory_item_vec_tfidf: 0행 → 1행 (주인 없는 행 0건 지움)');
+    expect(fix.output).toContain('건너뛴 행 3건');
+    expect(fix.output).not.toContain('다시 채웠습니다');
+    expect(inspect(dbPath, (db) => db.prepare('SELECT rowid FROM memory_item_vec_tfidf').pluck().all())).toEqual([id]);
+  }, 120_000);
+
+  it('check-and-fix-trigger treats a delete trigger that skips vec tables as broken', async () => {
+    const { dbPath } = await dbWith({
+      breakSql: 'DROP TRIGGER memory_embedding_vec_delete; CREATE TRIGGER memory_embedding_vec_delete AFTER DELETE ON memory_embedding BEGIN SELECT 1; END',
+    });
+    expect(run(dbPath, 'scripts/check-and-fix-trigger.ts').status).toBe(1);
+
+    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+
+    expect(fix.status, fix.output).toBe(0);
+    inspect(dbPath, (db) => db.prepare('DELETE FROM memory_embedding').run());
+    expect(state(dbPath).vec).toBe(0);
   }, 120_000);
 });

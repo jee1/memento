@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { parseArgs, openDb, isMain, resolveDbPath } from './lib/cli.js';
+import { parseArgs, isMain, resolveDbPath } from './lib/cli.js';
+import { initializeDatabase, openReadonlyDatabase } from '@memento/core';
 import {
   applyDimensionsZeroCleanup,
   applyRuleRelationCleanup,
@@ -37,9 +38,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 
   const subcommand = positionals[0];
   const dbPath = resolveDbPath();
-  const db = openDb(dbPath);
+  // 조회는 읽기 전용이고, 지우는 모드만 초기화한다 (#1874). 초기화는 sqlite-vec 를 로드해 삭제 트리거가 돌고,
+  // 대기 중인 마이그레이션을 적용한다.
+  const writes = values.apply && (subcommand === 'cleanup-embeddings' || subcommand === 'cleanup-rule-relations');
+  let db: Awaited<ReturnType<typeof initializeDatabase>> | undefined;
 
   try {
+    db = writes ? await initializeDatabase(dbPath) : await openReadonlyDatabase(dbPath);
     if (subcommand === 'report') {
       const report = buildDbResidueReport(db);
       process.stdout.write(`${JSON.stringify({ ok: true, report }, null, 2)}\n`);
@@ -54,8 +59,6 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         );
         return 0;
       }
-      const { load } = await import('sqlite-vec');
-      load(db);
       const deleted = applyDimensionsZeroCleanup(db);
       process.stdout.write(
         `${JSON.stringify({ ok: true, mode: 'apply', deleted, preview_ids: preview.ids }, null, 2)}\n`,
@@ -89,7 +92,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     );
     return 1;
   } finally {
-    db.close();
+    db?.close();
   }
 }
 

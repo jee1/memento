@@ -5,6 +5,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
  * 트리거 상태 확인 및 수정 스크립트
  * memory_embedding_vec_* 트리거의 TF-IDF 차원 조건·mock vec 포함 여부를 확인하고
  * 필요시 @memento/core vec-schema 원본으로 재생성합니다. --fix 는 vec 표도 다시 채웁니다.
+ * 건너뛴 행이나 실패한 표가 남으면 exit 1.
  *
  * 사용법:
  *   npx tsx scripts/check-and-fix-trigger.ts [--fix]
@@ -16,7 +17,6 @@ import {
   listExistingVecTables,
   mementoConfig,
   recreateVecTriggers,
-  repopulateVecTable,
   VEC_TRIGGER_NAMES,
 } from '@memento/core';
 
@@ -74,27 +74,78 @@ function fixTriggers(db: CliDatabase): void {
   );
 }
 
+const FIX_NOTICE = '--fix 는 트리거가 정상이어도 vec 표를 비우고 다시 채우며, 표마다 잠깐 다른 쓰기를 막습니다.';
+
+interface SkippedRow {
+  id: number;
+  provider: string;
+  reason: string;
+}
+
+type VecTable = ReturnType<typeof listExistingVecTables>[number];
+
+/**
+ * 표 하나를 비우고 memory_embedding 에서 다시 채운다. vec0 가 거절하는 행(벡터 길이 불일치, NULL)은 건너뛴다.
+ * 넣을 수 있는 행이 하나도 없으면 되돌려 옛 행을 남긴다.
+ */
+function rebuildVecTable(db: CliDatabase, table: VecTable, skipped: SkippedRow[]): void {
+  db.transaction(() => {
+    db.prepare(`DELETE FROM ${table.name}`).run();
+    const rows = db
+      .prepare(`SELECT id, embedding_provider AS provider FROM memory_embedding WHERE ${table.filter}`)
+      .all() as Omit<SkippedRow, 'reason'>[];
+    const insert = db.prepare(
+      `INSERT INTO ${table.name}(rowid, embedding) SELECT id, embedding FROM memory_embedding WHERE id = ?`,
+    );
+    // 안쪽 트랜잭션은 SAVEPOINT 라 거절된 행만 되돌린다.
+    const insertOne = db.transaction((id: number) => insert.run(id));
+    for (const row of rows) {
+      try {
+        insertOne(row.id);
+      } catch (error) {
+        skipped.push({ ...row, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    if (rows.length > 0 && skipped.length === rows.length) {
+      throw new Error('넣을 수 있는 행이 없습니다');
+    }
+  })();
+}
+
 /**
  * 트리거가 고장 난 동안 저장, 갱신, 삭제한 임베딩은 vec 표에 반영되지 않았다. vec 행은 memory_embedding 에서
- * 만든 것이라 표를 비우고 다시 채운다 (#1894). 채우지 못한 표는 되돌려 두고 나머지를 계속한다.
+ * 만든 것이라 표를 다시 채운다 (#1894). 건너뛴 행이나 실패한 표가 있으면 false.
  */
 function rebuildVecRows(db: CliDatabase): boolean {
-  let rows = 0;
-  const failed: string[] = [];
+  console.log(`🔧 vec 표를 다시 채우는 중... (${FIX_NOTICE})`);
+  let skippedCount = 0;
+  let failedCount = 0;
   for (const table of listExistingVecTables(db)) {
+    const count = (where = '') =>
+      (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}${where}`).get() as { c: number }).c;
+    const before = count();
+    const orphans = count(' WHERE rowid NOT IN (SELECT id FROM memory_embedding)');
+    const skipped: SkippedRow[] = [];
     try {
-      db.transaction(() => {
-        db.prepare(`DELETE FROM ${table.name}`).run();
-        repopulateVecTable(db, table);
-      })();
-      rows += (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}`).get() as { c: number }).c;
+      rebuildVecTable(db, table, skipped);
+      console.log(`📌 ${table.name}: ${before}행 → ${count()}행 (주인 없는 행 ${orphans}건 지움)`);
     } catch (error) {
-      failed.push(table.name);
-      console.log(`❌ ${table.name} 다시 채우기 실패: ${error instanceof Error ? error.message : String(error)}`);
+      failedCount++;
+      console.log(`❌ ${table.name} 다시 채우기 실패, ${before}행 그대로: ${error instanceof Error ? error.message : String(error)}`);
     }
+    for (const row of skipped) {
+      console.log(`⚠️  건너뜀 ${table.name} memory_embedding id=${row.id}: ${row.reason}`);
+      console.log(`   다음 할 일: npm run reindex-embeddings -- --provider ${row.provider}`);
+    }
+    skippedCount += skipped.length;
   }
-  console.log(`📌 vec 표를 memory_embedding 기준으로 다시 채웠습니다 (${rows}행).\n`);
-  return failed.length === 0;
+  const complete = skippedCount === 0 && failedCount === 0;
+  console.log(
+    complete
+      ? '✅ vec 표를 memory_embedding 기준으로 다시 채웠습니다.\n'
+      : `⚠️  다 채우지 못했습니다 (실패한 표 ${failedCount}개, 건너뛴 행 ${skippedCount}건).\n`,
+  );
+  return complete;
 }
 
 /**
@@ -147,8 +198,15 @@ function checkMigrationVersion(db: CliDatabase): void {
   }
 }
 
-function triggersHealthy(insert: TriggerInfo, update: TriggerInfo): boolean {
+/** delete 트리거는 있는 vec 표를 모두 지워야 한다. 누락은 따로 알린다. */
+function deleteTriggerCovers(db: CliDatabase): boolean {
+  const sql = getTriggerInfo(db, 'memory_embedding_vec_delete')?.sql;
+  return !sql || listExistingVecTables(db).every((table) => sql.includes(table.name));
+}
+
+function triggersHealthy(db: CliDatabase, insert: TriggerInfo, update: TriggerInfo): boolean {
   return (
+    deleteTriggerCovers(db) &&
     insert.hasCorrectTfidfDimension &&
     update.hasCorrectTfidfDimension &&
     insert.hasMockVec &&
@@ -157,7 +215,10 @@ function triggersHealthy(insert: TriggerInfo, update: TriggerInfo): boolean {
 }
 
 /** 누락은 위에서 이름으로 알렸다. 여기는 있는 트리거의 내용이 틀린 경우만 알린다. */
-function reportWrongContent(triggers: (TriggerInfo | null)[]): void {
+function reportWrongContent(db: CliDatabase, triggers: (TriggerInfo | null)[]): void {
+  if (!deleteTriggerCovers(db)) {
+    console.log('⚠️  memory_embedding_vec_delete 트리거가 모든 vec 표를 지우지 않습니다.\n');
+  }
   if (triggers.some((t) => t && !(t.hasCorrectTfidfDimension && t.hasMockVec))) {
     console.log('⚠️  트리거에 문제가 있습니다. TF-IDF 차원(512) 또는 memory_item_vec_mock이 맞지 않습니다.\n');
   }
@@ -192,9 +253,9 @@ async function main() {
     if (updateTrigger) console.log(`   memory_embedding_vec_update: ${updateTrigger.hasCorrectTfidfDimension ? '✅ 올바름 (dimensions = 512)' : '❌ 잘못됨 (dimensions = 384)'}${updateTrigger.hasMockVec ? '' : ' · ❌ mock vec 누락'}\n`);
 
     const healthy =
-      missing.length === 0 && !!insertTrigger && !!updateTrigger && triggersHealthy(insertTrigger, updateTrigger);
+      missing.length === 0 && !!insertTrigger && !!updateTrigger && triggersHealthy(db, insertTrigger, updateTrigger);
     if (!healthy) {
-      reportWrongContent([insertTrigger, updateTrigger]);
+      reportWrongContent(db, [insertTrigger, updateTrigger]);
 
       if (shouldFix) {
         fixTriggers(db);
@@ -207,7 +268,7 @@ async function main() {
           VEC_TRIGGER_NAMES.every((name) => getTriggerInfo(db!, name)) &&
           !!fixedInsertTrigger &&
           !!fixedUpdateTrigger &&
-          triggersHealthy(fixedInsertTrigger, fixedUpdateTrigger);
+          triggersHealthy(db, fixedInsertTrigger, fixedUpdateTrigger);
 
         console.log('📊 수정 후 트리거 상태:');
         console.log(
@@ -226,7 +287,8 @@ async function main() {
         }
       } else {
         console.log('💡 트리거를 수정하려면 --fix 플래그를 사용하세요:');
-        console.log('   npx tsx scripts/check-and-fix-trigger.ts --fix\n');
+        console.log('   npx tsx scripts/check-and-fix-trigger.ts --fix');
+        console.log(`   ${FIX_NOTICE}\n`);
         process.exitCode = 1;
       }
     } else {
