@@ -204,7 +204,7 @@ Pending server creation failed: MCP error -32000: Connection closed
 
 **해당**: 저장소를 받아 1.19.3 ~ 1.22.0 (시험판 포함) 으로 돌리며 만든 DB 입니다. 그 판은 새 DB 에 표를 한 번에 만들고 마이그레이션 기록은 `2.0` 한 줄만 남겨, 그 뒤 판이 004 부터 「이미 있음」으로 멈춥니다(#1881). npm 이나 Docker 로 설치한 그 판의 DB 는 해당하지 않습니다.
 
-**푸는 법**: 저장소를 지금 판으로 받은 뒤, 그 DB 를 쓰는 서버를 모두 끄고 한 번 실행합니다.
+**푸는 법**: 저장소를 지금 판으로 받아 `npm run build` 한 뒤, 그 DB 를 쓰는 서버를 모두 끄고 한 번 실행합니다.
 
 ```bash
 npm run db:record-old-schema-baseline -- <DB 경로>           # 확인만 한다

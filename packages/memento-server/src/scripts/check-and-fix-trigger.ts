@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+/* eslint-disable complexity */
+/* eslint-disable no-console */
 import { announceDbWrite, parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 /**
@@ -8,7 +10,8 @@ import { announceDbWrite, parseArgs as parseCliArgs, type CliDatabase } from './
  * 건너뛴 행이나 실패한 표가 남으면 exit 1.
  *
  * 사용법:
- *   npx tsx scripts/check-and-fix-trigger.ts [--fix]
+ *   npm run db:check-trigger
+ *   npm run db:fix-trigger
  */
 
 import {
@@ -16,6 +19,7 @@ import {
   openReadonlyDatabase,
   listExistingVecTables,
   mementoConfig,
+  PIIMasker,
   recreateVecTriggers,
   VEC_TRIGGER_NAMES,
 } from '@memento/core';
@@ -137,7 +141,7 @@ function rebuildVecRows(db: CliDatabase): boolean {
       console.log(`📌 ${table.name}: ${before}행 → ${count()}행 (주인 없는 행 ${orphans}건 지움)`);
     } catch (error) {
       failedCount++;
-      console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${PIIMasker.mask(error instanceof Error ? error.message : String(error)).masked}`);
     }
     advised ||= skipped.length > 0;
     for (const row of skipped) {
@@ -240,7 +244,17 @@ function openForCheck(shouldFix: boolean) {
 }
 
 async function main() {
-  const shouldFix = parseCliArgs().args.includes('--fix');
+  const cliArgs = parseCliArgs().args;
+  if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
+    process.stdout.write(
+      '사용법: npm run db:check-trigger        트리거와 vec 표 상태를 확인한다(읽기 전용)\n' +
+      '       npm run db:fix-trigger          트리거를 다시 만들고 vec 표를 다시 채운다(쓰기)\n' +
+      '쓰기 전에 같은 DB 를 쓰는 서버를 멈추고 백업한다.\n',
+    );
+    process.exitCode = 0;
+    return;
+  }
+  const shouldFix = cliArgs.includes('--fix');
   
   console.log('🔍 트리거 상태 확인 중...\n');
   console.log(`데이터베이스 경로: ${mementoConfig.dbPath}\n`);
@@ -302,7 +316,7 @@ async function main() {
         }
       } else {
         console.log('💡 트리거를 수정하려면 --fix 플래그를 사용하세요:');
-        console.log('   npx tsx scripts/check-and-fix-trigger.ts --fix');
+        console.log('   npm run db:fix-trigger');
         console.log(`   ${FIX_NOTICE}\n`);
         process.exitCode = 1;
       }
@@ -311,7 +325,7 @@ async function main() {
       process.exitCode = !shouldFix || rebuildVecRows(db) ? 0 : 1;
     }
   } catch (error) {
-    console.error('❌ 오류 발생:', error instanceof Error ? error.message : String(error));
+    console.error('❌ 오류 발생:', PIIMasker.mask(error instanceof Error ? error.message : String(error)).masked);
     process.exitCode = 1;
   } finally {
     if (db) {

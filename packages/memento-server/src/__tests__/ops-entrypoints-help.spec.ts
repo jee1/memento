@@ -17,6 +17,10 @@ const ENTRYPOINTS = [
   'ops-report-cli.js',
   'scripts/check-migration-status.js',
   'scripts/reindex-embeddings.js',
+  'scripts/check-and-fix-trigger.js',
+  'scripts/db-residue-cleanup.js',
+  'scripts/db-vacuum.js',
+  'scripts/record-old-schema-baseline.js',
 ];
 
 const dirs: string[] = [];

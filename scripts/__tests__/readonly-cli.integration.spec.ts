@@ -25,11 +25,11 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['scripts/memory-export.ts', '--output', 'export.jsonl', '--include-relations'],
   ['scripts/debug-embeddings.js'],
   ['scripts/export-search-quality-benchmark.ts', '--dry-run'],
-  ['scripts/check-and-fix-trigger.ts'],
+  ['packages/memento-server/src/scripts/check-and-fix-trigger.ts'],
   ['scripts/quality-thresholds.ts', 'list'],
   ['scripts/quality-report.ts', '--skip-measure'],
-  ['scripts/db-residue-cleanup.ts', 'report'],
-  ['scripts/db-residue-cleanup.ts', 'cleanup-embeddings'],
+  ['packages/memento-server/src/scripts/db-residue-cleanup.ts', 'report'],
+  ['packages/memento-server/src/scripts/db-residue-cleanup.ts', 'cleanup-embeddings'],
   ['scripts/generate-ground-truth.ts', '--strategy', 'search', '--queries', 'zebra'],
   ['scripts/generate-search-quality-candidates.ts', '--benchmark-dir', 'bench'],
 ];
@@ -288,11 +288,11 @@ it('a mistyped quality-thresholds command leaves an outdated DB as it was (#1874
 /** 조회 모드만 읽기 전용이다. 같은 진입점의 쓰기 모드는 전처럼 대기 중인 마이그레이션을 적용한다. */
 const WRITE_MODES: ReadonlyArray<readonly [string, ...string[]]> = [
   ['packages/memento-server/src/scripts/reindex-embeddings.ts'],
-  ['scripts/check-and-fix-trigger.ts', '--fix'],
+  ['packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix'],
   ['scripts/quality-thresholds.ts', 'init'],
   ['scripts/quality-report.ts'],
-  ['scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply'],
-  ['scripts/db-residue-cleanup.ts', 'cleanup-rule-relations', '--apply'],
+  ['packages/memento-server/src/scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply'],
+  ['packages/memento-server/src/scripts/db-residue-cleanup.ts', 'cleanup-rule-relations', '--apply'],
 ];
 
 it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)', (...command) => {
@@ -306,7 +306,7 @@ it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)
   expect(result.status, result.output).toBe(0);
   expect(versions(dbPath)).toContainEqual({ version: '70.0' });
   // 쓰기 명령은 여는 DB 를 먼저 알린다 (#2093, #2091).
-  if (command[0].startsWith('scripts/') || command[0].endsWith('/reindex-embeddings.ts')) {
+  if (command[0].startsWith('scripts/') || command[0].startsWith('packages/memento-server/src/scripts/')) {
     expect(result.output).toContain(`DB (쓰기): ${dbPath}`);
   }
 }, 90_000);
@@ -323,8 +323,8 @@ const MAY_CHANGE_THE_DB = [
   'scripts/memory-import.ts',
   // 조회 모드는 openReadonlyDatabase, 쓰기 모드만 초기화
   'packages/memento-server/src/scripts/reindex-embeddings.ts',
-  'scripts/check-and-fix-trigger.ts',
-  'scripts/db-residue-cleanup.ts',
+  'packages/memento-server/src/scripts/check-and-fix-trigger.ts',
+  'packages/memento-server/src/scripts/db-residue-cleanup.ts',
   'scripts/quality-report.ts',
   'scripts/quality-thresholds.ts',
   // 설치, 임시 DB, 벤치마크 전용 DB
@@ -363,12 +363,13 @@ it('lists every CLI that may change the DB (#1874)', () => {
  */
 const OPENS_FOR_WRITE = [
   'packages/memento-server/src/cli/review-queue-cleanup.ts', // --execute 만 쓰고 자체 스키마 확인이 있다
+  'packages/memento-server/src/scripts/db-vacuum.ts', // VACUUM 은 스키마를 보지 않는다
+  'packages/memento-server/src/scripts/lib/cli.ts', // openDb 정의
+  'packages/memento-server/src/scripts/record-old-schema-baseline.ts', // 004 에서 멈춘 DB 라 초기화를 못 한다. --apply 만 쓴다
   'scripts/backfill-relations-jev.mjs', // --apply 만 쓴다
-  'scripts/db-vacuum.ts', // VACUUM 은 스키마를 보지 않는다
   'scripts/forgetting-dry-run.ts', // 사본 DB
   'scripts/lib/cli-runtime.js', // openDb 정의
   'scripts/measure-cluster-judge-restart.ts', // 측정용 DB
-  'scripts/record-old-schema-baseline.ts', // 004 에서 멈춘 DB 라 초기화를 못 한다. --apply 만 쓴다
   'scripts/restore-memory-db-from-corrupt.mjs', // 손상 DB 복구
 ];
 

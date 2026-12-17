@@ -58,7 +58,7 @@ jobs:
         run: |
           docker run --rm --entrypoint sh memento-ci:smoke -c '
             set -e
-            for cmd in db:check-migration reindex-embeddings telemetry ops-report; do
+            for cmd in db:check-migration reindex-embeddings telemetry ops-report db:check-trigger db:residue db:vacuum db:record-old-schema-baseline; do
               npm run --silent "$cmd" -- --help > /dev/null
             done
             test ! -e "${DB_PATH:?}"

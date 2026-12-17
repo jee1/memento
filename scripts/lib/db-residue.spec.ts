@@ -6,7 +6,7 @@ import {
   buildDbResidueReport,
   previewDimensionsZeroCleanup,
   previewRuleRelationCleanup,
-} from './db-residue.js';
+} from '../../packages/memento-core/src/infrastructure/database/sqlite/db-residue.js';
 
 describe('db-residue helpers', () => {
   let db: Database.Database;

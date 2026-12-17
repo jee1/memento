@@ -8,7 +8,7 @@
 |----------|------|-----------|
 | auto-setup.js | 설치 후 설정. DB 초기화는 npm 패키지 설치에서만 하고 저장소 체크아웃은 `npm run db:init` (#1861) | `npm run setup` 또는 `npm run postinstall` |
 | verify-bin.js | 빌드 산출물·바이너리 검증 | `npm run verify-bin` |
-| check-and-fix-trigger.ts | DB 트리거 상태 확인/수정, vec 표 다시 채우기 | `npm run db:check-trigger`, `npm run db:fix-trigger` |
+| check-and-fix-trigger | DB 트리거 상태 확인/수정, vec 표 다시 채우기 | `npm run db:check-trigger`, `npm run db:fix-trigger` (구현: `packages/memento-server/src/scripts`, 컨테이너: [컨테이너 절차](../../agents/commands.md#컨테이너에서-운영-명령-돌리기-2091)) |
 | check-migration-status | 마이그레이션 상태 확인 | `npm run db:check-migration` (구현: `packages/memento-server/src/scripts`, 컨테이너: [컨테이너 절차](../../agents/commands.md#컨테이너에서-운영-명령-돌리기-2091)) |
 | generate-relation-report.ts | 관계 엔진 리포트 생성 | `npm run generate-relation-report` |
 | weekly-relation-validation.ts | 관계 검증 (주간) | `npm run weekly-relation-validation` |
@@ -27,8 +27,8 @@
 | pre-docker-deploy.mjs | 배포 전 백업 + integrity_check; 호스트가 DB 디렉터리에 못 쓰면 바로 컨테이너 백업 | `npm run db:pre-docker-deploy` |
 | deploy-docker.mjs | 운영 배포 한 번에: build, 원본 integrity_check, 정지, 복사, 기동과 사본 integrity_check, `/health`, 첫 recall; 끊긴 시간과 DB 상태 한 줄 출력 | `npm run deploy:docker`, `npm run deploy:docker -- --skip-build` |
 | restore-memory-db-from-corrupt.mjs | 손상 DB 테이블별 복구 | `npm run db:restore-from-corrupt` (인자: `--source`, `--target`, 선택 `--only-tables`) |
-| db-residue-cleanup.ts | DB 잔재 report·dimensions=0 embedding cleanup·rule 관계 cleanup | `npm run db:residue -- report`, `npm run db:residue -- cleanup-embeddings`, `npm run db:residue -- cleanup-embeddings --apply`, `npm run db:residue -- cleanup-rule-relations`, `npm run db:residue -- cleanup-rule-relations --apply` |
-| db-vacuum.ts | DELETE 후 공간 회수 측정 | `npm run db:vacuum` |
+| db-residue-cleanup | DB 잔재 report·dimensions=0 embedding cleanup·rule 관계 cleanup | `npm run db:residue -- report`, `npm run db:residue -- cleanup-embeddings`, `npm run db:residue -- cleanup-embeddings --apply`, `npm run db:residue -- cleanup-rule-relations`, `npm run db:residue -- cleanup-rule-relations --apply` (구현: `packages/memento-server/src/scripts`, 컨테이너: [컨테이너 절차](../../agents/commands.md#컨테이너에서-운영-명령-돌리기-2091)) |
+| db-vacuum | DELETE 후 공간 회수 측정 | `npm run db:vacuum` (구현: `packages/memento-server/src/scripts`, 컨테이너: [컨테이너 절차](../../agents/commands.md#컨테이너에서-운영-명령-돌리기-2091)) |
 | reindex-embeddings | 임베딩 재색인: 전체 재생성, 모델 교체와 차원 불일치 보정, 마이그레이션 048, 049 이후 stale 벡터 갱신 (다른 제공자 행 정리는 `--prune-foreign-providers`) | 저장소: `npm run reindex-embeddings` / npm 설치본: `node dist/scripts/reindex-embeddings.js` / 컨테이너: [컨테이너 절차](../../agents/commands.md#컨테이너에서-운영-명령-돌리기-2091) |
 | debug-embeddings.js | 임베딩 디버깅 | `npm run debug:embeddings` |
 

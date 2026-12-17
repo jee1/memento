@@ -74,7 +74,7 @@ describe('vector table repair CLIs (#1894)', () => {
     inspect(dbPath, (db) => db.prepare('INSERT INTO memory_item_vec_tfidf (rowid, embedding) VALUES (CAST(? AS INTEGER), ?)').run(id, vector));
     expect(state(dbPath)).toMatchObject({ embeddings: 1, vec: 1 });
 
-    const child = run(dbPath, 'scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply');
+    const child = run(dbPath, 'packages/memento-server/src/scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply');
 
     expect(child.status, child.output).toBe(0);
     expect(state(dbPath)).toMatchObject({ embeddings: 0, vec: 0 });
@@ -93,12 +93,12 @@ describe('vector table repair CLIs (#1894)', () => {
   ])('check-and-fix-trigger --fix restores triggers and fills the vec row: $name', async ({ breakSql }) => {
     const { dbPath } = await dbWith({ breakSql });
     expect(state(dbPath).vec).toBe(0);
-    const check = run(dbPath, 'scripts/check-and-fix-trigger.ts');
+    const check = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts');
     expect(check.status, check.output).toBe(1);
 
     // 두 번 돌려도 같은 결과다
     for (let attempt = 0; attempt < 2; attempt++) {
-      const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+      const fix = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix');
       expect(fix.status, fix.output).toBe(0);
       expect(state(dbPath)).toEqual({ embeddings: 1, vec: 1, triggers: TRIGGERS });
     }
@@ -108,7 +108,7 @@ describe('vector table repair CLIs (#1894)', () => {
     const { dbPath } = await dbWith({});
     inspect(dbPath, (db) => db.exec('DELETE FROM memory_item_vec_tfidf'));
 
-    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+    const fix = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix');
 
     expect(fix.status, fix.output).toBe(0);
     expect(state(dbPath).vec).toBe(1);
@@ -127,7 +127,7 @@ describe('vector table repair CLIs (#1894)', () => {
       db.prepare('INSERT INTO memory_item_vec_tfidf (rowid, embedding) VALUES (CAST(999999 AS INTEGER), ?)').run(vector);
     });
 
-    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+    const fix = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix');
 
     expect(fix.status, fix.output).toBe(0);
     expect(vecRows()).toEqual([{ id, first: 1 }]);
@@ -154,7 +154,7 @@ describe('vector table repair CLIs (#1894)', () => {
       }),
     );
 
-    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+    const fix = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix');
 
     expect(fix.status, fix.output).toBe(1);
     for (const skipped of bad) expect(fix.output).toContain(`memory_item_vec_tfidf memory_embedding id=${skipped}:`);
@@ -169,9 +169,9 @@ describe('vector table repair CLIs (#1894)', () => {
     const { dbPath } = await dbWith({
       breakSql: 'DROP TRIGGER memory_embedding_vec_delete; CREATE TRIGGER memory_embedding_vec_delete AFTER DELETE ON memory_embedding BEGIN SELECT 1; END',
     });
-    expect(run(dbPath, 'scripts/check-and-fix-trigger.ts').status).toBe(1);
+    expect(run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts').status).toBe(1);
 
-    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+    const fix = run(dbPath, 'packages/memento-server/src/scripts/check-and-fix-trigger.ts', '--fix');
 
     expect(fix.status, fix.output).toBe(0);
     inspect(dbPath, (db) => db.prepare('DELETE FROM memory_embedding').run());
@@ -181,7 +181,7 @@ describe('vector table repair CLIs (#1894)', () => {
   it('db-residue --apply fails on a missing DB instead of creating one', () => {
     const dbPath = join(mkdtempSync(join(root, 'case-')), 'typo.db');
 
-    const child = run(dbPath, 'scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply');
+    const child = run(dbPath, 'packages/memento-server/src/scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply');
 
     expect(child.status, child.output).toBe(1);
     expect(existsSync(dbPath)).toBe(false);

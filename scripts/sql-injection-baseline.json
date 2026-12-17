@@ -48,5 +48,9 @@
   "packages/memento-core/src/infrastructure/database/sqlite/vec-schema.ts|where-template-literal|`  WHERE ${triggerFilter};`",
   "packages/memento-core/src/infrastructure/database/sqlite/vec-schema.ts|where-template-literal|`SELECT id FROM memory_embedding WHERE ${table.filter})`",
   "packages/memento-server/src/server/routes/admin/admin-graph-response.ts|where-template-literal|` WHERE (mr.source_id = memory_item.id OR mr.target_id = memory_item.id)${typeClause})`;",
-  "packages/memento-core/src/domains/memory/services/memory-jsonl-portability.ts|dynamic-table-name|const row = DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM ${table}`) as { n: number };"
+  "packages/memento-core/src/domains/memory/services/memory-jsonl-portability.ts|dynamic-table-name|const row = DatabaseUtils.get(db, `SELECT COUNT(*) AS n FROM ${table}`) as { n: number };",
+  "packages/memento-core/src/infrastructure/database/sqlite/db-residue.ts|where-template-literal|() => db.prepare(`DELETE FROM memory_relation WHERE ${RULE_RELATION_WHERE}`).run().changes,",
+  "packages/memento-core/src/infrastructure/database/sqlite/db-residue.ts|where-template-literal|`SELECT relation_type, COUNT(*) AS c FROM memory_relation WHERE ${RULE_RELATION_WHERE} GROUP BY relation_type ORDER BY c DESC`,",
+  "packages/memento-server/src/scripts/check-and-fix-trigger.ts|dynamic-table-name|db.prepare(`DELETE FROM ${table.name}`).run();",
+  "packages/memento-server/src/scripts/check-and-fix-trigger.ts|where-template-literal|.prepare(`SELECT id, embedding_provider AS provider FROM memory_embedding WHERE ${table.filter}`)"
 ]

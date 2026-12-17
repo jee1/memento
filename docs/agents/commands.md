@@ -208,7 +208,7 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 
 ### 컨테이너에서 운영 명령 돌리기 (#2091)
 
-이미지에는 `tsx` 와 TypeScript 원본이 없어 `tsx` 로 도는 npm 명령은 이미지 안에서 돌지 않습니다. `db:check-migration`, `reindex-embeddings`, `telemetry`, `ops-report` 는 빌드된 진입점을 부르므로 이미지 안에서 돕니다(`node` 로 도는 `db:backup` 등도 같습니다). 아직 `tsx` 를 쓰는 운영 명령은 저장소에서 돌립니다.
+이미지에는 `tsx` 와 TypeScript 원본이 없어 `tsx` 로 도는 npm 명령은 이미지 안에서 돌지 않습니다. `db:check-migration`, `reindex-embeddings`, `telemetry`, `ops-report`, `db:check-trigger`, `db:fix-trigger`, `db:residue`, `db:vacuum`, `db:record-old-schema-baseline` 은 빌드된 진입점을 부르므로 이미지 안에서 돕니다(`node` 로 도는 `db:backup` 등도 같습니다). 아직 `tsx` 를 쓰는 운영 명령은 저장소에서 돌립니다.
 
 조회 명령은 떠 있는 컨테이너에서 돌립니다.
 
@@ -216,6 +216,8 @@ DB 부가 테이블의 보존 기간과 정리 잡은 [db-retention-policy.md](.
 docker compose exec memento-mcp-server npm run --silent db:check-migration
 docker compose exec memento-mcp-server npm run --silent telemetry
 docker compose exec memento-mcp-server npm run --silent reindex-embeddings -- --dry-run
+docker compose exec memento-mcp-server npm run --silent db:check-trigger
+docker compose exec memento-mcp-server npm run --silent db:residue -- report
 ```
 
 DB 를 쓰는 명령은 서버를 멈추고 백업한 뒤 일회용 컨테이너에서 돌립니다. 같은 DB 를 서버와 함께 쓰지 않게 하기 위해서입니다.
@@ -226,6 +228,8 @@ npm run db:backup:docker
 docker compose run --rm --no-deps -T memento-mcp-server npm run --silent reindex-embeddings
 docker compose up -d memento-mcp-server
 ```
+
+`db:fix-trigger`, `db:vacuum`, `db:residue -- <하위 명령> --apply`, `db:record-old-schema-baseline -- /app/data/memory.db --apply`(저장소 1.19.3~1.22.0 판으로 만든 DB 를 볼륨에 옮겨 쓰는 경우만, 해당 없으면 아무것도 쓰지 않고 1 로 끝납니다)도 같은 순서로 `reindex-embeddings` 자리에 넣어 돌립니다.
 
 `exec` 와 `run` 으로 띄운 명령은 `start-container.sh` 를 거치지 않아 `*_FILE` secret 이 주입되지 않습니다. 로컬 임베딩 모델에는 상관없고, 원격 제공자 키를 `*_FILE` 로만 주는 설치는 호스트 환경 변수를 `-e 키이름` 처럼 이름만 넘깁니다(값을 명령줄에 쓰면 셸 기록에 남습니다). 각 명령의 인자는 `-- --help` 로 봅니다. 저장소에서 빌드하지 않고 부르면 `먼저 npm run build 를 실행하세요.` 가, 소스를 고친 뒤 다시 빌드하지 않았으면 빌드가 오래됐다는 경고가 나옵니다.
 

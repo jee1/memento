@@ -86,6 +86,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y sqlite3 libsqlite3-dev build-essential
       - run: npm ci
+      # tests/record-old-schema-baseline.spec.ts 가 server 의 운영 명령을 tsx 로 띄우고, 그 명령은 core dist 를 부른다 (#2091).
+      - name: Build @memento/core (ops scripts import dist)
+        run: npm run build -w @memento/core
       - name: Run tests (repository contracts and apps)
         run: npm run test:ci:root
       - name: Upload test results

@@ -21,7 +21,7 @@ import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MigrationDetector } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migration-detector.js';
-import { recordOldSchemaBaseline } from '../scripts/record-old-schema-baseline.js';
+import { recordOldSchemaBaseline } from '../packages/memento-server/src/scripts/record-old-schema-baseline.js';
 
 const REPO = resolve(import.meta.dirname, '..');
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');

@@ -295,3 +295,44 @@ describe('pre-docker-deploy operator script', () => {
     }
   });
 });
+
+describe('pre-docker-deploy 는 현재 폴더 .env 의 DB_PATH 를 읽는다 (#2093)', () => {
+  // memory.db 만 쓰기 막힌 폴더의 WAL DB 다. 그 경로를 골랐을 때만 호스트 시도 없이 컨테이너로 간다.
+  it.each([
+    { name: '.env 만', dotenv: '', dotenvDb: 'memory.db', envDb: null },
+    { name: 'BOM 이 붙은 .env', dotenv: '\uFEFF', dotenvDb: 'memory.db', envDb: null },
+    { name: '환경 변수만', dotenv: null, dotenvDb: null, envDb: 'memory.db' },
+    { name: '둘 다면 환경 변수', dotenv: '', dotenvDb: 'other.db', envDb: 'memory.db' },
+  ])('$name', ({ dotenv, dotenvDb, envDb }) => {
+    const root = makeTempRoot();
+    const dataDir = join(root, 'data');
+    const binDir = join(root, 'bin');
+    mkdirSync(dataDir);
+    mkdirSync(binDir);
+    createWalDbWithoutSidecars(dataDir);
+    if (dotenv !== null) writeFileSync(join(root, '.env'), `${dotenv}DB_PATH=${join(dataDir, dotenvDb!)}\n`);
+    chmodSync(dataDir, 0o500);
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: root,
+      MEMENTO_BACKUP_DIR: join(root, 'backups'),
+      PATH: setupFakeDocker(binDir, { mode: 'success' }),
+    };
+    delete env.NODE_ENV;
+    delete env.DB_PATH;
+    if (envDb) env.DB_PATH = join(dataDir, envDb);
+
+    try {
+      const result = spawnSync(process.execPath, [scriptPath], { cwd: root, env, encoding: 'utf8' });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(
+        '[pre-docker-deploy] DB directory is not writable by this user (source-dir-unwritable); backing up inside the container'
+      );
+      expect(result.stderr).not.toContain('"reason":"source-dir-unwritable"');
+    } finally {
+      chmodSync(dataDir, 0o700);
+    }
+  });
+});
