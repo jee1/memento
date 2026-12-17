@@ -32,14 +32,6 @@ export class SearchEngineFtsAvailability {
         return false;
       }
 
-      const row = db.prepare('SELECT COUNT(*) as count FROM memory_item_fts').get() as { count: number } | undefined;
-      const hasData = row != null && Number(row.count) > 0;
-
-      if (!hasData) {
-        this.logFallbackWarning('FTS5 테이블에 데이터가 없음, 기본 검색으로 전환');
-        return false;
-      }
-
       try {
         db.prepare('SELECT * FROM memory_item_fts LIMIT 1').get();
         mcpLogger.logServer('info', 'FTS5 사용 가능');
