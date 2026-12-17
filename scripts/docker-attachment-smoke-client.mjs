@@ -1,0 +1,126 @@
+// 컨테이너 안에서 표준 입력으로 받아 도는 첨부 확인 도우미 (#2109). docker-attachment-restart-smoke.sh 가 부른다.
+/* eslint-disable security/detect-non-literal-fs-filename -- 컨테이너 안 /app/data 아래 고정 경로와 검증한 회차 이름만 쓴다. */
+// node --input-type=module - <단계> 로 돌아 이미지 안 경로와 상관없이 쓸 수 있다. 서버 모듈은 /app 기준으로 불러온다.
+//   setup        받는 폴더와 가짜 받아쓰기 명령을 만든다(서버 사용자로).
+//   round <이름>  이름마다 다른 그림(PNG), PDF, 소리(WAV)를 만들어 remember 로 넣고(같은 바이트면 중복으로 합쳐져 변환을 건너뛴다),
+//                소리는 받아쓰기가 끝날 때까지 기다린다. 임시 폴더가 0700 인지도 본다.
+import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const appRequire = createRequire('/app/package.json');
+const dataDir = '/app/data';
+const inbox = join(dataDir, 'inbox');
+const sttCommand = join(dataDir, 'stt-bin', 'fake-stt.sh');
+const [step, label = ''] = process.argv.slice(2);
+
+function fail(message) {
+  process.stderr.write(`FAIL ${label} ${message}\n`);
+  process.exit(1);
+}
+
+function minimalPdf(text) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    null,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  const stream = `BT /F1 18 Tf 20 50 Td (${text}) Tj ET`;
+  objects[3] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+  let body = '%PDF-1.4\n';
+  const offsets = [];
+  objects.forEach((obj, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
+
+function quietWav(seconds, seed) {
+  const rate = 8000;
+  const data = Buffer.alloc(rate * 2 * seconds);
+  for (let i = 0; i < seed.length; i += 1) data.writeInt16LE(seed.charCodeAt(i), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+async function setup() {
+  mkdirSync(inbox, { recursive: true, mode: 0o700 });
+  mkdirSync(join(dataDir, 'stt-bin'), { recursive: true, mode: 0o700 });
+  writeFileSync(sttCommand, '#!/bin/sh\necho "restart smoke transcript"\n', { mode: 0o700 });
+  chmodSync(sttCommand, 0o700);
+}
+
+async function remember(path) {
+  const res = await fetch('http://127.0.0.1:9001/tools/remember', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.SMOKE_TOKEN}` },
+    body: JSON.stringify({ type: 'episodic', content: `restart smoke ${label} ${path}`, attachments: [{ path }] }),
+  });
+  const text = await res.text();
+  const code = text.match(/"(attachments?_[a-z_]+)"/)?.[1];
+  if (!res.ok || code) fail(`${path}: HTTP ${res.status} ${code ?? text.slice(0, 300)}`);
+  process.stdout.write(`ok ${label} ${path}\n`);
+}
+
+function transcriptionStates() {
+  const Database = appRequire('better-sqlite3');
+  const db = new Database(process.env.DB_PATH, { readonly: true, fileMustExist: true });
+  try {
+    return db.prepare('SELECT state, count(*) AS n FROM attachment_transcription_job GROUP BY state').all();
+  } finally {
+    db.close();
+  }
+}
+
+async function round() {
+  if (!/^[a-z0-9-]{1,32}$/.test(label)) fail('이름은 영소문자, 숫자, - 로');
+  const sharp = appRequire('sharp');
+  // 글자가 없는 그림은 attachment_conversion_empty 라 이름을 그려 넣는다(이름마다 바이트도 달라진다).
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="120"><rect width="100%" height="100%" fill="white"/><text x="20" y="80" font-size="48" fill="black">SMOKE ${label.toUpperCase()}</text></svg>`;
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  writeFileSync(join(inbox, `${label}.png`), png, { mode: 0o600 });
+  writeFileSync(join(inbox, `${label}.pdf`), minimalPdf(`restart smoke ${label}`), { mode: 0o600 });
+  writeFileSync(join(inbox, `${label}.wav`), quietWav(1, label), { mode: 0o600 });
+  await remember(`${label}.png`);
+  await remember(`${label}.pdf`);
+  await remember(`${label}.wav`);
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const states = transcriptionStates();
+    const pending = states.filter((s) => s.state === 'queued' || s.state === 'running').reduce((n, s) => n + s.n, 0);
+    if (pending === 0) {
+      if (states.some((s) => s.state === 'cancelled')) fail(`받아쓰기 작업이 취소됨 ${JSON.stringify(states)}`);
+      break;
+    }
+    if (Date.now() > deadline) fail(`받아쓰기가 끝나지 않음 ${JSON.stringify(states)}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  for (const dir of ['tmp/attachments', 'tmp/stt-spool']) {
+    const mode = statSync(join(dataDir, dir)).mode & 0o777;
+    if (mode !== 0o700) fail(`${dir} 권한 ${mode.toString(8)}`);
+  }
+  process.stdout.write(`ok ${label} 받아쓰기 끝, 임시 폴더 0700\n`);
+}
+
+if (step === 'setup') await setup();
+else if (step === 'round') await round();
+else fail(`모르는 단계 ${step}`);

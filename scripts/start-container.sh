@@ -1,9 +1,14 @@
 #!/bin/sh
 
-# 데이터 디렉토리 권한 설정
-echo "🔧 데이터 디렉토리 권한 설정 중..."
-chmod -R 755 /app/data
-chown -R memento:nodejs /app/data
+# 데이터 폴더 권한 (#2109). 폴더 안의 파일과 폴더 권한은 서버가 정한다.
+# 첨부 변환과 받아쓰기 폴더는 서버 사용자의 0700 이어야 쓰므로 재귀 chmod, chown 을 하지 않는다.
+# 서버 사용자가 데이터 폴더 자체에 쓸 수 없을 때만 그 폴더 하나를 고쳐 보고, 그래도 안 되면 알린다.
+if [ ! -w /app/data ] || [ ! -x /app/data ]; then
+  chmod u+rwx /app/data 2>/dev/null || true
+fi
+if [ ! -w /app/data ] || [ ! -x /app/data ]; then
+  echo "⚠️ /app/data 에 쓸 수 없습니다(서버 사용자 uid $(id -u), 폴더 소유자 uid $(stat -c %u /app/data 2>/dev/null)). 마운트한 호스트 폴더의 소유자를 서버 사용자로 맞추십시오." >&2
+fi
 mkdir -p /app/.memento
 chmod 755 /app/.memento
 chown -R memento:nodejs /app/.memento

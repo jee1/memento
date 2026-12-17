@@ -4,7 +4,7 @@
  * 사본 이름은 `<작업 id>.<ext>`, 자식 작업 폴더는 `work-<작업 id>` 라 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
  * 일꾼의 쓰기 트랜잭션 사이에서 부르므로 모두 동기다.
  */
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
@@ -29,17 +29,31 @@ function failed(): AttachmentError {
   return new AttachmentError('attachment_conversion_failed');
 }
 
+/**
+ * 서버 사용자의 실제 폴더이면 0700 으로 좁히고 true (#2109). 링크(O_NOFOLLOW), 남의 폴더, 없는 경로는 false.
+ * 넓어진 권한은 연 폴더 자체에 chmod 해서, 확인과 좁히기 사이에 경로가 바뀌어도 다른 곳을 고치지 않는다.
+ */
 function isOwnedPrivateDir(p: string): boolean {
+  let fd: number;
   try {
-    const st = lstatSync(p);
-    const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
-    return st.isDirectory() && uidOk && (st.mode & 0o777) === SPOOL_ROOT_MODE;
+    fd = openSync(p, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
   } catch {
     return false;
   }
+  try {
+    const st = fstatSync(fd);
+    const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    if (!st.isDirectory() || !uidOk) return false;
+    if ((st.mode & 0o777) !== SPOOL_ROOT_MODE) fchmodSync(fd, SPOOL_ROOT_MODE);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    closeSync(fd);
+  }
 }
 
-/** 뿌리가 있으면 서버 사용자의 0700 폴더인지 보고, 없으면 만든다(umask 와 상관없이 0700). 아니면 attachment_conversion_failed */
+/** 뿌리가 있으면 서버 사용자의 폴더인지 보고 0700 으로 맞추고, 없으면 만든다(umask 와 상관없이 0700). 아니면 attachment_conversion_failed */
 export function ensureSpoolRoot(root: string): void {
   try {
     mkdirSync(path.dirname(root), { recursive: true, mode: SPOOL_ROOT_MODE });
@@ -129,7 +143,7 @@ export interface SpoolEntry {
   mtimeMs: number;
 }
 
-/** 뿌리가 없거나 서버 사용자의 0700 폴더가 아니면 빈 목록(남의 폴더는 건드리지 않는다) */
+/** 뿌리가 없거나 서버 사용자의 폴더가 아니면 빈 목록(남의 폴더와 링크는 건드리지 않는다) */
 export function listSpoolEntries(root: string): SpoolEntry[] {
   if (!isOwnedPrivateDir(root)) return [];
   let names: string[];

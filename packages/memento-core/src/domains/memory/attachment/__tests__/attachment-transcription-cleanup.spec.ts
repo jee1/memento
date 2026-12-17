@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -177,15 +177,28 @@ describe.skipIf(!linux)('취소된 행과 자식 (spec 19.2, 7절)', () => {
 });
 
 describe('사본 정리 (spec 19.5)', () => {
-  it('사본 폴더가 서버 사용자의 0700 이 아니면 취소 행을 지우지 않고 남겨, 고친 뒤 사본과 행을 지운다', () => {
+  it('사본 폴더가 링크이면 취소 행을 지우지 않고 남겨, 고친 뒤 사본과 행을 지운다', () => {
+    const { jobId } = seedJob(db, root);
+    db.prepare(`UPDATE attachment_transcription_job SET state = 'cancelled' WHERE id = ?`).run(jobId);
+    const real = `${root}-real`;
+    renameSync(root, real);
+    symlinkSync(real, root);
+    runTranscriptionCleanup(db);
+    expect(readJob(db, jobId)?.state).toBe('cancelled');
+    expect(hasSpoolFile(real, jobId, 'wav')).toBe(true);
+    unlinkSync(root);
+    renameSync(real, root);
+    runTranscriptionCleanup(db);
+    expect(readJob(db, jobId)).toBeNull();
+    expect(hasSpoolFile(root, jobId, 'wav')).toBe(false);
+  });
+
+  it('사본 폴더가 0755 로 넓어졌으면 0700 으로 좁히고 취소 행과 사본을 지운다 (#2109)', () => {
     const { jobId } = seedJob(db, root);
     db.prepare(`UPDATE attachment_transcription_job SET state = 'cancelled' WHERE id = ?`).run(jobId);
     chmodSync(root, 0o755);
     runTranscriptionCleanup(db);
-    expect(readJob(db, jobId)?.state).toBe('cancelled');
-    expect(hasSpoolFile(root, jobId, 'wav')).toBe(true);
-    chmodSync(root, 0o700);
-    runTranscriptionCleanup(db);
+    expect(statSync(root).mode & 0o777).toBe(0o700);
     expect(readJob(db, jobId)).toBeNull();
     expect(hasSpoolFile(root, jobId, 'wav')).toBe(false);
   });

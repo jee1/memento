@@ -24,12 +24,25 @@ function conversionFailed(): AttachmentError {
   return new AttachmentError('attachment_conversion_failed');
 }
 
-function isOwnedPrivateDir(st: { isDirectory(): boolean; uid: number; mode: number }): boolean {
-  const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
-  return st.isDirectory() && uidOk && (st.mode & 0o777) === TEMP_ROOT_MODE;
+/**
+ * 뿌리가 서버 사용자의 실제 폴더이면 0700 으로 좁히고 true, 남의 폴더이면 false (#2109).
+ * 링크는 O_NOFOLLOW 로 열리지 않아 open 오류(ELOOP)를, 없는 경로는 ENOENT 를 그대로 던진다.
+ * 넓어진 권한은 연 폴더 자체에 chmod 해서, 확인과 좁히기 사이에 경로가 바뀌어도 다른 곳을 고치지 않는다.
+ */
+async function narrowOwnedDir(dir: string): Promise<boolean> {
+  const handle = await open(dir, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
+  try {
+    const st = await handle.stat();
+    const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    if (!st.isDirectory() || !uidOk) return false;
+    if ((st.mode & 0o777) !== TEMP_ROOT_MODE) await handle.chmod(TEMP_ROOT_MODE);
+    return true;
+  } finally {
+    await handle.close();
+  }
 }
 
-/** 뿌리가 있으면 소유자가 서버 사용자이고 0700 인 폴더인지 확인하고, 없으면 만든다(umask 와 상관없이 0700). */
+/** 뿌리가 있으면 서버 사용자의 폴더인지 확인해 0700 으로 맞추고, 없으면 만든다(umask 와 상관없이 0700). */
 async function ensureTempRoot(tempRoot: string): Promise<void> {
   try {
     await mkdir(path.dirname(tempRoot), { recursive: true, mode: TEMP_ROOT_MODE });
@@ -40,7 +53,7 @@ async function ensureTempRoot(tempRoot: string): Promise<void> {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw conversionFailed();
   }
   try {
-    if (!isOwnedPrivateDir(await lstat(tempRoot))) throw conversionFailed();
+    if (!(await narrowOwnedDir(tempRoot))) throw conversionFailed();
   } catch {
     throw conversionFailed();
   }
@@ -89,7 +102,7 @@ export async function removeJobDir(dir: string, opts: AttachmentTempOptions = {}
 
 /**
  * 기동 때와 첨부가 든 remember 마다 부른다. 뿌리 바로 아래에서 olderThanMs 보다 오래 안 바뀐 항목을 지우고 지운 수를 돌려준다.
- * 뿌리가 없으면 만들지 않고 0. 뿌리가 넓은 권한이거나 남의 것이면 건드리지 않고 attachment_conversion_failed.
+ * 뿌리가 없으면 만들지 않고 0. 서버 사용자의 폴더이면 0700 으로 맞춘 뒤 정리하고, 링크이거나 남의 것이면 건드리지 않고 attachment_conversion_failed.
  */
 export async function sweepStaleTemp(
   olderThanMs: number = STALE_TEMP_MS,
@@ -100,7 +113,7 @@ export async function sweepStaleTemp(
   const tempRoot = opts.tempRoot ?? resolveAttachmentTempRoot(dbPath);
   let names: string[];
   try {
-    if (!isOwnedPrivateDir(await lstat(tempRoot))) throw conversionFailed();
+    if (!(await narrowOwnedDir(tempRoot))) throw conversionFailed();
     names = await readdir(tempRoot);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;

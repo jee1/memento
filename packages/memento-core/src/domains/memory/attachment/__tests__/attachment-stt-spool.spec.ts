@@ -46,12 +46,26 @@ describe('attachment-stt-spool', () => {
     expect(mode(dir)).toBe(0o700);
   });
 
-  it('넓은 권한의 뿌리는 쓰지 않고 목록도 비운다', () => {
+  it('서버 사용자의 뿌리가 0755 로 넓어졌으면 0700 으로 좁힌 뒤 쓰고 목록도 본다 (#2109)', () => {
     mkdirSync(root, { recursive: true });
     chmodSync(root, 0o755);
     writeFileSync(path.join(root, 'x.wav'), 'a');
+    expect(listSpoolEntries(root).map((e) => e.name)).toEqual(['x.wav']);
+    expect(mode(root)).toBe(0o700);
+    chmodSync(root, 0o755);
+    ensureSpoolRoot(root);
+    expect(mode(root)).toBe(0o700);
+  });
+
+  it('뿌리가 링크이면 쓰지 않고 목록도 비우며 링크 너머의 권한을 바꾸지 않는다', () => {
+    const elsewhere = path.join(path.dirname(root), 'elsewhere');
+    mkdirSync(elsewhere, { recursive: true, mode: 0o755 });
+    chmodSync(elsewhere, 0o755);
+    writeFileSync(path.join(elsewhere, 'x.wav'), 'a');
+    symlinkSync(elsewhere, root);
     expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
     expect(listSpoolEntries(root)).toEqual([]);
+    expect(mode(elsewhere)).toBe(0o755);
   });
 
   it('작업 파일 지우기는 사본 확장자와 작업 폴더를 지우고, 두 번 불러도 된다', () => {
