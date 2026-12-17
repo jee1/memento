@@ -25,6 +25,7 @@ import {
 } from '../packages/memento-server/src/scripts/record-old-schema-baseline.js';
 
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');
+// 이 명령은 @memento/core 의 dist 를 부른다. CI 의 test-root 잡은 먼저 core 를 빌드한다 (#2091).
 const SCRIPT = join(import.meta.dirname, '..', 'packages', 'memento-server', 'src', 'scripts', 'record-old-schema-baseline.ts');
 const TSX = import.meta.resolve('tsx');
 const CORE_ENTRY = join(import.meta.dirname, '..', 'packages/memento-core/src/index.ts');
