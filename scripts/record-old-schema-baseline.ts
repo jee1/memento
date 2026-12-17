@@ -15,12 +15,13 @@
  *   잠근 뒤 DB 옆 backups/memory-backup-old-schema-baseline-<시각>-<임의 8자>.db 로 백업하고, 쓰기 트랜잭션 안에서 다시 판정해 적는다.
  *   되돌리려면 서버를 끄고 그 백업을 DB 자리에 되돌린다.
  * - exit 0: 적었다(확인만이면 적을 수 있다). 1: 해당 없음. 2: 사용법 오류. 3: DB 를 쓰는 다른 프로세스가 있거나 백업 실패.
+ *   4: 그 밖의 오류(DB 가 아닌 파일, 읽기 전용 DB 등). 기록은 한 트랜잭션이라 적다 실패하면 하나도 남지 않는다.
  */
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const OLD_SCHEMA_SQL_BASELINE_CHECKSUM = 'old-schema-sql-1.19.3-1.22.0';
 
@@ -113,7 +114,8 @@ export type RecordOutcome =
   | { status: 'applicable'; versions: string[] }
   | { status: 'not-applicable'; reasons: string[] }
   | { status: 'in-use'; reason: string }
-  | { status: 'backup-failed'; backupPath: string; reason: string };
+  | { status: 'backup-failed'; backupPath: string; reason: string }
+  | { status: 'write-failed'; backupPath: string; reason: string };
 
 /** 이 DB 가 그 판의 schema.sql 로 만든 DB 가 아닌 이유. 빈 목록이면 기록을 적을 수 있다. */
 export function reasonsNotOldSchemaSql(db: Database.Database): string[] {
@@ -215,7 +217,7 @@ export function recordOldSchemaBaseline(dbPath: string, options: { apply: boolea
       db.exec('COMMIT');
     } catch (error) {
       if (db.inTransaction) db.exec('ROLLBACK');
-      throw error;
+      return { status: 'write-failed', backupPath, reason: error instanceof Error ? error.message : String(error) };
     }
     return { status: 'recorded', versions, backupPath };
   } finally {
@@ -235,7 +237,13 @@ function main(argv: string[]): number {
     console.error(`DB 파일이 없습니다: ${target}`);
     return 2;
   }
-  const outcome = recordOldSchemaBaseline(target, { apply });
+  let outcome: RecordOutcome;
+  try {
+    outcome = recordOldSchemaBaseline(target, { apply });
+  } catch (error) {
+    console.error(`아무것도 쓰지 않았습니다. DB 를 열거나 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
+    return 4;
+  }
   switch (outcome.status) {
     case 'applicable':
       console.log(`1.19.3~1.22.0 schema.sql 로 만든 DB 입니다. --apply 로 실행하면 기록 ${outcome.versions.join(', ')} 을 적습니다.`);
@@ -254,9 +262,13 @@ function main(argv: string[]): number {
     case 'backup-failed':
       console.error(`백업(${outcome.backupPath})을 만들지 못해 아무것도 쓰지 않았습니다: ${outcome.reason}`);
       return 3;
+    case 'write-failed':
+      console.error(`기록을 적지 못해 되돌렸습니다(DB 는 그대로입니다): ${outcome.reason}. 이번에 만든 백업: ${outcome.backupPath}`);
+      return 4;
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// 심볼릭 링크를 거친 경로로 실행해도 main 이 돌도록 실제 경로로 비교한다
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

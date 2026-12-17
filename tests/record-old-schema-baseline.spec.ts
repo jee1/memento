@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -198,17 +198,28 @@ describe('db:record-old-schema-baseline (#1881)', () => {
   });
 
   it.each([
-    'DROP INDEX idx_anchor_agent_slot',
-    'DROP INDEX idx_memory_relation_type',
-    'DROP INDEX idx_memory_link_source',
-    'column memory_item.subject',
-    'column memory_item.owner_id',
-    'column memory_item.version_series_id',
-    'DROP INDEX idx_memory_item_session_id',
-    'DROP INDEX idx_memory_item_num_times',
-    'DROP INDEX idx_kg_triple_spo',
-    'DROP TABLE process_attribute',
-  ])('writes nothing to a DB that has only part of the schema (%s)', async (sql) => {
+    ['DROP INDEX idx_anchor_agent_slot', 'idx_anchor_agent_slot'],
+    ['DROP INDEX idx_memory_relation_type', 'idx_memory_relation_type'],
+    ['DROP INDEX idx_memory_link_source', 'idx_memory_link_source'],
+    ['column memory_item.subject', 'memory_item.subject'],
+    ['column memory_item.owner_id', 'memory_item.owner_id'],
+    ['column memory_item.version_series_id', 'memory_item.version_series_id'],
+    ['DROP INDEX idx_memory_item_session_id', 'idx_memory_item_session_id'],
+    ['DROP INDEX idx_memory_item_num_times', 'idx_memory_item_num_times'],
+    ['DROP INDEX idx_kg_triple_spo', 'idx_kg_triple_spo'],
+    ['DROP TABLE process_attribute', 'process_attribute.process_id'],
+    // 표, 칸, 색인은 모두 있고 CREATE 문의 UNIQUE 만 없다
+    [
+      `DROP TABLE kg_triple;
+       CREATE TABLE kg_triple (id TEXT PRIMARY KEY, subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL, owner_id TEXT NULL,
+         process_id TEXT NULL, session_id TEXT NULL, representative_memory_id TEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+       CREATE INDEX idx_kg_triple_spo ON kg_triple(subject, predicate, object);
+       CREATE INDEX idx_kg_triple_representative ON kg_triple(representative_memory_id);
+       CREATE INDEX idx_kg_triple_owner ON kg_triple(owner_id);
+       CREATE INDEX idx_kg_triple_process ON kg_triple(process_id);`,
+      'kg_triple 의 UNIQUE(subject, predicate, object)',
+    ],
+  ])('writes nothing to a DB that has only part of the schema (%s)', async (sql, missing) => {
     restore('created-by-1.22.0');
     const partial = new Database(dbPath);
     // DROP COLUMN 은 스키마 전체를 다시 읽어 vec0 트리거를 위해 sqlite-vec 이 실린 연결이어야 한다
@@ -231,7 +242,9 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     const outcome = recordOldSchemaBaseline(dbPath, { apply: true });
 
     expect(outcome.status).toBe('not-applicable');
-    expect(outcome.status === 'not-applicable' && outcome.reasons.join(' ')).toContain('일부만');
+    const reasons = outcome.status === 'not-applicable' ? outcome.reasons.join(' ') : '';
+    expect(reasons).toContain('일부만');
+    expect(reasons).toContain(missing);
     expect(readFileSync(dbPath).equals(before)).toBe(true);
     expect(backups()).toEqual([]);
   });
@@ -254,7 +267,8 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     expect(backups()).toEqual([]);
   });
 
-  it('writes nothing while another process (a server) has the DB open', () => {
+  // SQLite 의 잠금은 같은 프로세스의 다른 연결에도 걸려, 따로 뜬 서버 대신 연결 하나로 잰다
+  it('writes nothing while another connection (a server) has the DB open', () => {
     restore('created-by-1.22.0');
     const server = new Database(dbPath);
     try {
@@ -277,7 +291,18 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     expect(versions(dbPath).map((v) => v.version)).toEqual(['2.0']);
   });
 
-  it('exits 0 to check, 0 to apply, 1 when it no longer applies, and 2 without a path', () => {
+  it('rolls back and reports the backup when the records cannot be written (read-only DB file)', () => {
+    restore('created-by-1.22.0');
+    chmodSync(dbPath, 0o444);
+
+    const outcome = recordOldSchemaBaseline(dbPath, { apply: true });
+
+    expect(outcome).toMatchObject({ status: 'write-failed' });
+    expect(versions(dbPath).map((v) => v.version)).toEqual(['2.0']);
+    expect(backups()).toHaveLength(1);
+  });
+
+  it('exits 0 to check, 0 to apply, 1 when it no longer applies, 2 without a path, and 4 for a file that is not a DB', () => {
     restore('created-by-1.22.0');
     const run = (...args: string[]) => spawnSync(process.execPath, ['--import', TSX, SCRIPT, ...args], { encoding: 'utf8', timeout: 120_000 });
 
@@ -287,6 +312,9 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     expect(recordedVersions()).toEqual(CONTAINED_VERSIONS);
     expect(run(dbPath, '--apply').status).toBe(1);
     expect(run().status).toBe(2);
+    const notDb = join(dir, 'data', 'not-a-db.db');
+    writeFileSync(notDb, 'not a database');
+    expect(run(notDb, '--apply').status).toBe(4);
   });
 
   it('keeps every core_memory INSERT supplying version, so the 010 column default is never used', () => {
