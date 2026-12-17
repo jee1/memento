@@ -59,6 +59,7 @@
     "db:check-migration": "tsx packages/memento-server/src/scripts/check-migration-status.ts",
     "db:check-trigger": "tsx scripts/check-and-fix-trigger.ts",
     "db:fix-trigger": "tsx scripts/check-and-fix-trigger.ts --fix",
+    "db:record-old-schema-baseline": "tsx scripts/record-old-schema-baseline.ts",
     "memory:export": "tsx scripts/memory-export.ts",
     "memory:import": "tsx scripts/memory-import.ts",
     "forgetting:events": "tsx scripts/forgetting-events-query.ts",
