@@ -128,7 +128,8 @@ describe('hook 의 인증 거절 안내', () => {
       stderr.mockRestore();
     }
 
-    expect(written.join('')).toContain('MEMENTO_PROJECT_ID');
+    // Claude Code 의 403 은 이벤트 전송도 거절돼 이벤트 쪽 안내가 남는다
+    expect(written.join('')).toContain(host === 'claude-code' && httpStatus === 403 ? 'MEMENTO_PROJECT_ID' : 'tools:read');
     expect(written.join('')).not.toContain('key-value');
   });
 

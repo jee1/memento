@@ -137,7 +137,10 @@ export async function runAgentHookCommand(
   // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
   const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
   let rejected: HookRejection | undefined;
-  const onAuthFailure = (rejection: HookRejection): void => { rejected = rejection; };
+  // 이벤트 거절의 안내가 recall 거절보다 넓어 먼저 남긴다.
+  const onAuthFailure = (rejection: HookRejection): void => {
+    if (!rejected || rejected.recall) rejected = rejection;
+  };
   const transport: Transport = serverInfo
     ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onAuthFailure })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });

@@ -74,14 +74,17 @@ export function authFailureHint(
 
 /** 훅의 거절 안내. 403 은 CLI 명령이 아니라 훅이 쓰는 설정을 말한다. */
 export function hookAuthFailureHint(
-  rejection: { readonly status: 401 | 403; readonly fromMemento: boolean },
+  rejection: { readonly status: 401 | 403; readonly fromMemento: boolean; readonly recall?: boolean },
   apiKey: string | undefined,
 ): string {
   if (!rejection.fromMemento) {
     return foreignRejectionHint(rejection.status, 'Memento 서버가 켜져 있는지, server.json 의 port 를 확인하세요.');
   }
   if (rejection.status === 401) return authFailureHint(401, apiKey);
-  return `${FORBIDDEN_CAUSE} 토큰에 묶은 값이 있으면 MEMENTO_OWNER_ID, MEMENTO_PROJECT_ID 를 그 값과 맞추고, 묶이지 않은 값은 비우세요.`;
+  // recall 은 owner, project 를 보내지 않아 env 를 바꿔도 낫지 않는다.
+  if (rejection.recall) return `${FORBIDDEN_CAUSE} 지침 recall 에는 tools:read(또는 tools:invoke) scope 가 필요합니다.`;
+  return `${FORBIDDEN_CAUSE} 토큰에 묶은 값이 있으면 MEMENTO_OWNER_ID, MEMENTO_PROJECT_ID 를 그 값과 맞추세요.`
+    + ' project 만 묶은 토큰이면 MEMENTO_OWNER_ID 는 비우세요.';
 }
 
 export type HookRejection = Parameters<typeof hookAuthFailureHint>[0];

@@ -39,12 +39,12 @@ export function createDirectiveRecallPort(options: {
     });
     if (response.status === 401 || response.status === 403) {
       const fromMemento = isMementoRejection(await response.json().catch(() => null));
-      options.onAuthFailure?.({ status: response.status, fromMemento });
+      options.onAuthFailure?.({ status: response.status, fromMemento, recall: true });
     }
     if (!response.ok) throw new Error(`recall HTTP ${response.status}`);
     const body = await response.json() as ToolCallResponse;
     // granular scope 거절은 HTTP 200 에 JSON-RPC -32003 으로 온다.
-    if (body.error?.code === -32003) options.onAuthFailure?.({ status: 403, fromMemento: true });
+    if (body.error?.code === -32003) options.onAuthFailure?.({ status: 403, fromMemento: true, recall: true });
     if (body.error) throw new Error(`recall JSON-RPC error: ${String(body.error.message)}`);
     const text = body.result?.content?.[0]?.text;
     if (body.result?.isError || typeof text !== 'string') throw new Error('recall returned no text content');

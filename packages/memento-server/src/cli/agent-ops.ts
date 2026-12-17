@@ -196,7 +196,8 @@ export async function runAgentOpsCommand(
     if (rejectedAction) {
       const action = rejectedAction;
       result.guidance = result.guidance.map(
-        guide => guide.category === 'auth' ? { ...guide, action } : guide,
+        // 다른 프로그램의 401, 403 은 SERVER_UNAVAILABLE(connectivity)이다.
+        guide => guide.category === 'auth' || guide.category === 'connectivity' ? { ...guide, action } : guide,
       );
     }
     await writeStdout(

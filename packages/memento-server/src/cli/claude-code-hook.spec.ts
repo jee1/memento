@@ -71,6 +71,7 @@ describe('Claude Code hook HTTP transport', () => {
       apiKey: 'secret',
       fetcher: vi.fn().mockResolvedValue({
         ok: false,
+        status: 401,
         json: vi.fn().mockResolvedValue({ reason_code: 'AUTH_FAILED' }),
       }),
     });
