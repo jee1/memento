@@ -110,7 +110,7 @@ export async function callToolViaHttp(
 
   if (!res.ok) {
     const message = typeof body.message === 'string'
-      ? cleanServerText(body.message, apiKey)
+      ? cleanServerText(body.message, apiKey, 2000)
       : `HTTP ${res.status}: Tool ${toolName} failed`;
     // 403 은 서버 글이 거절 이유(스코프, 바인딩)를 이미 말한다
     throw new Error(res.status === 401 ? `${message}\n${authFailureHint(401, apiKey)}` : message);

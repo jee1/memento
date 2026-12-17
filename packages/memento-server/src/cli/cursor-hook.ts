@@ -26,7 +26,10 @@ export async function runCursorHookCommand(
   const input = await readStream(stream);
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
-  const apiKey = resolveCliApiKey();
+  // 서버로 보내지 않는 설정(서버 없음, 지침 폴더)이면 ADMIN_API_KEY 알림을 내지 않는다.
+  const sends = serverInfo && !process.env.MEMENTO_DIRECTIVES_CASES_DIR?.trim()
+    && parseDirectiveConfig(process.env, homedir()).enabled;
+  const apiKey = resolveCliApiKey(process.env, sends ? {} : { warn: () => {} });
   let unauthorized = false;
   const result = await runCursorHook({
     input,

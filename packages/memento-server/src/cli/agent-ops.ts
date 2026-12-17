@@ -56,7 +56,9 @@ function parseOptions(argv: readonly string[]): AgentOpsOptions {
       continue;
     }
     const value = argv[index + 1];
-    if (!value) throw new Error(`${arg} requires a value`);
+    // 오류에는 옵션 이름만 싣는다. `=` 뒤에는 값이 올 수 있다.
+    const name = String(arg).split('=')[0];
+    if (!value) throw new Error(`${name} requires a value`);
     if (arg === '--endpoint') parsed.endpoint = value;
     else if (arg === '--api-key') {
       if (!value.trim()) throw new Error('--api-key requires a value');
@@ -66,7 +68,7 @@ function parseOptions(argv: readonly string[]): AgentOpsOptions {
       parsed.timeoutMs = parsePositiveInteger(value, '--timeout-ms', 60_000);
     } else if (arg === '--since') parsed.since = value;
     else if (arg === '--limit') parsed.limit = parsePositiveInteger(value, '--limit', 100);
-    else throw new Error(`Unknown agent operations option: ${arg}`);
+    else throw new Error(`Unknown agent operations option: ${name}`);
     index += 1;
   }
   return parsed;
@@ -87,12 +89,17 @@ function isLoopbackEndpoint(endpoint: string): boolean {
 }
 
 /** 거절 응답의 안내. 서버 글이 없는 403 은 Memento 가 아닌 프록시가 낸 것일 수 있다. */
-function rejectionAction(status: 401 | 403, body: unknown, apiKey: string | undefined): string {
+function rejectionAction(
+  status: 401 | 403,
+  body: unknown,
+  apiKey: string | undefined,
+  env: NodeJS.ProcessEnv,
+): string {
   const { message, reason_code: reasonCode } = objectBody(body);
   if (status === 403 && typeof message !== 'string' && typeof reasonCode !== 'string') {
     return '403 을 받았지만 Memento 서버의 응답 형식이 아닙니다. endpoint 와 중간 프록시를 확인하세요.';
   }
-  const hint = authFailureHint(status, apiKey);
+  const hint = authFailureHint(status, apiKey, env);
   return typeof message === 'string' ? `${hint} 서버: ${message}` : hint;
 }
 
@@ -176,7 +183,7 @@ export async function runAgentOpsCommand(
       const response = await send(path, init);
       const body = cleanBody(response.body, apiKey);
       if (response.status === 401 || response.status === 403) {
-        rejectedAction = rejectionAction(response.status, body, apiKey);
+        rejectedAction = rejectionAction(response.status, body, apiKey, env);
       }
       return { status: response.status, body };
     };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { cleanServerText, resolveCliApiKey } from './api-key.js';
+import { authFailureHint, cleanServerText, resolveCliApiKey } from './api-key.js';
 
 describe('resolveCliApiKey', () => {
   it.each([
@@ -32,5 +32,15 @@ describe('cleanServerText', () => {
 
     expect(cleaned).toContain('first second ***');
     expect(cleaned).toHaveLength(200);
+    expect(cleaned.endsWith('…')).toBe(true);
+  });
+});
+
+describe('authFailureHint', () => {
+  it('폴백으로 보낸 키가 거절되면 ADMIN_API_KEY 를 보냈다고 말한다', () => {
+    const hint = authFailureHint(401, 'admin-value', { ADMIN_API_KEY: 'admin-value' });
+
+    expect(hint).toContain('ADMIN_API_KEY 를 보냈지만');
+    expect(hint).not.toContain('admin-value');
   });
 });

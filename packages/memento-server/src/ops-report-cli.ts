@@ -68,7 +68,8 @@ function parseOptions(argv: readonly string[]): OpsReportOptions {
       process.exit(0);
     }
     const value = argv[i + 1];
-    if (!value) throw new Error(`${arg} requires a value`);
+    const name = String(arg).split('=')[0];
+    if (!value) throw new Error(`${name} requires a value`);
     if (arg === '--endpoint') parsed.endpoint = value;
     else if (arg === '--api-key') parsed.apiKey = value;
     else if (arg === '--period') {
@@ -83,7 +84,7 @@ function parseOptions(argv: readonly string[]): OpsReportOptions {
       }
       parsed.timeoutMs = n;
     } else {
-      throw new Error(`Unknown option: ${arg}`);
+      throw new Error(`Unknown option: ${name}`);
     }
     i += 1;
   }

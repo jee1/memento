@@ -126,7 +126,8 @@ export async function runAgentHookCommand(
   const input = await readStream(stream);
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
-  const apiKey = resolveCliApiKey();
+  // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
+  const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
   let unauthorized = false;
   const onUnauthorized = (): void => { unauthorized = true; };
   const transport: Transport = serverInfo

@@ -534,4 +534,16 @@ describe('agent operations CLI', () => {
     expect(output.join('')).toContain('--api-key requires a value');
     expect(request).not.toHaveBeenCalled();
   });
+
+  it('인자 오류는 옵션 이름만 싣는다', async () => {
+    const output: string[] = [];
+    await runAgentOpsCommand('status', ['--unknown=some-value', 'x'], {
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: {},
+    });
+
+    expect(output.join('')).toContain('--unknown');
+    expect(output.join('')).not.toContain('some-value');
+  });
 });
