@@ -123,6 +123,7 @@ function rebuildVecRows(db: CliDatabase): boolean {
   console.log(`🔧 vec 표를 다시 채우는 중... (${FIX_NOTICE})`);
   let skippedCount = 0;
   let failedCount = 0;
+  let advised = false;
   for (const table of listExistingVecTables(db)) {
     const count = (where = '') =>
       (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}${where}`).get() as { c: number }).c;
@@ -138,12 +139,13 @@ function rebuildVecRows(db: CliDatabase): boolean {
       failedCount++;
       console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
+    advised ||= skipped.length > 0;
     for (const row of skipped) {
       console.log(`⚠️  건너뜀 ${table.name} memory_embedding id=${row.id}: ${row.reason}`);
       console.log(`   다음 할 일: npm run reindex-embeddings -- --provider ${row.provider}`);
     }
   }
-  if (skippedCount > 0) {
+  if (advised) {
     console.log('   재색인은 그 제공자로 전체 기억을 다시 임베딩합니다(원격 제공자는 비용이 듭니다). 삭제 표시한 기억의 행은 재색인이 건너뜁니다.');
   }
   const complete = skippedCount === 0 && failedCount === 0;

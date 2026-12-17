@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs as parseNodeArgs, parseEnv } from 'node:util';
+import { parseArgs as parseNodeArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
@@ -89,7 +89,9 @@ function resolveConfigPath(raw, defaultPath) {
 function dotEnvDbPath() {
   if (process.env.NODE_ENV === 'test') return undefined;
   try {
-    return parseEnv(readFileSync('.env', 'utf8')).DB_PATH;
+    // core 와 같은 파서를 쓴다(BOM, `KEY: value`). 최상단 import 를 피해 .env 가 있을 때만 부른다.
+    const text = readFileSync('.env', 'utf8');
+    return require('dotenv').parse(text).DB_PATH;
   } catch {
     return undefined;
   }
