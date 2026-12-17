@@ -16,7 +16,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs as parseNodeArgs } from 'node:util';
+import { parseArgs as parseNodeArgs, parseEnv } from 'node:util';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 
@@ -84,15 +85,30 @@ function resolveConfigPath(raw, defaultPath) {
   return resolve(expanded);
 }
 
+/** @memento/core 의 config() 와 같은 규칙: 현재 폴더의 .env 를 읽고, 테스트에서는 읽지 않는다 (#2093). */
+function dotEnvDbPath() {
+  if (process.env.NODE_ENV === 'test') return undefined;
+  try {
+    return parseEnv(readFileSync('.env', 'utf8')).DB_PATH;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 쓰기 명령이 여는 DB 를 먼저 알린다. stdout 의 JSON 은 건드리지 않는다. */
+export function announceDbWrite(dbPath) {
+  process.stderr.write(`DB (쓰기): ${dbPath}\n`);
+}
+
 /**
  * DB_PATH 해석의 단일 규칙 (#962).
  * - 선행 `~` / `~/` / `~\` 는 홈으로 확장한다 (core 의 expandHomeDirPath 와 같은 의미론).
  * - 그 뒤 path.resolve 로 절대경로화한다 (상대경로 사용례 유지).
  * - 미설정·공백이면 ~/.memento/data/memory.db.
- * @param {string | undefined} [raw=process.env.DB_PATH]
+ * @param {string | undefined} [raw=process.env.DB_PATH ?? dotEnvDbPath()]
  * @returns {string} 절대 경로
  */
-export function resolveDbPath(raw = process.env.DB_PATH) {
+export function resolveDbPath(raw = process.env.DB_PATH ?? dotEnvDbPath()) {
   return resolveConfigPath(raw, join(os.homedir(), '.memento', 'data', 'memory.db'));
 }
 

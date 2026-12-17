@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
+import { announceDbWrite, parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 /**
  * 트리거 상태 확인 및 수정 스크립트
@@ -103,7 +103,8 @@ function rebuildVecTable(db: CliDatabase, table: VecTable, skipped: SkippedRow[]
       try {
         insertOne(row.id);
       } catch (error) {
-        // vec0 의 거절만 건너뛴다. 디스크 부족, I/O, 손상은 던져 표 전체를 되돌린다.
+        // vec0 는 손상, 디스크 부족도 SQLITE_ERROR 로 알리므로 code 검사는 다른 코드만 거른다.
+        // SQLite 가 트랜잭션 전체를 되돌린 경우는 inTransaction 으로 안다.
         if ((error as { code?: string }).code !== 'SQLITE_ERROR' || !db.inTransaction) throw error;
         skipped.push({ ...row, reason: error instanceof Error ? error.message : String(error) });
       }
@@ -130,6 +131,8 @@ function rebuildVecRows(db: CliDatabase): boolean {
       const before = count();
       const orphans = count(' WHERE rowid NOT IN (SELECT id FROM memory_embedding)');
       rebuildVecTable(db, table, skipped);
+      // 되돌린 표의 건너뜀은 세지 않는다. 그 표는 「실패한 표」다.
+      skippedCount += skipped.length;
       console.log(`📌 ${table.name}: ${before}행 → ${count()}행 (주인 없는 행 ${orphans}건 지움)`);
     } catch (error) {
       failedCount++;
@@ -139,7 +142,6 @@ function rebuildVecRows(db: CliDatabase): boolean {
       console.log(`⚠️  건너뜀 ${table.name} memory_embedding id=${row.id}: ${row.reason}`);
       console.log(`   다음 할 일: npm run reindex-embeddings -- --provider ${row.provider}`);
     }
-    skippedCount += skipped.length;
   }
   if (skippedCount > 0) {
     console.log('   재색인은 그 제공자로 전체 기억을 다시 임베딩합니다(원격 제공자는 비용이 듭니다). 삭제 표시한 기억의 행은 재색인이 건너뜁니다.');
@@ -229,6 +231,12 @@ function reportWrongContent(db: CliDatabase, triggers: (TriggerInfo | null)[]): 
   }
 }
 
+function openForCheck(shouldFix: boolean) {
+  if (!shouldFix) return openReadonlyDatabase(mementoConfig.dbPath);
+  announceDbWrite(mementoConfig.dbPath);
+  return initializeDatabase();
+}
+
 async function main() {
   const shouldFix = parseCliArgs().args.includes('--fix');
   
@@ -239,7 +247,7 @@ async function main() {
 
   try {
     // 확인만 할 때는 읽기 전용이다. initializeDatabase 는 확인하려는 트리거와 스키마를 고친다 (#1874).
-    db = shouldFix ? await initializeDatabase() : await openReadonlyDatabase(mementoConfig.dbPath);
+    db = await openForCheck(shouldFix);
 
     // 마이그레이션 버전 확인
     checkMigrationVersion(db);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
+import { announceDbWrite, isMain, parseArgs as parseCliArgs } from './lib/cli.js';
 /**
  * 품질 임계값 관리 CLI 스크립트
  * 
@@ -146,7 +146,9 @@ function printThresholds(thresholds: any[], options: CliOptions): void {
 
 /** set, delete, init 만 쓴다. 조회와 잘못 친 명령은 DB 를 고치지 않는다 (#1874). */
 function openDatabaseFor(command: string) {
-  return ['set', 'delete', 'init'].includes(command) ? initializeDatabase() : openReadonlyDatabase(mementoConfig.dbPath);
+  if (!['set', 'delete', 'init'].includes(command)) return openReadonlyDatabase(mementoConfig.dbPath);
+  announceDbWrite(mementoConfig.dbPath);
+  return initializeDatabase();
 }
 
 /**

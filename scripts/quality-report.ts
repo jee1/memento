@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
+import { announceDbWrite, isMain, parseArgs as parseCliArgs } from './lib/cli.js';
 /**
  * 품질 리포트 생성 CLI 스크립트
  * 
@@ -126,6 +126,7 @@ async function main(): Promise<void> {
   try {
     // 데이터베이스 초기화
     // 측정을 건너뛰면 기록이 없는 조회다 (#1874).
+    if (!options.skipMeasure) announceDbWrite(mementoConfig.dbPath);
     const db = options.skipMeasure
       ? await openReadonlyDatabase(mementoConfig.dbPath)
       : await initializeDatabase();

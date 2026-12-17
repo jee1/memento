@@ -371,6 +371,7 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 - `npm run telemetry`, `npm run forgetting:events`, `npm run debug:embeddings`, `npm run memory:export`
 - `npm run db:check-trigger` (`db:fix-trigger` 는 씁니다. 트리거가 정상이어도 vec 표를 비우고 다시 채우며 표마다 잠깐 다른 쓰기를 막습니다. 벡터 길이가 맞지 않는 행은 건너뛰고 id 를 알린 뒤 exit 1 입니다)
 - `npm run db:residue -- report`, `cleanup-embeddings`, `cleanup-rule-relations` (`--apply` 는 씁니다. 대기 중인 마이그레이션을 먼저 적용하므로, 서버 기동처럼 `dimensions` 0 행에 값이 채워지면 preview 보다 적게 지웁니다)
+- `DB_PATH` 는 환경 변수, 없으면 현재 폴더의 `.env` 를 씁니다. 쓰기 모드는 여는 DB 경로를 stderr 에 먼저 냅니다.
 - `npm run quality:thresholds list`, `get` / `npm run quality:report -- --skip-measure`
 - `npm run quality -- benchmark export`
 - `reindex-embeddings` 의 `--dry-run` (저장소용과 배포판 모두)

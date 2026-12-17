@@ -1,4 +1,4 @@
-import { parseArgs as parseCliArgs } from './lib/cli.js';
+import { announceDbWrite, parseArgs as parseCliArgs } from './lib/cli.js';
 import { applyStoredSettingOverrides, createMementoCore, MemoryEmbeddingService, openReadonlyDatabase, EmbeddingReindexService, expandHomeDirPath, mementoConfig, shutdownServices, type EmbeddingProvider } from '@memento/core';
 
 function option(name: string): string | undefined {
@@ -33,6 +33,7 @@ async function main(): Promise<void> {
   const pruneForeignProviders = parseCliArgs().args.includes('--prune-foreign-providers');
   const dbPath = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath);
   // --dry-run 은 조회다. core 를 띄우면 마이그레이션과 배치가 대상 DB 를 고친다 (#1874).
+  if (!dryRun) announceDbWrite(dbPath);
   const core = dryRun ? undefined : await createMementoCore({ dbPath });
   const db = core?.db ?? (await openReadonlyDatabase(dbPath));
   let output: string;
