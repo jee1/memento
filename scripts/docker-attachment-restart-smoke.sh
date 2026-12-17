@@ -91,4 +91,10 @@ if printf '%s\n' "$logs" | grep -F '[CONFIG WARN]' | grep -q -e 'tmp/attachments
   printf '%s\n' "$logs" | grep -F '[CONFIG WARN]' >&2
   exit 1
 fi
+# 정상 설치에서 시작 스크립트의 데이터 폴더 경고가 거짓으로 나지 않는다 (#2111).
+if printf '%s\n' "$logs" | grep -q -e '데이터 폴더에 있습니다' -e '파일인데 쓸 수 없습니다' -e '/app/data 에 쓸 수 없습니다'; then
+  echo "기동 로그에 데이터 폴더 경고가 있습니다" >&2
+  printf '%s\n' "$logs" | grep -F '⚠️' >&2
+  exit 1
+fi
 echo "첨부 재시작 확인 통과"
