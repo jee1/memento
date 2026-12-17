@@ -3,6 +3,8 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 
 import { writeFileSync, mkdirSync } from 'fs';
 import { isAbsolute, join } from 'path';
+import { intOption } from './lib/int-option.js';
+import { causeText } from './lib/cause-text.js';
 import { openReadonlyDatabase, mementoConfig, sqliteRepositoryProvider } from '@memento/core';
 import { HybridSearchFactory } from '@memento/core/domains/search/factories/hybrid-search.factory.js';
 import {
@@ -20,44 +22,32 @@ interface CliOptions {
   help: boolean;
 }
 
+/** 모르는 옵션, 값 없는 옵션, 범위 밖 값은 던진다. */
 function parseArgs(): CliOptions {
-  const args = parseCliArgs().args;
-  const options: CliOptions = {
-    benchmarkDir: join(process.cwd(), 'tests', 'fixtures', 'search-quality', 'benchmark-v3'),
-    limit: 30,
-    randomNegatives: 10,
-    help: false,
+  const { values } = parseCliArgs({
+    strict: true,
+    allowPositionals: false,
+    options: {
+      'benchmark-dir': { type: 'string' },
+      limit: { type: 'string' },
+      'random-negatives': { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  const text = (name: string): string | undefined => {
+    const value = values[name] as string | undefined;
+    if (value !== undefined && !value.trim()) throw new Error(`--${name} 값이 비었습니다.`);
+    return value;
   };
+  const dir = text('benchmark-dir')
+    ?? join(process.cwd(), 'tests', 'fixtures', 'search-quality', 'benchmark-v3');
 
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-
-    if (arg === '--benchmark-dir' && args[index + 1]) {
-      options.benchmarkDir = isAbsolute(args[index + 1])
-        ? args[index + 1]
-        : join(process.cwd(), args[index + 1]);
-      index++;
-      continue;
-    }
-
-    if (arg === '--limit' && args[index + 1]) {
-      options.limit = parseInt(args[index + 1], 10);
-      index++;
-      continue;
-    }
-
-    if (arg === '--random-negatives' && args[index + 1]) {
-      options.randomNegatives = parseInt(args[index + 1], 10);
-      index++;
-      continue;
-    }
-
-    if (arg === '--help' || arg === '-h') {
-      options.help = true;
-    }
-  }
-
-  return options;
+  return {
+    benchmarkDir: isAbsolute(dir) ? dir : join(process.cwd(), dir),
+    limit: intOption('limit', text('limit'), 1) ?? 30,
+    randomNegatives: intOption('random-negatives', text('random-negatives'), 0) ?? 10,
+    help: values.help === true,
+  };
 }
 
 function printHelp(): void {
@@ -134,12 +124,11 @@ async function main(): Promise<void> {
     const queries = loadBenchmarkQueries(options.benchmarkDir);
     const limitedQueries = queries.slice(0, options.limit);
 
-    let corpus: BenchmarkCorpusEntry[] = [];
-    try {
-      corpus = loadBenchmarkCorpus(options.benchmarkDir);
-    } catch {
-      console.warn('Corpus not found or empty; random negatives will be skipped.');
+    if (limitedQueries.length === 0) {
+      throw new Error('queries.json 에 쿼리가 없습니다.');
     }
+    // corpus 가 없으면 검색 결과를 benchmark id 로 옮기지 못해 후보가 모두 빈다
+    const corpus = loadBenchmarkCorpus(options.benchmarkDir);
 
     const memoryToBenchmark = buildMemoryIdToBenchmarkIdMap(corpus);
     const allBenchmarkIds = corpus.map((e) => e.benchmark_id);
@@ -148,6 +137,7 @@ async function main(): Promise<void> {
     const searchEngine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
 
     const entries: LabelCandidateEntry[] = [];
+    let matched = 0;
 
     for (const q of limitedQueries) {
       const hybridTop: string[] = [];
@@ -158,9 +148,10 @@ async function main(): Promise<void> {
           if (bid) hybridTop.push(bid);
         }
       } catch (err) {
-        console.warn(`Search failed for query_id=${q.query_id}: ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(`Search failed for query_id=${q.query_id}: ${causeText(err)}`, { cause: err });
       }
 
+      matched += hybridTop.length;
       const excludeSet = new Set(hybridTop);
       const negatives = sampleDeterministicNegatives(
         allBenchmarkIds,
@@ -175,6 +166,11 @@ async function main(): Promise<void> {
         query: q.query,
         candidate_benchmark_ids,
       });
+    }
+
+    if (matched === 0) {
+      // 빈 corpus 거나 DB_PATH 가 corpus 의 원본 DB 가 아니다
+      throw new Error('검색 결과가 corpus 와 하나도 맞지 않아 파일을 쓰지 않습니다.');
     }
 
     const outPath = join(options.benchmarkDir, 'label-candidates.json');
