@@ -88,7 +88,9 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     await boot({ up: fail });
     const first = join(dir, 'backups', backups()[0]!);
     copyFileSync(first, join(dir, 'backups', 'memory-backup-2020-01-01T00-00-00-000Z.db'));
-    copyFileSync(first, join(dir, 'backups', 'memory-backup-0.9-2999-01-01T00-00-00-000Z.db'));
+    // 보존 정리(30일)에 걸리지 않게 하루 전 시각으로 만든다.
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().replace(/[:.]/g, '-');
+    copyFileSync(first, join(dir, 'backups', `memory-backup-0.9-${yesterday}.db`));
 
     await boot({ up: fail });
 
@@ -96,9 +98,19 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     expect(backups()).toContain('memory-backup-2020-01-01T00-00-00-000Z.db');
   });
 
-  it('keeps earlier backups after a successful upgrade', async () => {
+  it('uses the backup of the failed boot when the unchanged DB upgrades later', async () => {
     await boot({ up: fail });
+    const [kept] = backups();
     expect((await boot({}))[0]!.success).toBe(true);
-    expect(backups()).toHaveLength(2);
+    expect(backups()).toEqual([kept]);
+  });
+
+  it('keeps one backup when boots are killed during the migration', async () => {
+    const counts: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      // 죽는 프로세스는 실행 뒤 코드를 돌리지 못한다. 마이그레이션 안에서 센다.
+      await boot({ up: async () => { counts.push(backups().length); await fail(); } });
+    }
+    expect(counts).toEqual([1, 1, 1]);
   });
 });
