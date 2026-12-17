@@ -19,8 +19,8 @@
     "memento-setup": "scripts/auto-setup.js"
   },
   "scripts": {
-    "telemetry": "tsx packages/memento-server/src/telemetry-cli.ts",
-    "ops-report": "tsx packages/memento-server/src/ops-report-cli.ts",
+    "telemetry": "node scripts/check-built.mjs packages/memento-server/dist/telemetry-cli.js && node packages/memento-server/dist/telemetry-cli.js",
+    "ops-report": "node scripts/check-built.mjs packages/memento-server/dist/ops-report-cli.js && node packages/memento-server/dist/ops-report-cli.js",
     "dev": "npm run dev -w memento-server",
     "dev:http": "npm run dev:http -w memento-server",
     "build": "npm run build:packages",
@@ -56,7 +56,7 @@
     "db:restore-from-corrupt": "node scripts/restore-memory-db-from-corrupt.mjs",
     "db:pre-docker-deploy": "node scripts/pre-docker-deploy.mjs",
     "db:migrate": "node packages/memento-core/dist/infrastructure/database/sqlite/init.js --existing",
-    "db:check-migration": "tsx packages/memento-server/src/scripts/check-migration-status.ts",
+    "db:check-migration": "node scripts/check-built.mjs packages/memento-server/dist/scripts/check-migration-status.js && node packages/memento-server/dist/scripts/check-migration-status.js",
     "db:check-trigger": "tsx scripts/check-and-fix-trigger.ts",
     "db:fix-trigger": "tsx scripts/check-and-fix-trigger.ts --fix",
     "db:record-old-schema-baseline": "tsx scripts/record-old-schema-baseline.ts",
@@ -90,7 +90,7 @@
     "prepublishOnly": "npm run build && npm run verify-bin && npm run verify-pack-bundle",
     "verify-bin": "node scripts/verify-bin.js",
     "quick-start": "npm install && npm run setup && npm run dev",
-    "reindex-embeddings": "tsx scripts/reindex-embeddings.ts",
+    "reindex-embeddings": "node scripts/check-built.mjs packages/memento-server/dist/scripts/reindex-embeddings.js && node packages/memento-server/dist/scripts/reindex-embeddings.js",
     "debug:embeddings": "node scripts/debug-embeddings.js",
     "deploy:docker": "node scripts/deploy-docker.mjs",
     "docker:build": "docker compose build",

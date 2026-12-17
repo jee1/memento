@@ -76,10 +76,10 @@ async function newDb({ withMemory }: { withMemory: boolean }) {
   return { dir, dbPath };
 }
 
-const REINDEX = 'scripts/reindex-embeddings.ts';
+const REINDEX = 'packages/memento-server/src/scripts/reindex-embeddings.ts';
 
 describe('write CLI results reach vector search (#1890)', () => {
-  it.each([REINDEX, 'packages/memento-server/src/scripts/reindex-embeddings.ts'])(
+  it.each([REINDEX])(
     '%s',
     async (script) => {
       const { dir, dbPath } = await newDb({ withMemory: true });
@@ -92,7 +92,7 @@ describe('write CLI results reach vector search (#1890)', () => {
     300_000,
   );
 
-  it.each([REINDEX, 'packages/memento-server/src/scripts/reindex-embeddings.ts'])(
+  it.each([REINDEX])(
     '%s removes vec rows that have no memory_embedding row, and only counts them on --dry-run (#1893)',
     async (script) => {
       const { dir, dbPath } = await newDb({ withMemory: true });

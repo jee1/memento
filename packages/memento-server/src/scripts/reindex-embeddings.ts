@@ -6,9 +6,8 @@
  * 임베딩 모델을 마이그레이션 트랜잭션 안에서 로드하면 서버 시작이 블록되고 쓰기 락이 길게 잡히기
  * 때문이다. 그래서 갱신은 서버 밖에서 도는 이 스크립트가 맡는다.
  *
- * 저장소 체크아웃의 `scripts/reindex-embeddings.ts` 와 동작이 같다. 그 파일은 `tsx` 로만 돌고
- * npm 발행 tarball 의 `files` 에도 없어서 설치해 쓰는 사용자에게 도달하지 않는다. 이 파일은
- * 빌드되면 `dist/scripts/reindex-embeddings.js` 가 되고 `dist` 는 `files` 에 있으므로 도달한다.
+ * `npm run reindex-embeddings` 도 빌드된 이 진입점을 부른다(#2091). 빌드되면 `dist/scripts/reindex-embeddings.js` 가
+ * 되고 `dist` 는 `files` 에 있어 설치본과 Docker 이미지에도 실린다.
  *
  * 사용법:
  *   DB_PATH=./data/memory.db node dist/scripts/reindex-embeddings.js --dry-run
@@ -54,6 +53,20 @@ async function writeResultAndExit(output: string): Promise<never> {
 }
 
 async function main(): Promise<void> {
+  if (args.includes('--help') || args.includes('-h')) {
+    await writeResultAndExit(
+      `사용법: npm run reindex-embeddings -- [옵션]
+  --dry-run                    대상만 세고 바꾸지 않는다(DB 를 읽기 전용으로 연다)
+  --provider <이름>            재색인할 임베딩 제공자(기본: 설정의 제공자)
+  --batch-size <수>            한 번에 처리할 기억 수(기본 100)
+  --owner-id <id>              이 주인의 기억만
+  --only-truncated             800자를 넘는 기억만(--provider, --dry-run 만 따른다)
+  --prune-foreign-providers    재색인에 성공한 기억의 다른 제공자 임베딩을 지운다
+  --help, -h                   이 도움말
+같은 DB 를 쓰는 서버를 멈춘 뒤 돌립니다.
+`,
+    );
+  }
   const onlyTruncated = args.includes('--only-truncated');
   const provider = (option('--provider') ?? mementoConfig.embeddingProvider) as EmbeddingProvider;
   const batchSize = Number(option('--batch-size') ?? '100');
@@ -63,6 +76,7 @@ async function main(): Promise<void> {
   const pruneForeignProviders = args.includes('--prune-foreign-providers');
 
   const dbPath = expandHomeDirPath(process.env.DB_PATH ?? mementoConfig.dbPath);
+  if (!dryRun) process.stderr.write(`DB (쓰기): ${dbPath}\n`);
   // --dry-run 은 조회다. core 를 띄우면 마이그레이션과 배치가 대상 DB 를 고친다 (#1874).
   const core = dryRun ? undefined : await createMementoCore({ dbPath });
   const db = core?.db ?? (await openReadonlyDatabase(dbPath));
