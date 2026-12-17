@@ -19,6 +19,7 @@ import {
   openReadonlyDatabase,
   listExistingVecTables,
   mementoConfig,
+  PIIMasker,
   recreateVecTriggers,
   VEC_TRIGGER_NAMES,
 } from '@memento/core';
@@ -140,7 +141,7 @@ function rebuildVecRows(db: CliDatabase): boolean {
       console.log(`📌 ${table.name}: ${before}행 → ${count()}행 (주인 없는 행 ${orphans}건 지움)`);
     } catch (error) {
       failedCount++;
-      console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`❌ ${table.name} 다시 채우기 실패, 이 표는 바꾸지 않았습니다: ${PIIMasker.mask(error instanceof Error ? error.message : String(error)).masked}`);
     }
     advised ||= skipped.length > 0;
     for (const row of skipped) {
@@ -324,7 +325,7 @@ async function main() {
       process.exitCode = !shouldFix || rebuildVecRows(db) ? 0 : 1;
     }
   } catch (error) {
-    console.error('❌ 오류 발생:', error instanceof Error ? error.message : String(error));
+    console.error('❌ 오류 발생:', PIIMasker.mask(error instanceof Error ? error.message : String(error)).masked);
     process.exitCode = 1;
   } finally {
     if (db) {

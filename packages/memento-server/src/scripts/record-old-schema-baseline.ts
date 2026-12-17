@@ -26,7 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBackupFile, ensureBackupDir } from '@memento/core';
+import { createBackupFile, ensureBackupDir, PIIMasker } from '@memento/core';
 
 export const OLD_SCHEMA_SQL_BASELINE_CHECKSUM = 'old-schema-sql-1.19.3-1.22.0';
 
@@ -123,7 +123,7 @@ export type RecordOutcome =
   | { status: 'write-failed'; backupPath: string; reason: string };
 
 /** 이 DB 가 그 판의 schema.sql 로 만든 DB 가 아닌 이유. 빈 목록이면 기록을 적을 수 있다. */
-export function reasonsNotOldSchemaSql(db: Database.Database): string[] {
+function reasonsNotOldSchemaSql(db: Database.Database): string[] {
   if (!db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='memento_schema_version'`).get()) {
     return ['버전 기록 표(memento_schema_version)가 없습니다'];
   }
@@ -263,7 +263,7 @@ function main(argv: string[]): number {
   try {
     outcome = recordOldSchemaBaseline(target, { apply });
   } catch (error) {
-    console.error(`아무것도 쓰지 않았습니다. DB 를 열거나 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`아무것도 쓰지 않았습니다. DB 를 열거나 읽지 못했습니다: ${PIIMasker.mask(error instanceof Error ? error.message : String(error)).masked}`);
     return 4;
   }
   switch (outcome.status) {

@@ -22,7 +22,7 @@ Options:
 `);
 }
 
-export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     options: {

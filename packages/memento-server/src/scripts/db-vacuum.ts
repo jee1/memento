@@ -2,7 +2,7 @@
 import { announceDbWrite, openDb, isMain, resolveDbPath } from './lib/cli.js';
 import { vacuumAndMeasure } from './lib/vacuum.js';
 
-export async function main(): Promise<number> {
+async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
