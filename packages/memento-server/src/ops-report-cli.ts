@@ -1,4 +1,5 @@
 import { getRetryOptions, RetryManager } from '@memento/core';
+import { optionLabel } from './cli/api-key.js';
 import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
 import { MAX_TIMER_MS } from '@memento/core/shared/utils/timer-delay.js';
 import {
@@ -68,7 +69,7 @@ function parseOptions(argv: readonly string[]): OpsReportOptions {
       process.exit(0);
     }
     const value = argv[i + 1];
-    const name = String(arg).split('=')[0];
+    const name = optionLabel(String(arg));
     if (!value) throw new Error(`${name} requires a value`);
     if (arg === '--endpoint') parsed.endpoint = value;
     else if (arg === '--api-key') parsed.apiKey = value;

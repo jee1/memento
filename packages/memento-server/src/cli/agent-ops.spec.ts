@@ -546,4 +546,16 @@ describe('agent operations CLI', () => {
     expect(output.join('')).toContain('--unknown');
     expect(output.join('')).not.toContain('some-value');
   });
+
+  it('옵션 모양이 아닌 인자는 오류에 싣지 않는다', async () => {
+    const output: string[] = [];
+    await runAgentOpsCommand('status', ['some-value'], {
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: {},
+    });
+
+    expect(output.join('')).toContain('인자 requires a value');
+    expect(output.join('')).not.toContain('some-value');
+  });
 });

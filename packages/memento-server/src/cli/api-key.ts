@@ -57,3 +57,10 @@ export function authFailureHint(
     ? '보낸 API key 가 서버 MEMENTO_API_TOKENS 에 없습니다. MEMENTO_API_KEY(또는 --api-key) 값과 서버의 토큰 secret(32자 이상)을 확인하세요.'
     : 'API key 를 보내지 않았습니다. MEMENTO_API_KEY 에 서버 MEMENTO_API_TOKENS 의 토큰 secret 을 넣으세요.';
 }
+
+/** 인자 오류에 실을 이름. 값이 옵션 자리에 올 수 있어 옵션 모양일 때만 되읊는다. */
+export function optionLabel(arg: string): string {
+  const name = /^--[a-z][a-z-]*(?==|$)/.exec(arg)?.[0];
+  if (!name) return '인자';
+  return arg.includes('=') ? `${name} (\`=\` 형식은 지원하지 않습니다)` : name;
+}

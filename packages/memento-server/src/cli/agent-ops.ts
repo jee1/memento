@@ -14,7 +14,7 @@ import {
   objectBody,
 } from './agent-ops-core.js';
 import { runDemo } from './agent-ops-demo.js';
-import { authFailureHint, cleanServerText, resolveCliApiKey } from './api-key.js';
+import { authFailureHint, cleanServerText, optionLabel, resolveCliApiKey } from './api-key.js';
 
 export type { AgentOpsRequest };
 export { reasonGuide };
@@ -56,8 +56,7 @@ function parseOptions(argv: readonly string[]): AgentOpsOptions {
       continue;
     }
     const value = argv[index + 1];
-    // 오류에는 옵션 이름만 싣는다. `=` 뒤에는 값이 올 수 있다.
-    const name = String(arg).split('=')[0];
+    const name = optionLabel(String(arg));
     if (!value) throw new Error(`${name} requires a value`);
     if (arg === '--endpoint') parsed.endpoint = value;
     else if (arg === '--api-key') {
