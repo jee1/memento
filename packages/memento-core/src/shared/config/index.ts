@@ -323,6 +323,7 @@ export const mementoConfig: MementoConfig = {
   allowInsecureHttpAdmin: resolveBoolean('MEMENTO_ALLOW_INSECURE_HTTP_ADMIN', { defaultValue: false }),
 
   recallProfileEnabled: getRawEnvValue('MEMENTO_RECALL_PROFILE') === '1',
+  // #2090 부터 검색에서 쓰이지 않는다. 공개 설정 객체(mementoConfig)와 타입(MementoConfig)의 필드라 남긴다.
   fts5FallbackEnabled: resolveBoolean('MEMENTO_FTS5_FALLBACK_ENABLED', { defaultValue: false }),
 
   telemetryStoreQueryPlaintext: resolveBoolean('TELEMETRY_STORE_QUERY_PLAINTEXT', { defaultValue: false }),

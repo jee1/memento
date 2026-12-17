@@ -2,7 +2,7 @@
  * SearchEngine reflection_notes 검색 통합 테스트
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { SearchEngine, type SearchQuery } from '../search-engine.js';
 import { DatabaseUtils } from '../../../../shared/utils/database.js';
@@ -12,6 +12,7 @@ import {
   setMigrationStatus
 } from '../../../../shared/utils/fts5-migration-status.js';
 import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
+import { mcpLogger } from '../../../../shared/utils/mcp-logger.js';
 
 /**
  * 테스트용 데이터베이스 초기화
@@ -285,6 +286,62 @@ describe('SearchEngine reflection_notes 검색 통합 테스트', () => {
         expect(result).toBeDefined();
         expect(result.items).toBeDefined();
         expect(Array.isArray(result.items)).toBe(true);
+      });
+    });
+
+    // #2090: 006 이 끝난(completed) DB 도 LIKE 길로 떨어지면 reflection_notes 를 LIKE 로 찾아야 한다.
+    // 예전에는 completed 이고 FTS 정의에 reflection_notes 가 있으면 LIKE 길에서 그 칸을 빼 놓쳤다.
+    describe('LIKE 길의 reflection_notes (#2090)', () => {
+      const createFtsWithReflectionNotes = () => {
+        db.exec(`
+          CREATE VIRTUAL TABLE memory_item_fts USING fts5(
+            content, tags, source, reflection_notes,
+            content=memory_item, content_rowid=rowid
+          );
+        `);
+      };
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it('새 DB(pending, FTS 표 없음)의 LIKE 길은 reflection_notes 로 찾고 검색마다 reflection_notes 경고를 남기지 않는다', async () => {
+        setMigrationStatus(db, 'pending');
+        const logSpy = vi.spyOn(mcpLogger, 'logServer').mockImplementation(() => {});
+
+        const first = await searchEngine.search(db, { query: 'timeout', limit: 10 });
+        await searchEngine.search(db, { query: 'timeout', limit: 10 });
+
+        expect(first.used_fts_query).toBe(false);
+        expect(first.items.map((item) => item.id).sort()).toEqual(['proc_1', 'proc_2']);
+        const reflectionWarnings = logSpy.mock.calls.filter(
+          (call) => call[0] === 'warn' && String(call[1]).includes('reflection_notes'),
+        );
+        expect(reflectionWarnings).toHaveLength(0);
+      });
+
+      it('FTS 질의가 실패해 LIKE 로 다시 찾을 때도 reflection_notes 에만 있는 낱말로 찾는다', async () => {
+        setMigrationStatus(db, 'in_progress');
+        setMigrationStatus(db, 'completed');
+        createFtsWithReflectionNotes();
+        db.exec(`INSERT INTO memory_item_fts(memory_item_fts) VALUES('rebuild')`);
+        vi.spyOn(mcpLogger, 'logServer').mockImplementation(() => {});
+        const engine = searchEngine as unknown as {
+          executeQuery: (database: Database.Database, sql: string, params: unknown[]) => Promise<unknown[]>;
+        };
+        const originalExecute = engine.executeQuery.bind(searchEngine);
+        const executeSpy = vi.spyOn(engine, 'executeQuery').mockImplementation(async (database, sql, params) => {
+          if (sql.includes('memory_item_fts MATCH ?')) {
+            throw new Error('fts5: syntax error');
+          }
+          return originalExecute(database, sql, params);
+        });
+
+        const result = await searchEngine.search(db, { query: 'timeout', limit: 10 });
+
+        expect(executeSpy.mock.calls.some((call) => call[1].includes('memory_item_fts MATCH ?'))).toBe(true);
+        expect(result.used_fts_query).toBe(false);
+        expect(result.items.map((item) => item.id).sort()).toEqual(['proc_1', 'proc_2']);
       });
     });
 

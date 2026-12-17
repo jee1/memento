@@ -32,7 +32,6 @@ async function projectScopedTextStatement(db: Database.Database) {
     preferFts: true,
     checkFTS5Availability: async () => true,
     buildFTSQuery: (query) => `"${query}"`,
-    buildReflectionNotesSearchCondition: () => null,
   });
 }
 

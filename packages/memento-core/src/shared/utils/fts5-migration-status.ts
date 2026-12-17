@@ -263,28 +263,6 @@ export function isMigrationFailed(db?: Database.Database): boolean {
 }
 
 /**
- * Fallback이 필요한지 확인 (마이그레이션 실패 또는 대기 중)
- * 
- * @param db - 데이터베이스 인스턴스 (선택적, 없으면 config 캐시 사용)
- * @returns Fallback 필요 여부
- */
-export function shouldUseFallback(db?: Database.Database): boolean {
-  if (process.env.MEMENTO_FTS5_FALLBACK_ENABLED === 'true') {
-    return true;
-  }
-  if (mementoConfig.fts5FallbackEnabled) {
-    return true;
-  }
-
-  if (db) {
-    const status = getMigrationStatus(db);
-    return status === 'failed' || status === 'pending';
-  }
-  const status = mementoConfig.fts5MigrationStatus;
-  return status === 'failed' || status === 'pending';
-}
-
-/**
  * 마이그레이션 재시도 준비
  * 실패한 마이그레이션을 재시도하기 위해 상태를 'pending'으로 되돌립니다.
  * 

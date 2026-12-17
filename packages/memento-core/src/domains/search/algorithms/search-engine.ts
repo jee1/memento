@@ -61,8 +61,6 @@ export class SearchEngine {
       preferFts,
       checkFTS5Availability: (database) => this.ftsAvailability.checkFTS5Availability(database),
       buildFTSQuery: buildFTSQueryImpl,
-      buildReflectionNotesSearchCondition: (database, q) =>
-        this.ftsAvailability.buildReflectionNotesSearchCondition(database, q),
     });
 
     const initialStatement = await statementBuilder(true);

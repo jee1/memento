@@ -7,7 +7,6 @@ import {
   loadMigrationStatusToConfig,
   isMigrationCompleted,
   isMigrationFailed,
-  shouldUseFallback,
   prepareMigrationRetry,
   forceSetMigrationStatus
 } from './fts5-migration-status.js';
@@ -295,52 +294,6 @@ describe('FTS5 Migration Status', () => {
       
       mementoConfig.fts5MigrationStatus = 'pending';
       expect(isMigrationFailed()).toBe(false);
-    });
-  });
-
-  describe('shouldUseFallback', () => {
-    beforeEach(() => {
-      initializeMigrationStatusTable(db);
-      // 환경 변수 초기화
-      delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
-    });
-
-    it('should return true when status is pending', () => {
-      setMigrationStatus(db, 'pending');
-      expect(shouldUseFallback(db)).toBe(true);
-    });
-
-    it('should return true when status is failed', () => {
-      setMigrationStatus(db, 'in_progress');
-      setMigrationStatus(db, 'failed', 'Test error');
-      expect(shouldUseFallback(db)).toBe(true);
-    });
-
-    it('should return false when status is completed', () => {
-      setMigrationStatus(db, 'in_progress');
-      setMigrationStatus(db, 'completed');
-      expect(shouldUseFallback(db)).toBe(false);
-    });
-
-    it('should return false when status is in_progress', () => {
-      setMigrationStatus(db, 'in_progress');
-      expect(shouldUseFallback(db)).toBe(false);
-    });
-
-    it('should return true when MEMENTO_FTS5_FALLBACK_ENABLED is true', () => {
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
-      setMigrationStatus(db, 'in_progress');
-      setMigrationStatus(db, 'completed');
-      
-      expect(shouldUseFallback(db)).toBe(true);
-    });
-
-    it('should use config cache when db is not provided', () => {
-      mementoConfig.fts5MigrationStatus = 'pending';
-      expect(shouldUseFallback()).toBe(true);
-      
-      mementoConfig.fts5MigrationStatus = 'completed';
-      expect(shouldUseFallback()).toBe(false);
     });
   });
 
