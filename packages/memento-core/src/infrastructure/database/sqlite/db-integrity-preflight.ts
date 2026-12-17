@@ -156,7 +156,7 @@ function quarantineDatabaseFile(dbPath: string, now: Date): string {
     return existing;
   }
   const quarantinePath = buildQuarantinePath(dbPath, now);
-  // 격리 사본에도 기억이 모두 든다. 새 격리 폴더는 DB 폴더보다 넓지 않게 만든다(copyFileSync 는 파일 권한을 원본과 같게 한다).
+  // 새 격리 폴더는 DB 폴더의 권한보다 넓지 않게 만든다. 격리 사본은 copyFileSync 가 원본과 같은 권한으로 만든다.
   ensureBackupDir(dirname(quarantinePath), dirname(dbPath));
   fs.copyFileSync(dbPath, quarantinePath);
   pruneQuarantineSnapshots(dbPath, QUARANTINE_RETENTION_COUNT);

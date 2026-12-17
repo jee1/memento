@@ -70,7 +70,7 @@ function backUp(db: Database.Database): { path: string; error?: unknown } {
   const path = join(dir, `memory-backup-half-initialized-${stamp}-${randomUUID().slice(0, 8)}.db`);
   let created = false;
   try {
-    // 백업은 원본 DB 보다 넓게 열리지 않게 만든다. VACUUM INTO 는 미리 만든 빈 파일에 쓴다.
+    // 백업은 원본 DB 의 권한보다 넓지 않게 만든다. VACUUM INTO 는 미리 만든 빈 파일에 쓴다.
     ensureBackupDir(dir, dirname(db.name));
     createBackupFile(path, db.name);
     created = true;

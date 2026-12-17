@@ -647,17 +647,16 @@ describe('BackupManager', () => {
       } finally {
         fileDb.close();
       }
-      // umask 002 만 따르면 775 였다
       expect(modeOf(freshBackupsDir)).toBe(0o750);
     });
 
-    it('narrows the backup when another run removed the pre-created file before SQLite opened it', async () => {
+    it('keeps the backup no more open than the DB when the pre-created file is gone', async () => {
       const fileDb = new Database(dbPath);
       fileDb.exec(`CREATE TABLE t (x); INSERT INTO t VALUES (1);`);
       chmodSync(dbPath, 0o600);
       const original = fileDb.backup.bind(fileDb);
       const backupSpy = vi.spyOn(fileDb, 'backup').mockImplementation(async (destination, options) => {
-        // 다른 createBackup 의 removeStaleInProgressArtifacts 가 미리 만든 파일을 지운 상황
+        // 미리 만든 파일이 없는 경우
         rmSync(destination as string, { force: true });
         return original(destination as string, options);
       });
@@ -670,7 +669,7 @@ describe('BackupManager', () => {
       }
     });
 
-    it('keeps the DB mode when restoring a backup an older release made more open', async () => {
+    it('keeps the DB mode when restoring a backup with a different mode', async () => {
       writeFileSync(dbPath, 'current');
       chmodSync(dbPath, 0o600);
       const oldBackup = join(backupsDir, 'memory-backup-old.db');

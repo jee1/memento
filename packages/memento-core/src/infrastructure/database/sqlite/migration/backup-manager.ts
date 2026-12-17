@@ -568,7 +568,7 @@ function tryCreateBackupFile(path: string, dbPath: string): void {
 }
 
 /**
- * 미리 만든 파일을 다른 실행이 지웠거나 만들지 못했으면 SQLite 가 umask 로 새로 만들었다. 넓으면 좁힌다.
+ * 미리 만든 파일이 없었으면 SQLite 가 새로 만든다. 원본 DB 의 권한보다 넓으면 좁힌다.
  * 못 바꾸는 파일 시스템이면 알리고 진행한다.
  */
 function narrowBackupFileOrWarn(path: string, dbPath: string): void {
@@ -594,7 +594,7 @@ export class BackupManager {
   private ensureBackupsDirectory(): void {
     try {
       if (!fs.existsSync(this.backupsDir)) {
-        // 새로 만드는 백업 폴더는 그 부모(기본은 DB 가 든 폴더)보다 넓게 열지 않는다. 이미 있는 폴더는 그대로 둔다.
+        // 새로 만드는 백업 폴더는 그 부모(기본은 DB 가 든 폴더)의 권한보다 넓지 않게 만든다. 이미 있는 폴더는 그대로 둔다.
         ensureBackupDir(this.backupsDir, dirname(this.backupsDir));
       }
     } catch (error) {
@@ -674,8 +674,8 @@ export class BackupManager {
 
       const sourcePageSize = backupDb.pragma('page_size', { simple: true }) as number;
       let metadata: Awaited<ReturnType<BackupCapableDatabase['backup']>>;
-      // 백업에는 기억과 vault 가 모두 든다. 원본 DB 보다 넓지 않은 권한의 빈 파일을 먼저 만들면 backup API 가 그 파일에 쓰고,
-      // 검증 때 생기는 -wal, -shm 과 linkSync 로 낸 정식 이름도 같은 권한을 갖는다.
+      // 원본 DB 의 권한보다 넓지 않은 빈 파일을 먼저 만든다. backup API 는 그 파일에 쓰고, 검증 때 생기는 -wal, -shm 과
+      // linkSync 로 낸 정식 이름도 같은 권한을 갖는다.
       tryCreateBackupFile(inProgressPath, backupDb.name);
       try {
         metadata = await backupDb.backup(inProgressPath, {
@@ -814,7 +814,7 @@ export class BackupManager {
       }
 
       // 백업 파일 복사
-      // copyFileSync 는 대상 권한을 백업 권한으로 바꾼다(옛 판이 넓게 만든 백업이면 DB 가 넓어진다). 있던 DB 파일에 내용만 쓴다.
+      // 있던 DB 파일의 권한을 지키도록 그 파일에 내용만 쓴다(copyFileSync 는 대상 권한을 백업 파일의 것으로 바꾼다).
       copyFileKeepingTargetMode(backupPath, targetDbPath);
       logger.info('✅ 백업 복원 완료', {
         targetDbPath

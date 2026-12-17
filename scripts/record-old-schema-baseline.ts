@@ -13,8 +13,8 @@
  *   그 뒤 서버를 기동하면 평소대로 돈다.
  * - --apply 는 먼저 DB 를 읽기 전용으로 열어 판정한다. 해당 없으면 쓰기로 열지 않고 끝낸다(파일을 바꾸지 않는다).
  *   해당하면 쓰기로 열어 배타 잠금을 잡는다. 서버 등 다른 프로세스가 DB 를 열고 있으면 쓰지 않고 멈춘다(exit 3).
- *   잠근 뒤 다시 판정하고, DB 옆 backups/memory-backup-old-schema-baseline-<시각>-<임의 8자>.db 로 백업한 뒤(원본 DB 보다 넓게
- *   열리지 않는 권한), 쓰기 트랜잭션 안에서 한 번 더 판정해 적는다.
+ *   잠근 뒤 다시 판정하고, DB 옆 backups/memory-backup-old-schema-baseline-<시각>-<임의 8자>.db 로 백업한 뒤(원본 DB 의 권한보다
+ *   넓지 않게), 쓰기 트랜잭션 안에서 한 번 더 판정해 적는다.
  *   되돌리려면 서버를 끄고 그 백업을 DB 자리에 되돌린다.
  * - exit 0: 적었다(확인만이면 적을 수 있다). 1: 해당 없음. 2: 사용법 오류. 3: DB 를 쓰는 다른 프로세스가 있거나 백업 실패.
  *   4: 그 밖의 오류(DB 가 아닌 파일, 읽기 전용 DB 등). 기록은 한 트랜잭션이라 적다 실패하면 하나도 남지 않는다.
@@ -202,8 +202,8 @@ export function recordOldSchemaBaseline(dbPath: string, options: { apply: boolea
     );
     let created = false;
     try {
-      // 백업에는 기억과 vault 가 모두 든다. 새 backups 폴더는 DB 폴더보다, 백업 파일은 원본 DB 보다 넓게 열리지 않게 만든다
-      // (VACUUM INTO 는 미리 만든 빈 파일에 쓴다). 원본이 읽기 전용이어도 쓸 수 있게 주인 읽기, 쓰기는 늘 둔다.
+      // 새 backups 폴더는 DB 폴더의, 백업 파일은 원본 DB 의 권한보다 넓지 않게 만든다(VACUUM INTO 는 미리 만든 빈 파일에 쓴다).
+      // 원본이 읽기 전용이어도 쓸 수 있게 주인 읽기, 쓰기는 늘 둔다.
       ensureBackupDir(dirname(backupPath), dbDir);
       createBackupFile(backupPath, dbPath);
       created = true;

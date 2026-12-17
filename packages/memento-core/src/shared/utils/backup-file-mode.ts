@@ -1,11 +1,9 @@
 /**
- * DB 사본(백업, 격리 사본)을 원본보다 넓게 열지 않는다.
+ * DB 사본(백업, 격리 사본)과 그 폴더를 원본 DB 와 그 폴더의 권한보다 넓지 않게 만든다.
  *
- * 사본에는 기억과 vault 가 모두 든다. SQLite 의 backup API 와 VACUUM INTO, mkdirSync 는 새 파일과 폴더를 umask 로 만들어
- * 원본 DB 가 600 이어도 사본이 644, 폴더가 775 가 되곤 한다. 여기서는 만들 때의 mode 로 정한다. chmod 는 미리 만든 파일이
- * 사라졌을 때 좁히는 데만 쓰고, 바꾸지 못해도 던지지 않는다. 그래서 주인이 다른 볼륨(Docker)이나 권한 비트가 없는
- * 파일 시스템(Windows)에서도 권한 때문에 백업이 실패하지 않는다. umask 는 그대로 적용되므로 결과는 이 mode 보다 좁을 수는 있어도
- * 넓지는 않다. 이미 있는 폴더의 권한은 건드리지 않는다.
+ * 권한은 만들 때의 mode 로 정한다(SQLite 는 미리 만든 빈 파일에 쓴다). chmod 는 미리 만든 파일이 없을 때 좁히는 데만 쓰고,
+ * 바꾸지 못해도 던지지 않는다. 그래서 주인이 다른 볼륨(Docker)이나 권한 비트가 없는 파일 시스템(Windows)에서도 권한 때문에
+ * 백업이 실패하지 않는다. umask 는 그대로 적용된다. 이미 있는 폴더의 권한은 건드리지 않는다.
  */
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readSync, statSync, writeFileSync, writeSync } from 'node:fs';
 
@@ -45,8 +43,8 @@ export function createBackupFile(path: string, dbPath: string): void {
 }
 
 /**
- * 사본의 권한이 원본 DB 보다 넓으면 좁힌다(좁히기만 한다). 미리 만든 빈 파일을 다른 실행이 지웠거나 만들지 못해 SQLite 가 umask 로
- * 새로 만든 경우를 잡는다. 바꾸지 못하면(주인이 다른 볼륨 등) false 를 돌려준다. 호출자가 알리고 진행한다.
+ * 사본의 권한이 원본 DB 보다 넓으면 좁힌다(좁히기만 한다). 미리 만든 빈 파일이 없어 SQLite 가 새로 만든 경우에 쓴다.
+ * 바꾸지 못하면(주인이 다른 볼륨 등) false 를 돌려준다. 호출자가 알리고 진행한다.
  */
 export function narrowBackupFileMode(path: string, dbPath: string): boolean {
   try {
@@ -62,8 +60,8 @@ export function narrowBackupFileMode(path: string, dbPath: string): boolean {
 }
 
 /**
- * src 의 내용을 dest 에 그대로 쓴다. dest 가 있으면 그 파일(같은 inode)에 덮어써 권한을 바꾸지 않는다. copyFileSync 는 대상 권한을
- * 원본 권한으로 바꿔(fchmod) 넓은 백업을 되돌리는 동안 DB 가 넓게 열린다. dest 가 없으면 src 의 권한으로 만든다(umask 적용).
+ * src 의 내용을 dest 에 그대로 쓴다. dest 가 있으면 그 파일(같은 inode)에 덮어써 있던 파일의 권한을 지킨다(copyFileSync 는
+ * 대상 권한을 원본의 것으로 바꾼다). dest 가 없으면 src 의 권한으로 만든다(umask 적용).
  */
 export function copyFileKeepingTargetMode(src: string, dest: string): void {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- 호출자가 정한 백업 경로다.
