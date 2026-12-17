@@ -5,13 +5,28 @@
  * 바꾸지 못해도 던지지 않는다. 그래서 주인이 다른 볼륨(Docker)이나 권한 비트가 없는 파일 시스템(Windows)에서도 권한 때문에
  * 백업이 실패하지 않는다. umask 는 그대로 적용된다. 이미 있는 폴더의 권한은 건드리지 않는다.
  */
-import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import {
+  type BigIntStats,
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 
-/** 원본 DB 의 권한 비트에 주인 읽기, 쓰기만 더한다. 원본이 읽기 전용이어도 사본을 쓸 수 있어야 한다. 읽지 못하면 600. */
+/** 원본 DB 의 읽기, 쓰기 비트에 주인 읽기, 쓰기만 더한다(실행 비트는 붙이지 않는다). 원본이 읽기 전용이어도 사본을 쓸 수 있어야 한다. 읽지 못하면 600. */
 export function backupFileMode(dbPath: string): number {
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- 호출자가 연 DB 파일 경로다.
-    return (statSync(dbPath).mode & 0o777) | 0o600;
+    return (statSync(dbPath).mode & 0o666) | 0o600;
   } catch {
     return 0o600;
   }
@@ -60,16 +75,33 @@ export function narrowBackupFileMode(path: string, dbPath: string): boolean {
 }
 
 /**
+ * 두 fd 가 같은 파일인지 본다. dev, ino 가 믿을 만하면(ino 가 0 이 아니면) 그것으로, 아니면(일부 Windows 파일 시스템)
+ * 실제 경로로 견준다.
+ */
+export function isSameFile(src: BigIntStats, dest: BigIntStats, srcPath: string, destPath: string): boolean {
+  if (src.ino !== 0n && dest.ino !== 0n) return src.dev === dest.dev && src.ino === dest.ino;
+  try {
+    return realpathSync.native(srcPath) === realpathSync.native(destPath);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * src 의 내용을 dest 에 그대로 쓴다. dest 가 있으면 그 파일(같은 inode)에 덮어써 있던 파일의 권한을 지킨다(copyFileSync 는
- * 대상 권한을 원본의 것으로 바꾼다). dest 가 없으면 src 의 권한으로 만든다(umask 적용).
+ * 대상 권한을 원본의 것으로 바꾼다). dest 가 없으면 src 의 권한(실행 비트 제외, umask 적용)으로 만든다.
+ * 둘이 같은 파일(같은 경로, 하드 링크, 심볼릭 링크)이면 아무것도 하지 않는다. 그래서 dest 를 자르지 않고 열어 견준 뒤에 자른다.
  */
 export function copyFileKeepingTargetMode(src: string, dest: string): void {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- 호출자가 정한 백업 경로다.
   const srcFd = openSync(src, 'r');
   try {
+    const srcStat = fstatSync(srcFd, { bigint: true });
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- 호출자가 정한 DB 경로다.
-    const destFd = openSync(dest, 'w', statSync(src).mode & 0o777);
+    const destFd = openSync(dest, constants.O_WRONLY | constants.O_CREAT, Number(srcStat.mode) & 0o666);
     try {
+      if (isSameFile(srcStat, fstatSync(destFd, { bigint: true }), src, dest)) return;
+      ftruncateSync(destFd, 0);
       const buffer = Buffer.alloc(1024 * 1024);
       let position = 0;
       for (;;) {

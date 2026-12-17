@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,6 +8,8 @@ import {
   copyFileKeepingTargetMode,
   createBackupFile,
   ensureBackupDir,
+  isSameFile,
+
   narrowBackupFileMode,
 } from './backup-file-mode.js';
 
@@ -31,6 +33,7 @@ describe.skipIf(process.platform === 'win32')('backup-file-mode', () => {
     [0o600, 0o600],
     [0o640, 0o640],
     [0o644, 0o644],
+    [0o755, 0o644],
     // 읽기 전용 원본도 사본은 쓸 수 있어야 해서 주인 쓰기만 더한다
     [0o400, 0o600],
   ])('creates the backup file no more open than a %o DB, whatever the umask', (dbMode, expected) => {
@@ -109,6 +112,35 @@ describe.skipIf(process.platform === 'win32')('backup-file-mode', () => {
     const fresh = join(dir, 'fresh.db');
     copyFileKeepingTargetMode(src, fresh);
     expect(readFileSync(fresh).equals(readFileSync(src))).toBe(true);
+  });
+
+  it.each([
+    ['the same path', (src: string) => src],
+    ['a hard link', (src: string, dir: string) => { const link = join(dir, 'hard.db'); linkSync(src, link); return link; }],
+    ['a symbolic link', (src: string, dir: string) => { const link = join(dir, 'sym.db'); symlinkSync(src, link); return link; }],
+  ])('leaves the file as it is when the target is %s to the source', (_name, target) => {
+    const src = join(dir, 'backup.db');
+    writeFileSync(src, 'keep me');
+    chmodSync(src, 0o600);
+
+    copyFileKeepingTargetMode(src, target(src, dir));
+
+    expect(readFileSync(src, 'utf8')).toBe('keep me');
+    expect(modeOf(src)).toBe(0o600);
+  });
+
+  it('compares real paths when the file system gives no inode numbers', () => {
+    const src = join(dir, 'a.db');
+    const other = join(dir, 'b.db');
+    writeFileSync(src, 'a');
+    writeFileSync(other, 'b');
+    const link = join(dir, 'link.db');
+    symlinkSync(src, link);
+    const noInode = { dev: 0n, ino: 0n } as Parameters<typeof isSameFile>[0];
+
+    expect(isSameFile(noInode, noInode, src, link)).toBe(true);
+    expect(isSameFile(noInode, noInode, src, other)).toBe(false);
+    expect(isSameFile(noInode, noInode, src, join(dir, 'missing.db'))).toBe(false);
   });
 
   it('falls back to owner-only modes when the reference cannot be read', () => {

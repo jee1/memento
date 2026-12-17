@@ -669,6 +669,17 @@ describe('BackupManager', () => {
       }
     });
 
+    it('leaves the DB as it is when asked to restore the DB onto itself', async () => {
+      const fileDb = new Database(dbPath);
+      fileDb.exec(`CREATE TABLE t (x); INSERT INTO t VALUES (42);`);
+      fileDb.close();
+      const before = readFileSync(dbPath);
+
+      await backupManager.restoreBackup(dbPath, dbPath);
+
+      expect(readFileSync(dbPath).equals(before)).toBe(true);
+    });
+
     it('keeps the DB mode when restoring a backup with a different mode', async () => {
       writeFileSync(dbPath, 'current');
       chmodSync(dbPath, 0o600);
