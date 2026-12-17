@@ -92,6 +92,8 @@ npm run reindex-embeddings -- --provider minilm --batch-size 100
 npm run reindex-embeddings -- --provider minilm --owner-id agent-42
 ```
 
+Vector rows that have no `memory_embedding` row are deleted across the whole database, even with `--owner-id`, and by the server maintenance reindex too. `orphanVecRowCount` in the result is the database-wide count.
+
 The JSON result reports missing embeddings, dimension mismatches, and provider drift. Reindexing writes only native embeddings for the requested provider; FTS remains available when a vector provider is unavailable.
 
 Do not simply update the environment variable and leave existing data as-is.

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { parseArgs, openDb, isMain, resolveDbPath } from './lib/cli.js';
+import { parseArgs, isMain, resolveDbPath } from './lib/cli.js';
+import { existsSync } from 'node:fs';
 import {
   applyDimensionsZeroCleanup,
   applyRuleRelationCleanup,
@@ -37,9 +38,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 
   const subcommand = positionals[0];
   const dbPath = resolveDbPath();
-  const db = openDb(dbPath);
+  // 조회는 읽기 전용이고, 지우는 모드만 초기화한다 (#1874). 초기화는 sqlite-vec 를 로드해 삭제 트리거가 돌고,
+  // 대기 중인 마이그레이션을 적용한다.
+  const writes = values.apply && (subcommand === 'cleanup-embeddings' || subcommand === 'cleanup-rule-relations');
+  // @memento/core 는 import 때 저장소 .env 를 읽는다. 대상 경로를 먼저 정해 .env 의 DB_PATH 가 바꾸지 않게 한다.
+  const { initializeDatabase, openReadonlyDatabase } = await import('@memento/core');
+  let db: Awaited<ReturnType<typeof initializeDatabase>> | undefined;
 
   try {
+    // initializeDatabase 는 없는 DB 를 만든다. 경로를 잘못 적은 정리가 성공으로 끝나지 않게 한다.
+    if (writes && !existsSync(dbPath)) throw new Error(`DB 파일이 없습니다: ${dbPath}`);
+    db = writes ? await initializeDatabase(dbPath) : await openReadonlyDatabase(dbPath);
     if (subcommand === 'report') {
       const report = buildDbResidueReport(db);
       process.stdout.write(`${JSON.stringify({ ok: true, report }, null, 2)}\n`);
@@ -87,7 +96,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     );
     return 1;
   } finally {
-    db.close();
+    db?.close();
   }
 }
 

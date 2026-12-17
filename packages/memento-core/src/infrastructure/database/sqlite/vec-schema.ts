@@ -12,6 +12,7 @@
 import type Database from 'better-sqlite3';
 import { VECTOR_SEARCH_DISTANCE_METRIC } from '../../../shared/config/vector-search.config.js';
 import { WINDOW_PROJECTION_TYPES } from '../../../shared/utils/window-embedding-write.js';
+import { VEC_TABLE_NAMES } from '../../../shared/utils/vec-orphan-rows.js';
 
 export const VEC_DISTANCE_METRIC = VECTOR_SEARCH_DISTANCE_METRIC;
 
@@ -70,11 +71,11 @@ const LEGACY_VEC_TABLE_NAME = 'memory_item_vec';
 
 /** 대상 vec 테이블 전체. */
 export const VEC_TABLES: readonly VecTableConfig[] = [
-  vecTable('memory_item_vec_tfidf', 512, nativeProviderPredicates('tfidf', 512)),
-  vecTable('memory_item_vec_minilm', 384, minilmProviderPredicates(384)),
-  vecTable('memory_item_vec_openai', 1536, nativeProviderPredicates('openai', 1536)),
-  vecTable('memory_item_vec_gemini', 768, nativeProviderPredicates('gemini', 768)),
-  vecTable('memory_item_vec_mock', 64, nativeProviderPredicates('mock', 64))
+  vecTable(VEC_TABLE_NAMES.tfidf, 512, nativeProviderPredicates('tfidf', 512)),
+  vecTable(VEC_TABLE_NAMES.minilm, 384, minilmProviderPredicates(384)),
+  vecTable(VEC_TABLE_NAMES.openai, 1536, nativeProviderPredicates('openai', 1536)),
+  vecTable(VEC_TABLE_NAMES.gemini, 768, nativeProviderPredicates('gemini', 768)),
+  vecTable(VEC_TABLE_NAMES.mock, 64, nativeProviderPredicates('mock', 64))
 ];
 
 const ALLOWED_VEC_TABLE_NAMES: ReadonlySet<string> = new Set([

@@ -29,6 +29,8 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['scripts/check-and-fix-trigger.ts'],
   ['scripts/quality-thresholds.ts', 'list'],
   ['scripts/quality-report.ts', '--skip-measure'],
+  ['scripts/db-residue-cleanup.ts', 'report'],
+  ['scripts/db-residue-cleanup.ts', 'cleanup-embeddings'],
 ];
 
 function env(dir: string, dbPath: string): NodeJS.ProcessEnv {
@@ -155,6 +157,8 @@ const WRITE_MODES: ReadonlyArray<readonly [string, ...string[]]> = [
   ['scripts/check-and-fix-trigger.ts', '--fix'],
   ['scripts/quality-thresholds.ts', 'init'],
   ['scripts/quality-report.ts'],
+  ['scripts/db-residue-cleanup.ts', 'cleanup-embeddings', '--apply'],
+  ['scripts/db-residue-cleanup.ts', 'cleanup-rule-relations', '--apply'],
 ];
 
 it.each(WRITE_MODES)('write mode %s %s still applies a pending migration (#1874)', (...command) => {
@@ -182,6 +186,7 @@ const MAY_CHANGE_THE_DB = [
   // 조회 모드는 openReadonlyDatabase, 쓰기 모드만 초기화
   'packages/memento-server/src/scripts/reindex-embeddings.ts',
   'scripts/check-and-fix-trigger.ts',
+  'scripts/db-residue-cleanup.ts',
   'scripts/quality-report.ts',
   'scripts/quality-thresholds.ts',
   'scripts/reindex-embeddings.ts',
@@ -216,4 +221,30 @@ it('lists every CLI that may change the DB (#1874)', () => {
     .filter((file) => file && !/\.(spec|test)\.|__tests__/.test(file));
 
   expect(callers.sort()).toEqual([...MAY_CHANGE_THE_DB].sort());
+});
+
+/**
+ * `initializeDatabase` 를 거치지 않고 쓰기로 여는 곳은 위 목록에 걸리지 않는다 (#1894).
+ * 대기 중인 마이그레이션 확인 없이 쓰므로 새 호출처는 판단하고 넣는다.
+ */
+const OPENS_FOR_WRITE = [
+  'packages/memento-server/src/cli/review-queue-cleanup.ts', // --execute 만 쓰고 자체 스키마 확인이 있다
+  'scripts/backfill-relations-jev.mjs', // --apply 만 쓴다
+  'scripts/db-vacuum.ts', // VACUUM 은 스키마를 보지 않는다
+  'scripts/forgetting-dry-run.ts', // 사본 DB
+  'scripts/lib/cli-runtime.js', // openDb 정의
+  'scripts/measure-cluster-judge-restart.ts', // 측정용 DB
+  'scripts/restore-memory-db-from-corrupt.mjs', // 손상 DB 복구
+];
+
+it('lists every CLI that opens a DB for writing by itself (#1894)', () => {
+  const lines = execFileSync(
+    'git',
+    ['grep', '--untracked', '-E', '(openDb|new Database)\\(', '--', 'scripts', 'packages/memento-server/src'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter((line) => line && !/\.(spec|test)\.|__tests__/.test(line) && !/':memory:'|readonly: true/.test(line));
+
+  expect([...new Set(lines.map((line) => line.split(':')[0]!))].sort()).toEqual(OPENS_FOR_WRITE);
 });
