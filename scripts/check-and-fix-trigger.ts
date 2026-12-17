@@ -4,7 +4,7 @@ import { parseArgs as parseCliArgs, type CliDatabase } from './lib/cli.js';
 /**
  * 트리거 상태 확인 및 수정 스크립트
  * memory_embedding_vec_* 트리거의 TF-IDF 차원 조건·mock vec 포함 여부를 확인하고
- * 필요시 @memento/core vec-schema 원본으로 재생성합니다. --fix 는 빠진 vec 행도 채웁니다.
+ * 필요시 @memento/core vec-schema 원본으로 재생성합니다. --fix 는 vec 표도 다시 채웁니다.
  *
  * 사용법:
  *   npx tsx scripts/check-and-fix-trigger.ts [--fix]
@@ -75,17 +75,26 @@ function fixTriggers(db: CliDatabase): void {
 }
 
 /**
- * 트리거가 고장 난 동안 저장한 임베딩은 vec 표에 없다. 없는 행만 넣는다 (#1894).
+ * 트리거가 고장 난 동안 저장, 갱신, 삭제한 임베딩은 vec 표에 반영되지 않았다. vec 행은 memory_embedding 에서
+ * 만든 것이라 표를 비우고 다시 채운다 (#1894). 채우지 못한 표는 되돌려 두고 나머지를 계속한다.
  */
-function fillVecRows(db: CliDatabase): void {
-  let filled = 0;
+function rebuildVecRows(db: CliDatabase): boolean {
+  let rows = 0;
+  const failed: string[] = [];
   for (const table of listExistingVecTables(db)) {
-    const count = () => (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}`).get() as { c: number }).c;
-    const before = count();
-    repopulateVecTable(db, table);
-    filled += count() - before;
+    try {
+      db.transaction(() => {
+        db.prepare(`DELETE FROM ${table.name}`).run();
+        repopulateVecTable(db, table);
+      })();
+      rows += (db.prepare(`SELECT COUNT(*) AS c FROM ${table.name}`).get() as { c: number }).c;
+    } catch (error) {
+      failed.push(table.name);
+      console.log(`❌ ${table.name} 다시 채우기 실패: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
-  console.log(`📌 빠진 vec 행 ${filled}건을 채웠습니다.\n`);
+  console.log(`📌 vec 표를 memory_embedding 기준으로 다시 채웠습니다 (${rows}행).\n`);
+  return failed.length === 0;
 }
 
 /**
@@ -147,6 +156,13 @@ function triggersHealthy(insert: TriggerInfo, update: TriggerInfo): boolean {
   );
 }
 
+/** 누락은 위에서 이름으로 알렸다. 여기는 있는 트리거의 내용이 틀린 경우만 알린다. */
+function reportWrongContent(triggers: (TriggerInfo | null)[]): void {
+  if (triggers.some((t) => t && !(t.hasCorrectTfidfDimension && t.hasMockVec))) {
+    console.log('⚠️  트리거에 문제가 있습니다. TF-IDF 차원(512) 또는 memory_item_vec_mock이 맞지 않습니다.\n');
+  }
+}
+
 async function main() {
   const shouldFix = parseCliArgs().args.includes('--fix');
   
@@ -178,7 +194,7 @@ async function main() {
     const healthy =
       missing.length === 0 && !!insertTrigger && !!updateTrigger && triggersHealthy(insertTrigger, updateTrigger);
     if (!healthy) {
-      console.log('⚠️  트리거에 문제가 있습니다. TF-IDF 차원(512) 또는 memory_item_vec_mock이 맞지 않습니다.\n');
+      reportWrongContent([insertTrigger, updateTrigger]);
 
       if (shouldFix) {
         fixTriggers(db);
@@ -202,9 +218,8 @@ async function main() {
         );
 
         if (fixedOk) {
-          fillVecRows(db);
           console.log('✅ 트리거가 성공적으로 수정되었습니다!');
-          process.exitCode = 0;
+          process.exitCode = rebuildVecRows(db) ? 0 : 1;
         } else {
           console.log('❌ 트리거 수정에 실패했습니다.');
           process.exitCode = 1;
@@ -216,8 +231,7 @@ async function main() {
       }
     } else {
       console.log('✅ 모든 트리거가 올바르게 설정되어 있습니다!');
-      if (shouldFix) fillVecRows(db);
-      process.exitCode = 0;
+      process.exitCode = !shouldFix || rebuildVecRows(db) ? 0 : 1;
     }
   } catch (error) {
     console.error('❌ 오류 발생:', error instanceof Error ? error.message : String(error));

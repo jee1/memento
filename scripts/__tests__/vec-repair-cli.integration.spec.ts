@@ -108,4 +108,27 @@ describe('vector table repair CLIs (#1894)', () => {
     expect(fix.status, fix.output).toBe(0);
     expect(state(dbPath).vec).toBe(1);
   }, 120_000);
+
+  it('check-and-fix-trigger --fix replaces stale and orphan vec rows, and the restored triggers work', async () => {
+    const { dbPath, id } = await dbWith({});
+    const changed = JSON.stringify(Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0)));
+    const vecRows = () =>
+      inspect(dbPath, (db) => db.prepare('SELECT rowid AS id, vec_to_json(embedding) AS v FROM memory_item_vec_tfidf').all() as { id: number; v: string }[])
+        .map((row) => ({ id: row.id, first: (JSON.parse(row.v) as number[])[0] }));
+    // update, delete 트리거가 없는 동안 갱신한 행은 옛 벡터로, 지운 행은 주인 없는 행으로 남는다.
+    inspect(dbPath, (db) => {
+      db.exec('DROP TRIGGER memory_embedding_vec_update; DROP TRIGGER memory_embedding_vec_delete');
+      db.prepare('UPDATE memory_embedding SET embedding = ? WHERE id = ?').run(changed, id);
+      db.prepare('INSERT INTO memory_item_vec_tfidf (rowid, embedding) VALUES (CAST(999999 AS INTEGER), ?)').run(vector);
+    });
+
+    const fix = run(dbPath, 'scripts/check-and-fix-trigger.ts', '--fix');
+
+    expect(fix.status, fix.output).toBe(0);
+    expect(vecRows()).toEqual([{ id, first: 1 }]);
+    inspect(dbPath, (db) => db.prepare('UPDATE memory_embedding SET embedding = ? WHERE id = ?').run(vector, id));
+    expect(vecRows()[0]!.first).toBeCloseTo(0.1);
+    inspect(dbPath, (db) => db.prepare('DELETE FROM memory_embedding WHERE id = ?').run(id));
+    expect(vecRows()).toEqual([]);
+  }, 120_000);
 });
