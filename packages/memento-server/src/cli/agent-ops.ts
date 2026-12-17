@@ -11,6 +11,7 @@ import {
   runStatus,
   type AgentOpsOptions,
   type AgentOpsRequest,
+  objectBody,
 } from './agent-ops-core.js';
 import { runDemo } from './agent-ops-demo.js';
 import { authFailureHint, resolveCliApiKey } from './api-key.js';
@@ -137,9 +138,14 @@ export async function runAgentOpsCommand(
     const send = dependencies.request
       ?? createRequest(endpoint, apiKey, options.timeoutMs);
     let rejected: 401 | 403 | undefined;
+    let refusal = '';
     const request: AgentOpsRequest = async (path, init) => {
       const response = await send(path, init);
-      if (response.status === 401 || response.status === 403) rejected = response.status;
+      if (response.status === 401 || response.status === 403) {
+        rejected = response.status;
+        const { message } = objectBody(response.body);
+        if (response.status === 403 && typeof message === 'string') refusal = ` 서버: ${message}`;
+      }
       return response;
     };
     const now = dependencies.now ?? (() => new Date());
@@ -150,7 +156,7 @@ export async function runAgentOpsCommand(
         ? await runStatus(endpoint, request, options, now)
         : await runDemo(endpoint, request, now, randomId);
     if (rejected) {
-      const action = authFailureHint(rejected, apiKey);
+      const action = `${authFailureHint(rejected, apiKey)}${refusal}`;
       result.guidance = result.guidance.map(
         guide => guide.category === 'auth' ? { ...guide, action } : guide,
       );

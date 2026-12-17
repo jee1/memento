@@ -421,7 +421,7 @@ describe('agent operations CLI', () => {
   ] as const)('%s 의 %i 안내는 원인을 말하고 키 값은 싣지 않는다', async (command, status, apiKey, hint, reasonCode = 'AUTH_FAILED') => {
     const output: string[] = [];
     const code = await runAgentOpsCommand(command, ['--json'], {
-      request: async () => ({ status, body: { reason_code: reasonCode } }),
+      request: async () => ({ status, body: { reason_code: reasonCode, message: 'server-refusal-text' } }),
       resolveEndpoint: async () => 'http://127.0.0.1:9',
       writeStdout: (message) => { output.push(message); },
       writeStderr: (message) => { output.push(message); },
@@ -430,6 +430,7 @@ describe('agent operations CLI', () => {
 
     expect(code).toBe(1);
     expect(output.join('')).toContain(hint);
+    expect(output.join('').includes('server-refusal-text')).toBe(status === 403);
     expect(output.join('')).not.toMatch(/key-value|admin-key/);
   });
 

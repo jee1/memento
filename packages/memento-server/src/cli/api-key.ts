@@ -1,5 +1,5 @@
 /**
- * CLI·훅이 programmatic HTTP(/tools, /api/v1/agent)에 보내는 키와 거절 안내.
+ * CLI·훅이 programmatic HTTP(/tools, /api/v1/agent, /mcp)에 보내는 키와 거절 안내.
  * ADMIN_API_KEY 는 #1241 뒤 대시보드 로그인 전용이라 여기서 읽지 않는다.
  */
 export function resolveCliApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -13,6 +13,6 @@ export function authFailureHint(status: 401 | 403, apiKey: string | undefined): 
       + ' agent_id 나 project_id 를 묶은 토큰으로는 memento status, demo(project_id 는 doctor 도)를 쓸 수 없으니 묶지 않은 토큰을 쓰세요.';
   }
   return apiKey
-    ? '보낸 API key 가 서버 MEMENTO_API_TOKENS 에 없습니다. MEMENTO_API_KEY 값과 서버의 토큰 secret(32자 이상)을 확인하세요.'
+    ? '보낸 API key 가 서버 MEMENTO_API_TOKENS 에 없습니다. MEMENTO_API_KEY(또는 --api-key) 값과 서버의 토큰 secret(32자 이상)을 확인하세요.'
     : 'API key 를 보내지 않았습니다. MEMENTO_API_KEY 에 서버 MEMENTO_API_TOKENS 의 토큰 secret 을 넣으세요.';
 }

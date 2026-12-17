@@ -113,7 +113,7 @@ curl -i -H "Authorization: Bearer $MEMENTO_TOKEN" http://localhost:9001/api/v1/q
 |---|---|
 | 비서 config에 토큰 자체가 누락 | [`./auth.md`](./auth.md#비서별-secret-저장-위치)의 저장 위치 표대로 비밀 저장소·환경변수에 넣고 config는 `${MEMENTO_TOKEN}`로 참조 |
 | 서버 측 `MEMENTO_API_TOKENS`가 비어있거나 그 secret 이 다름 (v2.0.0 부터 `ADMIN_API_KEY` 는 programmatic 인증에 쓰이지 않음) | 서버 환경변수 확인 후 [`./auth.md`](./auth.md#서버에-적용)의 적용 절차로 갱신·재시작 |
-| 403 (401 이 아님): 토큰에 `agent_id` 나 `project_id` 를 묶었거나 scopes 가 모자람. 묶은 토큰은 `memento status`, `demo` 를, `project_id` 를 묶은 토큰은 `doctor` 도 쓰지 못함 | 이 명령은 묶지 않은 토큰으로 실행 |
+| 403 (401 이 아님): 토큰에 `agent_id` 나 `project_id` 를 묶었거나 scopes 가 모자람. 묶은 토큰은 `memento status`, `demo` 를, `project_id` 를 묶은 토큰은 `doctor` 도 쓰지 못함 | 이 명령은 묶지 않은 토큰으로 실행. scopes 가 모자라면 CLI 안내에 붙는 서버 글의 `Required` 값을 토큰에 더함 |
 | 회전 직후 비서들이 옛 토큰을 그대로 보냄 | [`./auth.md`](./auth.md#회전) 절차대로 모든 비서를 새 키로 동시 갱신 |
 | `Authorization` 헤더가 reverse proxy에서 잘림 | nginx의 `proxy_set_header Authorization $http_authorization;` 명시, Cloudflare는 "Authenticated Origin Pulls" 같은 변환 비활성화 |
 | `Bearer ` 접두어 누락 또는 공백 한 칸 빠짐 | 헤더 값이 정확히 `Bearer <key>` 형태인지 확인. 공백 한 칸이 필수 |
