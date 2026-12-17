@@ -20,6 +20,11 @@ on:
       - 'apps/*/package.json'
       - 'scripts/start-container.sh'
       - 'scripts/docker-smoke.mjs'
+      # 재시작 뒤 첨부 확인과 그 확인이 지나는 첨부 코드 (#2109).
+      - 'scripts/docker-attachment-restart-smoke.sh'
+      - 'scripts/docker-attachment-smoke-client.mjs'
+      - 'docker/attachment-modules/**'
+      - 'packages/memento-core/src/domains/memory/attachment/*.ts'
       - 'scripts/check-built.mjs'
       # 이미지 안에서 도는 운영 명령의 진입점 (#2091).
       - 'packages/memento-server/src/telemetry-cli.ts'
@@ -115,6 +120,16 @@ jobs:
       - name: Cleanup standalone container
         if: always()
         run: docker rm -f memento-boot 2>/dev/null || true
+
+      # 첨부 변환 패키지를 넣은 이미지로 그림, PDF, 소리 첨부를 넣고 컨테이너를 두 번 다시 띄워 다시 넣는다.
+      # 시작 스크립트가 임시 폴더 권한을 넓혀 재시작 뒤 첨부가 실패하던 일을 막는다 (#2109).
+      # 앞 빌드의 층을 그대로 쓰고 변환 패키지 층부터 다시 만든다.
+      - name: Attachments keep working after a restart
+        run: |
+          docker build --build-arg MEMENTO_ATTACHMENT_MODULES=1 -t memento-ci:attachments .
+          scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
+          SMOKE_WIDEN=1 scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
+          SMOKE_USER=0 scripts/docker-attachment-restart-smoke.sh memento-ci:attachments
 
       - name: Image size
         if: always()

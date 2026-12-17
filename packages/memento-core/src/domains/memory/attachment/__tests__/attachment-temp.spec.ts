@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
@@ -54,13 +55,12 @@ describe('임시 뿌리와 변환 폴더', () => {
     await expect(createJobDir({ tempRoot })).resolves.toContain(tempRoot);
   });
 
-  it('미리 있던 0755 뿌리는 거절하고 만들지 않는다', async () => {
+  it('서버 사용자의 뿌리가 0755 로 넓어졌으면 0700 으로 좁힌 뒤 쓴다 (#2109)', async () => {
     mkdirSync(tempRoot, { recursive: true });
     chmodSync(tempRoot, 0o755);
-    const error = await rejection(createJobDir({ tempRoot }));
-    expect(error.code).toBe('attachment_conversion_failed');
-    expect(error.message).not.toContain(sb.base);
-    expect(readdirSync(tempRoot)).toEqual([]);
+    const dir = await createJobDir({ tempRoot });
+    expect(mode(tempRoot)).toBe(0o700);
+    expect(path.dirname(dir)).toBe(tempRoot);
   });
 
   it('뿌리가 링크이면 거절한다', async () => {
@@ -141,14 +141,68 @@ describe('sweepStaleTemp', () => {
     expect(existsSync(path.dirname(tempRoot))).toBe(false);
   });
 
-  it('넓은 권한의 뿌리는 건드리지 않고 거절한다', async () => {
+  it('서버 사용자의 뿌리가 넓어졌으면 0700 으로 좁히고 정리한다 (#2109)', async () => {
     mkdirSync(tempRoot, { recursive: true });
     chmodSync(tempRoot, 0o755);
     const stale = path.join(tempRoot, 'old');
     mkdirSync(stale);
     age(stale, 2 * 3_600_000);
+    expect(await sweepStaleTemp(undefined, { tempRoot })).toBe(1);
+    expect(mode(tempRoot)).toBe(0o700);
+    expect(existsSync(stale)).toBe(false);
+  });
+
+  it('그룹이나 남이 쓸 수 있던 뿌리는 좁히지 않고 거절한다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o775);
+    const error = await rejection(createJobDir({ tempRoot }));
+    expect(error.code).toBe('attachment_conversion_failed');
+    expect(error.message).not.toContain(sb.base);
+    expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    expect(mode(tempRoot)).toBe(0o775);
+    expect(readdirSync(tempRoot)).toEqual([]);
+  });
+
+  it('chmod 가 먹지 않는 마운트면 넓은 뿌리에 쓰지 않는다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o755);
+    const probe = await open(tempRoot, 'r');
+    const chmodNoop = vi.spyOn(Object.getPrototypeOf(probe) as FileHandle, 'chmod').mockResolvedValue(undefined);
+    await probe.close();
+    try {
+      expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+      expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    } finally {
+      chmodNoop.mockRestore();
+    }
+    expect(readdirSync(tempRoot)).toEqual([]);
+  });
+
+  it('남의 뿌리는 좁히지 않고 거절한다 (#2109)', async () => {
+    mkdirSync(tempRoot, { recursive: true });
+    chmodSync(tempRoot, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    try {
+      expect((await rejection(createJobDir({ tempRoot }))).code).toBe('attachment_conversion_failed');
+      expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
+    } finally {
+      uid.mockRestore();
+    }
+    expect(mode(tempRoot)).toBe(0o755);
+  });
+
+  it('뿌리가 링크이면 정리하지 않고 거절하며 링크 너머의 권한을 바꾸지 않는다', async () => {
+    const elsewhere = path.join(sb.base, 'elsewhere');
+    mkdirSync(elsewhere, { mode: 0o755 });
+    chmodSync(elsewhere, 0o755);
+    const stale = path.join(elsewhere, 'old');
+    mkdirSync(stale);
+    age(stale, 2 * 3_600_000);
+    mkdirSync(path.dirname(tempRoot), { recursive: true });
+    symlinkSync(elsewhere, tempRoot);
     expect((await rejection(sweepStaleTemp(undefined, { tempRoot }))).code).toBe('attachment_conversion_failed');
     expect(existsSync(stale)).toBe(true);
+    expect(mode(elsewhere)).toBe(0o755);
   });
 
   it(':memory: 와 file: DB 는 임시 폴더를 만들지도 지우지도 않는다', async () => {

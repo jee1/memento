@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -156,12 +156,28 @@ describe('initAttachmentsAtBoot', () => {
     expect(existsSync(fresh)).toBe(true);
   });
 
-  it('임시 뿌리 권한이 넓으면 경고만 남기고 기동은 막지 않는다', async () => {
+  it('임시 뿌리가 서버 사용자의 폴더인데 넓으면 경고 없이 0700 으로 되돌린다 (#2109)', async () => {
     arm(path.join(sb.base, 'data', 'memory.db'));
     mementoConfig.attachmentsEnabled = true;
     const tempRoot = resolveAttachmentTempRoot();
     mkdirSync(tempRoot, { recursive: true });
     chmodSync(tempRoot, 0o755);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
+    const lines = write.mock.calls.map(([line]) => String(line));
+    write.mockRestore();
+    expect(lines.some((line) => line.startsWith('[CONFIG WARN]'))).toBe(false);
+    expect(statSync(tempRoot).mode & 0o777).toBe(0o700);
+  });
+
+  it('임시 뿌리를 쓸 수 없으면(링크) 경고만 남기고 기동은 막지 않는다', async () => {
+    arm(path.join(sb.base, 'data', 'memory.db'));
+    mementoConfig.attachmentsEnabled = true;
+    const tempRoot = resolveAttachmentTempRoot();
+    const elsewhere = path.join(sb.base, 'elsewhere');
+    mkdirSync(elsewhere, { recursive: true, mode: 0o700 });
+    mkdirSync(path.dirname(tempRoot), { recursive: true });
+    symlinkSync(elsewhere, tempRoot);
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     await expect(initAttachmentsAtBoot()).resolves.toBeUndefined();
     const lines = write.mock.calls.map(([line]) => String(line));

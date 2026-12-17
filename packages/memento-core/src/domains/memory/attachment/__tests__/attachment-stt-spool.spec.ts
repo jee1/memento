@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
 import {
   createWorkDir,
@@ -46,12 +47,63 @@ describe('attachment-stt-spool', () => {
     expect(mode(dir)).toBe(0o700);
   });
 
-  it('넓은 권한의 뿌리는 쓰지 않고 목록도 비운다', () => {
+  it('서버 사용자의 뿌리가 0755 로 넓어졌으면 0700 으로 좁힌 뒤 쓰고 목록도 본다 (#2109)', () => {
     mkdirSync(root, { recursive: true });
     chmodSync(root, 0o755);
     writeFileSync(path.join(root, 'x.wav'), 'a');
+    expect(listSpoolEntries(root).map((e) => e.name)).toEqual(['x.wav']);
+    expect(mode(root)).toBe(0o700);
+    chmodSync(root, 0o755);
+    ensureSpoolRoot(root);
+    expect(mode(root)).toBe(0o700);
+  });
+
+  it('그룹이나 남이 쓸 수 있던 뿌리와 남의 뿌리는 좁히지 않고 거절한다 (#2109)', () => {
+    mkdirSync(root, { recursive: true });
+    chmodSync(root, 0o775);
+    writeFileSync(path.join(root, 'x.wav'), 'a');
     expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
     expect(listSpoolEntries(root)).toEqual([]);
+    expect(mode(root)).toBe(0o775);
+    chmodSync(root, 0o755);
+    const uid = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    try {
+      expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+      expect(listSpoolEntries(root)).toEqual([]);
+    } finally {
+      uid.mockRestore();
+    }
+    expect(mode(root)).toBe(0o755);
+  });
+
+  it('chmod 가 먹지 않는 마운트면 넓은 뿌리에 쓰지 않는다 (#2109)', () => {
+    mkdirSync(root, { recursive: true });
+    chmodSync(root, 0o755);
+    writeFileSync(path.join(root, 'x.wav'), 'a');
+    // 모듈의 이름 있는 가져오기까지 바꾸려면 CommonJS 객체를 고친 뒤 syncBuiltinESMExports 를 부른다.
+    const fs = createRequire(import.meta.url)('node:fs') as typeof import('node:fs');
+    const original = fs.fchmodSync;
+    fs.fchmodSync = () => undefined;
+    syncBuiltinESMExports();
+    try {
+      expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+      expect(listSpoolEntries(root)).toEqual([]);
+    } finally {
+      fs.fchmodSync = original;
+      syncBuiltinESMExports();
+    }
+    expect(mode(root)).toBe(0o755);
+  });
+
+  it('뿌리가 링크이면 쓰지 않고 목록도 비우며 링크 너머의 권한을 바꾸지 않는다', () => {
+    const elsewhere = path.join(path.dirname(root), 'elsewhere');
+    mkdirSync(elsewhere, { recursive: true, mode: 0o755 });
+    chmodSync(elsewhere, 0o755);
+    writeFileSync(path.join(elsewhere, 'x.wav'), 'a');
+    symlinkSync(elsewhere, root);
+    expect(() => ensureSpoolRoot(root)).toThrow(AttachmentError);
+    expect(listSpoolEntries(root)).toEqual([]);
+    expect(mode(elsewhere)).toBe(0o755);
   });
 
   it('작업 파일 지우기는 사본 확장자와 작업 폴더를 지우고, 두 번 불러도 된다', () => {
