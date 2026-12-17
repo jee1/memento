@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runClaudeCodeHook } from '@memento/agent-integration';
 
 import { runAgentHookCommand } from './agent-hook-command.js';
+import { runCursorHookCommand } from './cursor-hook.js';
 
 describe('hook 의 인증 거절 안내', () => {
   let status = 401;
@@ -18,7 +19,9 @@ describe('hook 의 인증 거절 안내', () => {
   beforeAll(async () => {
     server = createServer((_req, res) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ reason_code: reasonCode }));
+      res.end(JSON.stringify(status === 200
+        ? { error: { code: -32003, message: 'denied' } }
+        : { reason_code: reasonCode }));
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     configDir = await mkdtemp(join(tmpdir(), 'memento-hook-401-'));
@@ -30,7 +33,7 @@ describe('hook 의 인증 거절 안내', () => {
 
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await new Promise((done) => server.close(done));
+    if (server.listening) await new Promise((done) => server.close(done));
     await rm(configDir, { recursive: true, force: true });
   });
 
@@ -76,7 +79,7 @@ describe('hook 의 인증 거절 안내', () => {
       const written = await runSessionStart('key-value');
 
       expect(written).toContain('Memento capture degraded: AUTH_FAILED');
-      expect(written).toContain('바인딩이 이 요청을 허용하지 않습니다');
+      expect(written).toContain('MEMENTO_PROJECT_ID');
       expect(written).not.toContain('key-value');
     },
   );
@@ -84,6 +87,47 @@ describe('hook 의 인증 거절 안내', () => {
   it('500 은 SERVER_UNAVAILABLE 그대로다', async () => {
     status = 500;
     reasonCode = 'SOMETHING_ELSE';
+
+    const written = await runSessionStart('key-value');
+
+    expect(written).toContain('Memento capture degraded: SERVER_UNAVAILABLE');
+  });
+
+  it.each([
+    ['claude-code', 403],
+    ['claude-code', 200],
+    ['cursor', 403],
+    ['cursor', 200],
+  ] as const)('%s 지침 recall 이 거절되면(HTTP %i) 권한 안내를 낸다', async (host, httpStatus) => {
+    status = httpStatus;
+    reasonCode = 'FORBIDDEN';
+    vi.stubEnv('MEMENTO_CONFIG_DIR', configDir);
+    vi.stubEnv('MEMENTO_API_KEY', 'key-value');
+    vi.stubEnv('MEMENTO_DIRECTIVES', '1');
+    vi.stubEnv('MEMENTO_DIRECTIVES_CASES_DIR', '');
+    vi.stubEnv('MEMENTO_DIRECTIVES_LOG_DIR', join(configDir, 'log'));
+    const written: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const input = Readable.from([JSON.stringify({
+      hook_event_name: host === 'cursor' ? 'beforeSubmitPrompt' : 'UserPromptSubmit',
+      session_id: 's1', conversation_id: 'c1', cwd: configDir,
+      prompt: '운영 서버에 새 버전을 배포하기 전에 확인할 절차를 알려 줘',
+    })]);
+    try {
+      await (host === 'cursor' ? runCursorHookCommand(input) : runAgentHookCommand(runClaudeCodeHook, input));
+    } finally {
+      stderr.mockRestore();
+    }
+
+    expect(written.join('')).toContain('MEMENTO_PROJECT_ID');
+    expect(written.join('')).not.toContain('key-value');
+  });
+
+  it('연결에 실패하면 SERVER_UNAVAILABLE 그대로다', async () => {
+    await new Promise((done) => server.close(done));
 
     const written = await runSessionStart('key-value');
 

@@ -1,7 +1,7 @@
 import type { RecallPort } from '@memento/agent-integration';
 
 interface ToolCallResponse {
-  readonly error?: { readonly message?: unknown };
+  readonly error?: { readonly code?: unknown; readonly message?: unknown };
   readonly result?: {
     readonly isError?: boolean;
     readonly content?: ReadonlyArray<{ readonly text?: unknown }>;
@@ -38,6 +38,8 @@ export function createDirectiveRecallPort(options: {
     if (response.status === 401 || response.status === 403) options.onAuthFailure?.(response.status);
     if (!response.ok) throw new Error(`recall HTTP ${response.status}`);
     const body = await response.json() as ToolCallResponse;
+    // granular scope 거절은 HTTP 200 에 JSON-RPC -32003 으로 온다.
+    if (body.error?.code === -32003) options.onAuthFailure?.(403);
     if (body.error) throw new Error(`recall JSON-RPC error: ${String(body.error.message)}`);
     const text = body.result?.content?.[0]?.text;
     if (body.result?.isError || typeof text !== 'string') throw new Error('recall returned no text content');

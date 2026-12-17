@@ -13,7 +13,7 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
-import { authFailureHint, resolveCliApiKey } from './api-key.js';
+import { hookAuthFailureHint, resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 type Fetcher = (
@@ -157,7 +157,7 @@ export async function runAgentHookCommand(
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
-  if (rejected) process.stderr.write(`Memento: ${authFailureHint(rejected, apiKey)}\n`);
+  if (rejected) process.stderr.write(`Memento: ${hookAuthFailureHint(rejected, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }

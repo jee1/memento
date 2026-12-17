@@ -58,6 +58,13 @@ export function authFailureHint(
     : 'API key 를 보내지 않았습니다. MEMENTO_API_KEY 에 서버 MEMENTO_API_TOKENS 의 토큰 secret 을 넣으세요.';
 }
 
+/** 훅의 거절 안내. 403 은 CLI 명령이 아니라 훅이 쓰는 설정을 말한다. */
+export function hookAuthFailureHint(status: 401 | 403, apiKey: string | undefined): string {
+  if (status === 401) return authFailureHint(401, apiKey);
+  return '키는 확인됐지만 토큰의 scopes 나 agent_id, project_id 바인딩이 이 요청을 허용하지 않습니다.'
+    + ' 토큰에 묶은 값이 있으면 MEMENTO_OWNER_ID, MEMENTO_PROJECT_ID 를 그 값과 맞추세요.';
+}
+
 /** 인자 오류에 실을 이름. 값이 옵션 자리에 올 수 있어 옵션 모양일 때만 되읊는다. */
 export function optionLabel(arg: string): string {
   const name = /^--[a-z][a-z-]*(?==|$)/.exec(arg)?.[0];
