@@ -523,9 +523,6 @@ function buildCleanupReport(
   };
 }
 
-/**
- * 백업 관리자
- */
 /** 두 파일의 내용이 같은지 1 MiB 씩 비교한다. */
 function sameContent(left: string, right: string): boolean {
   if (fs.statSync(left).size !== fs.statSync(right).size) return false;
@@ -549,6 +546,9 @@ function sameContent(left: string, right: string): boolean {
   }
 }
 
+/**
+ * 백업 관리자
+ */
 export class BackupManager {
   private backupsDir: string;
 

@@ -84,6 +84,22 @@ describe('백업이 실패한 기동마다 쌓이지 않는다 (#1888)', () => {
     expect(backups().length).toBeGreaterThanOrEqual(1);
   });
 
+  it('keeps the backup of a boot that is still migrating', async () => {
+    let held: string | undefined;
+    let stillThere = false;
+    await boot({
+      up: async () => {
+        held = backups()[0];
+        await boot({ up: fail });
+        stillThere = backups().includes(held!);
+        await fail();
+      },
+    });
+
+    // 롤백까지 실패하면 로그가 이 경로로 수동 복구를 안내한다.
+    expect(stillThere).toBe(true);
+  }, 180_000);
+
   it('never removes operator backups or other versions', async () => {
     await boot({ up: fail });
     const first = join(dir, 'backups', backups()[0]!);

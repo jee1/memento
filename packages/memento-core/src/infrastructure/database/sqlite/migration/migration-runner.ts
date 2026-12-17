@@ -321,7 +321,10 @@ export class MigrationRunner {
   private removeRepeatedBackups(backup: BackupResult): void {
     if (!verifiedPath(backup)) return;
     try {
-      const removed = this.backupManager?.removeOlderIdenticalBackups(backup.backupPath) ?? 0;
+      // 다른 실행기가 마이그레이션 중이면 쓰기 잠금을 못 잡아 건너뛴다. 그쪽이 롤백 실패 때 안내할 백업이 남는다.
+      const removed = this.db
+        .transaction(() => this.backupManager?.removeOlderIdenticalBackups(backup.backupPath) ?? 0)
+        .immediate();
       if (removed > 0) logger.info(`내용이 같은 이전 백업 ${removed}개를 지웠습니다`);
     } catch (error) {
       const masked = normalizeCleanupError(error);
