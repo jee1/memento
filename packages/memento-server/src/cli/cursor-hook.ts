@@ -30,7 +30,7 @@ export async function runCursorHookCommand(
   const sends = serverInfo && !process.env.MEMENTO_DIRECTIVES_CASES_DIR?.trim()
     && parseDirectiveConfig(process.env, homedir()).enabled;
   const apiKey = resolveCliApiKey(process.env, sends ? {} : { warn: () => {} });
-  let unauthorized = false;
+  let rejected: 401 | 403 | undefined;
   const result = await runCursorHook({
     input,
     directives: {
@@ -40,13 +40,13 @@ export async function runCursorHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
-        onUnauthorized: () => { unauthorized = true; },
+        onAuthFailure: (status) => { rejected = status; },
       }),
       now: Date.now,
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
-  if (unauthorized) process.stderr.write(`Memento: ${authFailureHint(401, apiKey)}\n`);
+  if (rejected) process.stderr.write(`Memento: ${authFailureHint(rejected, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }

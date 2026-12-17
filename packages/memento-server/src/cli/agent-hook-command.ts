@@ -25,7 +25,8 @@ interface HttpTransportOptions {
   port: number;
   apiKey?: string;
   fetcher?: Fetcher;
-  onUnauthorized?: () => void;
+  /** 401, 403 을 받았을 때. 안내 글은 호출자가 stderr 에 적는다. */
+  onAuthFailure?: (status: 401 | 403) => void;
 }
 
 const CAPTURE_REASONS = new Set<CaptureReason>([
@@ -99,7 +100,11 @@ export function createAgentHookHttpTransport(
         },
       );
       if (response.ok) return { ok: true };
-      if (response.status === 401) options.onUnauthorized?.();
+      // 거절은 본문의 reason_code(FORBIDDEN, AGENT_ID_MISMATCH 등)와 상관없이 AUTH_FAILED 다.
+      if (response.status === 401 || response.status === 403) {
+        options.onAuthFailure?.(response.status);
+        return { ok: false, reason: 'AUTH_FAILED' };
+      }
       const payload = await response.json() as { reason_code?: unknown };
       const reason = typeof payload.reason_code === 'string'
         && CAPTURE_REASONS.has(payload.reason_code as CaptureReason)
@@ -128,10 +133,10 @@ export async function runAgentHookCommand(
   const serverInfo = await readServerInfo(configDir);
   // 보낼 서버가 없으면 ADMIN_API_KEY 알림을 내지 않는다.
   const apiKey = resolveCliApiKey(process.env, serverInfo ? {} : { warn: () => {} });
-  let unauthorized = false;
-  const onUnauthorized = (): void => { unauthorized = true; };
+  let rejected: 401 | 403 | undefined;
+  const onAuthFailure = (status: 401 | 403): void => { rejected = status; };
   const transport: Transport = serverInfo
-    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onUnauthorized })
+    ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey, onAuthFailure })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });
   const result = await runHook({
     input,
@@ -146,13 +151,13 @@ export async function runAgentHookCommand(
         home: homedir(),
         ...(serverInfo ? { serverPort: serverInfo.port } : {}),
         apiKey,
-        onUnauthorized,
+        onAuthFailure,
       }),
       now: Date.now,
     },
   });
   if (result.stderr) process.stderr.write(result.stderr);
-  if (unauthorized) process.stderr.write(`Memento: ${authFailureHint(401, apiKey)}\n`);
+  if (rejected) process.stderr.write(`Memento: ${authFailureHint(rejected, apiKey)}\n`);
   if (result.stdout) {
     await new Promise<void>((resolve) => process.stdout.write(result.stdout, () => resolve()));
   }
