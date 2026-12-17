@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { isMain } from './lib/cli-runtime.js';
-import { runPostinstallDbInit } from './lib/postinstall-db-init.js';
+import { isMonorepoCheckout, runPostinstallDbInit } from './lib/postinstall-db-init.js';
 
 import fs from 'fs';
 import path from 'path';
@@ -147,7 +147,7 @@ export function probeNativeModule(name, requireFn) {
 }
 
 /** 로드 확인 → 실패 시 재빌드 → 재확인. 재빌드 후에도 실패하면 성공 로그를 찍지 않는다. */
-function ensureNativeModule(name, failureHint, requireFn) {
+function ensureNativeModule(name, failureHint, requireFn, cwd = projectRoot) {
   if (probeNativeModule(name, requireFn) === null) {
     logSuccess(`${name} 모듈 로드 확인됨`);
     return true;
@@ -156,7 +156,7 @@ function ensureNativeModule(name, failureHint, requireFn) {
   logWarning(`${name} 로드 실패 — 재빌드가 필요합니다.`);
   logStep('재빌드', `${name} 재빌드 중...`);
   try {
-    execSync(`npm rebuild ${name}`, { cwd: projectRoot, stdio: 'inherit' });
+    execSync(`npm rebuild ${name}`, { cwd, stdio: 'inherit' });
   } catch (rebuildError) {
     logWarning(`${name} 재빌드 실패: ${rebuildError.message}`);
     logWarning(failureHint);
@@ -197,6 +197,34 @@ async function rebuildNativeModules() {
     logWarning(`네이티브 모듈 재빌드 중 오류: ${error.message}`);
     logWarning('수동으로 실행하세요: npm rebuild better-sqlite3 sqlite-vec');
   }
+}
+
+/**
+ * 설치본의 네이티브 모듈은 npm 이 끌어올린 자리에 있다. 그 모듈이 든 node_modules 의 부모에서 재빌드한다 (#2119).
+ */
+function ensureInstalledNativeModules() {
+  const load = createRequire(path.join(projectRoot, 'package.json'));
+  const modules = [
+    { name: 'better-sqlite3', report: logError, hint: '빌드 도구(python3, make, g++)를 설치한 뒤 실행하세요' },
+    { name: 'sqlite-vec', report: logWarning, hint: 'sqlite-vec는 선택적 의존성입니다. 벡터 검색 기능이 제한될 수 있습니다. 고치려면' },
+  ];
+  let betterSqliteOk = true;
+  for (const { name, report, hint } of modules) {
+    let entry;
+    try {
+      entry = load.resolve(name);
+    } catch {
+      report(`${name} 을(를) 찾지 못했습니다. 패키지를 다시 설치하세요: npm install memento-mcp-server`);
+      if (name === 'better-sqlite3') betterSqliteOk = false;
+      continue;
+    }
+    const marker = `${path.sep}node_modules${path.sep}${name}${path.sep}`;
+    const installRoot = entry.lastIndexOf(marker) === -1 ? projectRoot : entry.slice(0, entry.lastIndexOf(marker));
+    if (!ensureNativeModule(name, `${hint}: cd ${installRoot} && npm rebuild ${name}`, load, installRoot) && name === 'better-sqlite3') {
+      betterSqliteOk = false;
+    }
+  }
+  return betterSqliteOk;
 }
 
 async function checkDependencies() {
@@ -292,10 +320,32 @@ async function showUsageInstructions() {
   log('\n' + '='.repeat(60), 'cyan');
 }
 
+function showInstalledUsage() {
+  log('\n📋 사용 방법:', 'yellow');
+  log('   memento-mcp-server   stdio MCP 서버');
+  log('   memento-dev          HTTP MCP 서버');
+  log('   memento              CLI');
+  log('   DB 경로: DB_PATH (미설정 시 ~/.memento/memory.db)');
+}
+
 async function main() {
   try {
     log('🚀 Memento MCP Server 자동 설정을 시작합니다...', 'bright');
     
+    // 설치본은 npm 이 의존성을 끌어올려 패키지 폴더에 node_modules 가 없다.
+    // 체크아웃용 단계(npm install, .env, data/, 시작 스크립트)를 돌리면 devDependencies 까지 다시 깐다 (#2119).
+    if (!isMonorepoCheckout(projectRoot)) {
+      await checkNodeVersion();
+      if (!ensureInstalledNativeModules()) {
+        logError('better-sqlite3 없이는 DB 를 만들 수 없어 설정을 멈춥니다. 위의 명령으로 고친 뒤 다시 설치하세요.');
+        process.exit(1);
+      }
+      await initializeDatabase();
+      showInstalledUsage();
+      logSuccess('자동 설정이 완료되었습니다!');
+      return;
+    }
+
     // npx를 통해 실행되는 경우 네이티브 모듈 재빌드 먼저 시도
     const isNpx = process.env.npm_config_user_config === undefined || 
                    process.env.npm_execpath?.includes('npx') ||
