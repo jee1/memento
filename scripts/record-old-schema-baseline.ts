@@ -11,17 +11,20 @@
  *   남긴 표, 칸, 색인이 모두 있을 때만 적는다. 하나라도 어긋나면 이유를 내고 아무것도 쓰지 않는다(exit 1).
  * - 적는 것은 버전 기록 행뿐이다(checksum 'old-schema-sql-1.19.3-1.22.0'). 자료는 건드리지 않는다. 나머지 마이그레이션은
  *   그 뒤 서버를 기동하면 평소대로 돈다.
- * - --apply 는 먼저 DB 를 배타 잠금으로 연다. 서버 등 다른 프로세스가 DB 를 열고 있으면 쓰지 않고 멈춘다(exit 3).
- *   잠근 뒤 DB 옆 backups/memory-backup-old-schema-baseline-<시각>-<임의 8자>.db 로 백업하고, 쓰기 트랜잭션 안에서 다시 판정해 적는다.
+ * - --apply 는 먼저 DB 를 읽기 전용으로 열어 판정한다. 해당 없으면 쓰기로 열지 않고 끝낸다(파일을 바꾸지 않는다).
+ *   해당하면 쓰기로 열어 배타 잠금을 잡는다. 서버 등 다른 프로세스가 DB 를 열고 있으면 쓰지 않고 멈춘다(exit 3).
+ *   잠근 뒤 다시 판정하고, DB 옆 backups/memory-backup-old-schema-baseline-<시각>-<임의 8자>.db 로 백업한 뒤(원본 DB 보다 넓게
+ *   열리지 않는 권한), 쓰기 트랜잭션 안에서 한 번 더 판정해 적는다.
  *   되돌리려면 서버를 끄고 그 백업을 DB 자리에 되돌린다.
  * - exit 0: 적었다(확인만이면 적을 수 있다). 1: 해당 없음. 2: 사용법 오류. 3: DB 를 쓰는 다른 프로세스가 있거나 백업 실패.
  *   4: 그 밖의 오류(DB 가 아닌 파일, 읽기 전용 DB 등). 기록은 한 트랜잭션이라 적다 실패하면 하나도 남지 않는다.
  */
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createBackupFile, ensureBackupDir } from '../packages/memento-core/src/shared/utils/backup-file-mode.js';
 
 export const OLD_SCHEMA_SQL_BASELINE_CHECKSUM = 'old-schema-sql-1.19.3-1.22.0';
 
@@ -191,23 +194,30 @@ export function recordOldSchemaBaseline(dbPath: string, options: { apply: boolea
     if (reasons.length > 0) return { status: 'not-applicable', reasons };
 
     // 심볼릭 링크면 실제 DB 옆(-wal, -shm 과 같은 폴더)에 둔다
+    const dbDir = dirname(realpathSync(dbPath));
     const backupPath = join(
-      dirname(realpathSync(dbPath)),
+      dbDir,
       'backups',
       `memory-backup-old-schema-baseline-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.db`,
     );
     let created = false;
     try {
-      mkdirSync(dirname(backupPath), { recursive: true });
-      // 백업에는 기억과 vault 가 모두 든다. 원본 DB 보다 넓게 열리지 않도록 원본의 권한으로 먼저 빈 파일을 만든다(VACUUM INTO 는 빈 파일을 받는다).
-      // 원본이 읽기 전용이어도 VACUUM INTO 가 쓸 수 있게 주인 읽기, 쓰기만 더한다.
-      writeFileSync(backupPath, '', { flag: 'wx', mode: (statSync(dbPath).mode & 0o777) | 0o600 });
+      // 백업에는 기억과 vault 가 모두 든다. 새 backups 폴더는 DB 폴더보다, 백업 파일은 원본 DB 보다 넓게 열리지 않게 만든다
+      // (VACUUM INTO 는 미리 만든 빈 파일에 쓴다). 원본이 읽기 전용이어도 쓸 수 있게 주인 읽기, 쓰기는 늘 둔다.
+      ensureBackupDir(dirname(backupPath), dbDir);
+      createBackupFile(backupPath, dbPath);
       created = true;
       // 배타 잠금 안이라 백업과 아래 기록 사이에 다른 프로세스가 쓰지 못한다.
       db.prepare('VACUUM INTO ?').run(backupPath);
     } catch (error) {
       // 덜 쓴 파일이 정식 백업 이름으로 남지 않게 지운다
-      if (created) rmSync(backupPath, { force: true });
+      if (created) {
+        try {
+          rmSync(backupPath, { force: true });
+        } catch {
+          // 지우지 못해도 백업 실패로 알린다
+        }
+      }
       return { status: 'backup-failed', backupPath, reason: error instanceof Error ? error.message : String(error) };
     }
 

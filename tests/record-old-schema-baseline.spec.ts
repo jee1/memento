@@ -305,6 +305,18 @@ describe('db:record-old-schema-baseline (#1881)', () => {
     expect(statSync(join(dir, 'data', 'backups', backups()[0]!)).mode & 0o777).toBe(0o600);
   });
 
+  it.skipIf(process.platform === 'win32')('makes a new backups folder no more open than the DB folder, whatever the umask', () => {
+    restore('created-by-1.22.0');
+    chmodSync(join(dir, 'data'), 0o750);
+    const umask = process.umask(0o002);
+    try {
+      expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'recorded' });
+    } finally {
+      process.umask(umask);
+    }
+    expect(statSync(join(dir, 'data', 'backups')).mode & 0o777).toBe(0o750);
+  });
+
   it('puts the backup next to the real DB when the path is a symbolic link', () => {
     restore('created-by-1.22.0');
     const link = join(dir, 'link.db');

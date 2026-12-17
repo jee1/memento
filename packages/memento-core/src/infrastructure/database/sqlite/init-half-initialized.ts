@@ -1,12 +1,13 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DOCTOR_REPORT_HINT } from '../../../domains/telemetry/usage/usage-report.js';
 import { applySchema } from './apply-schema.js';
 import { log } from './init-log.js';
 import { dropAllSchemaObjects } from './init-bootstrap-new-db.js';
 import { configureSqliteSession } from './init-sqlite-session.js';
+import { createBackupFile, ensureBackupDir } from '../../../shared/utils/backup-file-mode.js';
 
 interface Seed {
   rows: number;
@@ -67,12 +68,23 @@ function backUp(db: Database.Database): { path: string; error?: unknown } {
   const dir = join(dirname(db.name), 'backups');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const path = join(dir, `memory-backup-half-initialized-${stamp}-${randomUUID().slice(0, 8)}.db`);
+  let created = false;
   try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 열린 DB 파일 옆 고정 이름 폴더다. 외부 입력이 닿지 않는다.
-    mkdirSync(dir, { recursive: true });
+    // 백업은 원본 DB 보다 넓게 열리지 않게 만든다. VACUUM INTO 는 미리 만든 빈 파일에 쓴다.
+    ensureBackupDir(dir, dirname(db.name));
+    createBackupFile(path, db.name);
+    created = true;
     db.prepare('VACUUM INTO ?').run(path);
     return { path };
   } catch (error) {
+    // 덜 쓴 파일이 백업 이름으로 남지 않게 지운다
+    if (created) {
+      try {
+        rmSync(path, { force: true });
+      } catch {
+        // 지우지 못해도 백업 실패 오류(backupFailedError)를 그대로 낸다
+      }
+    }
     return { path, error };
   }
 }

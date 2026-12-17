@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readdirSync, rmSync, statSync } from 'fs';
+import { chmodSync, closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readdirSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -66,6 +66,30 @@ describe('runDatabaseIntegrityPreflight', () => {
     const quarantinePath = join(dir, 'quarantine', 'memory-corrupt-2026-04-22T01-02-03-456Z.db');
     expect(existsSync(quarantinePath)).toBe(true);
     expect(statSync(quarantinePath).size).toBeGreaterThan(0);
+  });
+
+  it.skipIf(process.platform === 'win32')('makes a new quarantine folder no more open than the DB folder, whatever the umask', () => {
+    const { dir, dbPath } = createDbPath('memento-preflight-mode-');
+    cleanupDirs.push(dir);
+    const db = new Database(dbPath);
+    db.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY, value TEXT)');
+    db.exec("INSERT INTO sample(value) VALUES ('broken')");
+    db.close();
+    const fd = openSync(dbPath, 'r+');
+    ftruncateSync(fd, Math.max(100, Math.floor(statSync(dbPath).size / 2)));
+    closeSync(fd);
+    chmodSync(dbPath, 0o600);
+    chmodSync(dir, 0o750);
+
+    const umask = process.umask(0o002);
+    try {
+      expect(() => runDatabaseIntegrityPreflight(dbPath, new Date('2026-04-22T01:02:03.456Z'))).toThrow(/데이터베이스 무결성 사전 검사 실패/);
+    } finally {
+      process.umask(umask);
+    }
+
+    expect(statSync(join(dir, 'quarantine')).mode & 0o777).toBe(0o750);
+    expect(statSync(join(dir, 'quarantine', 'memory-corrupt-2026-04-22T01-02-03-456Z.db')).mode & 0o777).toBe(0o600);
   });
 
   it('reuses a recent quarantine snapshot instead of copying again during crash loops', () => {

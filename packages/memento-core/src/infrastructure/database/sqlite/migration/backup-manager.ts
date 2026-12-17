@@ -13,6 +13,12 @@ import { mementoConfig } from '../../../../shared/config/index.js';
 import { DAY_MS } from '../../../../shared/utils/date.js';
 import { PIIMasker } from '../../../../shared/utils/pii-masker.js';
 import { logger } from '../../../../shared/utils/logger.js';
+import {
+  copyFileKeepingTargetMode,
+  createBackupFile,
+  ensureBackupDir,
+  narrowBackupFileMode,
+} from '../../../../shared/utils/backup-file-mode.js';
 
 type BackupCapableDatabase = Database.Database & {
   name?: string;
@@ -550,6 +556,26 @@ function sameContent(left: string, right: string): boolean {
 }
 
 /**
+ * 백업 파일을 원본 DB 보다 넓지 않은 권한으로 미리 만든다. 만들지 못해도 던지지 않는다. 실패 이유는 뒤이은 backup API 의 오류로
+ * 가른다(원본 폴더 문제를 먼저 알리는 #1001 순서).
+ */
+function tryCreateBackupFile(path: string, dbPath: string): void {
+  try {
+    createBackupFile(path, dbPath);
+  } catch {
+    // backup API 가 같은 자리에서 실패 이유를 낸다
+  }
+}
+
+/**
+ * 미리 만든 파일을 다른 실행이 지웠거나 만들지 못했으면 SQLite 가 umask 로 새로 만들었다. 넓으면 좁힌다.
+ * 못 바꾸는 파일 시스템이면 알리고 진행한다.
+ */
+function narrowBackupFileOrWarn(path: string, dbPath: string): void {
+  if (!narrowBackupFileMode(path, dbPath)) logger.warn('백업 파일 권한을 좁히지 못함');
+}
+
+/**
  * 백업 관리자
  */
 export class BackupManager {
@@ -568,7 +594,8 @@ export class BackupManager {
   private ensureBackupsDirectory(): void {
     try {
       if (!fs.existsSync(this.backupsDir)) {
-        fs.mkdirSync(this.backupsDir, { recursive: true });
+        // 새로 만드는 백업 폴더는 그 부모(기본은 DB 가 든 폴더)보다 넓게 열지 않는다. 이미 있는 폴더는 그대로 둔다.
+        ensureBackupDir(this.backupsDir, dirname(this.backupsDir));
       }
     } catch (error) {
       const maskedError = error instanceof Error ? PIIMasker.maskError(error) : { message: String(error), name: 'Error' };
@@ -647,6 +674,9 @@ export class BackupManager {
 
       const sourcePageSize = backupDb.pragma('page_size', { simple: true }) as number;
       let metadata: Awaited<ReturnType<BackupCapableDatabase['backup']>>;
+      // 백업에는 기억과 vault 가 모두 든다. 원본 DB 보다 넓지 않은 권한의 빈 파일을 먼저 만들면 backup API 가 그 파일에 쓰고,
+      // 검증 때 생기는 -wal, -shm 과 linkSync 로 낸 정식 이름도 같은 권한을 갖는다.
+      tryCreateBackupFile(inProgressPath, backupDb.name);
       try {
         metadata = await backupDb.backup(inProgressPath, {
           progress: createBackupRestartGuard(),
@@ -661,6 +691,7 @@ export class BackupManager {
       if (metadata.remainingPages !== 0) {
         throw backupFailure('backup-incomplete');
       }
+      narrowBackupFileOrWarn(inProgressPath, backupDb.name);
 
       const verify = new Database(inProgressPath);
       let totalPages: number;
@@ -783,7 +814,8 @@ export class BackupManager {
       }
 
       // 백업 파일 복사
-      fs.copyFileSync(backupPath, targetDbPath);
+      // copyFileSync 는 대상 권한을 백업 권한으로 바꾼다(옛 판이 넓게 만든 백업이면 DB 가 넓어진다). 있던 DB 파일에 내용만 쓴다.
+      copyFileKeepingTargetMode(backupPath, targetDbPath);
       logger.info('✅ 백업 복원 완료', {
         targetDbPath
       });
