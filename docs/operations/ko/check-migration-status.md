@@ -17,7 +17,7 @@ npm run db:check-migration
 npx로 설치된 환경이나 다른 경로의 데이터베이스를 확인하려면 경로를 인자로 전달하세요:
 
 ```bash
-npm run db:check-migration /home/jee1lee/git/data/memento.db
+npm run db:check-migration /path/to/memory.db
 ```
 
 ### 방법 3: 환경 변수 사용
@@ -25,7 +25,7 @@ npm run db:check-migration /home/jee1lee/git/data/memento.db
 환경 변수 `DB_PATH`를 설정하여 데이터베이스 경로를 지정할 수도 있습니다:
 
 ```bash
-DB_PATH=/home/jee1lee/git/data/memento.db npm run db:check-migration
+DB_PATH=/path/to/memory.db npm run db:check-migration
 ```
 
 ### 방법 4: 직접 실행

@@ -56,7 +56,8 @@ jobs:
             for cmd in db:check-migration reindex-embeddings telemetry ops-report; do
               npm run --silent "$cmd" -- --help > /dev/null
             done
-            test ! -e "$DB_PATH"
+            test ! -e "${DB_PATH:?}"
+            test -z "$(ls -A "$(dirname "$DB_PATH")")"
           '
 
       # 이미지를 compose 없이 그대로 띄워 EXPOSE·HEALTHCHECK·CMD 가 실제 동작과 맞는지 본다 (#1012).

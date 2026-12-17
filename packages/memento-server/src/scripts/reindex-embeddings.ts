@@ -54,19 +54,18 @@ async function writeResultAndExit(output: string): Promise<never> {
 
 async function main(): Promise<void> {
   if (args.includes('--help') || args.includes('-h')) {
-    process.stdout.write(
+    await writeResultAndExit(
       `사용법: npm run reindex-embeddings -- [옵션]
   --dry-run                    대상만 세고 바꾸지 않는다(DB 를 읽기 전용으로 연다)
   --provider <이름>            재색인할 임베딩 제공자(기본: 설정의 제공자)
   --batch-size <수>            한 번에 처리할 기억 수(기본 100)
   --owner-id <id>              이 주인의 기억만
-  --only-truncated             800자를 넘는 기억만
+  --only-truncated             800자를 넘는 기억만(--provider, --dry-run 만 따른다)
   --prune-foreign-providers    재색인에 성공한 기억의 다른 제공자 임베딩을 지운다
   --help, -h                   이 도움말
 같은 DB 를 쓰는 서버를 멈춘 뒤 돌립니다.
 `,
     );
-    process.exit(0);
   }
   const onlyTruncated = args.includes('--only-truncated');
   const provider = (option('--provider') ?? mementoConfig.embeddingProvider) as EmbeddingProvider;

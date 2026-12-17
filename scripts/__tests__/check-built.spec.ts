@@ -1,7 +1,8 @@
 /** #2091 npm 운영 명령은 빌드된 진입점을 부르기 전에 빌드 여부를 확인한다. */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const repoRoot = resolve(import.meta.dirname, '..', '..');
@@ -11,10 +12,10 @@ function checkBuilt(...args: string[]) {
 }
 
 describe('check-built.mjs', () => {
-  it('passes quietly when the file exists', () => {
+  it('passes when the file exists', () => {
     const result = checkBuilt('package.json');
     expect(result.status).toBe(0);
-    expect(`${result.stdout}${result.stderr}`).toBe('');
+    expect(result.stderr).not.toContain('빌드 결과가 없습니다');
   });
 
   it('tells the user to build when the entry point is missing', () => {
@@ -26,6 +27,32 @@ describe('check-built.mjs', () => {
 
   it('needs at least one path', () => {
     expect(checkBuilt().status).toBe(2);
+  });
+
+  it('warns when a package was built before its latest source change, and runs on', () => {
+    const root = mkdtempSync(join(tmpdir(), 'memento-check-built-'));
+    try {
+      mkdirSync(join(root, 'scripts'));
+      copyFileSync(resolve(repoRoot, 'scripts/check-built.mjs'), join(root, 'scripts/check-built.mjs'));
+      for (const dir of ['src/__tests__', 'dist']) mkdirSync(join(root, 'packages/memento-core', dir), { recursive: true });
+      const file = (path: string, seconds: number) => {
+        writeFileSync(join(root, 'packages/memento-core', path), '');
+        utimesSync(join(root, 'packages/memento-core', path), seconds, seconds);
+      };
+      const run = () => spawnSync(process.execPath, ['scripts/check-built.mjs', 'packages/memento-core/dist/entry.js'], { cwd: root, encoding: 'utf8' });
+
+      file('src/entry.ts', 1_000);
+      file('dist/entry.js', 2_000);
+      file('src/__tests__/entry.spec.ts', 3_000);
+      expect(run().stderr).toBe('');
+
+      file('src/entry.ts', 3_000);
+      const stale = run();
+      expect(stale.status).toBe(0);
+      expect(stale.stderr).toContain('packages/memento-core 의 빌드가 소스보다 오래됐습니다');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
