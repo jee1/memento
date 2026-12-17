@@ -344,8 +344,10 @@ async function main(): Promise<void> {
       groundTruths = generateGroundTruth(memoryIds, generationOptions);
     }
 
+    // search 는 결과가 없는 쿼리를 빼고, 다른 전략은 빈 relevantIds 로 남긴다. 기본 쿼리면 queries 가 없다
     const answered = new Set(groundTruths.filter((t) => t.relevantIds.length > 0).map((t) => t.queryId));
-    const unanswered = (queries ?? []).filter((query) => !answered.has(query));
+    const unanswered = [...new Set([...(queries ?? []), ...groundTruths.map((t) => t.queryId)])]
+      .filter((query) => !answered.has(query));
     if (unanswered.length > 0) console.warn(`⚠️  정답이 없는 쿼리: ${unanswered.join(', ')}`);
 
     if (!groundTruths.some((truth) => truth.relevantIds.length > 0)) {

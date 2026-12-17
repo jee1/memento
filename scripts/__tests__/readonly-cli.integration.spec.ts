@@ -99,7 +99,7 @@ beforeAll(() => {
 }, 60_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-// 두 생성 스크립트는 검색 실패를 경고로 넘기고 exit 0 이라, 결과에 기억이 담겼는지 본다.
+// 벡터 검색 실패는 빈 결과로 넘어가므로, 결과에 기억이 담겼는지 본다.
 it.each([
   [['scripts/generate-ground-truth.ts', '--strategy', 'search', '--queries', 'zebra', '--output', 'gt.json'], 'gt.json', 'mem_seed'],
   [['scripts/generate-search-quality-candidates.ts', '--benchmark-dir', 'bench', '--random-negatives', '0'], 'bench/label-candidates.json', 'bench_seed'],
