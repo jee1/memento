@@ -11,6 +11,7 @@
  *   `dist/server/index.js` 를 stdio MCP 로 띄워 합성 문장 remember 3건(semantic 2, episodic 1)을 넣은 DB.
  *   임베딩은 옛 형식(JSON TEXT) 3건이다.
  * - stuck-at-42-from-1.30.0-c.db.gz: 위 1.30.0-c DB 를 2.3.13 과 같은 코드로 기동해 v43 가드에서 멈춘 DB(스키마 42.0).
+ * - seeded-by-1.22.0-src.db.gz: 1.22.0 태그의 packages 코드로 합성 기억 6건(옛 형식 임베딩 4건)을 넣은 DB. db:record-old-schema-baseline 을 먼저 돌린다(#1881).
  */
 import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
@@ -20,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MigrationDetector } from '../packages/memento-core/src/infrastructure/database/sqlite/migration/migration-detector.js';
+import { recordOldSchemaBaseline } from '../scripts/record-old-schema-baseline.js';
 
 const REPO = resolve(import.meta.dirname, '..');
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');
@@ -106,6 +108,18 @@ describe('upgrade an old npm DB through the published entry points with default 
     },
     180_000,
   );
+
+  it('postinstall initialization upgrades a 1.22.0 source-built DB after db:record-old-schema-baseline and keeps its memories (#1881)', () => {
+    restore('seeded-by-1.22.0-src');
+    expect(recordOldSchemaBaseline(dbPath, { apply: true })).toMatchObject({ status: 'recorded' });
+
+    const result = runPostinstall();
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('POSTINSTALL_RAN=true');
+    expect(probe(dbPath)).toEqual({ schema: newest, items: 6, textEmbeddings: 0, integrity: 'ok' });
+    expect(readdirSync(join(dir, 'data', 'backups')).some((f) => f.startsWith('memory-backup-old-schema-baseline-'))).toBe(true);
+  }, 180_000);
 
   it('stops before any migration and leaves the schema as it was when the pre-migration backup fails', () => {
     restore('seeded-by-1.30.0-c');
