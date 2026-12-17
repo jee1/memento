@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { MementoConfig } from '../types/memory.types.js';
 import { validateConfiguration } from './configuration-validator.js';
 
@@ -18,10 +18,26 @@ const baseConfig: MementoConfig = {
 };
 
 describe('configuration-validator', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('returns valid result for minimal config', () => {
     const result = validateConfiguration(baseConfig, { throwOnError: false, logger: { warn: vi.fn(), error: vi.fn() } });
     expect(result.valid).toBe(true);
     expect(result.errors).toHaveLength(0);
+  });
+
+  it('accepts port 0 only for the HTTP sidecar', () => {
+    const check = () => validateConfiguration(
+      { ...baseConfig, port: 0 },
+      { throwOnError: false, logger: { warn: vi.fn(), error: vi.fn() } }
+    ).errors.map(err => err.code);
+
+    vi.stubEnv('MEMENTO_HTTP_SIDECAR', '');
+    expect(check()).toContain('PORT_INVALID');
+    vi.stubEnv('MEMENTO_HTTP_SIDECAR', '1');
+    expect(check()).not.toContain('PORT_INVALID');
   });
 
   it('detects missing API key for OpenAI provider', () => {

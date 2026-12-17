@@ -62,7 +62,7 @@ CLI·훅에도 같은 디렉터리를 지정하세요. HTTP 도구 호출은 Bea
 
 `9001` 포트를 이미 다른 프로그램이 쓰면 다른 고정 포트를 지정하세요. 포트는
 `~/.memento/server.json`(또는 `MEMENTO_CONFIG_DIR/server.json`)에 기록되고 CLI·훅이 자동으로
-찾습니다. 포트 `0` 자동 선택은 [이슈 1901](https://github.com/jee1/memento/issues/1901) 에서 복구합니다. 예시 설정의 대시보드는 `http://127.0.0.1:9001/dashboard`에서 로그인합니다.
+찾습니다. `MCP_SERVER_PORT` 를 `0` 으로 두면 sidecar 가 빈 포트를 자동으로 고릅니다. 예시 설정의 대시보드는 `http://127.0.0.1:9001/dashboard`에서 로그인합니다.
 
 같은 설정의 서버가 이미 살아 있으면 그 서버를 사용하고, 같은 DB의 사이드카 기동은
 lock 획득자만 시도합니다. 포트가 이미 사용 중이면 HTTP를 건너뛰며 stdio MCP는 계속

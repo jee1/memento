@@ -74,7 +74,7 @@ export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 
 위 구성은 한 사람이 쓰는 로컬 설정입니다. 에이전트마다 토큰을 따로 발급할 때는 토큰 항목에 `agent_id` 를 넣어 묶어야 owner 경계가 걸립니다([멀티 에이전트 사용](./multi-agent-usage.md)).
 
-`9001` 포트를 이미 다른 프로그램이 쓰면 다른 고정 포트를 지정합니다. 포트는 `~/.memento/server.json`에 기록되고 CLI가 이를 읽어 접속합니다. 포트 `0` 자동 선택은 [이슈 1901](https://github.com/jee1/memento/issues/1901) 에서 복구합니다.
+`9001` 포트를 이미 다른 프로그램이 쓰면 다른 고정 포트를 지정합니다. 포트는 `~/.memento/server.json`에 기록되고 CLI가 이를 읽어 접속합니다. sidecar(`MEMENTO_HTTP_SIDECAR=1`)에서는 `MCP_SERVER_PORT` 를 `0` 으로 두면 빈 포트를 자동으로 고릅니다.
 
 ### 2. 독립 HTTP 서버 실행
 

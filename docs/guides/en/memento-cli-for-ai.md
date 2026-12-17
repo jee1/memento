@@ -76,7 +76,7 @@ export MEMENTO_API_KEY="$MEMENTO_TOKEN_SECRET"
 
 This configuration is for a single user on a local machine. If you issue a separate token to each agent, add `agent_id` to each token entry; the owner boundary applies only to bound tokens ([multi-agent usage](./multi-agent-usage.md)).
 
-If another program already uses port `9001`, set a different fixed port. The port is recorded in `~/.memento/server.json`, which the CLI reads automatically. Automatic port selection with `0` will be restored in [issue 1901](https://github.com/jee1/memento/issues/1901).
+If another program already uses port `9001`, set a different fixed port. The port is recorded in `~/.memento/server.json`, which the CLI reads automatically. With the sidecar (`MEMENTO_HTTP_SIDECAR=1`), set `MCP_SERVER_PORT` to `0` to pick a free port automatically.
 
 ### 2. Standalone HTTP Server
 

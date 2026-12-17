@@ -52,9 +52,11 @@ function checkStorageAndPorts(config: MementoConfig, { errors, warnings }: Issue
     );
   }
 
-  if (!Number.isFinite(config.port) || config.port <= 0 || config.port > 65535) {
+  // sidecar 는 0(빈 포트 자동 선택)을 쓴다. 실제 포트는 server.json 에 적혀 CLI 가 찾는다 (#1901).
+  const minPort = getRawEnvValue('MEMENTO_HTTP_SIDECAR') === '1' ? 0 : 1;
+  if (!Number.isFinite(config.port) || config.port < minPort || config.port > 65535) {
     errors.push(
-      issue('error', 'PORT_INVALID', `포트 번호(${config.port})가 유효하지 않습니다.`, '1~65535 범위의 정수를 사용해주세요.')
+      issue('error', 'PORT_INVALID', `포트 번호(${config.port})가 유효하지 않습니다.`, `${minPort}~65535 범위의 정수를 사용해주세요.`)
     );
   }
 
