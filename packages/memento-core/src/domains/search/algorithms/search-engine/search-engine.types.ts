@@ -58,8 +58,4 @@ export interface BuildSearchStatementParams {
   preferFts: boolean;
   checkFTS5Availability: (db: import('better-sqlite3').Database) => Promise<boolean>;
   buildFTSQuery: (query: string) => string;
-  buildReflectionNotesSearchCondition: (
-    db: import('better-sqlite3').Database,
-    searchQuery: string
-  ) => string | null;
 }

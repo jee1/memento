@@ -187,7 +187,6 @@ describe.skipIf(!vecAvailable)('#998 벡터 레인 필터 적용', () => {
       const { sql, params } = await buildSearchStatement({
         db: database, searchQuery, preferFts, limit: 1, hasIdFilter: false,
         checkFTS5Availability: async () => true, buildFTSQuery: query => query,
-        buildReflectionNotesSearchCondition: () => null,
       });
       const rows = database.prepare(sql).all(...params) as { id: string }[];
       expect(rows.map(row => row.id).sort()).toEqual(['fresh-0', 'fresh-1', 'fresh-2']);

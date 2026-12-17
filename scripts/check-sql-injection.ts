@@ -256,18 +256,9 @@ function findStringConcatenation({ line, lineIndex, lines }: LineScan): Finding[
       if (line.includes('conditions.join') && line.includes('AND')) return false;
       // placeholders 는 '?' 로만 구성된다
       if (line.includes('placeholders') && line.includes('IN (')) return false;
-      // reflectionNotesLike 는 buildReflectionNotesSearchCondition() 이 '?' 와 함께 만든다
-      return !(line.includes('reflectionNotesLike') && isSafeReflectionNotesLike(line, lineIndex, lines));
+      return true;
     })
     .map(match => ({ column: match.index! + 1, pattern: 'string-concatenation', severity: 'high' }));
-}
-
-function isSafeReflectionNotesLike(line: string, lineIndex: number, lines: string[]): boolean {
-  if (line.includes('?')) return true;
-  return linesAbove(lineIndex, 5).some(i =>
-    lines[i].includes('buildReflectionNotesSearchCondition') ||
-    (lines[i].includes('reflectionNotesLike') && lines[i].includes('?'))
-  );
 }
 
 /** 패턴 2: FROM ${ / JOIN ${ — 동적 테이블명 */

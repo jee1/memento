@@ -30,7 +30,6 @@ export async function buildSearchStatement(
     preferFts,
     checkFTS5Availability,
     buildFTSQuery,
-    buildReflectionNotesSearchCondition,
   } = params;
 
   let sql: string;
@@ -78,10 +77,7 @@ export async function buildSearchStatement(
     } else {
       const likeQuery = `%${searchQuery}%`;
 
-      const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
-      const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
-      const reflectionNotesParams = reflectionNotesCondition ? [likeQuery] : [];
-
+      // #2090: LIKE 경로는 FTS 를 쓰지 않으므로 reflection_notes 도 LIKE 로 찾는다
       sql = `
             SELECT
               m.id, m.content, m.type, m.importance, m.created_at,
@@ -93,8 +89,8 @@ export async function buildSearchStatement(
               m.num_times, m.last_mentioned_at, m.project_id,
               0 as fts_rank
             FROM memory_item m
-            WHERE (m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ?${reflectionNotesLike})`;
-      sqlParams.push(likeQuery, likeQuery, likeQuery, ...reflectionNotesParams);
+            WHERE (m.content LIKE ? OR m.tags LIKE ? OR m.source LIKE ? OR m.reflection_notes LIKE ?)`;
+      sqlParams.push(likeQuery, likeQuery, likeQuery, likeQuery);
     }
   } else {
     sql = `
@@ -110,16 +106,6 @@ export async function buildSearchStatement(
           FROM memory_item m
         `;
 
-    if (!hasIdFilter && searchQuery.trim().length > 0) {
-      const likeQuery = `%${searchQuery}%`;
-
-      const reflectionNotesCondition = buildReflectionNotesSearchCondition(db, searchQuery);
-      const reflectionNotesLike = reflectionNotesCondition ? ` OR ${reflectionNotesCondition}` : '';
-      const reflectionNotesParams = reflectionNotesCondition ? [likeQuery] : [];
-
-      sql += ` WHERE (m.content LIKE ?${reflectionNotesLike})`;
-      sqlParams.push(likeQuery, ...reflectionNotesParams);
-    }
   }
 
   const conditions: string[] = ['(COALESCE(m.is_deleted, 0) = 0)'];

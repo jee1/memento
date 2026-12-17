@@ -21,7 +21,6 @@ import {
 } from '../../../../../shared/utils/fts5-migration-status.js';
 import { mementoConfig } from '../../../../../shared/config/index.js';
 import { normalizeReflectionNotes } from '../../../../../shared/utils/reflection-notes-normalize.js';
-import { sqliteRepositoryProvider } from '../../../factories/sqlite-repository-provider.js';
 
 /**
  * 기본 스키마 생성 (memory_item 테이블 및 기존 FTS5 테이블)
@@ -1089,7 +1088,7 @@ describe('FTS5 Reflection Notes Migration (006)', () => {
     });
   });
 
-  describe('3.11.5: Fallback 전략 테스트', () => {
+  describe('3.11.5: LIKE 길의 reflection_notes 검색 (#2090)', () => {
     let originalEnv: string | undefined;
 
     beforeEach(() => {
@@ -1108,135 +1107,27 @@ describe('FTS5 Reflection Notes Migration (006)', () => {
       (mementoConfig as any).fts5MigrationStatus = 'pending';
     });
 
-    it('Given: 마이그레이션 상태가 pending일 때, When: buildReflectionNotesSearchCondition을 호출하면, Then: LIKE 쿼리 조건을 반환해야 함', async () => {
-      // Given: 마이그레이션 상태가 pending
-      initializeMigrationStatusTable(db);
-      setMigrationStatus(db, 'pending');
-
-      // SearchEngine 인스턴스 생성
-      const { SearchEngine } = await import('../../../../../domains/search/algorithms/search-engine.js');
-      const searchEngine = new SearchEngine(sqliteRepositoryProvider);
-
-      // When: buildReflectionNotesSearchCondition 호출
-      const condition = (searchEngine as any).ftsAvailability.buildReflectionNotesSearchCondition(db, 'tool_error');
-
-      // Then: LIKE 쿼리 조건을 반환해야 함
-      expect(condition).toBe('m.reflection_notes LIKE ?');
-    });
-
-    it('Given: 마이그레이션 상태가 failed일 때, When: buildReflectionNotesSearchCondition을 호출하면, Then: LIKE 쿼리 조건을 반환해야 함', async () => {
-      // Given: 마이그레이션 상태가 failed
-      initializeMigrationStatusTable(db);
-      setMigrationStatus(db, 'in_progress');
-      setMigrationStatus(db, 'failed', 'Test error');
-
-      // SearchEngine 인스턴스 생성
-      const { SearchEngine } = await import('../../../../../domains/search/algorithms/search-engine.js');
-      const searchEngine = new SearchEngine(sqliteRepositoryProvider);
-
-      // When: buildReflectionNotesSearchCondition 호출
-      const condition = (searchEngine as any).ftsAvailability.buildReflectionNotesSearchCondition(db, 'user_feedback');
-
-      // Then: LIKE 쿼리 조건을 반환해야 함
-      expect(condition).toBe('m.reflection_notes LIKE ?');
-    });
-
-    it('Given: 마이그레이션 상태가 completed이고 FTS5 테이블에 reflection_notes 컬럼이 있을 때, When: buildReflectionNotesSearchCondition을 호출하면, Then: null을 반환해야 함 (FTS5 MATCH 사용)', async () => {
-      // Given: 마이그레이션 상태가 completed 및 FTS5 테이블에 reflection_notes 컬럼 포함
+    // #2090: LIKE 길은 FTS 를 쓰지 않으므로 상태, FTS 정의, 설정과 상관없이 reflection_notes 를 LIKE 로 찾는다.
+    // 예전에는 completed 이고 FTS 에 칸이 있으면 LIKE 길에서 reflection_notes 를 빼 그 낱말을 놓쳤다.
+    it('Given: 마이그레이션 상태가 completed이고 FTS5 테이블에 reflection_notes 컬럼이 있을 때, When: LIKE 길 검색문을 만들면, Then: reflection_notes 를 LIKE 로 찾는다', async () => {
       initializeMigrationStatusTable(db);
       setMigrationStatus(db, 'in_progress');
       setMigrationStatus(db, 'completed');
+      const { buildSearchStatement } = await import('../../../../../domains/search/algorithms/search-engine/search-engine-sql-builder.js');
 
-      // 기존 FTS5 테이블 삭제 (reflection_notes 없음)
-      db.exec('DROP TABLE IF EXISTS memory_item_fts');
-
-      // FTS5 테이블에 reflection_notes 컬럼이 있는 테이블 생성
-      db.function('normalize_reflection_notes', {
-        deterministic: true,
-        varargs: false
-      }, (reflectionNotes: string | null) => {
-        return normalizeReflectionNotes(reflectionNotes);
+      const statement = await buildSearchStatement({
+        db,
+        searchQuery: 'tool_error',
+        filters: {},
+        limit: 5,
+        hasIdFilter: false,
+        preferFts: false,
+        checkFTS5Availability: async () => false,
+        buildFTSQuery: (query) => query,
       });
 
-      db.exec(`
-        CREATE VIRTUAL TABLE memory_item_fts USING fts5(
-          content,
-          tags,
-          source,
-          reflection_notes,
-          content='memory_item',
-          content_rowid='rowid'
-        )
-      `);
-
-      // SearchEngine 인스턴스 생성
-      const { SearchEngine } = await import('../../../../../domains/search/algorithms/search-engine.js');
-      const searchEngine = new SearchEngine(sqliteRepositoryProvider);
-
-      // When: buildReflectionNotesSearchCondition 호출
-      const condition = (searchEngine as any).ftsAvailability.buildReflectionNotesSearchCondition(db, 'metric_failure');
-
-      // Then: null을 반환해야 함 (FTS5 MATCH 쿼리 사용)
-      expect(condition).toBeNull();
-    });
-
-    it('Given: 환경 변수 MEMENTO_FTS5_FALLBACK_ENABLED=true일 때, When: buildReflectionNotesSearchCondition을 호출하면, Then: 강제로 LIKE 쿼리 조건을 반환해야 함', async () => {
-      // Given: 환경 변수 설정 및 마이그레이션 상태가 completed
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
-      initializeMigrationStatusTable(db);
-      setMigrationStatus(db, 'in_progress');
-      setMigrationStatus(db, 'completed');
-
-      // 기존 FTS5 테이블 삭제 (reflection_notes 없음)
-      db.exec('DROP TABLE IF EXISTS memory_item_fts');
-
-      // FTS5 테이블에 reflection_notes 컬럼이 있는 테이블 생성
-      db.function('normalize_reflection_notes', {
-        deterministic: true,
-        varargs: false
-      }, (reflectionNotes: string | null) => {
-        return normalizeReflectionNotes(reflectionNotes);
-      });
-
-      db.exec(`
-        CREATE VIRTUAL TABLE memory_item_fts USING fts5(
-          content,
-          tags,
-          source,
-          reflection_notes,
-          content='memory_item',
-          content_rowid='rowid'
-        )
-      `);
-
-      // SearchEngine 인스턴스 생성
-      const { SearchEngine } = await import('../../../../../domains/search/algorithms/search-engine.js');
-      const searchEngine = new SearchEngine(sqliteRepositoryProvider);
-
-      // When: buildReflectionNotesSearchCondition 호출
-      const condition = (searchEngine as any).ftsAvailability.buildReflectionNotesSearchCondition(db, 'tool_error');
-
-      // Then: 환경 변수로 인해 강제로 LIKE 쿼리 조건을 반환해야 함
-      expect(condition).toBe('m.reflection_notes LIKE ?');
-    });
-
-    it('Given: DB 상태와 config 캐시가 불일치할 때, When: buildReflectionNotesSearchCondition을 호출하면, Then: DB 상태를 우선하여 Fallback 전략을 적용해야 함', async () => {
-      // Given: DB 상태는 pending, config 캐시는 completed (불일치)
-      initializeMigrationStatusTable(db);
-      setMigrationStatus(db, 'pending');
-      
-      // config 캐시를 completed로 설정 (불일치 시뮬레이션)
-      (mementoConfig as any).fts5MigrationStatus = 'completed';
-
-      // SearchEngine 인스턴스 생성
-      const { SearchEngine } = await import('../../../../../domains/search/algorithms/search-engine.js');
-      const searchEngine = new SearchEngine(sqliteRepositoryProvider);
-
-      // When: buildReflectionNotesSearchCondition 호출 (DB를 전달하므로 DB 상태 우선)
-      const condition = (searchEngine as any).ftsAvailability.buildReflectionNotesSearchCondition(db, 'tool_error');
-
-      // Then: DB 상태(pending)를 우선하여 LIKE 쿼리 조건을 반환해야 함
-      expect(condition).toBe('m.reflection_notes LIKE ?');
+      expect(statement.sql).toContain('m.reflection_notes LIKE ?');
+      expect(statement.params.filter((p) => p === '%tool_error%')).toHaveLength(4);
     });
   });
 

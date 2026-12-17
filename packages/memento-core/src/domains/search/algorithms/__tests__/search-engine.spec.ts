@@ -7,7 +7,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SearchEngine, type SearchQuery } from '../search-engine.js';
 import { buildFTSQuery, makeFTSSafe, preprocessQuery } from '../search-engine/search-engine-fts-query.js';
 import { applyRanking, generateRecallReason } from '../search-engine/search-engine-ranking.js';
-import { mementoConfig } from '../../../../shared/config/index.js';
 import { HYBRID_SEARCH } from '../../../../shared/config/constants.js';
 import { mcpLogger } from '../../../../shared/utils/mcp-logger.js';
 import { setupTestDatabase } from '../../../../../test/helpers/test-database.js';
@@ -16,7 +15,6 @@ import { sqliteRepositoryProvider } from '../../../../infrastructure/database/fa
 function createCountingSearchDb() {
   const counters = {
     ftsAvailabilityChecks: 0,
-    reflectionNotesAvailabilityChecks: 0,
   };
 
   const searchRows = [
@@ -69,30 +67,6 @@ function createCountingSearchDb() {
         };
       }
 
-      if (sql.includes(`SELECT sql FROM sqlite_master`) && sql.includes(`name='memory_item_fts'`)) {
-        return {
-          get: () => {
-            counters.reflectionNotesAvailabilityChecks += 1;
-            return {
-              sql: 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content, reflection_notes)'
-            };
-          }
-        };
-      }
-
-      if (sql.includes(`name='fts5_migration_status'`)) {
-        return {
-          get: () => ({ name: 'fts5_migration_status' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
-
-      if (sql.includes('SELECT status FROM fts5_migration_status')) {
-        return {
-          get: () => ({ status: 'completed' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
 
       return {
         all: () => searchRows,
@@ -108,14 +82,11 @@ function createCountingSearchDb() {
 function createRecoverableSearchDb() {
   const counters = {
     ftsAvailabilityChecks: 0,
-    reflectionNotesAvailabilityChecks: 0,
   };
 
   const state = {
     ftsTableAvailable: false,
     ftsHasData: false,
-    reflectionNotesAvailable: false,
-    migrationStatus: 'completed' as 'pending' | 'completed' | 'failed',
   };
 
   const db = {
@@ -141,32 +112,6 @@ function createRecoverableSearchDb() {
         };
       }
 
-      if (sql.includes(`SELECT sql FROM sqlite_master`) && sql.includes(`name='memory_item_fts'`)) {
-        return {
-          get: () => {
-            counters.reflectionNotesAvailabilityChecks += 1;
-            return {
-              sql: state.reflectionNotesAvailable
-                ? 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content, reflection_notes)'
-                : 'CREATE VIRTUAL TABLE memory_item_fts USING fts5(content)'
-            };
-          }
-        };
-      }
-
-      if (sql.includes(`name='fts5_migration_status'`)) {
-        return {
-          get: () => ({ name: 'fts5_migration_status' }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
-
-      if (sql.includes('SELECT status FROM fts5_migration_status')) {
-        return {
-          get: () => ({ status: state.migrationStatus }),
-          run: () => ({ changes: 1, lastInsertRowid: 1 })
-        };
-      }
 
       return {
         all: () => [],
@@ -209,30 +154,18 @@ function createSearchRows(count = 2) {
 describe('SearchEngine', () => {
   let searchEngine: SearchEngine;
   let testDb: Database.Database;
-  let originalFallbackEnabled: boolean;
-  let originalFallbackEnv: string | undefined;
   let originalNodeEnv: string | undefined;
 
   beforeEach(async () => {
     searchEngine = new SearchEngine(sqliteRepositoryProvider);
     testDb = await setupTestDatabase();
     vi.spyOn(searchEngine as any, 'executeQuery').mockResolvedValue(createSearchRows());
-    originalFallbackEnabled = mementoConfig.fts5FallbackEnabled;
-    originalFallbackEnv = process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
     originalNodeEnv = process.env.NODE_ENV;
-    (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = false;
-    delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
   });
 
   afterEach(() => {
     testDb.close();
     vi.restoreAllMocks();
-    (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = originalFallbackEnabled;
-    if (originalFallbackEnv === undefined) {
-      delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
-    } else {
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = originalFallbackEnv;
-    }
     if (originalNodeEnv === undefined) {
       delete process.env.NODE_ENV;
     } else {
@@ -593,71 +526,7 @@ describe('SearchEngine', () => {
     });
   });
 
-  describe('checkReflectionNotesAvailability', () => {
-    it('반복 확인 시 reflection_notes 사용 가능 여부는 인스턴스당 한 번만 확인', () => {
-      const { db, counters } = createCountingSearchDb();
-
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(true);
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(true);
-
-      expect(counters.reflectionNotesAvailabilityChecks).toBe(1);
-    });
-
-    it('초기 reflection_notes 미사용 상태는 영구 캐시되지 않아 이후 재확인으로 복구 가능', () => {
-      const { db, counters, state } = createRecoverableSearchDb();
-
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-
-      state.reflectionNotesAvailable = true;
-
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(true);
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(true);
-
-      expect(counters.reflectionNotesAvailabilityChecks).toBe(2);
-    });
-
-    it('캐시된 reflection_notes 사용 가능 상태도 명시적 fallback 게이트를 우선 적용', () => {
-      const { db, state } = createRecoverableSearchDb();
-
-      state.reflectionNotesAvailable = true;
-      state.migrationStatus = 'completed';
-
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(true);
-
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-
-      delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
-      (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = true;
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-
-      (mementoConfig as { fts5FallbackEnabled: boolean }).fts5FallbackEnabled = false;
-      state.migrationStatus = 'pending';
-      expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-    });
-
-    it('테스트 환경에서는 반복된 fallback 경고를 warn 레벨로 재출력하지 않는다', () => {
-      const { db } = createRecoverableSearchDb();
-      const logServerSpy = vi.spyOn(mcpLogger, 'logServer').mockImplementation(() => {});
-      process.env.NODE_ENV = 'test';
-      process.env.MEMENTO_FTS5_FALLBACK_ENABLED = 'true';
-
-      try {
-        expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-        expect((searchEngine as any).ftsAvailability.checkReflectionNotesAvailability(db)).toBe(false);
-
-        const fallbackLogs = logServerSpy.mock.calls.filter((call) =>
-          call[1] === '설정으로 인해 reflection_notes Fallback 활성화'
-        );
-
-        expect(fallbackLogs).toHaveLength(2);
-        expect(fallbackLogs[0]?.[0]).toBe('warn');
-        expect(fallbackLogs[1]?.[0]).not.toBe('warn');
-      } finally {
-        delete process.env.MEMENTO_FTS5_FALLBACK_ENABLED;
-      }
-    });
-
+  describe('FTS5 fallback 경고', () => {
     it('테스트 환경에서도 일반 FTS5 fallback 경고는 warn 레벨을 유지한다', async () => {
       const logServerSpy = vi.spyOn(mcpLogger, 'logServer').mockImplementation(() => {});
       const unavailableDb = {
@@ -699,8 +568,6 @@ describe('SearchEngine', () => {
 
       state.ftsTableAvailable = true;
       state.ftsHasData = true;
-      state.reflectionNotesAvailable = true;
-      state.migrationStatus = 'completed';
 
       let callIndex = 0;
       executeQuerySpy.mockImplementation(async (_db: unknown, sql: string) => {

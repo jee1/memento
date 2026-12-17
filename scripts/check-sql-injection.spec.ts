@@ -48,13 +48,6 @@ describe('findSqlInjectionPatterns', () => {
     ])).toEqual(['1:1:string-concatenation:high', '3:10:sql-string-concatenation:high']);
   });
 
-  it('string-concatenation: reflectionNotesLike from the builder within 5 lines is allowed', () => {
-    const builder = 'const reflectionNotesLike = buildReflectionNotesSearchCondition(x);';
-    const use = 'sql += " AND " + reflectionNotesLike;';
-    expect(scan([builder, '', '', '', use])).toEqual([]);
-    expect(scan([builder, '', '', '', '', '', use])).toEqual(['7:1:string-concatenation:high']);
-  });
-
   it('dynamic-table-name: allowed only after a validation within 300 lines', () => {
     const query = 'const rows = db.prepare(`SELECT * FROM ${tableName}`).all();';
     expect(scan([query])).toEqual(['1:35:dynamic-table-name:medium']);

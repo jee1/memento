@@ -167,6 +167,7 @@ export interface MementoConfig {
   /** true이면 루프백이 아닌 바인딩에서도 ADMIN_API_KEY 없이 기동 허용 */
   allowInsecureHttpAdmin: boolean;
   recallProfileEnabled: boolean;
+  /** @deprecated #2090 부터 검색에서 쓰이지 않는다. 공개 필드라 남긴다. */
   fts5FallbackEnabled: boolean;
   telemetryStoreQueryPlaintext: boolean;
   autoSetAnchorDefault: boolean;
