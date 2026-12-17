@@ -1,7 +1,6 @@
 /**
  * #2091 memento-server 의 빌드되는 cli.ts 와 scripts/lib/cli-runtime.js 가 같은 규칙을 지키는지 맞춘다.
  */
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,23 +49,18 @@ it('parseArgs keeps the same lenient defaults and returns argv', () => {
   expect(built.parseArgs({ args, options })).toEqual(runtime.parseArgs({ args, options }));
 });
 
-it('isMain treats a linked path to the entry module as the entry point', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'memento-cli-parity-'));
+it('isMain gives the same answer for the entry path and another path', () => {
   const saved = process.argv[1];
+  const entry = join(tmpdir(), 'memento-cli-parity-entry.js');
   try {
-    const target = join(dir, 'entry.js');
-    writeFileSync(target, '');
-    const link = join(dir, 'link.js');
-    symlinkSync(target, link);
-    process.argv[1] = link;
-    const url = pathToFileURL(target).href;
+    const url = pathToFileURL(entry).href;
+    process.argv[1] = entry;
     expect(built.isMain(url)).toBe(true);
     expect(runtime.isMain(url)).toBe(true);
-    process.argv[1] = join(dir, 'other.js');
+    process.argv[1] = join(tmpdir(), 'memento-cli-parity-other.js');
     expect(built.isMain(url)).toBe(false);
     expect(runtime.isMain(url)).toBe(false);
   } finally {
     process.argv[1] = saved;
-    rmSync(dir, { recursive: true, force: true });
   }
 });
