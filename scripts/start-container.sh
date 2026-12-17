@@ -13,6 +13,7 @@ fi
 # 서버 사용자를 바꾼 설치(예: root 로 띄우다 uid 1001 로)는 앞 사용자의 DB, -wal, -shm, 임시 폴더가 남아
 # DB 가 readonly 로 열리거나 첨부가 실패한다 (#2111). 서버 오류보다 먼저 원인과 고치는 명령을 알린다.
 # 서버 사용자 파일인데 쓰기 비트만 빠진 DB 파일은 주인 쓰기만 되돌린다(데이터 폴더 안에서 바꾸는 유일한 권한).
+# 링크인 파일의 권한은 바꾸지 않는다.
 # 주인은 서버가 쓰는 경로만 본다: 롤백 사본이나 받는 폴더처럼 사람이 둔 파일은 서버가 쓰지 않는다.
 server_uid=$(id -u)
 server_gid=$(id -g)
@@ -21,8 +22,8 @@ db_dir=$(dirname "$db")
 blocked=""
 for f in "$db" "$db-wal" "$db-shm"; do
   if [ -f "$f" ] && [ ! -w "$f" ]; then
-    chmod u+w "$f" 2>/dev/null || true
-    [ -w "$f" ] || { blocked="$f"; break; }
+    [ -L "$f" ] || chmod u+w "$f" 2>/dev/null || true
+    [ -w "$f" ] || blocked="${blocked:-$f}"
   fi
 done
 if [ -z "$blocked" ]; then

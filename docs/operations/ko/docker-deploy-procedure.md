@@ -217,6 +217,9 @@ docker compose up -d memento-mcp-server
 
 root 로 계속 띄울 설치라면 `1001:1001` 대신 `0:0` 입니다.
 
+**root 로 띄워 쓰던 설치를 올릴 때**: 사용자를 바꾸지 않았어도 위 절차를 `0:0` 으로 한 번 실행해야 첨부가 됩니다.
+예전 `start-container.sh` 가 기동마다 데이터 폴더의 주인을 uid 1001 로 바꿔 놓았기 때문입니다 (#2109).
+
 WAL 모드에서는 SQLite 가 원본 DB 디렉터리에 `-shm` 사이드카를 만들어야 합니다.
 출력 백업 디렉터리가 아니라 **원본 디렉터리** 쓰기가 막히면 `source-dir-unwritable` 로
 실패합니다. `npm run db:backup:docker` 는 컨테이너 uid 1001 로 원본에 쓰고, 호스트 사용자
