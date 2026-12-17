@@ -13,6 +13,7 @@ import {
   type AgentOpsRequest,
 } from './agent-ops-core.js';
 import { runDemo } from './agent-ops-demo.js';
+import { authFailureHint, resolveCliApiKey } from './api-key.js';
 
 export type { AgentOpsRequest };
 export { reasonGuide };
@@ -75,23 +76,6 @@ function normalizeEndpoint(value: string): string {
   return url.origin;
 }
 
-function isLoopbackEndpoint(endpoint: string): boolean {
-  const raw = new URL(endpoint).hostname.toLowerCase();
-  const host = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
-  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
-}
-
-function apiKeyForEndpoint(
-  endpoint: string,
-  explicitApiKey: string | undefined,
-  env: NodeJS.ProcessEnv,
-): string | undefined {
-  if (explicitApiKey !== undefined) return explicitApiKey;
-  if (env.MEMENTO_API_KEY !== undefined) return env.MEMENTO_API_KEY.trim();
-  if (!isLoopbackEndpoint(endpoint)) return undefined;
-  return env.ADMIN_API_KEY?.trim();
-}
-
 async function defaultResolveEndpoint(
   explicitEndpoint: string | undefined,
   env: NodeJS.ProcessEnv,
@@ -149,9 +133,15 @@ export async function runAgentOpsCommand(
       options.endpoint,
       env,
     );
-    const apiKey = apiKeyForEndpoint(endpoint, options.apiKey, env);
-    const request = dependencies.request
+    const apiKey = options.apiKey ?? resolveCliApiKey(env);
+    const send = dependencies.request
       ?? createRequest(endpoint, apiKey, options.timeoutMs);
+    let rejected: 401 | 403 | undefined;
+    const request: AgentOpsRequest = async (path, init) => {
+      const response = await send(path, init);
+      if (response.status === 401 || response.status === 403) rejected = response.status;
+      return response;
+    };
     const now = dependencies.now ?? (() => new Date());
     const randomId = dependencies.randomId ?? randomUUID;
     const result = command === 'doctor'
@@ -159,6 +149,12 @@ export async function runAgentOpsCommand(
       : command === 'status'
         ? await runStatus(endpoint, request, options, now)
         : await runDemo(endpoint, request, now, randomId);
+    if (rejected) {
+      const action = authFailureHint(rejected, apiKey);
+      result.guidance = result.guidance.map(
+        guide => guide.category === 'auth' ? { ...guide, action } : guide,
+      );
+    }
     await writeStdout(
       options.json
         ? `${JSON.stringify(result)}\n`

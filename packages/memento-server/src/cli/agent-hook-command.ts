@@ -13,6 +13,7 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
+import { resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 type Fetcher = (
@@ -123,7 +124,7 @@ export async function runAgentHookCommand(
   const input = await readStream(stream);
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
-  const apiKey = process.env.MEMENTO_API_KEY?.trim() || process.env.ADMIN_API_KEY?.trim();
+  const apiKey = resolveCliApiKey();
   const transport: Transport = serverInfo
     ? createAgentHookHttpTransport({ port: serverInfo.port, apiKey })
     : async () => ({ ok: false, reason: 'SERVER_UNAVAILABLE' });

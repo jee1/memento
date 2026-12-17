@@ -101,7 +101,7 @@ describe('stdio HTTP sidecar subprocess integration', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: 'integration', type: 'working' }),
     })).status).toBe(401);
-    vi.stubEnv('ADMIN_API_KEY', apiKey);
+    vi.stubEnv('MEMENTO_API_KEY', apiKey);
     vi.stubEnv('MEMENTO_API_TOKENS', JSON.stringify([{ id: 'test', secret: apiKey, scopes: ['tools:invoke', 'admin:destructive'] }]));
     expect(await callToolViaHttp(info.port, 'recall', {
       query: 'integration', type: 'working', owner_id: 'sidecar-integration', auto_set_anchor: false,

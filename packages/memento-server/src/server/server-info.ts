@@ -2,6 +2,8 @@ import { homedir } from 'os';
 import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
 import { join } from 'path';
 
+import { authFailureHint, resolveCliApiKey } from '../cli/api-key.js';
+
 interface ServerInfo {
   port: number;
   pid: number;
@@ -93,7 +95,7 @@ export async function callToolViaHttp(
   toolName: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  const apiKey = process.env.MEMENTO_API_KEY?.trim() || process.env.ADMIN_API_KEY?.trim();
+  const apiKey = resolveCliApiKey();
   const res = await fetch(`http://localhost:${port}/tools/${toolName}`, {
     method: 'POST',
     headers: {
@@ -107,10 +109,11 @@ export async function callToolViaHttp(
   const body = await res.json() as Record<string, unknown>;
 
   if (!res.ok) {
-    throw new Error(
-      (typeof body.message === 'string' ? body.message : null) ??
-      `HTTP ${res.status}: Tool ${toolName} failed`,
-    );
+    const message = typeof body.message === 'string'
+      ? body.message
+      : `HTTP ${res.status}: Tool ${toolName} failed`;
+    // 403 은 서버 글이 거절 이유(스코프, 바인딩)를 이미 말한다
+    throw new Error(res.status === 401 ? `${message}\n${authFailureHint(401, apiKey)}` : message);
   }
 
   return body.result;

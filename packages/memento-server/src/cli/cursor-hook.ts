@@ -10,6 +10,7 @@ import {
   readServerInfo,
   resolveServerInfoConfigDir,
 } from '../server/server-info.js';
+import { resolveCliApiKey } from './api-key.js';
 import { resolveDirectiveRecallPort } from './resolve-directive-recall.js';
 
 async function readStream(stream: Readable): Promise<string> {
@@ -25,7 +26,7 @@ export async function runCursorHookCommand(
   const input = await readStream(stream);
   const configDir = resolveServerInfoConfigDir();
   const serverInfo = await readServerInfo(configDir);
-  const apiKey = process.env.MEMENTO_API_KEY?.trim() || process.env.ADMIN_API_KEY?.trim();
+  const apiKey = resolveCliApiKey();
   const result = await runCursorHook({
     input,
     directives: {

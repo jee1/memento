@@ -380,15 +380,9 @@ describe('agent operations CLI', () => {
     }
   });
 
-  it.each([
-    ['http://127.0.0.1:9', 'Bearer admin-key'],
-    ['http://localhost:9', 'Bearer admin-key'],
-    ['http://[::1]:9', 'Bearer admin-key'],
-    ['https://remote.example', undefined],
-    ['https://localhost.example', undefined],
-  ] as const)(
-    'Authorization for %s is %s when only ADMIN_API_KEY is set',
-    async (endpoint, authorization) => {
+  it.each(['http://127.0.0.1:9', 'http://localhost:9', 'http://[::1]:9', 'https://remote.example'])(
+    'sends no Authorization to %s when only ADMIN_API_KEY is set',
+    async (endpoint) => {
       const fetchMock = vi.fn().mockResolvedValue({
         status: 200,
         text: async () => JSON.stringify({
@@ -410,13 +404,33 @@ describe('agent operations CLI', () => {
         expect(fetchMock).toHaveBeenCalled();
         for (const [, init] of fetchMock.mock.calls) {
           const headers = (init as RequestInit).headers as Record<string, string>;
-          expect(headers.Authorization).toBe(authorization);
+          expect(headers.Authorization).toBeUndefined();
         }
       } finally {
         vi.unstubAllGlobals();
       }
     },
   );
+
+  it.each([
+    ['status', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다'],
+    ['demo', 403, 'key-value', '바인딩이 이 요청을 허용하지 않습니다'],
+    ['status', 401, 'key-value', 'MEMENTO_API_TOKENS 에 없습니다'],
+    ['status', 401, undefined, 'API key 를 보내지 않았습니다'],
+  ] as const)('%s 의 %i 안내는 원인을 말하고 키 값은 싣지 않는다', async (command, status, apiKey, hint) => {
+    const output: string[] = [];
+    const code = await runAgentOpsCommand(command, ['--json'], {
+      request: async () => ({ status, body: { reason_code: 'AUTH_FAILED' } }),
+      resolveEndpoint: async () => 'http://127.0.0.1:9',
+      writeStdout: (message) => { output.push(message); },
+      writeStderr: (message) => { output.push(message); },
+      env: { ...(apiKey ? { MEMENTO_API_KEY: apiKey } : {}), ADMIN_API_KEY: 'admin-key' },
+    });
+
+    expect(code).toBe(1);
+    expect(output.join('')).toContain(hint);
+    expect(output.join('')).not.toMatch(/key-value|admin-key/);
+  });
 
   it('sends MEMENTO_API_KEY to an explicit remote endpoint and omits ADMIN_API_KEY', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
