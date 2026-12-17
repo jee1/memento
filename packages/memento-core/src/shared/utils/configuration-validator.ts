@@ -56,7 +56,7 @@ function checkStorageAndPorts(config: MementoConfig, { errors, warnings }: Issue
   const minPort = getRawEnvValue('MEMENTO_HTTP_SIDECAR') === '1' ? 0 : 1;
   if (!Number.isFinite(config.port) || config.port < minPort || config.port > 65535) {
     errors.push(
-      issue('error', 'PORT_INVALID', `포트 번호(${config.port})가 유효하지 않습니다.`, '1~65535 범위의 정수를 사용해주세요.')
+      issue('error', 'PORT_INVALID', `포트 번호(${config.port})가 유효하지 않습니다.`, `${minPort}~65535 범위의 정수를 사용해주세요.`)
     );
   }
 

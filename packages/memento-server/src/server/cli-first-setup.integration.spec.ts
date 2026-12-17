@@ -43,7 +43,8 @@ describe('CLI first setup as documented', () => {
     'status, remember and recall work with the config in %s',
     async (guide) => {
       home = await mkdtemp(join(tmpdir(), 'memento-first-setup-'));
-      const base = { PATH: process.env.PATH ?? '', HOME: home };
+      // USERPROFILE: Windows 의 os.homedir() 가 개발자의 실제 DB 를 가리키지 않게 한다.
+      const base = { PATH: process.env.PATH ?? '', HOME: home, USERPROFILE: home };
       // 문서의 고정 포트는 이 컴퓨터에서 이미 쓰일 수 있다. 문서가 함께 안내하는 0(자동 선택)으로 띄운다.
       // minilm 모델 내려받기를 피하려고 tfidf 를 쓴다.
       const transport = new StdioClientTransport({
