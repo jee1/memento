@@ -44,6 +44,7 @@ export interface ConvertedAttachment {
   converter: string;
   text: string;
   emptyPages?: number;
+  ocrPages?: { read: number; missing: number };
   description?: string;
   /** 자식이 이미 잘라 보냈다(공백 정리 뒤 예산 안이어도 잘린 것으로 표시한다) */
   sourceTruncated?: boolean;
@@ -58,6 +59,8 @@ export interface AttachmentSummary {
   text_chars: number;
   text_truncated: boolean;
   description_chars: number;
+  /** PDF 의 글 층 없는 쪽을 글자 인식으로 읽으려 했을 때만 (spec 20.5) */
+  ocr_pages?: { read: number; missing: number };
 }
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
@@ -116,7 +119,7 @@ export function buildAttachmentBlocks(
     const lines = [HEADS.attachmentBlock.render(indexes[i]!, KIND_LABEL[item.kind])];
     if (item.description) lines.push(HEADS.callerDescription.render(), quoteHeaderLines(item.description));
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${HEADS.truncated.render()}` : ''));
-    if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages));
+    if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages, item.ocrPages?.read));
     lines.push(HEADS.sha256.render(item.sha256));
     blocks.push(lines.join('\n'));
     summaries.push({
@@ -128,6 +131,7 @@ export function buildAttachmentBlocks(
       text_chars: text.length,
       text_truncated: truncated,
       description_chars: item.description?.length ?? 0,
+      ...(item.ocrPages ? { ocr_pages: item.ocrPages } : {}),
     });
   });
   const origin = items.map((item) => ({

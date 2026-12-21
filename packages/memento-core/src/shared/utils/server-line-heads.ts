@@ -33,7 +33,15 @@ export const SERVER_LINE_HEADS = {
   transcriptionPending: { render: () => '받아쓰기: 받아쓰는 중', guard: /^받아쓰기:/u },
   transcriptionFailed: { render: (code: string) => `받아쓰기: 실패(${code})`, guard: /^받아쓰기:/u },
   transcriptionText: { render: (converter: string) => `받아쓰기(${converter}):`, guard: /^받아쓰기\(/u },
-  emptyPages: { render: (count: number) => `(글 층 없는 쪽 ${count}개는 빠짐)`, guard: /^\(글층없는쪽/u },
+  /** read 는 글자 인식으로 읽은 쪽 수. 0 이면 단계 2 의 줄 그대로다 (spec 20.5) */
+  emptyPages: {
+    render: (count: number, read = 0) => {
+      if (read === 0) return `(글 층 없는 쪽 ${count}개는 빠짐)`;
+      if (read === count) return `(글 층 없는 쪽 ${count}개를 글자 인식으로 읽음)`;
+      return `(글 층 없는 쪽 ${count}개 중 ${read}개를 글자 인식으로 읽음, ${count - read}개는 빠짐)`;
+    },
+    guard: /^\(글층없는쪽/u,
+  },
   /**
    * 서버 표시 경계 안의 줄 (position 은 주입 본문의 기억 번호). 앞에 붙은 목록 기호와 문장 부호는 무엇이든 본다.
    * 상태 낱말은 경로 앞에, 경로는 JSON 따옴표 안에 둔다. 파일 이름이 상태 낱말이나 다른 서버 줄을 뒤에 덧붙여도 따옴표 안에 갇힌다

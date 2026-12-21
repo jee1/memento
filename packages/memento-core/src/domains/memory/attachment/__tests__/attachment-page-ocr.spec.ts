@@ -2,17 +2,16 @@
  * 스캔형 PDF 쪽 글자 읽기 시험 (#1937 단계 5, spec 20.4). 실제 자식은 빌드된 dist 파일로 띄운다.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
-import { PAGE_OCR_MAX_PAGES, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
+import { PAGE_OCR_MAX_PAGES, fillEmptyPages, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
+import { blankPage, buildPdf, scannedPage } from './pdf-fixtures.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
-const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer) => { jpeg(): { toBuffer(): Promise<Buffer> } };
 /** process.exit 를 부른 뒤 영원히 멈춘다. 17분 멈춘 자식처럼 신호 처리기도 돌지 않는다 */
 const HANG_IN_EXIT = "process.on('exit', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });";
 const WRITE_PID = "import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid));";
@@ -43,50 +42,9 @@ function expectChildGone() {
   expect(() => process.kill(pid, 0)).toThrow();
 }
 
-type ScanPage = { width: number; height: number; image?: { jpeg: Buffer; width: number; height: number } };
-
-/** 쪽마다 그림 하나뿐이고 글 층이 없는 PDF. image 가 없으면 빈 쪽 */
-function scanPdf(pages: ScanPage[]): Buffer {
-  const objects: Buffer[] = [
-    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-    Buffer.from(`<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages.length} >>`),
-  ];
-  const stream = (dict: string, data: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream')]);
-  pages.forEach(({ width, height, image }, i) => {
-    const at = 3 + i * 3;
-    objects.push(
-      Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents ${at + 1} 0 R /Resources << ${image ? `/XObject << /Im0 ${at + 2} 0 R >>` : ''} >> >>`),
-      stream('', Buffer.from(image ? `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q` : '')),
-      image
-        ? stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, image.jpeg)
-        : Buffer.from('null'),
-    );
-  });
-  const parts: Buffer[] = [Buffer.from('%PDF-1.4\n')];
-  let size = parts[0]!.length;
-  const offsets = objects.map((object, i) => {
-    const at = size;
-    const part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), object, Buffer.from('\nendobj\n')]);
-    parts.push(part);
-    size += part.length;
-    return at;
-  });
-  const xref = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
-  parts.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`));
-  return Buffer.concat(parts);
-}
-
-/** 글자가 그려진 A4 꼴 스캔 쪽 */
-async function scannedPage(text: string, width = 595, height = 842): Promise<ScanPage> {
-  const px = { width: 1240, height: 1754 };
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px.width}" height="${px.height}"><rect width="100%" height="100%" fill="white"/>`
-    + `<text x="120" y="400" font-family="DejaVu Sans, Arial, sans-serif" font-size="60" fill="black">${text}</text></svg>`;
-  return { width, height, image: { jpeg: await sharp(Buffer.from(svg)).jpeg().toBuffer(), ...px } };
-}
-
 describe('readPdfPages 와 실제 자식', () => {
   it('고른 쪽만 읽고, 빈 쪽은 빈 글로 읽은 쪽에 든다', async () => {
-    const pdf = scanPdf([await scannedPage('SKIPPED PAGE'), await scannedPage('MEMENTO 1937'), { width: 595, height: 842 }]);
+    const pdf = buildPdf([await scannedPage('SKIPPED PAGE'), await scannedPage('MEMENTO 1937'), blankPage]);
     const out = await readPdfPages(input(pdf, [2, 3]));
     expect(out?.error).toBeUndefined();
     expect(out?.missing).toEqual([]);
@@ -97,19 +55,19 @@ describe('readPdfPages 와 실제 자식', () => {
   }, 120_000);
 
   it('쪽 크기를 부풀린 PDF 도 읽기 상한 안에서 그려 읽는다', async () => {
-    const out = await readPdfPages(input(scanPdf([await scannedPage('HUGE PAGE 42', 10_180, 14_400)]), [1]));
+    const out = await readPdfPages(input(buildPdf([await scannedPage('HUGE PAGE 42', 10_180, 14_400)]), [1]));
     expect(out?.pages[0]?.text).toContain('HUGE PAGE 42');
   }, 120_000);
 
   it('없는 쪽은 빠진 쪽으로 남고 나머지는 읽는다', async () => {
-    const out = await readPdfPages(input(scanPdf([await scannedPage('ONLY PAGE')]), [1, 9]));
+    const out = await readPdfPages(input(buildPdf([await scannedPage('ONLY PAGE')]), [1, 9]));
     expect(out?.pages.map((p) => p.page)).toEqual([1]);
     expect(out?.missing).toEqual([9]);
   }, 120_000);
 
   it('글자 예산이 차면 뒤 쪽을 읽지 않는다', async () => {
     const page = await scannedPage('BUDGET FULL');
-    const out = await readPdfPages(input(scanPdf([page, page]), [1, 2], { maxChars: 4 }));
+    const out = await readPdfPages(input(buildPdf([page, page]), [1, 2], { maxChars: 4 }));
     expect(out?.pages).toEqual([{ page: 1, text: 'BUDGE' }]);
     expect(out?.missing).toEqual([2]);
   }, 120_000);
@@ -120,7 +78,7 @@ describe('readPdfPages 와 실제 자식', () => {
   }, 60_000);
 
   it('pdfium 이 있어도 글 층 읽기의 결과는 그대로다', async () => {
-    const { filePath } = input(scanPdf([await scannedPage('SCAN')]), [1]);
+    const { filePath } = input(buildPdf([await scannedPage('SCAN')]), [1]);
     expect(await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD }))
       .toEqual({ text: '', converter: 'pdf-text:pdfjs-6.5.438', emptyPages: 1 });
   }, 60_000);
@@ -146,6 +104,23 @@ describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {
     expectChildGone();
   }, 20_000);
 
+  it('따로 정하지 않으면 시간 상한은 120초다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let settled = false;
+      const pending = withFakeChild(`${WRITE_PID} setInterval(() => {}, 1000);`, [1]).finally(() => { settled = true; });
+      while (!existsSync(join(jobDir, 'pid'))) await new Promise((done) => setImmediate(done));
+      vi.advanceTimersByTime(119_999);
+      for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done));
+      expect(settled).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(await pending).toMatchObject({ pages: [], missing: [1], error: { code: 'attachment_conversion_timeout' } });
+      expectChildGone();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
   it('메모리 부족으로 죽으면 받은 쪽만 남기고, 반쪽 줄은 버린다', async () => {
     const out = await withFakeChild(`line({ page: 1, text: 'one' });
       process.stdout.write('{"page":2,"text":"tw', () => process.kill(process.pid, 'SIGKILL'));`, [1, 2]);
@@ -165,6 +140,47 @@ describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
     expectChildGone();
+  }, 20_000);
+});
+
+describe('글 층 자식이 낸 빈 쪽 자리', () => {
+  /** 글 층 자식의 결과 줄을 흉내낸다. 자리가 맞으면 쪽 글자 읽기까지 같은 가짜 자식이 답한다 */
+  const convertWith = (result: string) => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+      if (job.kind === 'pdf') line({ ok: true, text: 'ab', emptyPages: 2, ...(${result}) }); else for (const page of job.pages) line({ page, text: '<' + page + '>' });`);
+    return convertAttachment({
+      kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 },
+    });
+  };
+
+  it('자리마다 읽은 글이 들어간다', async () => {
+    const out = await convertWith('{ emptySlots: [{ page: 1, at: 0 }, { page: 3, at: 1 }] }');
+    expect(out).toMatchObject({ text: '<1>a<3>b', ocrPages: { read: 2, missing: 0 } });
+  }, 20_000);
+
+  for (const [label, slots] of [
+    ['정수가 아닌 쪽', "[{ page: '1', at: 0 }]"],
+    ['0쪽', '[{ page: 0, at: 0 }]'],
+    ['50쪽 뒤', '[{ page: 51, at: 0 }]'],
+    ['같은 쪽 두 번', '[{ page: 1, at: 0 }, { page: 1, at: 1 }]'],
+    ['글 밖의 자리', '[{ page: 1, at: 3 }]'],
+    ['뒤로 가는 자리', '[{ page: 1, at: 2 }, { page: 2, at: 1 }]'],
+    ['빈 쪽보다 많은 자리', '[{ page: 1, at: 0 }, { page: 2, at: 0 }, { page: 3, at: 0 }]'],
+    ['배열이 아닌 값', "'1'"],
+    ['빈 항목', '[null]'],
+  ] as const) {
+    it(`${label}은 받지 않는다`, async () => {
+      await expect(convertWith(`{ emptySlots: ${slots} }`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+    }, 20_000);
+  }
+
+  it('쪽 글자 읽기를 켜지 않으면 글 층 자식의 일에 새 칸이 없다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, "process.stdout.write(JSON.stringify({ ok: true, text: Object.keys(JSON.parse(process.argv[2])).join() + process.execArgv.filter((a) => /worker|addons/.test(a)).join() }) + '\\n');");
+    const run = (pageOcr?: { maxPages: number; budgetChars: number }) => convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr });
+    expect((await run()).text).toBe('kind,filePath,maxChars,modules,maxPages');
+    expect((await run({ maxPages: 1, budgetChars: 50 })).text).toBe('kind,filePath,maxChars,modules,maxPages,emptySlots');
   }, 20_000);
 });
 
@@ -195,5 +211,20 @@ describe('readPdfPages 의 경계', () => {
   it('패키지가 없으면 자식을 띄우지 않고 null 이다', async () => {
     expect(await withFakeChild(WRITE_PID, [1], { modulesDir: jobDir, searchServerModules: false })).toBeNull();
     expect(existsSync(join(jobDir, 'pid'))).toBe(false);
+  });
+});
+
+describe('fillEmptyPages 의 글자 예산', () => {
+  it('자모로 쪼개진 글 층은 본문처럼 NFC 로 맞춘 글자 수로 센다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, "process.stdout.write(JSON.stringify({ page: 2, text: String(JSON.parse(process.argv[2]).maxChars) }) + '\\n');");
+    const text = `${'각'.repeat(10).normalize('NFD')}\n`;
+    expect(text).toHaveLength(31);
+    const out = await fillEmptyPages(
+      { text, converter: 'x', emptyPages: 1, emptySlots: [{ page: 2, at: text.length }], truncated: false },
+      { maxPages: 12, budgetChars: 15 },
+      input(Buffer.from('%PDF-1.4'), [], { childPath }),
+    );
+    expect(out).toMatchObject({ text: `${text}4`, ocrPages: { read: 1, missing: 0 }, truncated: false });
   });
 });

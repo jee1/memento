@@ -87,7 +87,7 @@ RUN npm ci --omit=dev --ignore-scripts && \
     npm cache clean --force && \
     chown -R memento:nodejs /app
 
-# 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 123MB, 압축 약 54MB).
+# 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 129MB, 압축 약 56MB).
 # docker/attachment-modules 의 잠금 파일로 npm ci 해 전이 의존까지 판을 고정한다. sharp 는 이미 /app/node_modules 에 있어
 # 서버 모듈 경로에서 찾고, --omit=optional 로 pdfjs-dist 의 쪽 렌더용 @napi-rs/canvas 를 뺀다.
 ARG MEMENTO_ATTACHMENT_MODULES=0

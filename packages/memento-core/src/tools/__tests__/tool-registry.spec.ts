@@ -1,7 +1,8 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolRegistry } from '../tool-registry.js';
-import type { ToolContext } from '../types.js';
+import type { ToolContext, ToolResult } from '../types.js';
+import { RememberTool } from '../../domains/memory/remember/remember-tool.js';
 
 describe('ToolRegistry caller-scoped cache', () => {
   let db: Database.Database;
@@ -88,5 +89,48 @@ describe('ToolRegistry caller-scoped cache', () => {
     expect(await registry.execute('scoped_read', params, { ...contextA })).toBe(resultA);
     expect(await registry.execute('scoped_read', params, { ...contextB })).toBe(resultB);
     expect(handler).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ToolRegistry 실행 상한', () => {
+  const context = { services: {} } as unknown as ToolContext;
+  const slow = (ms: number) => () => new Promise<ToolResult>((resolve) => {
+    setTimeout(() => resolve({ success: true, content: [] }), ms);
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('도구가 정한 상한을 쓰고, 정하지 않은 호출은 공통 상한에서 끊는다', async () => {
+    const registry = new ToolRegistry({ enableLogging: false });
+    registry.register({
+      name: 'slow', description: '', inputSchema: {}, handler: slow(60_000),
+      executionLimitMs: (params) => ((params as { long?: boolean }).long ? 90_000 : undefined),
+    });
+    const long = registry.execute('slow', { long: true }, context);
+    const short = expect(registry.execute('slow', {}, context)).rejects.toThrow('Tool execution timeout: slow');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await short;
+    expect((await long).success).toBe(true);
+  });
+
+  it('도구가 끝나면 상한 타이머를 남기지 않는다', async () => {
+    const registry = new ToolRegistry({ enableLogging: false });
+    registry.register({ name: 'fast', description: '', inputSchema: {}, handler: async () => ({ success: true, content: [] }) });
+    await registry.execute('fast', {}, context);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('첨부가 든 remember 는 첨부 호출의 상한 300초보다 길고, 나머지 호출은 공통 상한이다', () => {
+    const limit = new RememberTool().getDefinition().executionLimitMs!;
+    expect(limit({ type: 'semantic', attachments: [{ path: 'a.pdf' }] })).toBe(330_000);
+    for (const params of [{ type: 'semantic', content: 'x' }, { attachments: [] }, { attachments: 'a.pdf' }, undefined, null]) {
+      expect(limit(params)).toBeUndefined();
+    }
   });
 });

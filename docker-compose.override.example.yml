@@ -33,6 +33,7 @@ services:
       # 받는 폴더가 DB 파일을 품으면 기동이 멈춘다(받는 폴더가 DB 폴더 안에 드는 것은 괜찮다). 백업 폴더 위나 안에도 두지 않는다.
       # MEMENTO_ATTACHMENTS_ENABLED: "true"
       # MEMENTO_ATTACHMENT_INBOX_HOST_DIR: /home/<user>/.memento/inbox   # 조회 결과 host_path 용, 아래 source 와 같은 값
+      # MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES: "12"   # 스캔형 PDF 의 쪽 글자 읽기. 켜면 mem_limit 1.75g 이상(MEMENTO_MCP_MEM_LIMIT)
     # group_add:
     #   - "<호스트 그룹 id>"
     # volumes:

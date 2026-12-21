@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveAttachmentConfig } from './attachment-config.js';
+import { PAGE_OCR_MAX_PAGES } from '../../domains/memory/attachment/attachment-page-ocr.js';
 
 const KEYS = [
   'MEMENTO_ATTACHMENTS_ENABLED',
@@ -11,6 +12,7 @@ const KEYS = [
   'MEMENTO_ATTACHMENT_MAX_PER_CALL',
   'MEMENTO_ATTACHMENT_TEXT_MAX_CHARS',
   'MEMENTO_ATTACHMENT_MODULES_DIR',
+  'MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES',
   'MEMENTO_STT_COMMAND',
   'MEMENTO_STT_MAX_BYTES',
   'MEMENTO_STT_MAX_SECONDS',
@@ -41,6 +43,7 @@ describe('resolveAttachmentConfig (#1937)', () => {
       attachmentMaxPerCall: 5,
       attachmentTextMaxChars: 15000,
       attachmentModulesDir: path.join(os.homedir(), '.memento', 'attachment-modules'),
+      attachmentPdfOcrMaxPages: 0,
       sttCommand: undefined,
       sttMaxBytes: 209715200,
       sttMaxSeconds: 1800,
@@ -167,5 +170,20 @@ describe('resolveAttachmentConfig (#1937)', () => {
     process.env.MEMENTO_STT_TIME_FACTOR = '50';
     expect(resolveAttachmentConfig().sttTimeFactor).toBe(20);
     expect(write.mock.calls).toHaveLength(1);
+  });
+
+  it('PDF 쪽 글자 읽기의 쪽 상한은 빈 값이면 꺼짐, 0~12 밖이면 자르고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    for (const [raw, pages] of [['', 0], ['0', 0], ['8', 8], ['12', 12]] as const) {
+      process.env.MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES = raw;
+      expect(resolveAttachmentConfig().attachmentPdfOcrMaxPages).toBe(pages);
+    }
+    expect(write.mock.calls).toHaveLength(0);
+    process.env.MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES = '50';
+    expect(resolveAttachmentConfig().attachmentPdfOcrMaxPages).toBe(PAGE_OCR_MAX_PAGES);
+    process.env.MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES = '-1';
+    expect(resolveAttachmentConfig().attachmentPdfOcrMaxPages).toBe(0);
+    expect(write.mock.calls).toHaveLength(2);
   });
 });

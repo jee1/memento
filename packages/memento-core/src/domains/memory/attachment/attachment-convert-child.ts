@@ -15,9 +15,15 @@ import {
   cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
 
+/** 글 층 없는 쪽 하나와, 그 쪽의 글이 들어갈 자리(text 안의 글자 위치) */
+export interface EmptySlot {
+  page: number;
+  at: number;
+}
+
 export type ChildJob =
   | { kind: 'image'; filePath: string; maxChars: number; modules: ImageModules; langSha256: { kor: string; eng: string } }
-  | { kind: 'pdf'; filePath: string; maxChars: number; modules: PdfModules; maxPages: number }
+  | { kind: 'pdf'; filePath: string; maxChars: number; modules: PdfModules; maxPages: number; emptySlots?: true }
   | PdfPagesJob;
 
 interface PdfPagesJob {
@@ -31,7 +37,7 @@ interface PdfPagesJob {
 }
 
 export type ChildResult =
-  | { ok: true; text: string; emptyPages?: number }
+  | { ok: true; text: string; emptyPages?: number; emptySlots?: EmptySlot[] }
   | ChildFailureResult;
 
 export type ChildFailureResult =
@@ -179,13 +185,15 @@ async function convertPdf(job: Extract<ChildJob, { kind: 'pdf' }>): Promise<Chil
 
   let text = '';
   let emptyPages = 0;
+  const emptySlots: EmptySlot[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const content = await (await doc.getPage(n)).getTextContent();
     const page = content.items.map((item) => (item.str ?? '') + (item.hasEOL ? '\n' : '')).join('');
     if (!page.trim()) emptyPages++;
     if (text.length <= job.maxChars) text += (n > 1 ? '\n' : '') + page;
+    if (!page.trim() && text.length <= job.maxChars) emptySlots.push({ page: n, at: text.length });
   }
-  return { ok: true, text: text.slice(0, job.maxChars + 1), emptyPages };
+  return { ok: true, text: text.slice(0, job.maxChars + 1), emptyPages, ...(job.emptySlots ? { emptySlots } : {}) };
 }
 
 /** 쓰는 @hyzyla/pdfium API 만 */

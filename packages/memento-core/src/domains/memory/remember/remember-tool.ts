@@ -15,7 +15,8 @@ import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbi
 import { validateSource } from '../../../shared/validation/source-uri.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
-import type { ToolContext, ToolResult } from '../../../tools/types.js';
+import type { ToolContext, ToolDefinition, ToolResult } from '../../../tools/types.js';
+import { ATTACHMENT_CALL_DEADLINE_MS } from '../../../shared/config/attachment-config.js';
 import { callerHasAgentSlots, callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import { RememberSchema } from './remember-tool-schema.js';
 import type { RememberParams } from './remember-tool-schema.js';
@@ -59,6 +60,15 @@ const STT_SCHEMA_PATCH = {
   update_mode: '갱신 방식. content 는 합치지 않는다',
   attachments:
     '받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표의 값과 축, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고 옮기거나 지우면 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
+} as const;
+
+/**
+ * PDF 쪽 글자 읽기를 켠 설치(spec 20.6)는 오래 걸린다는 말을 두 설명의 「읽어 넣…」 뒤에 끼운다.
+ * 그 자리는 type 설명의 문서 안내와, 칸 이름과 같은 말뿐인 tags 설명을 빼서 만든다
+ */
+const PAGE_OCR_SCHEMA_PATCH = {
+  type: '기억 타입. core, vault 는 key-value',
+  addNote: (description: string) => description.replace(/서버가 (?:글자를 읽어 넣는다|글을 읽어 넣고)/, '$&(글 층 없는 PDF 는 쪽마다 몇 초)'),
 } as const;
 
 /** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
@@ -202,7 +212,24 @@ export class RememberTool extends BaseTool {
         ...(mementoConfig.sttCommand ? { description: STT_SCHEMA_PATCH.attachments } : {}),
         maxItems: mementoConfig.attachmentMaxPerCall,
       };
+      if (mementoConfig.attachmentPdfOcrMaxPages > 0) {
+        properties.type!.description = PAGE_OCR_SCHEMA_PATCH.type;
+        properties.update_mode!.description = STT_SCHEMA_PATCH.update_mode;
+        properties.attachments.description = PAGE_OCR_SCHEMA_PATCH.addNote(properties.attachments.description!);
+        delete properties.tags!.description;
+      }
     }
+  }
+
+  /** 첨부 변환은 자체 상한(300초)이 먼저 끊고 그 오류를 돌려준다. 더한 30초는 글을 얻은 뒤 저장에 쓰는 몫이다 */
+  override getDefinition(): ToolDefinition {
+    return {
+      ...super.getDefinition(),
+      executionLimitMs: (params) => {
+        const attachments = (params as { attachments?: unknown } | null | undefined)?.attachments;
+        return Array.isArray(attachments) && attachments.length > 0 ? ATTACHMENT_CALL_DEADLINE_MS + 30_000 : undefined;
+      },
+    };
   }
 
   // protected 메서드를 RememberToolHost 인터페이스로 노출하는 위임 객체

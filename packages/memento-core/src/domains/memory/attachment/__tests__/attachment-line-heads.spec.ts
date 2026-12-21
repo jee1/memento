@@ -28,6 +28,7 @@ describe('서버 줄 머리 표', () => {
     ];
     expect(samples.length).toBe(Object.keys(SERVER_LINE_HEADS).length);
     expect(samples.filter((line) => !guarded(line))).toEqual([]);
+    expect([SERVER_LINE_HEADS.emptyPages.render(3, 3), SERVER_LINE_HEADS.emptyPages.render(3, 1)].filter((line) => !guarded(line))).toEqual([]);
   });
 
   it('본문 덩어리, 조회 줄, 부분 대체 줄을 만드는 함수가 낸 서버 줄은 모두 막기 목록에 있다', () => {
