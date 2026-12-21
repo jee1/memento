@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import { dropLayerLines, imageCover, isOcrTarget, keepReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
+
+const CODES: PdfOps = {
+  save: 10, restore: 11, transform: 12,
+  paintFormXObjectBegin: 74, paintFormXObjectEnd: 75,
+  paintImageXObject: 85, paintInlineImageXObject: 86, paintImageMaskXObject: 83,
+  paintImageXObjectRepeat: 88, paintInlineImageXObjectGroup: 87, paintSolidColorImageMask: 90,
+};
+const VIEW = [0, 0, 600, 800];
+
+function ops(steps: Array<[number, unknown?]>): OperatorList {
+  return { fnArray: steps.map(([fn]) => fn), argsArray: steps.map(([, args]) => args) };
+}
+const image = (): [number] => [CODES.paintImageXObject];
+const cm = (m: number[]): [number, number[]] => [CODES.transform, m];
+
+describe('imageCover: 쪽에서 그림이 덮는 넓이 비율', () => {
+  it('그림이 없는 쪽은 아무것도 덮지 않는다', () => {
+    expect(imageCover(ops([[CODES.save], [CODES.restore]]), VIEW, CODES)).toBe(0);
+  });
+
+  it('쪽 전체에 붙인 그림 한 장은 쪽을 통째로 덮는다', () => {
+    const list = ops([[CODES.save], cm([600, 0, 0, 800, 0, 0]), image(), [CODES.restore]]);
+    expect(imageCover(list, VIEW, CODES)).toBe(1);
+  });
+
+  it('쪽 절반 넓이만 그린 그림은 쪽의 4분의 1을 덮는다', () => {
+    const list = ops([cm([300, 0, 0, 400, 0, 0]), image()]);
+    expect(imageCover(list, VIEW, CODES)).toBe(0.25);
+  });
+
+  it('같은 자리를 두 번 그린 그림은 한 번만 센다', () => {
+    const list = ops([cm([300, 0, 0, 400, 0, 0]), image(), image()]);
+    expect(imageCover(list, VIEW, CODES)).toBe(0.25);
+  });
+
+  it('쪽 밖으로 나간 그림은 쪽 안에만 분수대로 덮인다', () => {
+    const list = ops([cm([600, 0, 0, 800, 300, 400]), image()]);
+    expect(imageCover(list, VIEW, CODES)).toBe(0.25);
+  });
+
+  it('restore 뒤에는 save 앞의 행렬로 그린다', () => {
+    const list = ops([
+      cm([0.5, 0, 0, 0.5, 0, 0]), [CODES.save], cm([2, 0, 0, 2, 0, 0]), [CODES.restore], cm([600, 0, 0, 800, 0, 0]), image(),
+    ]);
+    expect(imageCover(list, VIEW, CODES)).toBe(0.25);
+  });
+
+  it('form 안에서는 form 행렬이 현재 행렬에 곱해지고 밖으로 나오면 되돌아온다', () => {
+    const list = ops([
+      [CODES.paintFormXObjectBegin, [[0.5, 0, 0, 0.5, 0, 0], [0, 0, 1, 1]]],
+      cm([600, 0, 0, 800, 0, 0]), image(), [CODES.paintFormXObjectEnd], image(),
+    ]);
+    const cover = imageCover(list, VIEW, CODES);
+    expect(cover).toBeGreaterThanOrEqual(0.25);
+    expect(cover).toBeLessThanOrEqual(0.26);
+  });
+
+  it('쪽 원점이 0 이 아닌 쪽도 쪽 넓이 기준으로 잰다', () => {
+    const list = ops([cm([600, 0, 0, 800, 100, 100]), image()]);
+    expect(imageCover(list, [100, 100, 700, 900], CODES)).toBe(1);
+  });
+});
+
+describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
+  it('글 층이 없는 쪽은 그림 세기를 부르지 않고 바로 읽는다', () => {
+    const cover = vi.fn(() => 0);
+    expect(isOcrTarget(0, cover)).toBe(true);
+    expect(cover).not.toHaveBeenCalled();
+  });
+
+  it('글 층이 짧고 그림이 넓게 덮는 쪽은 읽는다', () => {
+    expect(isOcrTarget(50, () => 0.05)).toBe(true);
+  });
+
+  it('글 층이 짧아도 그림이 좁으면 읽지 않는다', () => {
+    expect(isOcrTarget(50, () => 0.04)).toBe(false);
+  });
+
+  it('글 층이 긴 쪽은 그림 세기를 부르지 않고 읽지 않는다', () => {
+    const cover = vi.fn(() => 1);
+    expect(isOcrTarget(51, cover)).toBe(false);
+    expect(cover).not.toHaveBeenCalled();
+  });
+});
+
+describe('keepReadLine: 읽은 줄 남기기', () => {
+  it('확신이 높으면 글 모양과 무관하게 남긴다', () => {
+    expect(keepReadLine({ text: '1', confidence: 96 })).toBe(true);
+    expect(keepReadLine({ text: '다.', confidence: 92 })).toBe(true);
+  });
+
+  it('확신이 조금 낮아도 단어가 보이면 남긴다', () => {
+    expect(keepReadLine({ text: '은빛마을은 해안에서', confidence: 60 })).toBe(true);
+    expect(keepReadLine({ text: '23,500 282,000', confidence: 56 })).toBe(true);
+    expect(keepReadLine({ text: 'Tree', confidence: 70 })).toBe(true);
+  });
+
+  it('의심스러운 읽기는 버린다', () => {
+    expect(keepReadLine({ text: '으 브| = == |', confidence: 83 })).toBe(false);
+    expect(keepReadLine({ text: 'A 소류 진스', confidence: 54 })).toBe(false);
+    expect(keepReadLine({ text: 'Tpe— ~ 0', confidence: 2 })).toBe(false);
+  });
+});
+
+describe('dropLayerLines: 글 층에 이미 있는 줄 버리기', () => {
+  it('글 층에 든 줄과 빈 줄을 버리고 새 줄만 남긴다', () => {
+    expect(dropLayerLines('은 빛 마을 둘러 보기\n본문 첫 줄\n1\n둘러', '은빛마을 둘러보기\n1')).toBe('본문 첫 줄');
+  });
+
+  it('글 층이 빈칸뿐이면 읽은 글을 그대로 둔다', () => {
+    expect(dropLayerLines('읽은 줄\n둘러', '   \n ')).toBe('읽은 줄\n둘러');
+  });
+
+  it('NFD 로 쪼갠 글 층도 NFC 로 붙여 비교한다', () => {
+    expect(dropLayerLines('고정하기\n남는 줄', '고정하기'.normalize('NFD'))).toBe('남는 줄');
+  });
+
+  it('읽은 글의 빈 줄은 버린다', () => {
+    expect(dropLayerLines('가나다\n\n라마바', '제목')).toBe('가나다\n라마바');
+  });
+});
