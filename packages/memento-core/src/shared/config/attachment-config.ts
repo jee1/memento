@@ -12,6 +12,7 @@ type AttachmentConfig = Pick<
   | 'attachmentMaxPerCall'
   | 'attachmentTextMaxChars'
   | 'attachmentModulesDir'
+  | 'attachmentPdfOcrMaxPages'
   | 'sttCommand'
   | 'sttMaxBytes'
   | 'sttMaxSeconds'
@@ -26,6 +27,8 @@ const STT_DEFAULT_MAX_SECONDS = 1800;
 const STT_MAX_SECONDS_RANGE = [60, 14_400] as const;
 const STT_DEFAULT_TIME_FACTOR = 3;
 const STT_TIME_FACTOR_RANGE = [1, 20] as const;
+/** 전체 시간을 잰 범위가 12쪽까지다(spec 20.6). attachment-page-ocr.ts 의 PAGE_OCR_MAX_PAGES 와 같은 값이고 시험이 견준다(그 모듈은 켠 설치만 불러온다) */
+const PDF_OCR_MAX_PAGES_RANGE = [0, 12] as const;
 
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
@@ -119,6 +122,7 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     attachmentMaxPerCall: perCall,
     attachmentTextMaxChars: text,
     attachmentModulesDir: resolvePath('MEMENTO_ATTACHMENT_MODULES_DIR', path.join(os.homedir(), '.memento', 'attachment-modules')),
+    attachmentPdfOcrMaxPages: resolveClampedInt('MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES', 0, PDF_OCR_MAX_PAGES_RANGE),
     sttCommand: resolveSttCommand(),
     sttMaxBytes: resolveClampedInt('MEMENTO_STT_MAX_BYTES', STT_DEFAULT_MAX_BYTES, STT_MAX_BYTES_RANGE),
     sttMaxSeconds: resolveClampedInt('MEMENTO_STT_MAX_SECONDS', STT_DEFAULT_MAX_SECONDS, STT_MAX_SECONDS_RANGE),
