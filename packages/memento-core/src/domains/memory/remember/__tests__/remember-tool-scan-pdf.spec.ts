@@ -183,7 +183,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     const out = await rememberPdf(buildPdf([textPage('First page'), await scannedPage('SCANNED TWO'), textPage('Third page'), blankPage]));
     expect(out.error).toBeUndefined();
     expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${OCR_CONVERTER}):\nFirst page\nSCANNED TWO\nThird page\n(글 층이 없거나 짧은 쪽 2개를 글자 인식으로 읽음)\n원본 sha256: <sha>`);
-    expect(out.summary).toEqual({ ...plainSummary(out, 'First page\nSCANNED TWO\nThird page'.length), converter: OCR_CONVERTER, ocr_pages: { read: 2, missing: 0 } });
+    expect(out.summary).toEqual({ ...plainSummary(out, 'First page\nSCANNED TWO\nThird page'.length), converter: OCR_CONVERTER, ocr_pages: { read: 2, missing: 0 }, ocr_dropped_lines: expect.any(Number) });
     expect(JSON.stringify(out.summary)).not.toContain('SCANNED');
     expect(out.origin).toEqual([expect.objectContaining({ converter: OCR_CONVERTER, path: 'scan.pdf' })]);
     expect(tempLeft()).toEqual([]);
@@ -248,7 +248,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     fakePageChild("line({ ok: false, code: 'failed', detail: 'x' });");
     const out = await rememberPdf(buildPdf([textPage('First page'), blankPage]));
     expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\n(글 층이 없거나 짧은 쪽 1개를 글자 인식으로 읽지 못함)\n원본 sha256: <sha>`);
-    expect(out.summary).toEqual({ ...plainSummary(out, 'First page'.length), ocr_pages: { read: 0, missing: 1 } });
+    expect(out.summary).toEqual({ ...plainSummary(out, 'First page'.length), ocr_pages: { read: 0, missing: 1 }, ocr_dropped_lines: 0 });
   }, 60_000);
 
   it('한 쪽도 못 읽고 글 층도 없으면 그 오류로 실패하고 기억이 없다', async () => {

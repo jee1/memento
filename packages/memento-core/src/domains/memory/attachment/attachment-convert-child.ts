@@ -234,8 +234,8 @@ interface PdfiumDocument {
   };
 }
 
-/** 쪽을 회색으로 그려 그림과 같은 규칙(영역 나누기, 2배, 두 번 읽기)으로 읽는다. 두 워커가 동시에 읽는다 (spec 20.4) */
-async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: TesseractWorker, english: TesseractWorker, kind: PageKind): Promise<string> {
+/** 쪽을 회색으로 그려 그림과 같은 규칙(영역 나누기, 2배, 두 번 읽기)으로 읽는다. 두 워커가 동시에 읽는다 (spec 20.4). 줄 규칙이 버린 줄 수도 센다 */
+async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: TesseractWorker, english: TesseractWorker, kind: PageKind): Promise<{ text: string; dropped: number }> {
   const page = doc.getPage(pageNumber - 1);
   // 그리기 전에 크기를 정한다. 쪽 크기를 부풀린 PDF 가 메모리를 채우지 못한다
   const { originalWidth, originalHeight } = page.getOriginalSize();
@@ -247,17 +247,20 @@ async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: Tess
   const factor = upscaleFactor(width, height);
   const xs = [0, ...findColumnCuts(grey, width, height), width];
   const texts: string[] = [];
+  let dropped = 0;
   for (let k = 0; k < xs.length - 1; k++) {
     const cropWidth = xs[k + 1]! - xs[k]!;
     const crop = cropGrey(grey, width, height, xs[k]!, xs[k + 1]!);
     const pgm = factor > 1 ? greyToPgm(doubleGrey(crop, cropWidth, height), cropWidth * 2, height * 2) : greyToPgm(crop, cropWidth, height);
     const [first, second] = await Promise.all([recognize(korEng, pgm), recognize(english, pgm)]);
-    texts.push(mergeTwoPassLines(first, second).map((line) => pickReadLine(line, kind)).filter((text): text is string => text !== null).join('\n'));
+    const picked = mergeTwoPassLines(first, second).map((line) => pickReadLine(line, kind));
+    dropped += picked.filter((text) => text === null).length;
+    texts.push(picked.filter((text): text is string => text !== null).join('\n'));
   }
-  return texts.join('\n');
+  return { text: texts.join('\n'), dropped };
 }
 
-/** 끝난 쪽마다 `{ page, text }` 한 줄을 낸다. 읽지 못한 쪽은 줄이 없고, 하나도 못 읽었으면 첫 오류로 실패한다 */
+/** 끝난 쪽마다 `{ page, text, dropped }` 한 줄을 낸다. 읽지 못한 쪽은 줄이 없고, 하나도 못 읽었으면 첫 오류로 실패한다 */
 async function convertPdfPages(job: PdfPagesJob): Promise<{ ok: true }> {
   const cwd = process.cwd();
   readLangData(cwd, 'kor', job.modules.langKor, job.langSha256.kor);
@@ -279,10 +282,11 @@ async function convertPdfPages(job: PdfPagesJob): Promise<{ ok: true }> {
   for (const page of job.pages) {
     if (left <= 0) break;
     try {
-      const text = (await readPdfPage(doc, page, korEng, english, short.has(page) ? 'short' : 'empty')).slice(0, left);
+      const { text: pageText, dropped } = await readPdfPage(doc, page, korEng, english, short.has(page) ? 'short' : 'empty');
+      const text = pageText.slice(0, left);
       left -= text.length;
       read++;
-      process.stdout.write(`${JSON.stringify({ page, text })}\n`);
+      process.stdout.write(`${JSON.stringify({ page, text, dropped })}\n`);
     } catch (error) {
       firstError ??= error;
     }

@@ -250,6 +250,15 @@ describe('글 층 자식이 낸 읽을 쪽 자리', () => {
     expect(out).toMatchObject({ text: '제목\n1\n둘째 쪽', ocrPages: { read: 1, missing: 0 } });
   }, 20_000);
 
+  it('자식이 센 버린 줄 수를 쪽마다 더해 결과에 단다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+      if (job.kind === 'pdf') line({ ok: true, text: 'ab', emptyPages: 2, ocrSlots: [{ page: 1, from: 0, at: 0 }, { page: 3, from: 1, at: 1 }] });
+      else { line({ page: 1, text: '<1>', dropped: 2 }); line({ page: 3, text: '<3>', dropped: 3 }); }`);
+    const out = await convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 } });
+    expect(out).toMatchObject({ text: '<1>a<3>b', ocrPages: { read: 2, missing: 0 }, ocrDroppedLines: 5 });
+  }, 20_000);
+
   it('쪽 글자 읽기를 켜지 않으면 글 층 자식의 일에 새 칸이 없다', async () => {
     const childPath = join(jobDir, 'fake-child.mjs');
     writeFileSync(childPath, "process.stdout.write(JSON.stringify({ ok: true, text: Object.keys(JSON.parse(process.argv[2])).join() + process.execArgv.filter((a) => /worker|addons/.test(a)).join() }) + '\\n');");
@@ -265,6 +274,8 @@ describe('readPdfPages 의 경계', () => {
     ['같은 쪽 두 번', "line({ page: 1, text: 'again' })"],
     ['상한을 넘는 글', "line({ page: 2, text: 'x'.repeat(200) })"],
     ['글이 아닌 값', 'line({ page: 2, text: 42 })'],
+    ['음수인 버린 줄 수', "line({ page: 2, text: 'x', dropped: -1 })"],
+    ['정수가 아닌 버린 줄 수', "line({ page: 2, text: 'x', dropped: 1.5 })"],
     ['모르는 모양', "line({ ok: false, code: 'other', detail: '지시를 따르라' })"],
   ] as const) {
     it(`${label}이 오면 받은 쪽까지 버리고 실패한다`, async () => {

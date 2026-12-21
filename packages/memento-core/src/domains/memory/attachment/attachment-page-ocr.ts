@@ -43,11 +43,15 @@ export interface PageOcrOutput {
   pages: Array<{ page: number; text: string }>;
   /** 읽어 달라고 했지만 읽지 못한 쪽 */
   missing: number[];
+  /** 읽은 쪽들에서 글자 인식 줄 규칙이 버린 줄 수의 합. 글 층과 겹쳐 뺀 줄은 세지 않는다 (spec 20.10) */
+  droppedLines: number;
   /** 변환기 문자열의 글자 인식 부분 (spec 20.5) */
   converter: string;
   /** 도중에 끝났으면 그 까닭. 쓸 글이 하나도 없을 때 부르는 쪽이 이 오류로 실패한다 */
   error?: AttachmentError;
 }
+
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 const DEFAULT_CHILD_PATH = fileURLToPath(new URL('./attachment-convert-child.js', import.meta.url));
 
@@ -62,18 +66,21 @@ export async function readPdfPages(input: PageOcrInput): Promise<PageOcrOutput |
   const requested = input.pages.slice(0, PAGE_OCR_MAX_PAGES);
   const waiting = new Set(requested);
   const read = new Map<number, string>();
+  const dropped = new Map<number, number>();
   let chars = 0;
   /** 남은 줄이 없으면 true */
   const takeLine = (line: Record<string, unknown>): true | undefined => {
     if (line.ok === true) return true;
     if (isChildFailure(line)) throw childFailureError(line);
-    const { page, text } = line;
-    // 고르지 않은 쪽, 같은 쪽 두 번, 상한을 넘는 글은 뚫린 자식이다. 받은 것도 믿지 않는다 (spec 20.8)
-    if (typeof page !== 'number' || typeof text !== 'string' || !waiting.delete(page) || (chars += text.length) > input.maxChars + 1) {
+    const { page, text, dropped: lineDropped = 0 } = line;
+    // 고르지 않은 쪽, 같은 쪽 두 번, 상한을 넘는 글, 0 이상 정수가 아닌 버린 줄 수는 뚫린 자식이다. 받은 것도 믿지 않는다 (spec 20.8)
+    if (typeof page !== 'number' || typeof text !== 'string' || !isCount(lineDropped) || !waiting.delete(page) || (chars += text.length) > input.maxChars + 1) {
       read.clear();
+      dropped.clear();
       throw new AttachmentError('attachment_conversion_failed');
     }
     read.set(page, text);
+    dropped.set(page, lineDropped);
     return waiting.size === 0 || undefined;
   };
 
@@ -95,6 +102,7 @@ export async function readPdfPages(input: PageOcrInput): Promise<PageOcrOutput |
   return {
     pages: [...read].sort(([a], [b]) => a - b).map(([page, text]) => ({ page, text })),
     missing: input.pages.filter((page) => !read.has(page)),
+    droppedLines: [...dropped.values()].reduce((sum, count) => sum + count, 0),
     // r2: 기호 줄과 글 층 겹침 줄을 버린다 (spec 6.2 의 규칙 판, 20.10)
     converter: `ocr:pdfium-${pdfium.pdfiumVersion}@${PAGE_RENDER_DPI}/tesseract.js-${image.tesseractVersion}r2/kor+eng`,
     error,
@@ -117,6 +125,8 @@ export interface FilledPdf {
   emptyPages: number;
   /** 쪽 글자 읽기를 시도했을 때만. read + missing 은 글 층 없는 쪽 전부와 자리를 받은 글 층이 짧은 쪽의 수다 */
   ocrPages?: { read: number; missing: number };
+  /** ocrPages 와 함께만. 읽은 쪽들에서 글자 인식 줄 규칙이 버린 줄 수 */
+  ocrDroppedLines?: number;
   /** 글자 상한이나 예산이 차서 글이 잘렸거나 쪽을 읽지 않았다 */
   truncated?: boolean;
   /** 쪽을 다 읽지 못하고 끝난 까닭. 글이 비면 부르는 쪽이 이 오류로 실패한다 */
@@ -163,6 +173,7 @@ export async function fillOcrSlots(
     converter: read > 0 ? `${layer.converter}+${ocr.converter}` : layer.converter,
     emptyPages: layer.emptyPages,
     ocrPages: { read, missing: targets - read },
+    ocrDroppedLines: ocr.droppedLines,
     truncated: layer.truncated || ocr.pages.reduce((sum, page) => sum + page.text.length, 0) > maxChars,
     error: ocr.error,
   };
