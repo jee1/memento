@@ -5,9 +5,10 @@
 
 import { fileURLToPath } from 'node:url';
 import { childFailureError, INSTALL_HINT, isChildFailure, runConvertChild } from './attachment-child-process.js';
-import type { ChildFailureResult, ChildJob, ChildResult } from './attachment-convert-child.js';
+import type { ChildFailureResult, ChildJob, ChildResult, EmptySlot } from './attachment-convert-child.js';
 import { AttachmentError } from './attachment-errors.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules, type AttachmentModules } from './attachment-module-resolver.js';
+import { fillEmptyPages, type FilledPdf } from './attachment-page-ocr.js';
 
 export type AttachmentKind = 'image' | 'pdf';
 
@@ -71,23 +72,40 @@ export interface ConvertInput {
   childPath?: string;
   /** 시험 전용. false 면 첨부 모듈 폴더만 보고 서버 모듈 경로는 찾지 않는다 */
   searchServerModules?: boolean;
+  /** 쪽 글자 읽기를 켠 설치의 PDF 에만 쓴다 (spec 20). 없으면 글 층만 읽는다 */
+  pageOcr?: { maxPages: number; budgetChars: number };
 }
 
-export interface ConvertOutput {
-  text: string;
-  converter: string;
-  emptyPages?: number;
-}
+export interface ConvertOutput extends Omit<FilledPdf, 'emptyPages'> { emptyPages?: number }
 
 const DEFAULT_CHILD_PATH = fileURLToPath(new URL('./attachment-convert-child.js', import.meta.url));
 
 /** 자식의 결과 줄이면 그 값, 아니면 undefined. 모양이 다른 줄은 결과로 치지 않는다 (spec 6.3) */
 function toChildResult(line: Record<string, unknown>): ChildResult | undefined {
   if (isChildFailure(line)) return line;
-  const { ok, text, emptyPages } = line;
+  const { ok, text, emptyPages, emptySlots } = line;
   if (ok !== true || typeof text !== 'string') return undefined;
   if (emptyPages === undefined) return { ok: true, text };
-  return Number.isInteger(emptyPages) && (emptyPages as number) >= 0 ? { ok: true, text, emptyPages: emptyPages as number } : undefined;
+  if (!Number.isInteger(emptyPages) || (emptyPages as number) < 0) return undefined;
+  if (emptySlots === undefined) return { ok: true, text, emptyPages: emptyPages as number };
+  const slots = toEmptySlots(emptySlots, text.length, emptyPages as number);
+  return slots ? { ok: true, text, emptyPages: emptyPages as number, emptySlots: slots } : undefined;
+}
+
+/** 자식이 낸 빈 쪽 자리. 쪽 번호는 다음 자식의 일로 넘어가므로 문서 안의 오름차순 정수만 받는다 (spec 20.8) */
+function toEmptySlots(value: unknown, textLength: number, emptyPages: number): EmptySlot[] | undefined {
+  if (!Array.isArray(value) || value.length > emptyPages) return undefined;
+  const slots: EmptySlot[] = [];
+  let last: EmptySlot = { page: 0, at: 0 };
+  for (const item of value as unknown[]) {
+    const { page, at } = (item ?? {}) as Record<string, unknown>;
+    if (!Number.isInteger(page) || !Number.isInteger(at)) return undefined;
+    const slot = { page: page as number, at: at as number };
+    if (slot.page <= last.page || slot.page > PDF_MAX_PAGES || slot.at < last.at || slot.at > textLength) return undefined;
+    slots.push(slot);
+    last = slot;
+  }
+  return slots;
 }
 
 /** 첨부 하나를 글로 바꾼다. 실패는 모두 AttachmentError */
@@ -100,14 +118,21 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   }
   const result = await runConvertChild({
     childPath: input.childPath ?? DEFAULT_CHILD_PATH,
-    job: prepared.job,
+    job: input.pageOcr && prepared.job.kind === 'pdf' ? { ...prepared.job, emptySlots: true } : prepared.job,
     jobDir: input.jobDir,
     readRoots: modules.readRoots,
     extraPermissions: entry.extraPermissions,
     timeoutMs: entry.timeoutMs,
     signal: input.signal,
   }, toChildResult);
-  if (result.ok === true) return { text: result.text, converter: prepared.converter, emptyPages: result.emptyPages };
+  if (result.ok === true) {
+    const { text, emptyPages, emptySlots } = result;
+    if (!input.pageOcr || !emptyPages || !emptySlots) return { text, converter: prepared.converter, emptyPages };
+    const { filePath, jobDir, modulesDir, signal, childPath, searchServerModules } = input;
+    return fillEmptyPages({ text, converter: prepared.converter, emptyPages, emptySlots }, input.pageOcr, {
+      filePath, jobDir, modulesDir, signal, childPath, searchServerModules,
+    });
+  }
   // server 패키지의 tsconfig(strict 아님)에서도 좁혀지도록 실패 모양을 직접 적는다
   throw childFailureError(result as ChildFailureResult);
 }

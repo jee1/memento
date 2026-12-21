@@ -4,7 +4,9 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { tidyConvertedText } from './attachment-body.js';
 import { childFailureError, isChildFailure, runConvertChild } from './attachment-child-process.js';
+import type { EmptySlot } from './attachment-convert-child.js';
 import { AttachmentError } from './attachment-errors.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules } from './attachment-module-resolver.js';
 import { PAGE_RENDER_DPI } from './attachment-ocr.js';
@@ -91,5 +93,58 @@ export async function readPdfPages(input: PageOcrInput): Promise<PageOcrOutput |
     missing: input.pages.filter((page) => !read.has(page)),
     converter: `ocr:pdfium-${pdfium.pdfiumVersion}@${PAGE_RENDER_DPI}/tesseract.js-${image.tesseractVersion}/kor+eng`,
     error,
+  };
+}
+
+export interface PdfTextLayer {
+  text: string;
+  converter: string;
+  /** 문서 전체의 글 층 없는 쪽 수. 글자 예산 뒤라 자리가 없는 쪽도 센다 */
+  emptyPages: number;
+  emptySlots: readonly EmptySlot[];
+}
+
+export interface FilledPdf {
+  text: string;
+  converter: string;
+  emptyPages: number;
+  /** 쪽 글자 읽기를 시도했을 때만. missing 은 문서 전체에서 읽지 않은 쪽이다 */
+  ocrPages?: { read: number; missing: number };
+  /** 글자 예산이 차서 읽은 글이 잘렸다 */
+  truncated?: boolean;
+}
+
+/** 글 층 없는 쪽을 앞에서부터 maxPages 개까지 읽어 쪽 순서대로 글 층의 글 사이에 넣는다 (spec 20.4, 20.5) */
+export async function fillEmptyPages(
+  layer: PdfTextLayer,
+  limits: { maxPages: number; budgetChars: number },
+  source: Omit<PageOcrInput, 'pages' | 'maxChars'>,
+): Promise<FilledPdf> {
+  const { emptySlots, ...unread } = layer;
+  const charsBefore = (slot: EmptySlot) => tidyConvertedText(layer.text.slice(0, slot.at)).length;
+  // 앞 쪽들의 글로 예산이 찬 자리는 읽어도 본문에 들어가지 않는다
+  const chosen = emptySlots.filter((slot) => charsBefore(slot) < limits.budgetChars).slice(0, limits.maxPages);
+  if (chosen.length === 0) return unread;
+  const maxChars = limits.budgetChars - charsBefore(chosen[0]!);
+  const ocr = await readPdfPages({ ...source, pages: chosen.map((slot) => slot.page), maxChars });
+  if (!ocr) return unread;
+
+  const pageTexts = new Map(ocr.pages.map(({ page, text }) => [page, text]));
+  let text = '';
+  let from = 0;
+  for (const { page, at } of chosen) {
+    text += layer.text.slice(from, at) + (pageTexts.get(page) ?? '');
+    from = at;
+  }
+  text += layer.text.slice(from);
+  if (ocr.error && !text.trim()) throw ocr.error;
+
+  const read = ocr.pages.length;
+  return {
+    text,
+    converter: read > 0 ? `${layer.converter}+${ocr.converter}` : layer.converter,
+    emptyPages: layer.emptyPages,
+    ocrPages: { read, missing: layer.emptyPages - read },
+    truncated: ocr.pages.reduce((sum, page) => sum + page.text.length, 0) > maxChars,
   };
 }
