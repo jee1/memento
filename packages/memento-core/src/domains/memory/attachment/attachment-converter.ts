@@ -129,7 +129,7 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
     const { text, emptyPages, emptySlots } = result;
     if (!input.pageOcr || !emptyPages || !emptySlots) return { text, converter: prepared.converter, emptyPages };
     const { filePath, jobDir, modulesDir, signal, childPath, searchServerModules } = input;
-    return fillEmptyPages({ text, converter: prepared.converter, emptyPages, emptySlots }, input.pageOcr, {
+    return fillEmptyPages({ text, converter: prepared.converter, emptyPages, emptySlots, truncated: text.length > input.maxChars }, input.pageOcr, {
       filePath, jobDir, modulesDir, signal, childPath, searchServerModules,
     });
   }

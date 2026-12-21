@@ -216,7 +216,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     mementoConfig.attachmentTextMaxChars = 20;
     fakePageChild(FAKE_ALL);
     const out = await rememberPdf(buildPdf([textPage('ABCDEFGHIJ'), blankPage, textPage('KLMNOPQRSTUVWXYZ'), blankPage]));
-    expect(seen.pages.map((run) => [run.pages, run.maxChars])).toEqual([[[2], 10]]);
+    expect(seen.pages.map((run) => [run.pages, run.maxChars])).toEqual([[[2], 9]]);
     expect(out.body).toContain('ABCDEFGHIJ\nread 2\nKL\n(이하 생략)\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
     expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
   }, 60_000);
@@ -303,6 +303,30 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     const out = await rememberPdf(buildPdf([blankPage, blankPage]), { description: '표지는 빈 종이' });
     expect(out.error).toBeUndefined();
     expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 } });
+  }, 60_000);
+
+  it('앞 첨부가 예산을 다 써도 설명 없는 스캔 PDF 가 호출을 실패시키지 않는다', async () => {
+    mementoConfig.attachmentTextMaxChars = 10;
+    writeFileSync(path.join(inbox, 'long.pdf'), buildPdf([textPage('ABCDEFGHIJKL')]));
+    writeFileSync(path.join(inbox, 'scan.pdf'), buildPdf([blankPage]));
+    const result = await new RememberTool().handle({ type: 'semantic', attachments: [{ path: 'long.pdf' }, { path: 'scan.pdf' }] } as never, context);
+    expect(result.error).toBeUndefined();
+    expect(seen.pages).toEqual([]);
+    expect(rows()[0]?.content).toContain('[첨부 2: PDF, 원본은 받는 폴더에]\n(글 층 없는 쪽 1개는 빠짐)\n');
+  }, 60_000);
+
+  it('쪽을 나누는 줄바꿈이 예산의 마지막 글자를 쓰면 그 뒤의 쪽은 빠진 쪽이다', async () => {
+    mementoConfig.attachmentTextMaxChars = 20;
+    fakePageChild("line({ page: 1, text: 'A'.repeat(8) }); line({ page: 3, text: 'LOST' }); line({ ok: true });");
+    const out = await rememberPdf(buildPdf([blankPage, textPage('BCDEFGHIJK'), blankPage]));
+    expect(out.body).not.toContain('LOST');
+    expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
+  }, 60_000);
+
+  it('빈 쪽만 읽고 도중에 끝났고 설명도 없으면 끝난 까닭으로 실패한다', async () => {
+    fakePageChild(`line({ page: 1, text: ' ' }); ${wait}`, { timeoutMs: 1_000 });
+    expect((await rememberPdf(buildPdf([blankPage, blankPage]))).error).toBe('attachment_conversion_timeout');
+    expect(rows()).toHaveLength(0);
   }, 60_000);
 
   it('읽은 글 속 서버 머리 모양 줄은 「> 」 로 막는다', async () => {

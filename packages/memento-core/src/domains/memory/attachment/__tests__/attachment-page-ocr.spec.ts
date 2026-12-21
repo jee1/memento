@@ -221,10 +221,10 @@ describe('fillEmptyPages 의 글자 예산', () => {
     const text = `${'각'.repeat(10).normalize('NFD')}\n`;
     expect(text).toHaveLength(31);
     const out = await fillEmptyPages(
-      { text, converter: 'x', emptyPages: 1, emptySlots: [{ page: 2, at: text.length }] },
+      { text, converter: 'x', emptyPages: 1, emptySlots: [{ page: 2, at: text.length }], truncated: false },
       { maxPages: 12, budgetChars: 15 },
       input(Buffer.from('%PDF-1.4'), [], { childPath }),
     );
-    expect(out).toMatchObject({ text: `${text}5`, ocrPages: { read: 1, missing: 0 } });
+    expect(out).toMatchObject({ text: `${text}4`, ocrPages: { read: 1, missing: 0 }, truncated: false });
   });
 });

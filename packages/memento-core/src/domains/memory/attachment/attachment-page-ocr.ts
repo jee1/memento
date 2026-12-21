@@ -103,6 +103,8 @@ export interface PdfTextLayer {
   /** 문서 전체의 글 층 없는 쪽 수. 글자 예산 뒤라 자리가 없는 쪽도 센다 */
   emptyPages: number;
   emptySlots: readonly EmptySlot[];
+  /** 글 층 자식이 글자 상한에서 잘라 보냈다 */
+  truncated: boolean;
 }
 
 export interface FilledPdf {
@@ -111,8 +113,10 @@ export interface FilledPdf {
   emptyPages: number;
   /** 쪽 글자 읽기를 시도했을 때만. missing 은 문서 전체에서 읽지 않은 쪽이다 */
   ocrPages?: { read: number; missing: number };
-  /** 글자 예산이 차서 읽은 글이 잘렸다 */
+  /** 글자 상한이나 예산이 차서 글이 잘렸거나 쪽을 읽지 않았다 */
   truncated?: boolean;
+  /** 쪽을 다 읽지 못하고 끝난 까닭. 글이 비면 부르는 쪽이 이 오류로 실패한다 */
+  error?: AttachmentError;
 }
 
 /** 글 층 없는 쪽을 앞에서부터 maxPages 개까지 읽어 쪽 순서대로 글 층의 글 사이에 넣는다 (spec 20.4, 20.5) */
@@ -122,13 +126,12 @@ export async function fillEmptyPages(
   source: Omit<PageOcrInput, 'pages' | 'maxChars'>,
 ): Promise<FilledPdf> {
   const { emptySlots, ...unread } = layer;
-  /** 본문과 같은 셈: NFC 로 맞추고 공백을 정리한 글자 수 */
-  const bodyChars = (text: string) => tidyConvertedText(toNfc(text)).length;
-  const charsBefore = (slot: EmptySlot) => bodyChars(layer.text.slice(0, slot.at));
+  /** before 뒤에서 시작하는 쪽이 본문에서 쓸 글자 수. 본문과 같은 셈(NFC, 공백 정리)이고 앞 쪽과 나누는 줄바꿈도 센다. 0 이하면 한 글자도 들어가지 않는다 */
+  const roomAfter = (before: string) => limits.budgetChars + 1 - tidyConvertedText(toNfc(`${before}x`)).length;
   // 앞 쪽들의 글로 예산이 찬 자리는 읽어도 본문에 들어가지 않는다
-  const chosen = emptySlots.filter((slot) => charsBefore(slot) < limits.budgetChars).slice(0, limits.maxPages);
-  if (chosen.length === 0) return unread;
-  const maxChars = limits.budgetChars - charsBefore(chosen[0]!);
+  const chosen = emptySlots.filter((slot) => roomAfter(layer.text.slice(0, slot.at)) > 0).slice(0, limits.maxPages);
+  if (chosen.length === 0) return { ...unread, truncated: true };
+  const maxChars = roomAfter(layer.text.slice(0, chosen[0]!.at));
   const ocr = await readPdfPages({ ...source, pages: chosen.map((slot) => slot.page), maxChars });
   if (!ocr) return unread;
 
@@ -140,7 +143,7 @@ export async function fillEmptyPages(
     text += layer.text.slice(from, at);
     const pageText = pageTexts.get(page);
     // 앞에 읽은 쪽들의 글에 밀려 예산 밖에서 시작하는 쪽은 본문에 한 글자도 없으니 빠진 쪽이다
-    if (pageText !== undefined && bodyChars(text) < limits.budgetChars) read++;
+    if (pageText !== undefined && roomAfter(text) > 0) read++;
     text += pageText ?? '';
     from = at;
   }
@@ -152,6 +155,7 @@ export async function fillEmptyPages(
     converter: read > 0 ? `${layer.converter}+${ocr.converter}` : layer.converter,
     emptyPages: layer.emptyPages,
     ocrPages: { read, missing: layer.emptyPages - read },
-    truncated: ocr.pages.reduce((sum, page) => sum + page.text.length, 0) > maxChars,
+    truncated: layer.truncated || ocr.pages.reduce((sum, page) => sum + page.text.length, 0) > maxChars,
+    error: ocr.error,
   };
 }

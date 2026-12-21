@@ -145,7 +145,11 @@ async function convertDetected(
       signal,
     });
     const description = describedOrUndefined(input);
-    if (!out.text.trim() && !description) throw new AttachmentError('attachment_conversion_empty');
+    // 앞 첨부가 예산을 다 써 읽지 않은 PDF 는 빠진 쪽 수만 남긴다
+    if (!out.text.trim() && !description) {
+      if (out.error) throw out.error;
+      if (!out.truncated) throw new AttachmentError('attachment_conversion_empty');
+    }
     return {
       kind,
       sha256,
@@ -157,7 +161,7 @@ async function convertDetected(
       emptyPages: out.emptyPages,
       ocrPages: out.ocrPages,
       description,
-      sourceTruncated: !!out.truncated || out.text.length > childMaxChars(),
+      sourceTruncated: out.truncated ?? out.text.length > childMaxChars(),
     };
   } finally {
     await removeJobDir(jobDir).catch(() => undefined);
