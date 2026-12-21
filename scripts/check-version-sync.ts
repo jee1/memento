@@ -20,8 +20,14 @@ export const MANIFEST_PATHS = [
   'package.json',
   'packages/memento-core/package.json',
   'packages/memento-server/package.json',
+  // 서버 버전을 가리키는 플러그인 파일은 npm 에 발행된 버전을 가리킨다 (#2124).
   'plugins/memento/.mcp.json',
-  // 플러그인 version 이 그대로면 Claude Code 가 갱신으로 보지 않아 .mcp.json 의 새 서버 버전이 사용자에게 안 나간다.
+  'plugins/memento/.claude-plugin/plugin.json',
+] as const;
+
+/** npm 에 발행된 버전을 가리키는 플러그인 파일 (#2124). */
+export const PLUGIN_PATHS = [
+  'plugins/memento/.mcp.json',
   'plugins/memento/.claude-plugin/plugin.json',
 ] as const;
 
@@ -68,17 +74,49 @@ export function readManifestVersion(root: string, relativePath: string): string 
   return data.version;
 }
 
+/** `x.y.z` 버전을 숫자 튜플로 비교한다. 비교 불가 형식이면 null. */
+function compareVersions(a: string, b: string): number | null {
+  const pa = a.split('.').map((n) => Number.parseInt(n, 10));
+  const pb = b.split('.').map((n) => Number.parseInt(n, 10));
+  if (pa.length !== 3 || pb.length !== 3 || pa.some(Number.isNaN) || pb.some(Number.isNaN)) {
+    return null;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  }
+  return 0;
+}
+
 export function checkVersionSync(
   root: string,
   manifestPaths: readonly string[] = MANIFEST_PATHS,
+  lastTag: string | null = null,
 ): CheckResult {
   const manifests: ManifestVersion[] = manifestPaths.map((file) => ({
     file,
     version: readManifestVersion(root, file),
   }));
 
-  const versions = new Set(manifests.map((entry) => entry.version));
-  const violations = versions.size <= 1 ? [] : manifests;
+  const rootVersion = manifests[0].version;
+  const pluginEntries = manifests.filter((entry) => (PLUGIN_PATHS as readonly string[]).includes(entry.file));
+  const pluginVersions = new Set(pluginEntries.map((entry) => entry.version));
+  const pluginVersion = pluginVersions.size === 1 ? pluginEntries[0].version : null;
+  const normalizedTag = lastTag !== null ? lastTag.replace(/^v/, '') : null;
+
+  let pluginOk = pluginVersion !== null;
+  if (pluginOk && pluginVersion !== null) {
+    const cmp = compareVersions(pluginVersion, rootVersion);
+    if (cmp === null || cmp > 0) {
+      // 루트보다 앞선 값은 위반 (lastTag 와 같아도 루트보다 크면 위반).
+      pluginOk = false;
+    } else if (cmp < 0) {
+      // 루트와 같거나, 또는 직전 발행 태그와 같아야 한다.
+      pluginOk = normalizedTag !== null && compareVersions(pluginVersion, normalizedTag) === 0;
+    }
+  }
+
+  const coreOk = new Set(manifests.slice(0, 3).map((entry) => entry.version)).size === 1;
+  const violations = coreOk && pluginOk ? [] : manifests;
 
   return { manifests, violations };
 }
@@ -351,6 +389,7 @@ function printVersionReport(result: CheckResult): void {
     console.log(
       '매니페스트와 플러그인 설정의 version 이 어긋나면 배포 레이아웃에 따라 서버가 서로 다른 버전을 보고한다 (#1077).',
     );
+    console.log('플러그인 파일은 루트 버전 또는 직전 발행 태그와 같아야 한다 (#2124).');
     for (const violation of result.violations) {
       console.log(`  ${violation.file}: ${violation.version}`);
     }
@@ -407,8 +446,9 @@ function main(): void {
 
   let result: CheckResult;
   let readError: string | null = null;
+  const gitFacts = readGitFacts(REPO_ROOT);
   try {
-    result = checkVersionSync(REPO_ROOT);
+    result = checkVersionSync(REPO_ROOT, MANIFEST_PATHS, gitFacts.lastTag);
   } catch (error) {
     readError = error instanceof Error ? error.message : String(error);
     console.error(readError);
@@ -423,7 +463,7 @@ function main(): void {
     changelog: readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8'),
     fragmentCount: fragments.fragments.length,
     packageVersion: result.manifests[0].version,
-    ...readGitFacts(REPO_ROOT),
+    ...gitFacts,
   });
   printChangelogReport(gate);
   if (fragments.problems.length > 0) {
