@@ -9,6 +9,91 @@
 
 <!-- 다음 릴리스에 나갈 항목만 둡니다. 릴리스 직후 아래 형식으로 버전 절을 만들고 이 절을 비웁니다. -->
 
+## [2.3.18] - 2026-12-21
+
+### Added
+
+- 저장소 코드 1.19.3 ~ 1.22.0 으로 만든 DB 가 업그레이드 때 마이그레이션 004 (`anchor table already exists`) 에서 멈추던 것을 푸는 `npm run db:record-old-schema-baseline` 을 더한다. 기본은 확인만 하고 `--apply` 일 때 백업 뒤 그 판의 schema.sql 에 이미 든 마이그레이션의 기록만 적는다. 표나 칸이 일부만 있거나 다른 판의 DB 에는 아무것도 쓰지 않는다 (#2089)
+- 대시보드 검토 대기열에서 소프트 삭제된 기억을 보고 한 건씩 되살린다 (#2007)
+- 첨부 실패를 실패 코드와 종류(그림, PDF, 소리)만으로 남기고 운영 요약에 「첨부 실패」 수와 코드별 내역을 보인다. 경로, 파일 이름, 본문은 남기지 않는다 (#2110).
+
+### Changed
+
+- `MEMENTO_API_KEY` 가 없을 때 CLI 와 훅이 `ADMIN_API_KEY` 를 대신 보내는 방식은 3.0 에서 없어진다. 지금은 그대로 동작하고 stderr 에 한 줄로
+  알린다. v2.0.0 업그레이드 1단계대로 같은 값을 토큰 secret 으로 쓰는 설치는 그 값을 `MEMENTO_API_KEY` 에도 넣고 `memento doctor` 로 확인한다 (#1901)
+- 오래 이벤트가 없던 에이전트 세션의 정리(`ABANDONED` 로 닫고 세션 요약 기억 만들기)를 세션 요청 때가 아니라 HTTP 서버의 예약 실행 `agent_session_sweep` 이 기동 때와 15분마다 한다. 세션 16개씩 묶어 처리하고 묶음 사이에 다른 요청에 답한다. 배치 작업을 끈 설치에서도 돈다
+- 에이전트 세션의 주입 기록과 내보내기가 그 세션의 기록만 싣도록 정리했다
+- HTTP 본문(`/mcp`, `/messages`, `/tools`, `/api/v1/agent` 등), WebSocket 메시지, JSON 을 글로 받는 도구 인자(`steps`, `trigger_conditions`, `reflection_notes`, stdio 포함)의 JSON 은 64겹까지 중첩할 수 있다. 넘으면 HTTP `400`(에이전트 API 는 `INVALID_PAYLOAD`), WebSocket JSON-RPC `-32600`, 도구 호출 `-32602` 로 답하고 처리하지 않는다. `observations:ingest` 묶음은 이벤트마다 보고 넘는 이벤트만 `INVALID` 로 답한다. transcript 가져오기는 줄마다 같은 상한을 본다 (#2066)
+- WebSocket 메시지는 HTTP 본문과 같이 1MB 까지 받는다 (#2066)
+- agent 와 project 를 함께 묶은 API 토큰은 자동 세션 주입(세션 시작, pre-compact)에서 자기 agent 의 기억만 받는다. 같은 project 의 다른 agent 가 남긴 `team`, `public` 기억과 owner 가 없는 기억(project 에만 묶인 토큰이 쓴 기억 등)은 더 이상 자동으로 주입되지 않는다. 저장된 기억은 지우지 않고, `recall` 과 `memory_injection` 결과는 그대로다. project 에만 묶인 토큰과 묶이지 않은 토큰은 바뀌지 않는다 (#2074)
+- 기억이 없는 DB 에서 검색할 때마다 남던 FTS5 「데이터가 없음」 경고가 사라진다. 검색 결과는 같다 (#2104)
+- Docker 이미지 빌드가 코드만 바뀐 경우 의존성 설치 층과 소유권 변경 층을 다시 만들지 않는다. 이미지 안 파일의 주인과 권한은 그대로다 (#2120).
+- semver 를 7.8.6 으로 올린다. sharp 와 설치 도구가 끌어오는 의존이며 CVE-2026-137201 대응
+
+### Fixed
+
+- ground truth 생성(`quality:ground-truth:generate`)과 검색 후보 생성(`quality -- benchmark candidates`)이 대상 DB 를 읽기 전용으로 연다.
+  마이그레이션을 돌리지 않고, DB 가 없거나 대기 중인 마이그레이션이 있으면 안내하고 끝난다 (#1878)
+- 새로 만든 DB 의 `relation_type_registry` 기본 행이 마이그레이션 038 이 쓰는 9행과 같아진다(`VERSION_OF` 가 생기고 설명, 적용 타입, 가중치가 038 과 같다). 1.29.0 부터 이 수정 전까지의 판으로 새로 만든 DB 는 옛 8행이 남는다. 실행 코드는 이 표를 읽지 않아 동작은 바뀌지 않는다. 스키마 비교(`scripts/compare-db-schema.ts`, 업그레이드 시험)가 CHECK, UNIQUE, FK 제약, 트리거 본문, 가상 표 정의까지 보고, 업그레이드 시험은 기본 행도 본다 (#1882)
+- 마이그레이션이 실패하는 기동을 되풀이해도 내용이 같은 DB 백업이 쌓이지 않는다. 손상 DB 복구 스크립트는
+  embedding 이 NULL 인 행도 건너뛴 수에 넣는다 (#1888)
+- `reindex-embeddings` 가 벡터 표의 주인 없는 행을 지우고 결과의 `orphanVecRowCount` 에 건수를 낸다. `--dry-run` 은 세기만 한다.
+  서버의 maintenance 재색인도 같다. 옛 임베딩 명령을 돌렸던 DB 에서 손으로 SQL 을 칠 필요가 없다. `--only-truncated` 는 지우지 않는다 (#1893)
+- `db:residue -- cleanup-embeddings --apply` 가 vec0 오류 없이 지운다.
+- `db:fix-trigger` 는 없는 트리거를 만들고 vec 표를 `memory_embedding` 기준으로 다시 채운다 (#1894).
+  넣을 수 없는 행은 건너뛰고 id 를 알린 뒤 exit 1 이다. `db:residue` 의 조회 모드는 DB 를 고치지 않고, `--apply` 는 대기 중인
+  마이그레이션을 먼저 적용한다.
+- CLI 의 인증 실패 안내를 「키 없음」, 「키가 `MEMENTO_API_TOKENS` 에 없음」, 「토큰 권한 부족(scopes, agent_id, project_id 바인딩)」으로
+  나눈다. agent 에 묶은 토큰의 `memento status`, `demo` 가 키가 틀렸다고 안내하던 문제를 고친다. 훅도 401 을 받으면 stderr 에 원인을 적고,
+  서버가 준 글은 출력 전에 정리한다 (#1901)
+- HTTP sidecar 에서 `MCP_SERVER_PORT=0`(빈 포트 자동 선택)이 `PORT_INVALID` 로 기동에 실패하던 문제를 고친다 (#1901)
+- 관리 API 가 `mem_<UUID>` 꼴 id 의 기억을 400 으로 거절하지 않는다 (#2007)
+- 타이머에 쓰는 ms 설정이 하한보다 작으면 경고하고 기본값으로 되돌린다. 하한은 `WAL_CHECKPOINT_RETRY_BACKOFF_MS` 만 0(즉시 재시도는 그대로), `DIAGNOSTICS_INTERVAL_MS`, `SEARCH_REJECTION_GATE_TIMEOUT_MS`, `PROCEDURAL_LLM_EXTRACTOR_TIMEOUT_MS` 는 1 이다. `ops-report` 의 `--timeout-ms` 는 타이머 상한(2147483647)을 넘으면 거부한다 (#2046)
+  - 업데이트 주의: `SEARCH_REJECTION_GATE_TIMEOUT_MS=0` 이나 `PROCEDURAL_LLM_EXTRACTOR_TIMEOUT_MS=0` 으로 두었던 설치는 이전에 호출이 즉시 끊겨 사실상 꺼져 있었다. 이제 기본값(1500, 10000)으로 실제 호출이 나가 비용이 생긴다. 영향은 게이트를 켰거나 절차 추출이 `llm_first` 인 설치에만 있다. 끄려면 `SEARCH_REJECTION_GATE=off`, `PROCEDURAL_EXTRACTION_STRATEGY=rule_only` 를 쓰고, 대시보드에 같은 설정이 있으면 env 보다 우선하므로 대시보드에서 바꾼다.
+- 관리, 품질, 앵커 지도 API 와 유지보수 작업의 실패 응답 문구를 정리한다
+- 관리 API 의 잘못된 입력은 400, 없는 기억의 wipe 는 404 로 답한다. 임베딩 마이그레이션과 introspection heal 의 입력 오류도 200 이 아니라 400 이다
+- 서버 내부 실패 응답은 원인 문구와 stack 대신 고정 문구를 준다. 원인은 서버 로그에서 본다
+- 감사 기록의 도구 이름과 action, 주입 기록을 되읽을 때의 token_used, 도구 요청의 owner 적용 판정이 더 정확해진다
+- 좁은 화면의 검토 대기열에서 미리보기 상자가 필터를 가리던 문제를 고친다. 고른 행이 없으면 미리보기 상자를 보이지 않는다 (#2065)
+- `forget`, `pin`, `unpin`, `feedback` 도구의 입력 스키마와 `memento://memory/<id>` 출처가 `mem_<UUID>` 꼴 기억 id 를 받는다 (#2067)
+- 세션 주입(세션 시작, pre-compact)이 owner 없이 시작한 세션에서 owner 없는 private 기억을 빼던 문제를 고친다. `project_id` 에만 묶인 토큰은 자기가 저장한 기억을 묶인 project 안에서 받는다. owner 를 주지 않은 묶이지 않은 세션도 같은 세션, process, project 의 owner 없는 기억을 받는다. owner 없는 세션의 주입 검색에서 private 기억과 project 밖 public 기억은 owner 없는 것만 대상으로 한다. project 안 team, public 공유는 그대로다. 그래서 묶이지 않은 owner 없는 세션은 project 밖에 있는 다른 owner 의 public 기억을 더 이상 받지 않는다. `owner_id` 를 빈 문자열로 저장한 기억도 owner 없는 기억으로 보므로, 그중 project 없는 기억은 owner 없는 세션의 주입에서 빠진다(같은 session, process, project 의 행과 `recall` 결과는 그대로다) (#2071)
+- 묶인 토큰의 도구 호출은 처리기가 받는 꼴(펼치고 NFC 로 맞춘 인자)의 owner, project 값을 묶인 범위와 대조한다. 묶인 project 와 다른 project 값은 400 이고, 묶인 project 는 NFC, NFD 어느 꼴로 줘도 같다. owner scope 가 `strict`, `warn` 일 때 `/tools` 의 owner scope 도구는 최상위에 채운 토큰의 agent 를 쓴다 (#2071)
+- 묶인 토큰 호출의 감사 기록은 토큰의 바인딩만 적는다. 인증 단계에서 거절된 요청도 같고, `target_uri` 의 owner 칸은 그 행의 `owner_id` 와 같은 값(owner 가 없으면 `default`)이다. wipe 의 감사 actor 도 묶인 범위를 따른다. 토큰을 확인한 뒤 거절한 요청의 감사 actor 는 토큰 id 다. 묶이지 않은 호출의 도구 감사 행은 펼친 인자의 owner 를 적는다 (#2071)
+- 도구 실패 응답과 배치, 관계 도구 결과의 문구를 정리한다
+- 호출자가 고칠 입력 오류는 400(JSON-RPC -32602), 없는 기억은 -32602 (REST 는 404), 설정으로 꺼 둔 wipe 는 403 으로 답한다. 전에는 500(-32603)이었다
+- WebSocket 에 JSON 이 아닌 메시지를 보내면 `Parse error`(-32700)로 답한다 (#2072 후속)
+- 검토 대기열의 단건 실패 알림을 화면 읽기 프로그램이 한 번만 읽는다
+- 좁은 화면에서 키보드로 행을 고르면 초점이 미리보기로 옮겨 가고, 목록으로 돌아가는 단추가 생긴다
+- 검토 대기열의 체크박스 칸은 어디를 눌러도 선택이 바뀐다
+- 접두 없는 UUID 기억을 forget, pin, unpin, feedback 의 입력 스키마와 memento://memory 출처 검사가 받는다 (#2079)
+- 도구 정의 글자 상한을 지키려고 feedback 의 `helpful` 칸 설명을 뺐다 (#2079)
+- 세션 주입(세션 시작, pre-compact)이 같은 owner 의 다른 project 기억이 많을 때 project 없는 자기 기억을 빼던 문제를 고친다. 주입 검색은 project 없는 기억을 따로 찾는다. 빈 문자열 project 도 project 없음으로 본다. 고를 수 없는 다른 project 의 private 기억은 검색하지 않으므로 주입 제외 목록에도 더는 나오지 않는다. 검색 기각 게이트를 켠 설치에서는 project 없는 기억과 세션 project 기억을 따로 판정하므로, 전에 다른 기억과 한 묶음으로 통과하던 기억이 빠지기도 하고 게이트 호출이 주입 한 번에 최대 5회에서 6회로 는다. 게이트를 끈 설치는 이 판정이 바뀌지 않는다 (#2080)
+- 깨진 JSON 본문에 MCP HTTP 경로는 JSON-RPC Parse error 로, 나머지 REST 경로는 정해진 문구로 답한다. 파서 문구와 보낸 글은 응답과 로그에 싣지 않는다
+- WebSocket 응답의 id 는 문자열, 숫자, null 만 쓴다
+- `X-Memento-Agent-Id`, `X-Agent-Id` 헤더의 비 ASCII agent id 를 percent-encoding 으로 받는다. 서버는 `X-Memento-Project-Id` 와 같은 규칙으로 풀되, agent id 는 `owner_id`, `agent_id` 인자처럼 Unicode 꼴을 바꾸지 않는다. 토큰에 묶인 agent 와의 비교, 기억의 owner, 감사 기록이 모두 풀린 값을 쓴다. 이미 비 ASCII 바이트가 든 값과 풀어도 ASCII 인 값은 전과 같다. 업그레이드 안내: UTF-8 로 풀리는 percent-encoding 문자열을 그대로 agent 이름으로 쓰던 클라이언트는 이제 풀린 이름으로 기록되고, 옛 이름으로 저장된 기억은 `owner_id` 인자에 옛 문자열을 줘야 닿는다. 토큰의 `agent_id` 를 그런 문자열로 묶었다면 두 길이 있다. 옛 기억을 그대로 쓰려면 토큰은 두고 agent 헤더를 보내지 않는다(묶인 토큰은 헤더 없이도 토큰의 agent 로 기록된다). 풀린 이름으로 바꾸면 옛 이름의 기억은 그 토큰에서 보이지 않는다. `npm run deploy:docker` 의 배포 점검은 agent 에 묶인 토큰이면 agent 헤더를 보내지 않는다 (#2083)
+- agent 와 project 가 함께 묶인 토큰으로 세션의 주입 기록을 되읽을 때, 주입한 project 없는 자기 기억이 고른 항목과 제외 항목에 빠지지 않고 나온다. 되읽기와 제외 목록 기록이 세션 주입과 같은 범위 판정을 쓴다 (#2086)
+- FTS 검색이 실패하거나 FTS 표를 못 써 LIKE 로 찾을 때, 마이그레이션 006 이 끝난 DB 도 reflection_notes 를 함께 찾는다. 예전에는 006 상태가 completed 이면 LIKE 길에서 reflection_notes 를 빼 그 칸에만 있는 낱말을 놓쳤다. 006 이 돌지 않은 새 DB 에서 검색마다 남던 reflection_notes 폴백 경고도 없앴다. FTS 가 정상일 때의 검색 결과와 순위는 그대로다. 환경 변수 `MEMENTO_FTS5_FALLBACK_ENABLED` 는 더 쓰이지 않는다. 남아 있어도 해가 없다 (#2090)
+- `db:residue`, `quality:agent-integration:release-gate`, `db:pre-docker-deploy` 의 호스트 백업 판정도 다른 명령처럼 현재 폴더의 `.env` 에 있는 `DB_PATH` 를 읽는다. 환경 변수가 있으면 환경 변수를 쓴다.
+  `.env` 의 `DB_PATH` 가 기본값과 다르면 여는 DB 가 전과 달라진다. `scripts/` 의 쓰기 명령은 여는 DB 경로를 stderr 에 낸다 (#2093)
+- DB 를 쓰기 전에 만드는 백업과 손상 DB 격리 사본, 새로 만드는 그 폴더가 원본 DB 와 그 부모 폴더(기본은 DB 폴더)의 접근 범위를 넘지 않는다. 백업을 되돌려도 DB 파일의 접근 범위가 그대로다. 파일 시스템이 접근 범위를 바꾸지 못해도 백업과 복원은 실패하지 않는다 (#2100)
+- Claude Code, Codex 훅이 권한 부족(403)을 `SERVER_UNAVAILABLE` 로 적던 문제를 고친다. 401, 403 은 `AUTH_FAILED` 로 적고 stderr 에 원인을 안내한다.
+  지침 recall 이 403 을 받아도 같은 안내를 낸다(Cursor 포함) (#2103)
+- Memento 형식이 아닌 401, 403(다른 프로그램, 프록시)은 토큰 안내 대신 서버와 port 를 확인하라고 안내한다. 훅과 `memento status`, `demo`, `doctor` 는 이 경우를 `SERVER_UNAVAILABLE` 로 적는다 (#2103)
+- Docker 이미지 안에서 `npm run db:check-migration`, `reindex-embeddings`, `telemetry`, `ops-report` 가 돈다. 네 명령은 빌드된 진입점을 부르고, 빌드하지 않은 저장소에서는 먼저 빌드하라고 알린다. `db:check-migration` 과 `reindex-embeddings` 에 `--help` 를 더했다 (#2091, #2105)
+- ground truth 생성과 검색 후보 생성이 잘못된 옵션(모르는 옵션, 빈 값, 숫자 아닌 값, 질의 없는 `--strategy search`)과 텍스트 검색 실패에 exit 1 로 끝나고 파일을 쓰지 않는다. 벡터 검색 실패는 전처럼 텍스트 결과만으로 파일을 쓴다.
+- ground truth 생성이 삭제되거나 대체된 기억을 정답 후보와 자동 질의에서 뺀다.
+- 검색 후보 생성은 `corpus.jsonl` 이 없거나 검색 결과가 corpus 와 하나도 맞지 않으면 실패한다 (#2107)
+- Docker 컨테이너를 다시 띄운 뒤 그림, PDF, 소리 첨부가 `attachment_conversion_failed` 로 실패하던 문제를 고쳤다. 시작 스크립트가 데이터 폴더 안의 권한을 바꾸지 않고(서버 사용자 것인 DB 파일에 빠진 주인 쓰기 비트만 되돌린다), 이미 넓어진 첨부 임시 폴더는 서버가 0700 으로 되돌린다 (#2109, #2111).
+- Docker 시작 스크립트가 데이터 폴더의 주인을 기동마다 컨테이너 사용자로 바꾸지 않는다. root 로 띄우면 서버가 만든 파일이 root 소유로 남는다. 데이터 폴더에 쓸 수 없거나 DB, `-wal`, `-shm`, 서버가 쓰는 폴더(`tmp`, `backups`, `quarantine`)의 주인이 다르면 그 파일과 고치는 명령을 기동 로그에 적는다. 서버를 띄우는 사용자를 바꾸는 설치(예: root 에서 기본 uid 1001 로)는 서버를 멈춘 뒤 데이터 폴더 전체의 주인을 새 사용자로 한 번 맞춘다: `docker compose run --rm --no-deps --user 0 --entrypoint chown memento-mcp-server -R 1001:1001 /app/data` (#2109, #2111).
+- Docker 서버를 root 로 띄워 쓰던 설치는 올린 뒤 서버를 멈추고 데이터 폴더 전체의 주인을 한 번 맞춰야 첨부가 된다.
+  예전 시작 스크립트가 기동마다 데이터 폴더의 주인을 uid 1001 로 바꿔 놓았기 때문이다:
+  `docker compose run --rm --no-deps --user 0 --entrypoint chown memento-mcp-server -R 0:0 /app/data` (#2109, #2111).
+- Docker 설치에서 DB, `-wal`, `-shm` 을 링크로 둔 경우 시작 스크립트는 빠진 쓰기 비트를 자동으로 되돌리지 않는다. 쓸 수 없으면 기동 로그에 링크 대상을 적는다 (#2115).
+- `db:check-trigger`, `db:fix-trigger`, `db:residue`, `db:vacuum`, `db:record-old-schema-baseline` 이 빌드된 진입점을 불러 Docker 이미지 안에서도 돈다. 저장소에서는 먼저 `npm run build` 가 필요하다. `db:check-trigger`, `db:vacuum` 에 `--help` 를 더했다. 전에는 `db:vacuum -- --help` 도 VACUUM 을 돌렸고, `db:fix-trigger -- --help` 는 vec 표를 다시 채웠고, `db:check-trigger -- --help` 는 검사를 돌렸다. 이제 세 명령 모두 도움말만 낸다. `db:vacuum` 은 전에 없는 DB 경로를 받으면 빈 DB 를 만들고 성공으로 끝났다. 이제 `DB 파일이 없습니다` 와 함께 1 로 멈춘다 (#2091, #2114).
+- npm 패키지를 npx 나 프로젝트 의존성으로 설치할 때 postinstall 이 패키지 폴더 안에서 `npm install` 을 다시 돌려 devDependencies 까지 약 395개, 1.3G 를 더 깔던 문제를 고쳤다. 설치본의 postinstall 은 Node 버전 확인, 네이티브 모듈(`better-sqlite3`, `sqlite-vec`) 확인과 재빌드, DB 초기화만 한다. 패키지 폴더 안에 `data/`, `start-*.sh` 를 만들지 않고, 쓰지 않던 `.env` 단계와 저장소용 안내(`npm run dev` 등)를 뺐다. 저장소 체크아웃의 `npm install`, `npm run setup` 은 그대로다 (#2119).
+- 네이티브 모듈은 npm 이 끌어올린 자리에서 재빌드한다. 재빌드 뒤에도 `better-sqlite3` 가 로드되지 않으면 `cd <프로젝트> && npm rebuild better-sqlite3` 처럼 고칠 명령을 알리고 DB 초기화 전에 설치가 실패한다. `better-sqlite3` 를 아예 찾지 못하면 `npm install memento-mcp-server` 로 다시 설치하라고 알리고 설치가 실패한다(전에는 패키지 폴더 안에서 의존성을 다시 깔았다) (#2119).
+- 이전 버전이 만든 중첩 `node_modules` 는 새 버전으로 올릴 때 npm 이 패키지 폴더를 바꾸면서 지운다. npx 캐시에 남은 이전 버전은 `npm cache clean --force` 나 npx 캐시 폴더(`~/.npm/_npx`)를 지워 정리한다 (#2119).
+
 ## [2.3.17] - 2026-12-16
 
 ### Added
