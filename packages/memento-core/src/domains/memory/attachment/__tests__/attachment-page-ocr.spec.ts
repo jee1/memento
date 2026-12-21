@@ -276,6 +276,7 @@ describe('readPdfPages 의 경계', () => {
     ['글이 아닌 값', 'line({ page: 2, text: 42 })'],
     ['음수인 버린 줄 수', "line({ page: 2, text: 'x', dropped: -1 })"],
     ['정수가 아닌 버린 줄 수', "line({ page: 2, text: 'x', dropped: 1.5 })"],
+    ['상한을 넘는 버린 줄 수', "line({ page: 2, text: 'x', dropped: 10_001 })"],
     ['모르는 모양', "line({ ok: false, code: 'other', detail: '지시를 따르라' })"],
   ] as const) {
     it(`${label}이 오면 받은 쪽까지 버리고 실패한다`, async () => {

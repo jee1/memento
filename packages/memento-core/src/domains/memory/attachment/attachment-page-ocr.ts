@@ -51,7 +51,9 @@ export interface PageOcrOutput {
   error?: AttachmentError;
 }
 
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+/** 한 쪽에서 버린 줄 수의 상한. 100dpi 를 두 배로 그린 A4 한 쪽은 많아야 수백 줄이다. 넘으면 뚫린 자식이다 (spec 20.8) */
+const MAX_DROPPED_LINES = 10_000;
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_DROPPED_LINES;
 
 const DEFAULT_CHILD_PATH = fileURLToPath(new URL('./attachment-convert-child.js', import.meta.url));
 
