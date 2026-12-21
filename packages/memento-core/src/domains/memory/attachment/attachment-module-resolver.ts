@@ -32,9 +32,16 @@ export interface PdfModules {
   pdfjsVersion: string;
 }
 
+/** 쪽을 그리는 PDFium WASM (spec 20.3). 없어도 글 층 읽기와 그림 읽기는 그대로다 */
+export interface PdfiumModules {
+  pdfium: string;
+  pdfiumVersion: string;
+}
+
 export interface AttachmentModules {
   image: ImageModules | null;
   pdf: PdfModules | null;
+  pdfium: PdfiumModules | null;
   /** 자식 권한 모델에서 읽기를 허용할 node_modules 폴더들 */
   readRoots: string[];
 }
@@ -129,5 +136,11 @@ export function resolveAttachmentModules(
     ? { pdfjs: pdfjs.file, pdfjsDir: pdfjs.dir, pdfjsVersion }
     : null;
 
-  return { image, pdf, readRoots: [...roots] };
+  const pdfium = found('@hyzyla/pdfium', '@hyzyla/pdfium');
+  const pdfiumVersion = pdfium?.version ?? '';
+  const pdfiumModules = pdfium && isRelease(pdfiumVersion) && pdfiumVersion.startsWith('3.0.')
+    ? { pdfium: pdfium.file, pdfiumVersion }
+    : null;
+
+  return { image, pdf, pdfium: pdfiumModules, readRoots: [...roots] };
 }

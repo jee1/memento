@@ -24,6 +24,62 @@ export function upscaleFactor(width: number, height: number): 1 | 2 {
   return width < UPSCALE_BELOW_WIDTH && width * height * 4 <= READ_MAX_PIXELS ? 2 : 1;
 }
 
+/** PDF 쪽을 그리는 해상도 (spec 20.3) */
+export const PAGE_RENDER_DPI = 100;
+
+/** 쪽 크기(1/72 인치)에서 그리는 배율. 100dpi 이고, 화소가 읽기 상한을 넘으면 넘지 않게 낮춘다 */
+export function pageRenderScale(widthPt: number, heightPt: number): number {
+  const scale = PAGE_RENDER_DPI / 72;
+  return widthPt * heightPt * scale * scale <= READ_MAX_PIXELS
+    ? scale
+    : Math.sqrt(READ_MAX_PIXELS / (widthPt * heightPt));
+}
+
+const clamp = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+/** 회색 화소를 2배로 키운다. sharp(libvips bicubic)의 확대와 같은 규칙: 홀수 자리는 원본, 짝수 자리는 앞뒤 넷의 (-1, 9, 9, -1)/16 */
+export function doubleGrey(src: Uint8Array, width: number, height: number): Uint8Array {
+  const doubledWidth = width * 2;
+  const out = new Uint8Array(doubledWidth * height * 2);
+  for (let y = 0; y < height; y++) {
+    const sourceRow = y * width;
+    const targetRow = (y * 2 + 1) * doubledWidth;
+    for (let x = 0; x < width; x++) {
+      const a = src[sourceRow + Math.max(0, x - 2)]!;
+      const b = src[sourceRow + Math.max(0, x - 1)]!;
+      const c = src[sourceRow + x]!;
+      const d = src[sourceRow + Math.min(width - 1, x + 1)]!;
+      out[targetRow + x * 2] = clamp((9 * (b + c) - a - d + 8) >> 4);
+      out[targetRow + x * 2 + 1] = c;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    const row = (k: number) => (Math.min(height - 1, Math.max(0, k)) * 2 + 1) * doubledWidth;
+    const a = row(y - 2);
+    const b = row(y - 1);
+    const c = row(y);
+    const d = row(y + 1);
+    const targetRow = y * 2 * doubledWidth;
+    for (let x = 0; x < doubledWidth; x++) {
+      out[targetRow + x] = clamp((9 * (out[b + x]! + out[c + x]!) - out[a + x]! - out[d + x]! + 8) >> 4);
+    }
+  }
+  return out;
+}
+
+/** 회색 화소의 세로 띠 [left, right) */
+export function cropGrey(grey: Uint8Array, width: number, height: number, left: number, right: number): Uint8Array {
+  if (left === 0 && right === width) return grey;
+  const out = new Uint8Array((right - left) * height);
+  for (let y = 0; y < height; y++) out.set(grey.subarray(y * width + left, y * width + right), y * (right - left));
+  return out;
+}
+
+/** 회색 화소를 PGM(P5) 파일 바이트로 만든다. 글자 인식 엔진이 압축 없이 바로 읽는다 */
+export function greyToPgm(grey: Uint8Array, width: number, height: number): Buffer {
+  return Buffer.concat([Buffer.from(`P5\n${width} ${height}\n255\n`, 'ascii'), grey]);
+}
+
 /** PIL convert('L') 과 같은 정수 가중치 */
 export function toGrey(pixels: Uint8Array, width: number, height: number, channels: number): Uint8Array {
   const grey = new Uint8Array(width * height);
