@@ -42,8 +42,8 @@ export const SERVER_LINE_HEADS = {
   ocrPages: {
     render: (targets: number, read: number) => {
       if (read === targets) return `(글 층이 없거나 짧은 쪽 ${targets}개를 글자 인식으로 읽음)`;
-      if (read === 0) return `(글 층이 없거나 짧은 쪽 ${targets}개는 빠짐)`;
-      return `(글 층이 없거나 짧은 쪽 ${targets}개 중 ${read}개를 글자 인식으로 읽음, ${targets - read}개는 빠짐)`;
+      if (read === 0) return `(글 층이 없거나 짧은 쪽 ${targets}개를 글자 인식으로 읽지 못함)`;
+      return `(글 층이 없거나 짧은 쪽 ${targets}개 중 ${read}개를 글자 인식으로 읽음, ${targets - read}개는 읽지 못함)`;
     },
     guard: /^\(글층이없거나짧은쪽/u,
   },

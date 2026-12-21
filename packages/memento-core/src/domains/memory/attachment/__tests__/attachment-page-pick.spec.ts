@@ -87,20 +87,34 @@ describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
 
 describe('keepReadLine: 읽은 줄 남기기', () => {
   it('확신이 높으면 글 모양과 무관하게 남긴다', () => {
-    expect(keepReadLine({ text: '1', confidence: 96 })).toBe(true);
-    expect(keepReadLine({ text: '다.', confidence: 92 })).toBe(true);
+    expect(keepReadLine({ text: '1', confidence: 96 }, 'empty')).toBe(true);
+    expect(keepReadLine({ text: '다.', confidence: 92 }, 'empty')).toBe(true);
   });
 
   it('확신이 조금 낮아도 단어가 보이면 남긴다', () => {
-    expect(keepReadLine({ text: '은빛마을은 해안에서', confidence: 60 })).toBe(true);
-    expect(keepReadLine({ text: '23,500 282,000', confidence: 56 })).toBe(true);
-    expect(keepReadLine({ text: 'Tree', confidence: 70 })).toBe(true);
+    expect(keepReadLine({ text: '은빛마을은 해안에서', confidence: 60 }, 'empty')).toBe(true);
+    expect(keepReadLine({ text: '23,500 282,000', confidence: 56 }, 'empty')).toBe(true);
+    expect(keepReadLine({ text: 'Tree', confidence: 70 }, 'empty')).toBe(true);
   });
 
   it('의심스러운 읽기는 버린다', () => {
-    expect(keepReadLine({ text: '으 브| = == |', confidence: 83 })).toBe(false);
-    expect(keepReadLine({ text: 'A 소류 진스', confidence: 54 })).toBe(false);
-    expect(keepReadLine({ text: 'Tpe— ~ 0', confidence: 2 })).toBe(false);
+    expect(keepReadLine({ text: '으 브| = == |', confidence: 83 }, 'empty')).toBe(false);
+    expect(keepReadLine({ text: 'A 소류 진스', confidence: 54 }, 'empty')).toBe(false);
+    expect(keepReadLine({ text: 'Tpe— ~ 0', confidence: 2 }, 'empty')).toBe(false);
+  });
+
+  it('기호뿐인 줄은 신뢰도가 높아도 버린다', () => {
+    expect(keepReadLine({ text: '=', confidence: 90 }, 'empty')).toBe(false);
+    expect(keepReadLine({ text: '| —', confidence: 99 }, 'empty')).toBe(false);
+  });
+
+  it('글 층이 짧은 쪽은 낱말 꼴이 있고 신뢰도 75 이상인 줄만 남긴다', () => {
+    expect(keepReadLine({ text: '마을 회관 옆 작은 전시실에는', confidence: 75 }, 'short')).toBe(true);
+    expect(keepReadLine({ text: 'A 소류 A205 진스 로 을 Vid 수', confidence: 56 }, 'short')).toBe(false);
+    expect(keepReadLine({ text: '투의 SE = >', confidence: 72 }, 'short')).toBe(false);
+    expect(keepReadLine({ text: '유 티카 땐트는 fe] 벤 4', confidence: 64 }, 'short')).toBe(false);
+    expect(keepReadLine({ text: '다.', confidence: 96 }, 'short')).toBe(false);
+    expect(keepReadLine({ text: '1', confidence: 96 }, 'short')).toBe(false);
   });
 });
 
@@ -119,5 +133,13 @@ describe('dropLayerLines: 글 층에 이미 있는 줄 버리기', () => {
 
   it('읽은 글의 빈 줄은 버린다', () => {
     expect(dropLayerLines('가나다\n\n라마바', '제목')).toBe('가나다\n라마바');
+  });
+
+  it('글 층을 다시 읽다 틀린 줄도 버린다', () => {
+    expect(dropLayerLines('교 정하기\n끝까지 함끼 간다 =\n본문 줄입니다', '고정하기\n끝까지 함께 간다')).toBe('본문 줄입니다');
+  });
+
+  it('글 층의 낱말을 조금 나눠 가진 본문 줄은 남긴다', () => {
+    expect(dropLayerLines('산책길 끝에는 쉼터가 있다', '푸른내 산책길 안내')).toBe('산책길 끝에는 쉼터가 있다');
   });
 });

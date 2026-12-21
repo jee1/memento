@@ -14,7 +14,7 @@ import type { ImageModules, PdfiumModules, PdfModules } from './attachment-modul
 import {
   cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
-import { imageCover, isOcrTarget, keepReadLine, SHORT_LAYER_CHARS, type PdfOps } from './attachment-page-pick.js';
+import { imageCover, isOcrTarget, keepReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
 
 /** 글자 인식으로 읽을 쪽 하나. 그 쪽의 글 층 글은 text 의 [from, at) 이고, 읽은 글은 at 에 들어간다. 글 층 없는 쪽은 from === at */
 export interface OcrSlot {
@@ -34,6 +34,8 @@ interface PdfPagesJob {
   maxChars: number;
   /** 읽을 쪽 번호(1부터, 오름차순) */
   pages: number[];
+  /** pages 가운데 글 층이 짧은 쪽. 나머지는 글 층 없는 쪽이다 */
+  shortPages: number[];
   modules: ImageModules & PdfiumModules;
   langSha256: { kor: string; eng: string };
 }
@@ -231,7 +233,7 @@ interface PdfiumDocument {
 }
 
 /** 쪽을 회색으로 그려 그림과 같은 규칙(영역 나누기, 2배, 두 번 읽기)으로 읽는다. 두 워커가 동시에 읽는다 (spec 20.4) */
-async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: TesseractWorker, english: TesseractWorker): Promise<string> {
+async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: TesseractWorker, english: TesseractWorker, kind: PageKind): Promise<string> {
   const page = doc.getPage(pageNumber - 1);
   // 그리기 전에 크기를 정한다. 쪽 크기를 부풀린 PDF 가 메모리를 채우지 못한다
   const { originalWidth, originalHeight } = page.getOriginalSize();
@@ -248,7 +250,7 @@ async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: Tess
     const crop = cropGrey(grey, width, height, xs[k]!, xs[k + 1]!);
     const pgm = factor > 1 ? greyToPgm(doubleGrey(crop, cropWidth, height), cropWidth * 2, height * 2) : greyToPgm(crop, cropWidth, height);
     const [first, second] = await Promise.all([recognize(korEng, pgm), recognize(english, pgm)]);
-    texts.push(mergeTwoPassLines(first, second).filter(keepReadLine).map((line) => line.text).join('\n'));
+    texts.push(mergeTwoPassLines(first, second).filter((line) => keepReadLine(line, kind)).map((line) => line.text).join('\n'));
   }
   return texts.join('\n');
 }
@@ -268,13 +270,14 @@ async function convertPdfPages(job: PdfPagesJob): Promise<{ ok: true }> {
   ]);
 
   // 본문에 들어가는 글자 수보다 하나 더 읽어 부르는 쪽이 잘렸는지 안다. 다 차면 뒤 쪽은 읽어도 들어가지 않는다
+  const short = new Set(job.shortPages);
   let left = job.maxChars + 1;
   let read = 0;
   let firstError: unknown;
   for (const page of job.pages) {
     if (left <= 0) break;
     try {
-      const text = (await readPdfPage(doc, page, korEng, english)).slice(0, left);
+      const text = (await readPdfPage(doc, page, korEng, english, short.has(page) ? 'short' : 'empty')).slice(0, left);
       left -= text.length;
       read++;
       process.stdout.write(`${JSON.stringify({ page, text })}\n`);

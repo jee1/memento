@@ -25,6 +25,8 @@ export interface PageOcrInput {
   jobDir: string;
   /** 읽을 쪽 번호(1부터, 오름차순). 앞에서부터 PAGE_OCR_MAX_PAGES 개까지 읽는다 */
   pages: readonly number[];
+  /** pages 가운데 글 층이 짧은 쪽 */
+  shortPages?: readonly number[];
   maxChars: number;
   modulesDir?: string;
   signal?: AbortSignal;
@@ -79,7 +81,7 @@ export async function readPdfPages(input: PageOcrInput): Promise<PageOcrOutput |
   try {
     await runConvertChild({
       childPath: input.childPath ?? DEFAULT_CHILD_PATH,
-      job: { kind: 'pdf-pages', filePath: input.filePath, maxChars: input.maxChars, pages: requested, modules: { ...image, ...pdfium }, langSha256: LANG_DATA_SHA256 },
+      job: { kind: 'pdf-pages', filePath: input.filePath, maxChars: input.maxChars, pages: requested, shortPages: requested.filter((page) => input.shortPages?.includes(page)), modules: { ...image, ...pdfium }, langSha256: LANG_DATA_SHA256 },
       jobDir: input.jobDir,
       readRoots,
       extraPermissions: PAGE_OCR_PERMISSIONS,
@@ -125,7 +127,7 @@ export interface FilledPdf {
 export async function fillOcrSlots(
   layer: PdfTextLayer,
   limits: { maxPages: number; budgetChars: number },
-  source: Omit<PageOcrInput, 'pages' | 'maxChars'>,
+  source: Omit<PageOcrInput, 'pages' | 'shortPages' | 'maxChars'>,
 ): Promise<FilledPdf> {
   const { ocrSlots, ...unread } = layer;
   /** before 뒤에서 시작하는 쪽이 본문에서 쓸 글자 수. 본문과 같은 셈(NFC, 공백 정리)이고 앞 쪽과 나누는 줄바꿈도 센다. 0 이하면 한 글자도 들어가지 않는다 */
@@ -136,7 +138,7 @@ export async function fillOcrSlots(
   const chosen = ocrSlots.filter((slot) => roomAfter(layer.text.slice(0, slot.at) + sep(slot)) > 0).slice(0, limits.maxPages);
   if (chosen.length === 0) return { ...unread, truncated: true };
   const maxChars = roomAfter(layer.text.slice(0, chosen[0]!.at) + sep(chosen[0]!));
-  const ocr = await readPdfPages({ ...source, pages: chosen.map((slot) => slot.page), maxChars });
+  const ocr = await readPdfPages({ ...source, pages: chosen.map((slot) => slot.page), shortPages: chosen.filter((slot) => slot.from < slot.at).map((slot) => slot.page), maxChars });
   if (!ocr) return unread;
 
   const pageTexts = new Map(ocr.pages.map(({ page, text }) => [page, text]));

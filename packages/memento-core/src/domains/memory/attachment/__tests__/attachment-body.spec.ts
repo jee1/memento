@@ -57,8 +57,8 @@ describe('buildAttachmentBlocks', () => {
     const pdf = (read: number, missing: number) => buildAttachmentBlocks([item({ kind: 'pdf', text: '본문', emptyPages: read + missing, ocrPages: { read, missing } })], 1000);
     const lastLine = (read: number, missing: number) => pdf(read, missing).body.split('\n').at(-2);
     expect(lastLine(3, 0)).toBe('(글 층이 없거나 짧은 쪽 3개를 글자 인식으로 읽음)');
-    expect(lastLine(2, 1)).toBe('(글 층이 없거나 짧은 쪽 3개 중 2개를 글자 인식으로 읽음, 1개는 빠짐)');
-    expect(lastLine(0, 3)).toBe('(글 층이 없거나 짧은 쪽 3개는 빠짐)');
+    expect(lastLine(2, 1)).toBe('(글 층이 없거나 짧은 쪽 3개 중 2개를 글자 인식으로 읽음, 1개는 읽지 못함)');
+    expect(lastLine(0, 3)).toBe('(글 층이 없거나 짧은 쪽 3개를 글자 인식으로 읽지 못함)');
     expect(pdf(2, 1).summaries[0]!.ocr_pages).toEqual({ read: 2, missing: 1 });
     expect(buildAttachmentBlocks([item({ kind: 'pdf', emptyPages: 3 })], 1000).summaries[0]).not.toHaveProperty('ocr_pages');
     expect(buildAttachmentBlocks([item({ kind: 'pdf', text: '본문', emptyPages: 0, ocrPages: { read: 1, missing: 0 } })], 1000).body.split('\n').at(-2))

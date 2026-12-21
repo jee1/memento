@@ -100,6 +100,7 @@ describe('readPdfPages 와 실제 자식', () => {
     const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
     expect(out.text).toBe('MEMENTO BODY 2130');
     expect(out.ocrPages).toEqual({ read: 1, missing: 0 });
+    expect(out.converter).toBe('pdf-text:pdfjs-6.5.438+ocr:pdfium-3.0.1@100/tesseract.js-7.0.0r2/kor+eng');
   }, 120_000);
 
   it('글 층이 짧아도 그림이 작으면 읽지 않는다', async () => {
