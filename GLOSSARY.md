@@ -77,6 +77,10 @@ _Avoid_: blob, binary memory, 파일 기억
 첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 서버 쪽 그림 설명(vision, 외부 API 라 기본 꺼짐, 그림을 못 보는 호출자를 위한 선택지)은 뒤 단계다. 소리 받아쓰기(STT)는 서버 안 변환기가 아니라 운영자가 정한 받아쓰기 명령이 맡는다.
 _Avoid_: parser, extractor(단독)
 
+**Page OCR (쪽 글자 읽기)**:
+글 층 없는 PDF 쪽을 그림으로 그려 글자 인식으로 읽는 일(#1937 단계 5). 글 층을 꺼내는 PDF 글 추출과 구분한다. 읽은 글은 쪽 순서대로 글 층의 글 사이에 들어가고, 기본은 꺼짐이다(`MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES`).
+_Avoid_: PDF OCR(글 추출과 섞임), 스캔 변환
+
 **Caller description (호출자 설명)**:
 `remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글(`attachments[].description`). 서버가 만든 글이 아니라 본문과 `origin_source.attachments[].caller_description` 에서 변환 글과 따로 둔다(#1937).
 _Avoid_: hint, caption
