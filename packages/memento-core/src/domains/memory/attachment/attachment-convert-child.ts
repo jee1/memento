@@ -183,7 +183,7 @@ async function isPageOcrTarget(page: PdfPage, layer: string, ops: PdfOps): Promi
   if (chars === 0 || chars > SHORT_LAYER_CHARS) return chars === 0;
   // 연산 목록을 받으면 pdfjs 가 쪽의 그림을 풀어 쪽에 붙여 둔다. 다음 쪽 전에 놓아 준다
   const list = await page.getOperatorList().catch(() => null).finally(() => page.cleanup());
-  return list !== null && isOcrTarget(chars, () => imageCover(list, page.view, ops));
+  return list !== null && isOcrTarget(chars, (enough) => imageCover(list, page.view, ops, enough));
 }
 
 async function convertPdf(job: Extract<ChildJob, { kind: 'pdf' }>): Promise<ChildResult> {

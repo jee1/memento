@@ -75,6 +75,13 @@ describe('imageCover: 쪽에서 그림이 덮는 넓이 비율', () => {
   it('같은 마스크를 묶은 연산도 자리마다 센다', () => {
     expect(imageCover(ops([[CODES.paintImageMaskXObjectRepeat, [{}, 300, 0, 0, 400, [300, 400]]]]), VIEW, CODES)).toBe(0.25);
   });
+
+  it('enough 에 닿으면 남은 연산을 보지 않는다', () => {
+    const full = (): [number, number[]] => cm([600, 0, 0, 800, 0, 0]);
+    const list = ops([full(), image(), cm([0, 0, 0, 0, 0, 0]), ...Array.from({ length: 3 }, image)]);
+    expect(imageCover(list, VIEW, CODES, 0.05)).toBe(1);
+    expect(imageCover(ops([cm([300, 0, 0, 400, 0, 0]), image(), cm([2, 0, 0, 2, 0, 0]), image()]), VIEW, CODES, 0.2)).toBe(0.25);
+  });
 });
 
 describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
@@ -96,6 +103,12 @@ describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
     const cover = vi.fn(() => 1);
     expect(isOcrTarget(51, cover)).toBe(false);
     expect(cover).not.toHaveBeenCalled();
+  });
+
+  it('그림 넓이는 문턱을 넘겨 묻는다', () => {
+    const seen: number[] = [];
+    isOcrTarget(10, (enough) => { seen.push(enough); return 1; });
+    expect(seen).toEqual([0.05]);
   });
 });
 

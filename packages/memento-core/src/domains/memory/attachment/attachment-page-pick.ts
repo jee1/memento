@@ -74,8 +74,8 @@ function imagePlaces(fn: number, args: unknown, codes: PdfOps): number[][] {
   return [];
 }
 
-/** 쪽(view = [x0, y0, x1, y1], PDF 단위) 넓이 가운데 그림이 덮는 비율(0~1) */
-export function imageCover(ops: OperatorList, view: readonly number[], codes: PdfOps): number {
+/** 쪽(view = [x0, y0, x1, y1], PDF 단위) 넓이 가운데 그림이 덮는 비율(0~1). enough 에 닿으면 남은 연산을 보지 않고 그때 값을 돌려준다(연산이 많은 쪽에서 시간을 아낀다) */
+export function imageCover(ops: OperatorList, view: readonly number[], codes: PdfOps, enough = Infinity): number {
   const width = view[2]! - view[0]!;
   const height = view[3]! - view[1]!;
   if (width <= 0 || height <= 0) return 0;
@@ -102,6 +102,7 @@ export function imageCover(ops: OperatorList, view: readonly number[], codes: Pd
     }
   };
   for (let i = 0; i < ops.fnArray.length; i++) {
+    if (cells.size >= enough * GRID * GRID) break;
     const fn = ops.fnArray[i]!;
     const args = ops.argsArray[i];
     if (fn === codes.save) {
@@ -127,9 +128,9 @@ export function imageCover(ops: OperatorList, view: readonly number[], codes: Pd
 }
 
 /** 글자 인식으로 읽을 쪽인지. layerChars 는 빈칸을 뺀 글 층 글자 수. cover 는 글 층이 짧을 때만 부른다 */
-export function isOcrTarget(layerChars: number, cover: () => number): boolean {
+export function isOcrTarget(layerChars: number, cover: (enough: number) => number): boolean {
   if (layerChars === 0) return true;
-  if (layerChars <= SHORT_LAYER_CHARS) return cover() >= MIN_IMAGE_COVER;
+  if (layerChars <= SHORT_LAYER_CHARS) return cover(MIN_IMAGE_COVER) >= MIN_IMAGE_COVER;
   return false;
 }
 
