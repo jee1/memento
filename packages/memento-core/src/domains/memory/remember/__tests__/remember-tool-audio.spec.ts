@@ -577,6 +577,24 @@ describe('소리 받기: 도구 설명', () => {
     expect(coreChars(tool)).toBeLessThanOrEqual(7500);
   });
 
+  it('PDF 쪽 글자 읽기를 켠 설치만 오래 걸린다는 말을 더하고 core 정의 합계가 7,500자 안이다', () => {
+    const before = mementoConfig.attachmentPdfOcrMaxPages;
+    mementoConfig.attachmentPdfOcrMaxPages = 12;
+    try {
+      const withStt = new RememberTool();
+      expect(attachmentsDescription(withStt)).toContain('서버가 글을 읽어 넣고(글 층 없는 PDF 는 쪽마다 몇 초), 소리는');
+      expect(coreChars(withStt)).toBeLessThanOrEqual(7500);
+      mementoConfig.sttCommand = undefined;
+      const withoutStt = new RememberTool();
+      expect(attachmentsDescription(withoutStt)).toContain('서버가 글자를 읽어 넣는다(글 층 없는 PDF 는 쪽마다 몇 초). 그림을');
+      expect(coreChars(withoutStt)).toBeLessThanOrEqual(7500);
+      mementoConfig.attachmentPdfOcrMaxPages = 0;
+      expect(attachmentsDescription(new RememberTool())).not.toContain('쪽마다');
+    } finally {
+      mementoConfig.attachmentPdfOcrMaxPages = before;
+    }
+  });
+
   it('명령이 없으면 단계 2 설명 그대로, 기능이 꺼지면 attachments 자체가 없다', () => {
     mementoConfig.sttCommand = undefined;
     expect(attachmentsDescription(new RememberTool())).toBe('첨부 받는 폴더 안 파일(그림, PDF)의 상대 경로. 서버가 글자를 읽어 넣는다. 그림을 볼 수 있으면 description 에 보이는 것, 도표의 값과 축, 화면 상태를 적어라. 얼굴로 사람을 특정해 적지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고, 옮기거나 지우면 기억의 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다');

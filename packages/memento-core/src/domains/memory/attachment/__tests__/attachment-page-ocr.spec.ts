@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
 import { PAGE_OCR_MAX_PAGES, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
@@ -104,6 +104,23 @@ describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {
     expectChildGone();
   }, 20_000);
 
+  it('따로 정하지 않으면 시간 상한은 120초다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let settled = false;
+      const pending = withFakeChild(`${WRITE_PID} setInterval(() => {}, 1000);`, [1]).finally(() => { settled = true; });
+      while (!existsSync(join(jobDir, 'pid'))) await new Promise((done) => setImmediate(done));
+      vi.advanceTimersByTime(119_999);
+      for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done));
+      expect(settled).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(await pending).toMatchObject({ pages: [], missing: [1], error: { code: 'attachment_conversion_timeout' } });
+      expectChildGone();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
   it('메모리 부족으로 죽으면 받은 쪽만 남기고, 반쪽 줄은 버린다', async () => {
     const out = await withFakeChild(`line({ page: 1, text: 'one' });
       process.stdout.write('{"page":2,"text":"tw', () => process.kill(process.pid, 'SIGKILL'));`, [1, 2]);
@@ -123,6 +140,47 @@ describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
     expectChildGone();
+  }, 20_000);
+});
+
+describe('글 층 자식이 낸 빈 쪽 자리', () => {
+  /** 글 층 자식의 결과 줄을 흉내낸다. 자리가 맞으면 쪽 글자 읽기까지 같은 가짜 자식이 답한다 */
+  const convertWith = (result: string) => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+      if (job.kind === 'pdf') line({ ok: true, text: 'ab', emptyPages: 2, ...(${result}) }); else for (const page of job.pages) line({ page, text: '<' + page + '>' });`);
+    return convertAttachment({
+      kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 },
+    });
+  };
+
+  it('자리마다 읽은 글이 들어간다', async () => {
+    const out = await convertWith('{ emptySlots: [{ page: 1, at: 0 }, { page: 3, at: 1 }] }');
+    expect(out).toMatchObject({ text: '<1>a<3>b', ocrPages: { read: 2, missing: 0 } });
+  }, 20_000);
+
+  for (const [label, slots] of [
+    ['정수가 아닌 쪽', "[{ page: '1', at: 0 }]"],
+    ['0쪽', '[{ page: 0, at: 0 }]'],
+    ['50쪽 뒤', '[{ page: 51, at: 0 }]'],
+    ['같은 쪽 두 번', '[{ page: 1, at: 0 }, { page: 1, at: 1 }]'],
+    ['글 밖의 자리', '[{ page: 1, at: 3 }]'],
+    ['뒤로 가는 자리', '[{ page: 1, at: 2 }, { page: 2, at: 1 }]'],
+    ['빈 쪽보다 많은 자리', '[{ page: 1, at: 0 }, { page: 2, at: 0 }, { page: 3, at: 0 }]'],
+    ['배열이 아닌 값', "'1'"],
+    ['빈 항목', '[null]'],
+  ] as const) {
+    it(`${label}은 받지 않는다`, async () => {
+      await expect(convertWith(`{ emptySlots: ${slots} }`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+    }, 20_000);
+  }
+
+  it('쪽 글자 읽기를 켜지 않으면 글 층 자식의 일에 새 칸이 없다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, "process.stdout.write(JSON.stringify({ ok: true, text: Object.keys(JSON.parse(process.argv[2])).join() + process.execArgv.filter((a) => /worker|addons/.test(a)).join() }) + '\\n');");
+    const run = (pageOcr?: { maxPages: number; budgetChars: number }) => convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr });
+    expect((await run()).text).toBe('kind,filePath,maxChars,modules,maxPages');
+    expect((await run({ maxPages: 1, budgetChars: 50 })).text).toBe('kind,filePath,maxChars,modules,maxPages,emptySlots');
   }, 20_000);
 });
 

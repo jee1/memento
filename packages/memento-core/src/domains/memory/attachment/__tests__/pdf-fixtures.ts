@@ -13,6 +13,7 @@ export interface FixturePage {
 }
 
 export const blankPage: FixturePage = { width: 595, height: 842 };
+/** 쪽 밖으로 나간 글은 pdfjs 가 버리므로 긴 글은 줄을 나눠 넘긴다(한 줄 60자, 170줄까지) */
 export const textPage = (text: string): FixturePage => ({ ...blankPage, text });
 
 /** 글자가 그려진 A4 꼴 스캔 쪽 */
@@ -35,7 +36,7 @@ export function buildPdf(pages: FixturePage[]): Buffer {
     const xObject = image ? `/XObject << /Im0 ${at + 2} 0 R >>` : '';
     const draw = [
       image ? `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q` : '',
-      text ? `BT /F1 12 Tf 72 700 Td (${text}) Tj ET` : '',
+      text ? `BT /F1 12 Tf 4 TL 72 700 Td ${text.split('\n').map((line) => `(${line}) Tj`).join(' T* ')} ET` : '',
     ].join('');
     objects.push(
       Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents ${at + 1} 0 R /Resources << /Font << /F1 ${fontAt} 0 R >> ${xObject} >> >>`),

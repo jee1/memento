@@ -137,6 +137,9 @@ async function convertDetected(
       // 자식은 넉넉히 잘라 보내고(한 자 더 보내면 잘린 것), 예산에 맞춰 자르기와 (이하 생략) 표시는 본문을 만들 때 한다
       maxChars: childMaxChars(),
       modulesDir: mementoConfig.attachmentModulesDir,
+      ...(mementoConfig.attachmentPdfOcrMaxPages > 0
+        ? { pageOcr: { maxPages: mementoConfig.attachmentPdfOcrMaxPages, budgetChars: mementoConfig.attachmentTextMaxChars } }
+        : {}),
       signal,
     });
     const description = describedOrUndefined(input);
@@ -150,8 +153,9 @@ async function convertDetected(
       // macOS 에서 만든 PDF 는 한글을 자모로 쪼개 담기도 한다
       text: toNfc(out.text),
       emptyPages: out.emptyPages,
+      ocrPages: out.ocrPages,
       description,
-      sourceTruncated: out.text.length > childMaxChars(),
+      sourceTruncated: !!out.truncated || out.text.length > childMaxChars(),
     };
   } finally {
     await removeJobDir(jobDir).catch(() => undefined);

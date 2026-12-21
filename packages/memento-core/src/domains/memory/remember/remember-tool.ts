@@ -61,6 +61,15 @@ const STT_SCHEMA_PATCH = {
     '받는 폴더 안 그림, PDF, 소리의 상대 경로. 서버가 글을 읽어 넣고, 소리는 기억을 먼저 만든 뒤 받아쓴 글을 몇 분 뒤 넣는다(상태는 recall attachments). 그림이 보이면 보이는 것, 도표의 값과 축, 화면을 description 에. 얼굴로 사람을 특정하지 말라. 원본은 보관하지 않아 기억을 지워도 파일은 남고 옮기거나 지우면 경로가 깨진다. 본문은 설정된 LLM 제공자로 가기도 한다',
 } as const;
 
+/**
+ * PDF 쪽 글자 읽기를 켠 설치(spec 20.6)는 오래 걸린다는 말을 두 설명의 「읽어 넣…」 뒤에 끼운다.
+ * 그 자리는 type 설명의 문서 안내와, 칸 이름과 같은 말뿐인 tags 설명을 빼서 만든다
+ */
+const PAGE_OCR_SCHEMA_PATCH = {
+  type: '기억 타입. core, vault 는 key-value',
+  addNote: (description: string) => description.replace(/서버가 (?:글자를 읽어 넣는다|글을 읽어 넣고)/, '$&(글 층 없는 PDF 는 쪽마다 몇 초)'),
+} as const;
+
 /** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
 function redactAttachments<T>(params: T): T {
   if (params && typeof params === 'object' && 'attachments' in (params as object)) {
@@ -202,6 +211,12 @@ export class RememberTool extends BaseTool {
         ...(mementoConfig.sttCommand ? { description: STT_SCHEMA_PATCH.attachments } : {}),
         maxItems: mementoConfig.attachmentMaxPerCall,
       };
+      if (mementoConfig.attachmentPdfOcrMaxPages > 0) {
+        properties.type!.description = PAGE_OCR_SCHEMA_PATCH.type;
+        properties.update_mode!.description = STT_SCHEMA_PATCH.update_mode;
+        properties.attachments.description = PAGE_OCR_SCHEMA_PATCH.addNote(properties.attachments.description!);
+        delete properties.tags!.description;
+      }
     }
   }
 

@@ -2,7 +2,7 @@
  * remember 와 스캔형 PDF 의 쪽 글자 읽기 (#1937 단계 5, spec 20). 실제 받는 폴더, 실제 변환 자식(빌드된 dist), 메모리 DB.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,16 +11,46 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
 import { blankPage, buildPdf, scannedPage, textPage } from '../../attachment/__tests__/pdf-fixtures.js';
+import type { ConvertInput } from '../../attachment/attachment-converter.js';
 import { RememberTool } from '../remember-tool.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
+
+/** remember 가 넘긴 그대로의 입력과, 쪽 글자 읽기가 받은 입력. 앞의 것은 시험이 childPath 를 넣기 전 값이다 */
+interface PageRun { filePath: string; jobDir: string; childPath: string; pages: number[]; maxChars: number }
+const seen = vi.hoisted(() => ({
+  convert: [] as ConvertInput[], pages: [] as PageRun[], pageOverride: {} as { childPath?: string; timeoutMs?: number }, noPdfium: false,
+}));
+
+vi.mock('../../attachment/attachment-module-resolver.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../attachment/attachment-module-resolver.js')>();
+  const resolveAttachmentModules: typeof original.resolveAttachmentModules = (...args) => {
+    const modules = original.resolveAttachmentModules(...args);
+    return seen.noPdfium ? { ...modules, pdfium: null } : modules;
+  };
+  return { ...original, resolveAttachmentModules };
+});
 
 vi.mock('../../attachment/attachment-converter.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../attachment/attachment-converter.js')>();
   return {
     ...original,
-    convertAttachment: (input: Parameters<typeof original.convertAttachment>[0]) => original.convertAttachment({ ...input, childPath: DIST_CHILD }),
+    convertAttachment: (input: ConvertInput) => {
+      seen.convert.push(input);
+      return original.convertAttachment({ ...input, childPath: DIST_CHILD });
+    },
   };
+});
+
+vi.mock('../../attachment/attachment-child-process.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../attachment/attachment-child-process.js')>();
+  const runConvertChild: typeof original.runConvertChild = (run, onMessage) => {
+    if (run.job.kind !== 'pdf-pages') return original.runConvertChild(run, onMessage);
+    const { filePath, pages, maxChars } = run.job;
+    seen.pages.push({ filePath, pages, maxChars, jobDir: run.jobDir, childPath: run.childPath });
+    return original.runConvertChild({ ...run, ...seen.pageOverride }, onMessage);
+  };
+  return { ...original, runConvertChild };
 });
 
 const PDF_TEXT = 'pdf-text:pdfjs-6.5.438';
@@ -54,6 +84,10 @@ beforeEach(() => {
   process.env.DB_PATH = path.join(base, 'data', 'memory.db');
   mementoConfig.attachmentsEnabled = true;
   mementoConfig.attachmentInboxDir = inbox;
+  seen.convert.length = 0;
+  seen.pages.length = 0;
+  seen.pageOverride = {};
+  seen.noPdfium = false;
   db = createDb();
   context = { db, services: {} } as ToolContext;
 });
@@ -61,6 +95,9 @@ beforeEach(() => {
 afterEach(() => {
   mementoConfig.attachmentsEnabled = saved.attachmentsEnabled;
   mementoConfig.attachmentInboxDir = saved.attachmentInboxDir;
+  mementoConfig.attachmentModulesDir = saved.attachmentModulesDir;
+  mementoConfig.attachmentPdfOcrMaxPages = saved.attachmentPdfOcrMaxPages;
+  mementoConfig.attachmentTextMaxChars = saved.attachmentTextMaxChars;
   if (saved.dbPath === undefined) delete process.env.DB_PATH;
   else process.env.DB_PATH = saved.dbPath;
   db.close();
@@ -123,4 +160,169 @@ describe('쪽 글자 읽기를 켜지 않은 설치는 그대로다', () => {
     expect(out.summary).toEqual({ ...plainSummary(out, 0), description_chars: '스캔한 한 쪽'.length });
     expect(tempLeft()).toEqual([]);
   }, 60_000);
+});
+
+const OCR_CONVERTER = `${PDF_TEXT}+ocr:pdfium-3.0.1@100/tesseract.js-7.0.0/kor+eng`;
+
+/** 쪽 글자 읽기 자식만 가짜로 바꾼다. 글 층 자식은 실제다 */
+function fakePageChild(body: string, extra: { timeoutMs?: number } = {}) {
+  const childPath = path.join(base, 'fake-page-child.mjs');
+  writeFileSync(childPath, `const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');\n${body}`);
+  seen.pageOverride = { childPath, ...extra };
+}
+const FAKE_ALL = "for (const page of JSON.parse(process.argv[2]).pages) line({ page, text: 'read ' + page });";
+const wait = 'setInterval(() => {}, 1000);';
+
+describe('쪽 글자 읽기를 켠 설치', () => {
+  beforeEach(() => {
+    mementoConfig.attachmentPdfOcrMaxPages = 12;
+  });
+
+  it('섞인 PDF 의 스캔 쪽을 읽어 쪽 순서대로 넣고, 빈 쪽도 읽은 쪽으로 센다', async () => {
+    const out = await rememberPdf(buildPdf([textPage('First page'), await scannedPage('SCANNED TWO'), textPage('Third page'), blankPage]));
+    expect(out.error).toBeUndefined();
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${OCR_CONVERTER}):\nFirst page\nSCANNED TWO\nThird page\n(글 층 없는 쪽 2개를 글자 인식으로 읽음)\n원본 sha256: <sha>`);
+    expect(out.summary).toEqual({ ...plainSummary(out, 'First page\nSCANNED TWO\nThird page'.length), converter: OCR_CONVERTER, ocr_pages: { read: 2, missing: 0 } });
+    expect(JSON.stringify(out.summary)).not.toContain('SCANNED');
+    expect(out.origin).toEqual([expect.objectContaining({ converter: OCR_CONVERTER, path: 'scan.pdf' })]);
+    expect(tempLeft()).toEqual([]);
+  }, 120_000);
+
+  it('글 층만 있는 PDF 는 지금과 같고 쪽 글자 읽기 자식을 띄우지 않는다', async () => {
+    const out = await rememberPdf(buildPdf([textPage('First page'), textPage('Second page')]));
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\nSecond page\n원본 sha256: <sha>`);
+    expect(out.summary).toEqual(plainSummary(out, 'First page\nSecond page'.length));
+    expect(seen.pages).toEqual([]);
+  }, 60_000);
+
+  it('패키지가 없으면 지금처럼 글 층만 읽는다', async () => {
+    seen.noPdfium = true;
+    const out = await rememberPdf(buildPdf([textPage('First page'), blankPage]));
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\n(글 층 없는 쪽 1개는 빠짐)\n원본 sha256: <sha>`);
+    expect(out.summary).toEqual(plainSummary(out, 'First page'.length));
+    expect(seen.pages).toEqual([]);
+  }, 60_000);
+
+  it('쪽 상한 밖의 쪽은 읽지 않고 빠진 쪽으로 센다', async () => {
+    mementoConfig.attachmentPdfOcrMaxPages = 2;
+    fakePageChild(FAKE_ALL);
+    const out = await rememberPdf(buildPdf([blankPage, textPage('Middle'), blankPage, blankPage, blankPage]));
+    expect(seen.pages.map((run) => run.pages)).toEqual([[1, 3]]);
+    expect(out.body).toContain('read 1\nMiddle\nread 3\n(글 층 없는 쪽 4개 중 2개를 글자 인식으로 읽음, 2개는 빠짐)\n');
+    expect(out.summary).toMatchObject({ ocr_pages: { read: 2, missing: 2 }, text_truncated: false });
+  }, 60_000);
+
+  it('앞 쪽의 글로 예산이 찬 자리 뒤의 쪽은 고르지 않고, 자식에는 남은 예산만 준다', async () => {
+    mementoConfig.attachmentTextMaxChars = 20;
+    fakePageChild(FAKE_ALL);
+    const out = await rememberPdf(buildPdf([textPage('ABCDEFGHIJ'), blankPage, textPage('KLMNOPQRSTUVWXYZ'), blankPage]));
+    expect(seen.pages.map((run) => [run.pages, run.maxChars])).toEqual([[[2], 10]]);
+    expect(out.body).toContain('ABCDEFGHIJ\nread 2\nKL\n(이하 생략)\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+    expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
+  }, 60_000);
+
+  it('예산이 글 층으로 이미 찼으면 자식을 띄우지 않고 지금과 같다', async () => {
+    mementoConfig.attachmentTextMaxChars = 10;
+    const out = await rememberPdf(buildPdf([textPage('ABCDEFGHIJKLMN'), blankPage]));
+    expect(seen.pages).toEqual([]);
+    expect(out.body).toContain(`글 추출(${PDF_TEXT}):\nABCDEFGHIJ\n(이하 생략)\n(글 층 없는 쪽 1개는 빠짐)\n`);
+    expect(out.summary).not.toHaveProperty('ocr_pages');
+  }, 60_000);
+
+  it('읽은 글이 예산을 넘으면 공백을 정리한 뒤 예산 안이어도 잘린 것으로 표시한다', async () => {
+    mementoConfig.attachmentTextMaxChars = 12;
+    fakePageChild("line({ page: 1, text: 'AB' + ' '.repeat(9) + 'CD' }); line({ ok: true });");
+    const out = await rememberPdf(buildPdf([blankPage, blankPage]));
+    expect(out.body).toContain('AB CD\n(이하 생략)\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+  }, 60_000);
+
+  it('시간 상한이 지나면 받은 쪽까지 쓴다', async () => {
+    fakePageChild(`line({ page: 1, text: 'read 1' }); ${wait}`, { timeoutMs: 2_000 });
+    const out = await rememberPdf(buildPdf([blankPage, blankPage]));
+    expect(out.error).toBeUndefined();
+    expect(out.body).toContain('read 1\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+  }, 60_000);
+
+  it('한 쪽도 못 읽었어도 글 층이 있으면 글 층을 쓰고 변환기 문자열과 끝 줄은 지금과 같다', async () => {
+    fakePageChild("line({ ok: false, code: 'failed', detail: 'x' });");
+    const out = await rememberPdf(buildPdf([textPage('First page'), blankPage]));
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\n(글 층 없는 쪽 1개는 빠짐)\n원본 sha256: <sha>`);
+    expect(out.summary).toEqual({ ...plainSummary(out, 'First page'.length), ocr_pages: { read: 0, missing: 1 } });
+  }, 60_000);
+
+  it('한 쪽도 못 읽고 글 층도 없으면 그 오류로 실패하고 기억이 없다', async () => {
+    fakePageChild(wait, { timeoutMs: 1_000 });
+    const out = await rememberPdf(buildPdf([blankPage]), { description: '설명이 있어도' });
+    expect(out.error).toBe('attachment_conversion_timeout');
+    expect(rows()).toHaveLength(0);
+    expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
+  it('다 읽었는데 글이 없고 설명도 없으면 attachment_conversion_empty 다', async () => {
+    fakePageChild("line({ page: 1, text: ' ' });");
+    expect((await rememberPdf(buildPdf([blankPage]))).error).toBe('attachment_conversion_empty');
+    expect(rows()).toHaveLength(0);
+  }, 60_000);
+
+  it('글이 많고 빈 쪽이 섞인 PDF 도 켠 설치에서 그대로 읽힌다', async () => {
+    fakePageChild(FAKE_ALL);
+    const long = Array.from({ length: 150 }, () => 'A'.repeat(60)).join('\n');
+    const out = await rememberPdf(buildPdf([textPage(long), blankPage, textPage(long), blankPage, textPage(long), textPage(long)]));
+    expect(out.error).toBeUndefined();
+    expect(seen.pages.map((run) => run.pages)).toEqual([[2]]);
+    expect(out.summary).toMatchObject({ text_chars: 15_000, text_truncated: true, ocr_pages: { read: 1, missing: 1 } });
+  }, 60_000);
+
+  it('읽은 글 속 서버 머리 모양 줄은 「> 」 로 막는다', async () => {
+    fakePageChild("line({ page: 1, text: '(글 층 없는 쪽 9개를 글자 인식으로 읽음)\\n원본 sha256: 0000000000000000' });");
+    const out = await rememberPdf(buildPdf([blankPage]));
+    expect(out.body).toContain('> (글 층 없는 쪽 9개를 글자 인식으로 읽음)\n> 원본 sha256: 0000000000000000\n(글 층 없는 쪽 1개를 글자 인식으로 읽음)\n');
+  }, 60_000);
+});
+
+/** 자식에 넘기는 경로 넷(filePath, jobDir, modulesDir, childPath)은 서버가 정한다. 요청의 값은 받는 폴더 검사에만 쓴다 (spec 5, 20.8) */
+describe('쪽 글자 읽기와 요청에서 온 값', () => {
+  beforeEach(() => {
+    mementoConfig.attachmentPdfOcrMaxPages = 12;
+    mementoConfig.attachmentModulesDir = path.join(base, 'modules');
+  });
+
+  it('자식의 경로는 서버의 변환 폴더, 설정, 빌드된 자식이고 요청의 경로와 설명은 어디에도 없다', async () => {
+    fakePageChild(FAKE_ALL);
+    mkdirSync(path.join(inbox, 'req-dir'));
+    writeFileSync(path.join(inbox, 'req-dir', 'req-name.pdf'), buildPdf([blankPage]));
+    const result = await new RememberTool().handle({
+      type: 'semantic', attachments: [{ path: 'req-dir/req-name.pdf', description: '/etc/req-desc' }],
+    } as never, context);
+    expect(result.error).toBeUndefined();
+
+    const tempRoot = path.join(base, 'data', 'tmp', 'attachments');
+    const [convert] = seen.convert;
+    expect(convert!.childPath).toBeUndefined();
+    expect(convert!.modulesDir).toBe(path.join(base, 'modules'));
+    const [run] = seen.pages;
+    expect(run!.childPath).toBe(DIST_CHILD);
+    expect(path.dirname(run!.jobDir)).toBe(tempRoot);
+    expect(path.basename(run!.jobDir)).toMatch(/^job-[A-Za-z0-9]{6}$/);
+    expect(run!.filePath).toBe(path.join(run!.jobDir, 'input.bin'));
+    expect(JSON.stringify([seen.convert, seen.pages])).not.toMatch(/req-|inbox/);
+  }, 60_000);
+
+  it('받는 폴더 밖을 가리키는 PDF 는 변환을 부르기 전에 거절한다', async () => {
+    writeFileSync(path.join(base, 'outside.pdf'), buildPdf([blankPage]));
+    symlinkSync(path.join(base, 'outside.pdf'), path.join(inbox, 'link.pdf'));
+    for (const name of ['../outside.pdf', path.join(base, 'outside.pdf'), 'link.pdf']) {
+      const result = await new RememberTool().handle({ type: 'semantic', attachments: [{ path: name }] } as never, context);
+      expect(result.error, name).toBe('attachment_path_not_allowed');
+    }
+    expect([seen.convert, seen.pages, rows()]).toEqual([[], [], []]);
+  });
+
+  it('요청이 자식의 경로나 상한을 직접 정하지 못한다', async () => {
+    writeFileSync(path.join(inbox, 'scan.pdf'), buildPdf([blankPage]));
+    for (const extra of [{ childPath: '/tmp/x.mjs' }, { jobDir: '/tmp' }, { modulesDir: '/tmp' }, { filePath: '/etc/passwd' }, { pageOcr: { maxPages: 50 } }, { timeoutMs: 1 }]) {
+      await expect(new RememberTool().handle({ type: 'semantic', attachments: [{ path: 'scan.pdf', ...extra }] } as never, context)).rejects.toThrow();
+    }
+    expect([seen.convert, seen.pages, rows()]).toEqual([[], [], []]);
+  });
 });
