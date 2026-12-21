@@ -134,7 +134,9 @@ export function isOcrTarget(layerChars: number, cover: (enough: number) => numbe
   return false;
 }
 
-export interface ReadLine { text: string; confidence: number }
+/** 띄어 쓴 덩어리 하나와 그 안 낱말 신뢰도의 평균 */
+export interface ReadToken { text: string; confidence: number }
+export interface ReadLine { text: string; confidence: number; tokens?: ReadToken[] }
 /** 글자 인식으로 읽는 쪽의 종류. empty 는 글 층 없는 쪽(스캔), short 는 글 층이 짧은 그림 쪽 */
 export type PageKind = 'empty' | 'short';
 /**
@@ -147,11 +149,26 @@ const LINE_CONFIDENCE: Record<PageKind, { sure: number; min: number }> = {
 };
 /** 글자나 숫자가 하나도 없는 줄(기호뿐)은 신뢰도와 상관없이 버린다 */
 const LETTER = /[가-힣0-9A-Za-z]/;
-const WORD = /[가-힣]{2,}|[0-9]{2,}|[A-Za-z]{4,}/;
-/** 읽은 줄을 남길지 */
-export function keepReadLine(line: ReadLine, kind: PageKind): boolean {
+/** 낱말 꼴: 한글 두 자, 숫자 두 자, 영문 네 자, 숫자 뒤 한글 단위(5월, 3만), 구분자 낀 숫자(5/3, 3:30, 0.5) */
+const WORD = /[가-힣]{2,}|[0-9]{2,}|[A-Za-z]{4,}|[0-9][가-힣]|[0-9][./:][0-9]/;
+
+/**
+ * 글 층이 짧은 쪽에서 줄 신뢰도가 RESCUE_LINE 이상 min 미만이어도, 신뢰도 SURE_TOKEN 이상인 낱말 꼴 덩어리가 SURE_TOKENS 개 이상이면 남긴다.
+ * 맞는 낱말 여럿에 배지 글자나 깨진 조각이 끼면 줄 신뢰도가 내려가 줄째 버려졌다. 그렇게 남긴 줄에서는 한글이 없고 신뢰도가 DROP_TOKEN 미만인 덩어리를 뺀다 (spec 20.10)
+ */
+const RESCUE_LINE = 60;
+const SURE_TOKEN = 80;
+const SURE_TOKENS = 3;
+const DROP_TOKEN = 70;
+const SYLLABLE = /[가-힣]/;
+/** 읽은 줄에서 남길 글. 버리면 null */
+export function pickReadLine(line: ReadLine, kind: PageKind): string | null {
   const { sure, min } = LINE_CONFIDENCE[kind];
-  return LETTER.test(line.text) && (line.confidence >= sure || (line.confidence >= min && WORD.test(line.text)));
+  if (!LETTER.test(line.text)) return null;
+  if (line.confidence >= sure || (line.confidence >= min && WORD.test(line.text))) return line.text;
+  if (kind === 'empty' || !line.tokens || line.confidence < RESCUE_LINE) return null;
+  if (line.tokens.filter((token) => token.confidence >= SURE_TOKEN && WORD.test(token.text)).length < SURE_TOKENS) return null;
+  return line.tokens.filter((token) => SYLLABLE.test(token.text) || token.confidence >= DROP_TOKEN).map((token) => token.text).join(' ');
 }
 
 const squeeze = (s: string) => s.normalize('NFC').replace(/\s+/g, '');

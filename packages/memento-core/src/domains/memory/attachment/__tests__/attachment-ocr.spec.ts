@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
-  DECODE_MAX_PIXELS, READ_MAX_PIXELS, cropGrey, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, pageRenderScale, readSize,
+  DECODE_MAX_PIXELS, READ_MAX_PIXELS, cropGrey, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize,
   toGrey, upscaleFactor, type OcrWord,
 } from '../attachment-ocr.js';
 
@@ -124,5 +124,18 @@ describe('mergeTwoPass', () => {
     const korEng = page([word('가격', 0, 40), word('2027', 60, 100)]);
     const english = page([word('20227', 60, 100)]);
     expect(mergeTwoPass(korEng, english)).toBe('가격 2027');
+  });
+
+  it('mergeTwoPassLines 는 띄어 쓴 자리로 나눈 덩어리와 낱말 신뢰도 평균을 낸다', () => {
+    const korEng = page([{ ...word('은', 0, 20), confidence: 90 }, { ...word('빛', 21, 40), confidence: 70 }, { ...word('마을', 60, 100), confidence: 95 }, word('옆', 120, 140)]);
+    expect(mergeTwoPassLines(korEng, page())).toEqual([
+      { text: '은빛 마을 옆', confidence: 90, tokens: [{ text: '은빛', confidence: 80 }, { text: '마을', confidence: 95 }, { text: '옆', confidence: 90 }] },
+    ]);
+  });
+
+  it('mergeTwoPassLines 는 영어 읽기가 같거나 바꾼 영숫자 덩어리에 영어 낱말 신뢰도를 쓴다', () => {
+    const korEng = page([{ ...word('API', 0, 60), confidence: 40 }, { ...word('Ho|', 80, 140), confidence: 30 }, { ...word('응답', 160, 220), confidence: 95 }]);
+    const english = page([{ ...word('API', 2, 58), confidence: 92 }, { ...word('HDMI', 82, 138), confidence: 88 }]);
+    expect(mergeTwoPassLines(korEng, english)[0]!.tokens).toEqual([{ text: 'API', confidence: 92 }, { text: 'HDMI', confidence: 88 }, { text: '응답', confidence: 95 }]);
   });
 });

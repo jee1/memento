@@ -161,7 +161,7 @@ export function findColumnCuts(grey: Uint8Array, width: number, height: number):
 }
 
 export interface OcrBox { x0: number; y0: number; x1: number; y1: number }
-export interface OcrWord { text: string; bbox: OcrBox }
+export interface OcrWord { text: string; bbox: OcrBox; confidence?: number }
 /** tesseract.js 의 blocks 출력 중 쓰는 부분 */
 export interface OcrPage {
   blocks?: Array<{ paragraphs: Array<{ lines: Array<{ words: OcrWord[]; confidence: number }> }> }> | null;
@@ -179,9 +179,9 @@ function pageLines(page: OcrPage): Array<{ words: OcrWord[]; confidence: number 
 
 const alnumCount = (text: string): number => text.match(ALNUM)?.length ?? 0;
 
-/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말 */
-function replaceFromEnglish(word: OcrWord, english: OcrWord[]): string {
-  if (HANGUL.test(word.text) || !/[0-9A-Za-z]/.test(word.text)) return word.text;
+/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말. 영어 읽기가 같은 글이거나 바꾼 글이면 신뢰도도 영어 낱말 평균이다 */
+function replaceFromEnglish(word: OcrWord, english: OcrWord[]): { text: string; confidence: number | undefined } {
+  if (HANGUL.test(word.text) || !/[0-9A-Za-z]/.test(word.text)) return { text: word.text, confidence: word.confidence };
   const box = word.bbox;
   const pad = Math.max(2, (box.y1 - box.y0) * 0.15);
   const hits = english
@@ -195,7 +195,10 @@ function replaceFromEnglish(word: OcrWord, english: OcrWord[]): string {
   const candidate = hits.map((e) => e.text).join(' ');
   const accept = hits.length > 0 && /[A-Za-z]/.test(candidate)
     && alnumCount(candidate) >= alnumCount(word.text) - 1 && candidate !== word.text;
-  return accept ? candidate : word.text;
+  const confidence = hits.length > 0 && (accept || candidate === word.text)
+    ? hits.reduce((sum, hit) => sum + (hit.confidence ?? 0), 0) / hits.length
+    : word.confidence;
+  return { text: accept ? candidate : word.text, confidence };
 }
 
 /** kor+eng 결과의 줄 구조에 eng 결과의 영숫자 낱말을 합친다 */
@@ -207,14 +210,21 @@ export function mergeTwoPass(korEng: OcrPage, english: OcrPage): string {
 export function mergeTwoPassLines(korEng: OcrPage, english: OcrPage): ReadLine[] {
   const englishWords = pageLines(english).flatMap((line) => line.words);
   return pageLines(korEng).map(({ words, confidence }) => {
-    let line = '';
+    const tokens: Array<{ text: string; sum: number; count: number }> = [];
     let prev: OcrBox | null = null;
     for (const word of words) {
-      const text = replaceFromEnglish(word, englishWords);
+      const read = replaceFromEnglish(word, englishWords);
       const height = word.bbox.y1 - word.bbox.y0;
-      line += prev === null ? text : (word.bbox.x0 - prev.x1 > height * 0.25 ? ' ' : '') + text;
+      const last = tokens.at(-1);
+      const wordConfidence = read.confidence ?? confidence;
+      if (prev === null || last === undefined || word.bbox.x0 - prev.x1 > height * 0.25) tokens.push({ text: read.text, sum: wordConfidence, count: 1 });
+      else Object.assign(last, { text: last.text + read.text, sum: last.sum + wordConfidence, count: last.count + 1 });
       prev = word.bbox;
     }
-    return { text: line, confidence };
+    return {
+      text: tokens.map((token) => token.text).join(' '),
+      confidence,
+      tokens: tokens.map((token) => ({ text: token.text, confidence: token.sum / token.count })),
+    };
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dropLayerLines, imageCover, isOcrTarget, keepReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
+import { dropLayerLines, imageCover, isOcrTarget, pickReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
 
 const CODES: PdfOps = {
   save: 10, restore: 11, transform: 12,
@@ -112,36 +112,69 @@ describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
   });
 });
 
-describe('keepReadLine: 읽은 줄 남기기', () => {
+describe('pickReadLine: 읽은 줄 남기기', () => {
   it('확신이 높으면 글 모양과 무관하게 남긴다', () => {
-    expect(keepReadLine({ text: '1', confidence: 96 }, 'empty')).toBe(true);
-    expect(keepReadLine({ text: '다.', confidence: 92 }, 'empty')).toBe(true);
+    expect(pickReadLine({ text: '1', confidence: 96 }, 'empty')).toBe('1');
+    expect(pickReadLine({ text: '다.', confidence: 92 }, 'empty')).toBe('다.');
   });
 
   it('확신이 조금 낮아도 단어가 보이면 남긴다', () => {
-    expect(keepReadLine({ text: '은빛마을은 해안에서', confidence: 60 }, 'empty')).toBe(true);
-    expect(keepReadLine({ text: '23,500 282,000', confidence: 56 }, 'empty')).toBe(true);
-    expect(keepReadLine({ text: 'Tree', confidence: 70 }, 'empty')).toBe(true);
+    expect(pickReadLine({ text: '은빛마을은 해안에서', confidence: 60 }, 'empty')).toBe('은빛마을은 해안에서');
+    expect(pickReadLine({ text: '23,500 282,000', confidence: 56 }, 'empty')).toBe('23,500 282,000');
+    expect(pickReadLine({ text: 'Tree', confidence: 70 }, 'empty')).toBe('Tree');
   });
 
   it('의심스러운 읽기는 버린다', () => {
-    expect(keepReadLine({ text: '으 브| = == |', confidence: 83 }, 'empty')).toBe(false);
-    expect(keepReadLine({ text: 'A 소류 진스', confidence: 54 }, 'empty')).toBe(false);
-    expect(keepReadLine({ text: 'Tpe— ~ 0', confidence: 2 }, 'empty')).toBe(false);
+    expect(pickReadLine({ text: '으 브| = == |', confidence: 83 }, 'empty')).toBeNull();
+    expect(pickReadLine({ text: 'A 소류 진스', confidence: 54 }, 'empty')).toBeNull();
+    expect(pickReadLine({ text: 'Tpe— ~ 0', confidence: 2 }, 'empty')).toBeNull();
   });
 
   it('기호뿐인 줄은 신뢰도가 높아도 버린다', () => {
-    expect(keepReadLine({ text: '=', confidence: 90 }, 'empty')).toBe(false);
-    expect(keepReadLine({ text: '| —', confidence: 99 }, 'empty')).toBe(false);
+    expect(pickReadLine({ text: '=', confidence: 90 }, 'empty')).toBeNull();
+    expect(pickReadLine({ text: '| —', confidence: 99 }, 'empty')).toBeNull();
   });
 
   it('글 층이 짧은 쪽은 낱말 꼴이 있고 신뢰도 75 이상인 줄만 남긴다', () => {
-    expect(keepReadLine({ text: '마을 회관 옆 작은 전시실에는', confidence: 75 }, 'short')).toBe(true);
-    expect(keepReadLine({ text: 'A 소류 A205 진스 로 을 Vid 수', confidence: 56 }, 'short')).toBe(false);
-    expect(keepReadLine({ text: '투의 SE = >', confidence: 72 }, 'short')).toBe(false);
-    expect(keepReadLine({ text: '유 티카 땐트는 fe] 벤 4', confidence: 64 }, 'short')).toBe(false);
-    expect(keepReadLine({ text: '다.', confidence: 96 }, 'short')).toBe(false);
-    expect(keepReadLine({ text: '1', confidence: 96 }, 'short')).toBe(false);
+    expect(pickReadLine({ text: '마을 회관 옆 작은 전시실에는', confidence: 75 }, 'short')).toBe('마을 회관 옆 작은 전시실에는');
+    expect(pickReadLine({ text: 'A 소류 A205 진스 로 을 Vid 수', confidence: 56 }, 'short')).toBeNull();
+    expect(pickReadLine({ text: '투의 SE = >', confidence: 72 }, 'short')).toBeNull();
+    expect(pickReadLine({ text: '유 티카 땐트는 fe] 벤 4', confidence: 64 }, 'short')).toBeNull();
+    expect(pickReadLine({ text: '다.', confidence: 96 }, 'short')).toBeNull();
+    expect(pickReadLine({ text: '1', confidence: 96 }, 'short')).toBeNull();
+  });
+
+  it('숫자와 단위, 날짜 줄은 낱말 꼴로 본다', () => {
+    for (const text of ['5월 3일', '3만 원', '1만 2천 원', '오후 3:30', '5/3']) {
+      expect(pickReadLine({ text, confidence: 80 }, 'empty')).toBe(text);
+      expect(pickReadLine({ text, confidence: 93 }, 'short')).toBe(text);
+    }
+    expect(pickReadLine({ text: '3 4', confidence: 80 }, 'empty')).toBeNull();
+  });
+
+  it('글 층이 짧은 쪽은 맞는 낱말이 셋 이상이면 줄 신뢰도가 낮아도 남기고 깨진 조각만 뺀다', () => {
+    const tokens = [
+      { text: 'ne', confidence: 12 }, { text: '넓은', confidence: 93 }, { text: '바위에서는', confidence: 90 }, { text: '여름마다', confidence: 93 },
+      { text: 'AHEO|', confidence: 0 }, { text: '마을', confidence: 93 }, { text: '잔치가', confidence: 92 }, { text: '열리고', confidence: 96 },
+    ];
+    const line = { text: tokens.map((token) => token.text).join(' '), confidence: 68, tokens };
+    expect(pickReadLine(line, 'short')).toBe('넓은 바위에서는 여름마다 마을 잔치가 열리고');
+    expect(pickReadLine(line, 'empty')).toBe(line.text);
+  });
+
+  it('구한 줄에서 한글 든 덩어리와 신뢰도 70 이상 덩어리는 빼지 않는다', () => {
+    const tokens = [{ text: '안내', confidence: 75 }, { text: '넓은', confidence: 93 }, { text: '바위에서는', confidence: 0 }, { text: '여름마다', confidence: 93 }, { text: '29', confidence: 65 }, { text: '2024', confidence: 88 }];
+    expect(pickReadLine({ text: tokens.map((token) => token.text).join(' '), confidence: 70, tokens }, 'short')).toBe('안내 넓은 바위에서는 여름마다 2024');
+  });
+
+  it('줄 규칙을 넘은 줄은 덩어리를 빼지 않고, 맞는 덩어리가 모자라거나 줄 신뢰도가 60 미만이면 구하지 않는다', () => {
+    const kept = [{ text: 'API', confidence: 42 }, { text: '응답', confidence: 96 }, { text: '시간', confidence: 93 }];
+    expect(pickReadLine({ text: 'API 응답 시간', confidence: 78, tokens: kept }, 'short')).toBe('API 응답 시간');
+    const photo = [{ text: '유', confidence: 92 }, { text: '티카', confidence: 74 }, { text: '땐트는', confidence: 66 }, { text: 'fe]', confidence: 46 }, { text: '벤', confidence: 22 }, { text: '4', confidence: 82 }];
+    expect(pickReadLine({ text: photo.map((token) => token.text).join(' '), confidence: 64, tokens: photo }, 'short')).toBeNull();
+    const slogan = [{ text: '함께', confidence: 93 }, { text: 'Aw', confidence: 20 }, { text: '끌까지', confidence: 85 }, { text: '간다', confidence: 90 }];
+    expect(pickReadLine({ text: '함께 Aw 끌까지 간다', confidence: 54, tokens: slogan }, 'short')).toBeNull();
+    expect(pickReadLine({ text: '함께 Aw 끌까지 간다', confidence: 62, tokens: slogan }, 'short')).toBe('함께 끌까지 간다');
   });
 });
 

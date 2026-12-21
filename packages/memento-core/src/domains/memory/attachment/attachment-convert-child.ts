@@ -14,7 +14,7 @@ import type { ImageModules, PdfiumModules, PdfModules } from './attachment-modul
 import {
   cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
-import { imageCover, isOcrTarget, keepReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
+import { imageCover, isOcrTarget, pickReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
 
 /** 글자 인식으로 읽을 쪽 하나. 그 쪽의 글 층 글은 text 의 [from, at) 이고, 읽은 글은 at 에 들어간다. 글 층 없는 쪽은 from === at */
 export interface OcrSlot {
@@ -252,7 +252,7 @@ async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: Tess
     const crop = cropGrey(grey, width, height, xs[k]!, xs[k + 1]!);
     const pgm = factor > 1 ? greyToPgm(doubleGrey(crop, cropWidth, height), cropWidth * 2, height * 2) : greyToPgm(crop, cropWidth, height);
     const [first, second] = await Promise.all([recognize(korEng, pgm), recognize(english, pgm)]);
-    texts.push(mergeTwoPassLines(first, second).filter((line) => keepReadLine(line, kind)).map((line) => line.text).join('\n'));
+    texts.push(mergeTwoPassLines(first, second).map((line) => pickReadLine(line, kind)).filter((text): text is string => text !== null).join('\n'));
   }
   return texts.join('\n');
 }
