@@ -59,6 +59,29 @@ describe('판 규칙', () => {
     expect(install({ tesseract: '7.0.0', pdfjs: '6.10.0', sharp: '0.35.6' }).pdf?.pdfjsVersion).toBe('6.10.0');
   });
 
+  it('@hyzyla/pdfium 3.0.1 은 받는다', () => {
+    fakePackage('@hyzyla/pdfium', '3.0.1');
+    expect(install({ tesseract: '7.0.0', pdfjs: '6.5.438', sharp: '0.35.6' }).pdfium?.pdfiumVersion).toBe('3.0.1');
+  });
+
+  for (const version of ['3.1.0', '2.9.9', '4.0.0', '3.0.2-beta.1'] as const) {
+    it(`@hyzyla/pdfium ${version} 은 거절한다`, () => {
+      fakePackage('@hyzyla/pdfium', version);
+      expect(install({ tesseract: '7.0.0', pdfjs: '6.5.438', sharp: '0.35.6' }).pdfium).toBeNull();
+    });
+  }
+
+  it('pdfium 이 없거나 판이 달라도 그림과 글 층 모듈은 그대로다', () => {
+    const without = install({ tesseract: '7.0.0', pdfjs: '6.5.438', sharp: '0.35.6' });
+    fakePackage('@hyzyla/pdfium', '3.1.0');
+    const withBad = install({ tesseract: '7.0.0', pdfjs: '6.5.438', sharp: '0.35.6' });
+    expect(without.image).toEqual(withBad.image);
+    expect(without.pdf).toEqual(withBad.pdf);
+    expect(without.readRoots).toEqual(withBad.readRoots);
+    expect(without.pdfium).toBeNull();
+    expect(withBad.pdfium).toBeNull();
+  });
+
   it('패키지가 없으면 설치 명령과 설정 이름을 담아 type_unsupported', async () => {
     const jobDir = mkdtempSync(path.join(tmpdir(), 'attachment-job-'));
     try {

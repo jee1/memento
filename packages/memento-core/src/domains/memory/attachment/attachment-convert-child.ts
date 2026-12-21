@@ -1,7 +1,7 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 부모가 정한 변환 전용 폴더의 사본과 모듈 폴더의 언어 자료만 읽고 쓴다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 /**
  * 첨부 변환 자식 프로세스 진입 (#1937 단계 2, spec 6.3).
- * 부모가 `node --permission ... attachment-convert-child.js <job JSON>` 으로 띄운다. 결과는 stdout 에 JSON 한 줄.
+ * 부모가 `node --permission ... attachment-convert-child.js <job JSON>` 으로 띄운다. 결과는 stdout 에 JSON 한 줄(쪽 글자 읽기는 쪽마다 한 줄 더).
  * 남이 만든 파일을 해석하다 죽거나 멈춰도 서버가 함께 죽지 않게 따로 돈다. 이 파일은 설정이나 DB 를 불러오지 않는다.
  */
 
@@ -10,22 +10,36 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ImageModules, PdfModules } from './attachment-module-resolver.js';
+import type { ImageModules, PdfiumModules, PdfModules } from './attachment-module-resolver.js';
 import {
-  DECODE_MAX_PIXELS, findColumnCuts, mergeTwoPass, readSize, toGrey, upscaleFactor, type OcrPage,
+  cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
 
 export type ChildJob =
   | { kind: 'image'; filePath: string; maxChars: number; modules: ImageModules; langSha256: { kor: string; eng: string } }
-  | { kind: 'pdf'; filePath: string; maxChars: number; modules: PdfModules; maxPages: number };
+  | { kind: 'pdf'; filePath: string; maxChars: number; modules: PdfModules; maxPages: number }
+  | PdfPagesJob;
+
+interface PdfPagesJob {
+  kind: 'pdf-pages';
+  filePath: string;
+  maxChars: number;
+  /** 읽을 쪽 번호(1부터, 오름차순) */
+  pages: number[];
+  modules: ImageModules & PdfiumModules;
+  langSha256: { kor: string; eng: string };
+}
 
 export type ChildResult =
   | { ok: true; text: string; emptyPages?: number }
+  | ChildFailureResult;
+
+export type ChildFailureResult =
   | { ok: false; code: 'too_large'; limit: 'pixels' | 'pages' }
   | { ok: false; code: 'unsupported' | 'failed'; detail: string };
 
 class ChildFailure extends Error {
-  constructor(readonly result: Extract<ChildResult, { ok: false }>) {
+  constructor(readonly result: ChildFailureResult) {
     super(result.code);
   }
 }
@@ -70,6 +84,26 @@ interface TesseractWorker {
   terminate(): Promise<unknown>;
 }
 
+/** 언어 자료가 풀린 cwd 에서 워커 하나를 띄운다 */
+function openWorker(tesseractPath: string, langs: string[]): Promise<TesseractWorker> {
+  const { createWorker } = requireAbs(tesseractPath) as {
+    createWorker(langs: string[], oem: number, options: object): Promise<TesseractWorker>;
+  };
+  return new Promise((resolve, reject) => {
+    // errorHandler 가 없으면 tesseract.js 는 실패마다 잡히지 않는 예외를 던져 자식을 끝낸다. 준비가 끝난 뒤의 실패는 recognize 가 거절로 알린다
+    createWorker(langs, 1, { langPath: process.cwd(), cacheMethod: 'none', gzip: true, errorHandler: reject })
+      .then(async (worker) => {
+        await worker.setParameters({ tessedit_pageseg_mode: '6' });
+        return worker;
+      })
+      .then(resolve, reject);
+  });
+}
+
+async function recognize(worker: TesseractWorker, image: Buffer): Promise<OcrPage> {
+  return (await worker.recognize(image, {}, { text: true, blocks: true })).data;
+}
+
 async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<ChildResult> {
   const cwd = process.cwd();
   readLangData(cwd, 'kor', job.modules.langKor, job.langSha256.kor);
@@ -95,9 +129,6 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
   const factor = upscaleFactor(width, height);
   const xs = [0, ...findColumnCuts(toGrey(data, width, height, info.channels), width, height), width];
 
-  const { createWorker } = requireAbs(job.modules.tesseract) as {
-    createWorker(langs: string[], oem: number, options: object): Promise<TesseractWorker>;
-  };
   const crops: Buffer[] = [];
   for (let k = 0; k < xs.length - 1; k++) {
     const left = xs[k]!;
@@ -109,11 +140,10 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
 
   // 두 번 읽기는 워커 하나씩 차례로 돈다. 둘을 함께 띄우면 메모리가 그만큼 더 든다 (spec 6.3)
   const readAll = async (langs: string[]): Promise<OcrPage[]> => {
-    const worker = await createWorker(langs, 1, { langPath: cwd, cacheMethod: 'none', gzip: true });
+    const worker = await openWorker(job.modules.tesseract, langs);
     try {
-      await worker.setParameters({ tessedit_pageseg_mode: '6' });
       const pages: OcrPage[] = [];
-      for (const png of crops) pages.push((await worker.recognize(png, {}, { text: true, blocks: true })).data);
+      for (const png of crops) pages.push(await recognize(worker, png));
       return pages;
     } finally {
       await worker.terminate();
@@ -158,8 +188,81 @@ async function convertPdf(job: Extract<ChildJob, { kind: 'pdf' }>): Promise<Chil
   return { ok: true, text: text.slice(0, job.maxChars + 1), emptyPages };
 }
 
+/** 쓰는 @hyzyla/pdfium API 만 */
+interface PdfiumDocument {
+  getPage(index: number): {
+    getOriginalSize(): { originalWidth: number; originalHeight: number };
+    render(options: { scale: number; colorSpace: 'Gray' }): Promise<{ width: number; height: number; data: Uint8Array }>;
+    close(): void;
+  };
+}
+
+/** 쪽을 회색으로 그려 그림과 같은 규칙(영역 나누기, 2배, 두 번 읽기)으로 읽는다. 두 워커가 동시에 읽는다 (spec 20.4) */
+async function readPdfPage(doc: PdfiumDocument, pageNumber: number, korEng: TesseractWorker, english: TesseractWorker): Promise<string> {
+  const page = doc.getPage(pageNumber - 1);
+  // 그리기 전에 크기를 정한다. 쪽 크기를 부풀린 PDF 가 메모리를 채우지 못한다
+  const { originalWidth, originalHeight } = page.getOriginalSize();
+  const { width, height, data: grey } = await page
+    .render({ scale: pageRenderScale(originalWidth, originalHeight), colorSpace: 'Gray' })
+    .finally(() => page.close());
+  if (!width || !height) throw new Error('page has no pixels');
+
+  const factor = upscaleFactor(width, height);
+  const xs = [0, ...findColumnCuts(grey, width, height), width];
+  const texts: string[] = [];
+  for (let k = 0; k < xs.length - 1; k++) {
+    const cropWidth = xs[k + 1]! - xs[k]!;
+    const crop = cropGrey(grey, width, height, xs[k]!, xs[k + 1]!);
+    const pgm = factor > 1 ? greyToPgm(doubleGrey(crop, cropWidth, height), cropWidth * 2, height * 2) : greyToPgm(crop, cropWidth, height);
+    const [first, second] = await Promise.all([recognize(korEng, pgm), recognize(english, pgm)]);
+    texts.push(mergeTwoPass(first, second));
+  }
+  return texts.join('\n');
+}
+
+/** 끝난 쪽마다 `{ page, text }` 한 줄을 낸다. 읽지 못한 쪽은 줄이 없고, 하나도 못 읽었으면 첫 오류로 실패한다 */
+async function convertPdfPages(job: PdfPagesJob): Promise<{ ok: true }> {
+  const cwd = process.cwd();
+  readLangData(cwd, 'kor', job.modules.langKor, job.langSha256.kor);
+  readLangData(cwd, 'eng', job.modules.langEng, job.langSha256.eng);
+  const { PDFiumLibrary } = requireAbs(job.modules.pdfium) as {
+    PDFiumLibrary: { init(): Promise<{ loadDocument(bytes: Uint8Array): Promise<PdfiumDocument> }> };
+  };
+  const doc = await (await PDFiumLibrary.init()).loadDocument(readFileSync(job.filePath));
+  const [korEng, english] = await Promise.all([
+    openWorker(job.modules.tesseract, ['kor', 'eng']),
+    openWorker(job.modules.tesseract, ['eng']),
+  ]);
+
+  // 본문에 들어가는 글자 수보다 하나 더 읽어 부르는 쪽이 잘렸는지 안다. 다 차면 뒤 쪽은 읽어도 들어가지 않는다
+  let left = job.maxChars + 1;
+  let read = 0;
+  let firstError: unknown;
+  for (const page of job.pages) {
+    if (left <= 0) break;
+    try {
+      const text = (await readPdfPage(doc, page, korEng, english)).slice(0, left);
+      left -= text.length;
+      read++;
+      process.stdout.write(`${JSON.stringify({ page, text })}\n`);
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+  if (firstError && read === 0) throw firstError;
+  return { ok: true };
+}
+
+function convert(job: ChildJob): Promise<ChildResult | { ok: true }> {
+  switch (job.kind) {
+    case 'image': return convertImage(job);
+    case 'pdf': return convertPdf(job);
+    case 'pdf-pages': return convertPdfPages(job);
+  }
+}
+
 async function main(): Promise<void> {
-  let result: ChildResult;
+  let result: ChildResult | { ok: true };
   try {
     // 컨테이너가 메모리를 넘으면 서버 대신 이 자식이 죽게 한다. /proc 가 없으면 건너뛴다
     try {
@@ -167,8 +270,7 @@ async function main(): Promise<void> {
     } catch {
       // macOS 등
     }
-    const job = JSON.parse(process.argv[2] ?? '') as ChildJob;
-    result = job.kind === 'image' ? await convertImage(job) : await convertPdf(job);
+    result = await convert(JSON.parse(process.argv[2] ?? '') as ChildJob);
   } catch (error) {
     result = error instanceof ChildFailure
       ? error.result

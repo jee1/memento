@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AttachmentError } from '../attachment-errors.js';
+import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import {
-  OUT_OF_MEMORY_DETAIL, convertAttachment, detectAttachmentKind, withConversionSlot, type ConvertInput,
+  convertAttachment, detectAttachmentKind, withConversionSlot, type ConvertInput,
 } from '../attachment-converter.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules } from '../attachment-module-resolver.js';
 
@@ -104,7 +105,7 @@ function fakeChild(body: string): string {
 describe('install footprint', () => {
   it('keeps converter packages out of what users install', () => {
     const root = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../../../../package.json', import.meta.url)), 'utf8')) as Record<string, Record<string, string> | undefined>;
-    for (const name of ['tesseract.js', 'pdfjs-dist', '@tesseract.js-data/kor', '@tesseract.js-data/eng', 'sharp']) {
+    for (const name of ['tesseract.js', 'pdfjs-dist', '@tesseract.js-data/kor', '@tesseract.js-data/eng', 'sharp', '@hyzyla/pdfium']) {
       expect(root.dependencies?.[name], name).toBeUndefined();
       expect(root.optionalDependencies?.[name], name).toBeUndefined();
     }
@@ -208,6 +209,13 @@ describe('convertAttachment', () => {
     const pid = Number(readFileSync(join(jobDir, 'pid'), 'utf8'));
     expect(() => process.kill(pid, 0)).toThrow();
   });
+
+  it('returns the result even when the child hangs while exiting', async () => {
+    const childPath = fakeChild(`process.on('exit', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });
+      process.stdout.write(JSON.stringify({ ok: true, text: '\\u0001'.repeat(14_000), emptyPages: 0 }) + '\\n', () => process.exit(0));`);
+    const out = await convertAttachment(input('pdf', textPdf('x'), { childPath }));
+    expect(out.text).toHaveLength(14_000);
+  }, 20_000);
 
   it('reports an outside SIGKILL as running out of memory', async () => {
     const childPath = fakeChild("process.kill(process.pid, 'SIGKILL');");

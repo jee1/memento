@@ -1,6 +1,8 @@
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
-  DECODE_MAX_PIXELS, READ_MAX_PIXELS, findColumnCuts, mergeTwoPass, readSize, toGrey, upscaleFactor, type OcrWord,
+  DECODE_MAX_PIXELS, READ_MAX_PIXELS, cropGrey, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, pageRenderScale, readSize,
+  toGrey, upscaleFactor, type OcrWord,
 } from '../attachment-ocr.js';
 
 const word = (text: string, x0: number, x1: number, y0 = 10, y1 = 30): OcrWord => ({ text, bbox: { x0, y0, x1, y1 } });
@@ -24,6 +26,54 @@ describe('attachment OCR sizing', () => {
 
   it('uses the same integer luma weights as PIL', () => {
     expect([...toGrey(Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255]), 3, 1, 3)]).toEqual([76, 150, 29]);
+  });
+});
+
+describe('pageRenderScale', () => {
+  it('renders at 100dpi when the pixel count stays under the read cap', () => {
+    expect(pageRenderScale(595, 842)).toBe(100 / 72);
+  });
+
+  it('lowers the scale so the rendered size stays within 1% of the read cap', () => {
+    const scale = pageRenderScale(14400, 14400);
+    const pixels = Math.floor(14400 * scale) ** 2;
+    expect(pixels).toBeLessThanOrEqual(READ_MAX_PIXELS);
+    expect(pixels).toBeGreaterThanOrEqual(READ_MAX_PIXELS * 0.99);
+  });
+});
+
+describe('doubleGrey', () => {
+  const width = 40;
+  const height = 30;
+  const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer, options: object) => {
+    resize(options: object): { raw(): { toBuffer(options: object): Promise<{ data: Buffer; info: { channels: number } }> } };
+  };
+
+  /** 쪽 글자 읽기의 품질은 sharp 로 키운 그림으로 쟀다(spec 20.2). 같은 화소가 나와야 그 값이 이어진다 */
+  async function differences(value: (x: number, y: number) => number): Promise<number[]> {
+    const src = Uint8Array.from({ length: width * height }, (_, i) => value(i % width, Math.floor(i / width)));
+    const { data, info } = await sharp(Buffer.from(src), { raw: { width, height, channels: 1 } })
+      .resize({ width: width * 2, height: height * 2, kernel: 'lanczos3' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return [...doubleGrey(src, width, height)].map((v, i) => Math.abs(v - data[i * info.channels]!));
+  }
+
+  it('matches sharp within one grey level on a smooth pattern', async () => {
+    const diff = await differences((x, y) => 128 + Math.round(60 * Math.sin(x / 5) * Math.cos(y / 7)));
+    expect(Math.max(...diff)).toBeLessThanOrEqual(1);
+  });
+
+  it('matches sharp on black strokes over white', async () => {
+    const diff = await differences((x, y) => (x % 9 < 2 || y % 11 < 2 ? 20 : 250));
+    expect(diff.filter((d) => d > 1).length / diff.length).toBeLessThan(0.02);
+  });
+});
+
+describe('cropGrey and greyToPgm', () => {
+  it('cuts a column band and writes it as an uncompressed P5 file', () => {
+    const band = cropGrey(Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7]), 4, 2, 1, 3);
+    expect(greyToPgm(band, 2, 2)).toEqual(Buffer.concat([Buffer.from('P5\n2 2\n255\n'), Buffer.from([1, 2, 5, 6])]));
   });
 });
 

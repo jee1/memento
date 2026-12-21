@@ -28,7 +28,7 @@ const MODULE_ALLOWLIST: Record<string, readonly string[]> = {
     'attachment-stt-intake.ts',
     'attachment-stt-runner.ts',
   ],
-  child_process: ['attachment-converter.ts', 'attachment-stt-runner.ts'],
+  child_process: ['attachment-child-process.ts', 'attachment-stt-runner.ts'],
   module: ['attachment-convert-child.ts', 'attachment-module-resolver.ts'],
   'fs-extra': [],
   'graceful-fs': [],
