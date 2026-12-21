@@ -34,6 +34,8 @@ const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_PER_CALL = 5;
 const DEFAULT_TEXT_MAX_CHARS = 15_000;
 const MAX_PER_CALL_LIMIT = 5;
+/** 첨부가 든 remember 한 호출의 상한. 변환 차례 대기를 포함한다 (spec 4.3) */
+export const ATTACHMENT_CALL_DEADLINE_MS = 300_000;
 /**
  * 파일은 서버 메모리로 한 번 읽어(크기만큼 한 벌) sha256 을 세고 변환 폴더로 옮긴다. 이 메모리는 자식과 달리
  * oom_score_adj 보호 밖이라, 1.5g 컨테이너에서도 서버가 먼저 죽지 않게 50MB 천장을 둔다

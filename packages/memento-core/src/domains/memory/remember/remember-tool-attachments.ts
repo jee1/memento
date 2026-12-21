@@ -6,6 +6,7 @@
  */
 
 import { mementoConfig } from '../../../shared/config/index.js';
+import { ATTACHMENT_CALL_DEADLINE_MS } from '../../../shared/config/attachment-config.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { ToolContext } from '../../../tools/types.js';
@@ -28,7 +29,6 @@ import { assertQueueRoom, findSameAudio, type SameAudioHit, type SameAudioKey, t
 
 export { discardSpooledAudio };
 
-const CALL_DEADLINE_MS = 300_000;
 const childMaxChars = (): number => mementoConfig.attachmentTextMaxChars * 2;
 const sttUnavailableDetail = (): string =>
   mementoConfig.sttCommand
@@ -322,7 +322,7 @@ export async function ingestAttachments(
 ): Promise<IngestedAttachments | SameAudioFound> {
   assertAttachmentsAllowed(context);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CALL_DEADLINE_MS);
+  const timer = setTimeout(() => controller.abort(), ATTACHMENT_CALL_DEADLINE_MS);
   try {
     const converter = sttConverterFor(context);
     return converter

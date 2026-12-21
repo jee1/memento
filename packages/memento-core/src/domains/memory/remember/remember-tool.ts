@@ -15,7 +15,8 @@ import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbi
 import { validateSource } from '../../../shared/validation/source-uri.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
-import type { ToolContext, ToolResult } from '../../../tools/types.js';
+import type { ToolContext, ToolDefinition, ToolResult } from '../../../tools/types.js';
+import { ATTACHMENT_CALL_DEADLINE_MS } from '../../../shared/config/attachment-config.js';
 import { callerHasAgentSlots, callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import { RememberSchema } from './remember-tool-schema.js';
 import type { RememberParams } from './remember-tool-schema.js';
@@ -218,6 +219,17 @@ export class RememberTool extends BaseTool {
         delete properties.tags!.description;
       }
     }
+  }
+
+  /** 첨부 변환은 자체 상한(300초)이 먼저 끊고 그 오류를 돌려준다. 더한 30초는 글을 얻은 뒤 저장에 쓰는 몫이다 */
+  override getDefinition(): ToolDefinition {
+    return {
+      ...super.getDefinition(),
+      executionLimitMs: (params) => {
+        const attachments = (params as { attachments?: unknown } | null | undefined)?.attachments;
+        return Array.isArray(attachments) && attachments.length > 0 ? ATTACHMENT_CALL_DEADLINE_MS + 30_000 : undefined;
+      },
+    };
   }
 
   // protected 메서드를 RememberToolHost 인터페이스로 노출하는 위임 객체

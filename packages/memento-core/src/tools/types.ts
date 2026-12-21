@@ -30,6 +30,8 @@ export interface ToolDefinition {
   // 향후 모든 도구를 Zod 스키마로 마이그레이션 예정
   inputSchema: z.ZodTypeAny | Record<string, unknown>;
   handler: ToolHandler;
+  /** 이 호출의 실행 상한(ms). 없거나 undefined 를 내면 등록부의 공통 상한이다 */
+  executionLimitMs?: (params: unknown) => number | undefined;
 }
 
 /**

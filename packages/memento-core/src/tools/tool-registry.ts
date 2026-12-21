@@ -95,11 +95,12 @@ export class ToolRegistry {
     }
     const startTime = Date.now();
     let result: ToolResult;
+    let timer: NodeJS.Timeout | undefined;
     try {
       result = await Promise.race([
         tool.handler(params, context),
         new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error(`Tool execution timeout: ${name}`)), this.config.maxExecutionTime);
+          timer = setTimeout(() => reject(new Error(`Tool execution timeout: ${name}`)), tool.executionLimitMs?.(params) ?? this.config.maxExecutionTime);
         })
       ]);
       if (this.config.enableMetrics) {
@@ -116,6 +117,8 @@ export class ToolRegistry {
       }
       this.log(`Tool execution failed: ${name}`, { error: error instanceof Error ? error.message : String(error) }, 'error');
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
