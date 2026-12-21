@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
 import { isFragmentPath } from './lib/changelog-fragments.js';
 import { readFragments } from './release-changelog.js';
+import { compareVersions, readPreviousTag } from './lib/version-compare.js';
 
 export const MANIFEST_PATHS = [
   'package.json',
@@ -74,50 +75,41 @@ export function readManifestVersion(root: string, relativePath: string): string 
   return data.version;
 }
 
-/** `x.y.z` 버전을 숫자 튜플로 비교한다. 비교 불가 형식이면 null. */
-function compareVersions(a: string, b: string): number | null {
-  const pa = a.split('.').map((n) => Number.parseInt(n, 10));
-  const pb = b.split('.').map((n) => Number.parseInt(n, 10));
-  if (pa.length !== 3 || pb.length !== 3 || pa.some(Number.isNaN) || pb.some(Number.isNaN)) {
-    return null;
-  }
-  for (let i = 0; i < 3; i += 1) {
-    const x = pa[i] ?? 0;
-    const y = pb[i] ?? 0;
-    if (x !== y) return x < y ? -1 : 1;
-  }
-  return 0;
-}
-
 export function checkVersionSync(
   root: string,
   manifestPaths: readonly string[] = MANIFEST_PATHS,
-  lastTag: string | null = null,
+  /**
+   * 발행된 태그. 직전 태그 하나, 또는 [직전, 그 앞] 목록. 태그를 건 뒤 플러그인 파일을 맞추는 PR 이 머지되기
+   * 전에는 플러그인 파일이 한 칸 앞 태그에 머물므로, 그 창에서 CI 가 빨개지지 않게 앞 태그도 허용한다 (#2124).
+   */
+  publishedTags: string | readonly string[] | null = null,
 ): CheckResult {
   const manifests: ManifestVersion[] = manifestPaths.map((file) => ({
     file,
     version: readManifestVersion(root, file),
   }));
 
-  const rootVersion = manifests[0]?.version ?? '';
   const pluginEntries = manifests.filter((entry) => (PLUGIN_PATHS as readonly string[]).includes(entry.file));
-  const pluginVersions = new Set(pluginEntries.map((entry) => entry.version));
-  const pluginVersion = pluginVersions.size === 1 ? (pluginEntries[0]?.version ?? null) : null;
-  const normalizedTag = lastTag !== null ? lastTag.replace(/^v/, '') : null;
+  const coreEntries = manifests.filter((entry) => !(PLUGIN_PATHS as readonly string[]).includes(entry.file));
+  const rootVersion = coreEntries[0]?.version ?? '';
+  const tagList = (publishedTags === null ? [] : typeof publishedTags === 'string' ? [publishedTags] : publishedTags)
+    .filter((tag) => tag !== '')
+    .map((tag) => tag.replace(/^v/, ''));
 
-  let pluginOk = pluginVersion !== null;
-  if (pluginOk && pluginVersion !== null) {
-    const cmp = compareVersions(pluginVersion, rootVersion);
-    if (cmp === null || cmp > 0) {
-      // 루트보다 앞선 값은 위반 (lastTag 와 같아도 루트보다 크면 위반).
+  let pluginOk = true;
+  if (pluginEntries.length > 0) {
+    const pluginVersions = new Set(pluginEntries.map((entry) => entry.version));
+    const pluginVersion = pluginVersions.size === 1 ? (pluginEntries[0]?.version ?? null) : null;
+    if (pluginVersion === null) {
       pluginOk = false;
-    } else if (cmp < 0) {
-      // 루트와 같거나, 또는 직전 발행 태그와 같아야 한다.
-      pluginOk = normalizedTag !== null && compareVersions(pluginVersion, normalizedTag) === 0;
+    } else if (pluginVersion !== rootVersion) {
+      // 루트와 다르면: 루트보다 뒤이고, 발행된 태그 중 하나와 같아야 한다 (루트보다 앞선 값은 위반).
+      const cmp = compareVersions(pluginVersion, rootVersion);
+      pluginOk = cmp !== null && cmp < 0 && tagList.includes(pluginVersion);
     }
   }
 
-  const coreOk = new Set(manifests.slice(0, 3).map((entry) => entry.version)).size === 1;
+  const coreOk = new Set(coreEntries.map((entry) => entry.version)).size <= 1;
   const violations = coreOk && pluginOk ? [] : manifests;
 
   return { manifests, violations };
@@ -391,7 +383,9 @@ function printVersionReport(result: CheckResult): void {
     console.log(
       '매니페스트와 플러그인 설정의 version 이 어긋나면 배포 레이아웃에 따라 서버가 서로 다른 버전을 보고한다 (#1077).',
     );
-    console.log('플러그인 파일은 루트 버전 또는 직전 발행 태그와 같아야 한다 (#2124).');
+    console.log(
+      '플러그인 파일은 서로 같고, 루트 버전과 같거나 발행된 직전 태그(태그 직후에는 그 앞 태그)와 같아야 한다 (#2124). 태그가 없는 얕은 체크아웃이면 루트 버전과만 비교한다.',
+    );
     for (const violation of result.violations) {
       console.log(`  ${violation.file}: ${violation.version}`);
     }
@@ -448,9 +442,14 @@ function main(): void {
 
   let result: CheckResult;
   let readError: string | null = null;
-  const gitFacts = readGitFacts(REPO_ROOT);
+  const tagFacts = readGitFacts(REPO_ROOT);
+  const previousTag = readPreviousTag(REPO_ROOT, tagFacts.lastTag);
   try {
-    result = checkVersionSync(REPO_ROOT, MANIFEST_PATHS, gitFacts.lastTag);
+    result = checkVersionSync(
+      REPO_ROOT,
+      MANIFEST_PATHS,
+      [tagFacts.lastTag, previousTag].filter((tag): tag is string => tag !== null),
+    );
   } catch (error) {
     readError = error instanceof Error ? error.message : String(error);
     console.error(readError);
@@ -465,7 +464,7 @@ function main(): void {
     changelog: readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8'),
     fragmentCount: fragments.fragments.length,
     packageVersion: result.manifests[0].version,
-    ...gitFacts,
+    ...tagFacts,
   });
   printChangelogReport(gate);
   if (fragments.problems.length > 0) {

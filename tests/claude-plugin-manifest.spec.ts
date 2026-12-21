@@ -49,7 +49,13 @@ describe("Claude Code plugin marketplace (#764)", () => {
 
     expect(server).toBeDefined();
     expect(server?.command).toBe("npx");
-    expect(server?.args).toContain(`memento-mcp-server@${pkg.version}`);
+    // 서버 버전은 npm 에 발행된 판을 가리킨다: 루트 버전과 같거나 그보다 뒤다 (#2124, scripts/check-version-sync.ts 가 태그까지 검사).
+    const pinned = server?.args?.find((arg) => arg.startsWith("memento-mcp-server@"))?.slice("memento-mcp-server@".length);
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+    const toTuple = (v: string) => v.split(".").map(Number);
+    const [pa, pb] = [toTuple(pinned ?? "0.0.0"), toTuple(pkg.version)];
+    const ahead = pa[0]! !== pb[0]! ? pa[0]! > pb[0]! : pa[1]! !== pb[1]! ? pa[1]! > pb[1]! : pa[2]! > pb[2]!;
+    expect(ahead).toBe(false);
     // 플러그인 업데이트 시 DB가 날아가지 않도록 CLAUDE_PLUGIN_DATA 아래에 둔다.
     expect(server?.env?.DB_PATH).toBe("${CLAUDE_PLUGIN_DATA}/memory.db");
   });

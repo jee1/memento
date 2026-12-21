@@ -449,3 +449,27 @@ describe('checkPrChangelogGate (#1489)', () => {
     expect(result.skipReason).toBe('exempt-label');
   });
 });
+
+describe('checkVersionSync 플러그인 파일 (#2124 리뷰 보강)', () => {
+  const setup = (rootV: string, pluginV: string) => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, file.startsWith('plugins/') ? pluginV : rootV);
+    }
+  };
+  it('태그를 건 직후 플러그인이 그 앞 태그에 머물러도 통과한다', () => {
+    setup('2.3.19', '2.3.18');
+    expect(checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']).violations).toHaveLength(0);
+  });
+  it('앞 태그보다 더 뒤면 위반이다', () => {
+    setup('2.3.19', '2.3.17');
+    expect(checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']).violations).toHaveLength(5);
+  });
+  it('형식을 못 읽어도 모두 같으면 통과한다', () => {
+    setup('2.4.0-rc.1', '2.4.0-rc.1');
+    expect(checkVersionSync(root, MANIFEST_PATHS, null).violations).toHaveLength(0);
+  });
+  it('플러그인 경로가 없는 목록은 위반이 아니다', () => {
+    writeTarget('package.json', '1.0.0');
+    expect(checkVersionSync(root, ['package.json']).violations).toHaveLength(0);
+  });
+});

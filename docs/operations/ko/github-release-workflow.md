@@ -177,7 +177,7 @@ npm run release:changelog -- --version 1.31.0             # CHANGELOG.md 갱신,
 - `plugins/memento/.mcp.json` (`args`의 `memento-mcp-server@<version>`)
 - `plugins/memento/.claude-plugin/plugin.json` (`version`. 그대로면 플러그인 사용자에게 갱신이 안 나간다. 이 두 플러그인 파일은 릴리스 준비 때가 아니라 발행 뒤에 맞춘다, 아래 「릴리스 준비 PR 머지 직후 다음 버전으로 올린다」)
 
-서로 다르거나 태그와 다르면 릴리스 워크플로가 `E_VERSION_MISMATCH` 로 실패합니다.
+세 패키지 매니페스트가 서로 다르거나 태그와 다르면 릴리스 워크플로가 `E_VERSION_MISMATCH` 로 실패합니다. 플러그인 두 파일은 이 검사 대상이 아니고 `check:version-sync` 가 따로 봅니다(발행 순서: 태그, 발행, 플러그인 파일을 맞추는 PR. 태그와 그 PR 사이에는 플러그인 파일이 한 칸 앞 태그에 있어도 통과합니다).
 
 예전에는 워크플로가 발행 시점에 루트 `package.json` 을 태그 버전으로 덮어썼습니다. 그
 변경은 저장소로 되돌아오지 않았기 때문에, tarball 은 올바른 버전으로 나가도 저장소는 낡은
