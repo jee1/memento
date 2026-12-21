@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
 import { PAGE_OCR_MAX_PAGES, fillOcrSlots, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
-import { blankPage, buildPdf, scannedPage } from './pdf-fixtures.js';
+import { blankPage, buildPdf, imagePage, scannedPage, textPage } from './pdf-fixtures.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 /** process.exit 를 부른 뒤 영원히 멈춘다. 17분 멈춘 자식처럼 신호 처리기도 돌지 않는다 */
@@ -82,6 +82,59 @@ describe('readPdfPages 와 실제 자식', () => {
     expect(await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD }))
       .toEqual({ text: '', converter: 'pdf-text:pdfjs-6.5.438', emptyPages: 1 });
   }, 60_000);
+
+  it('글 층이 짧고 그림이 쪽의 일부를 덮는 쪽은 그림의 글을 글 층 뒤에 보탠다', async () => {
+    const { filePath } = input(buildPdf([await imagePage('TITLE 7', 'MEMENTO BODY 2130', { x: 0, y: 421, width: 297.5, height: 421 })]), [1]);
+    const pageOcr = { maxPages: 12, budgetChars: 15_000 };
+    const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
+    expect(out.text.startsWith('TITLE 7\n')).toBe(true);
+    expect(out.text).toContain('MEMENTO BODY 2130');
+    expect(out.ocrPages).toEqual({ read: 1, missing: 0 });
+    expect(out.converter).toBe('pdf-text:pdfjs-6.5.438+ocr:pdfium-3.0.1@100/tesseract.js-7.0.0r2/kor+eng');
+    expect(out.emptyPages).toBe(0);
+  }, 120_000);
+
+  it('그림의 글이 글 층과 같으면 보태는 줄이 없다', async () => {
+    const { filePath } = input(buildPdf([await imagePage('MEMENTO BODY 2130', 'MEMENTO BODY 2130')]), [1]);
+    const pageOcr = { maxPages: 12, budgetChars: 15_000 };
+    const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
+    expect(out.text).toBe('MEMENTO BODY 2130');
+    expect(out.ocrPages).toEqual({ read: 1, missing: 0 });
+  }, 120_000);
+
+  it('글 층이 짧아도 그림이 작으면 읽지 않는다', async () => {
+    const { filePath } = input(buildPdf([await imagePage('TITLE 7', 'MEMENTO BODY 2130', { x: 0, y: 0, width: 100, height: 100 })]), [1]);
+    const pageOcr = { maxPages: 12, budgetChars: 15_000 };
+    const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
+    expect(out).toEqual({ text: 'TITLE 7', converter: 'pdf-text:pdfjs-6.5.438', emptyPages: 0 });
+  }, 120_000);
+
+  it('글 층이 짧고 그림이 없으면 읽지 않는다', async () => {
+    const { filePath } = input(buildPdf([textPage('TITLE 7')]), [1]);
+    const pageOcr = { maxPages: 12, budgetChars: 15_000 };
+    const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
+    expect(out).toEqual({ text: 'TITLE 7', converter: 'pdf-text:pdfjs-6.5.438', emptyPages: 0 });
+  }, 120_000);
+
+  it('글 층이 충분한 쪽은 그림이 있어도 켜기 전과 글자 하나 다르지 않다', async () => {
+    const layer = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a page that has a full text layer`).join('\n');
+    const { filePath } = input(buildPdf([await imagePage(layer, 'MEMENTO BODY 2130'), textPage('Second page')]), [1, 2]);
+    const options = { kind: 'pdf' as const, filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD };
+    const off = await convertAttachment(options);
+    const on = await convertAttachment({ ...options, pageOcr: { maxPages: 12, budgetChars: 15_000 } });
+    expect(on).toEqual(off);
+    expect(on).not.toHaveProperty('ocrPages');
+  }, 120_000);
+
+  it('빈칸뿐인 글 층은 글 층 없는 쪽으로 읽고 짧은 쪽으로 세지 않는다', async () => {
+    const { filePath } = input(buildPdf([{ ...(await scannedPage('SCANNED TWO')), text: ' ' }]), [1]);
+    const pageOcr = { maxPages: 12, budgetChars: 15_000 };
+    const out = await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD, pageOcr });
+    expect(out.emptyPages).toBe(1);
+    expect(out.ocrPages).toEqual({ read: 1, missing: 0 });
+    expect(out.text).toContain('SCANNED TWO');
+    expect(out.text.startsWith('\n')).toBe(false);
+  }, 120_000);
 });
 
 describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {

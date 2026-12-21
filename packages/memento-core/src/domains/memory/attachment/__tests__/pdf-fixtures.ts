@@ -7,7 +7,13 @@ export interface FixturePage {
   width: number;
   height: number;
   /** 스캔한 꼴의 그림. 글 층은 없다 */
-  image?: { jpeg: Buffer; width: number; height: number };
+  image?: {
+    jpeg: Buffer;
+    width: number;
+    height: number;
+    /** 그림을 놓는 자리. 없으면 쪽 전체 */
+    place?: { x: number; y: number; width: number; height: number };
+  };
   /** 글 층. 괄호와 역슬래시가 없는 ASCII */
   text?: string;
 }
@@ -24,6 +30,12 @@ export async function scannedPage(text: string, width = 595, height = 842): Prom
   return { width, height, image: { jpeg: await sharp(Buffer.from(svg)).jpeg().toBuffer(), ...px } };
 }
 
+/** 짧은 글 층과, 글자가 그려진 그림을 쪽의 일부(place)에 둔 쪽. 화면을 PDF 로 인쇄한 쪽을 흉내낸다 */
+export async function imagePage(layer: string, drawn: string, place?: { x: number; y: number; width: number; height: number }): Promise<FixturePage> {
+  const page = await scannedPage(drawn);
+  return { ...page, text: layer, image: { ...page.image!, ...(place ? { place } : {}) } };
+}
+
 export function buildPdf(pages: FixturePage[]): Buffer {
   const fontAt = 3 + pages.length * 3;
   const objects: Buffer[] = [
@@ -34,8 +46,9 @@ export function buildPdf(pages: FixturePage[]): Buffer {
   pages.forEach(({ width, height, image, text }, i) => {
     const at = 3 + i * 3;
     const xObject = image ? `/XObject << /Im0 ${at + 2} 0 R >>` : '';
+    const place = image?.place;
     const draw = [
-      image ? `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q` : '',
+      image ? (place ? `q ${place.width} 0 0 ${place.height} ${place.x} ${place.y} cm /Im0 Do Q` : `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q`) : '',
       text ? `BT /F1 12 Tf 4 TL 72 700 Td ${text.split('\n').map((line) => `(${line}) Tj`).join(' T* ')} ET` : '',
     ].join('');
     objects.push(
