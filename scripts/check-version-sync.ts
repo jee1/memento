@@ -82,7 +82,9 @@ function compareVersions(a: string, b: string): number | null {
     return null;
   }
   for (let i = 0; i < 3; i += 1) {
-    if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x < y ? -1 : 1;
   }
   return 0;
 }
@@ -97,10 +99,10 @@ export function checkVersionSync(
     version: readManifestVersion(root, file),
   }));
 
-  const rootVersion = manifests[0].version;
+  const rootVersion = manifests[0]?.version ?? '';
   const pluginEntries = manifests.filter((entry) => (PLUGIN_PATHS as readonly string[]).includes(entry.file));
   const pluginVersions = new Set(pluginEntries.map((entry) => entry.version));
-  const pluginVersion = pluginVersions.size === 1 ? pluginEntries[0].version : null;
+  const pluginVersion = pluginVersions.size === 1 ? (pluginEntries[0]?.version ?? null) : null;
   const normalizedTag = lastTag !== null ? lastTag.replace(/^v/, '') : null;
 
   let pluginOk = pluginVersion !== null;
