@@ -15,24 +15,27 @@ import { fileURLToPath } from 'node:url';
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
 import { isFragmentPath } from './lib/changelog-fragments.js';
 import { readFragments } from './release-changelog.js';
+import { compareVersions, readPreviousTag } from './lib/version-compare.js';
 
 export const MANIFEST_PATHS = [
   'package.json',
   'packages/memento-core/package.json',
   'packages/memento-server/package.json',
   'plugins/memento/.mcp.json',
-  // 플러그인 version 이 그대로면 Claude Code 가 갱신으로 보지 않아 .mcp.json 의 새 서버 버전이 사용자에게 안 나간다.
   'plugins/memento/.claude-plugin/plugin.json',
 ] as const;
 
-export interface ManifestVersion {
-  file: string;
-  version: string;
-}
+export const PLUGIN_PATHS = [
+  'plugins/memento/.mcp.json',
+  'plugins/memento/.claude-plugin/plugin.json',
+] as const;
+
+export interface ManifestVersion { file: string; version: string }
 
 export interface CheckResult {
   manifests: ManifestVersion[];
   violations: ManifestVersion[];
+  notes?: string[];
 }
 
 // 저장소 루트는 스크립트 위치에서 유도한다. cwd 에 의존하지 않아야
@@ -71,16 +74,46 @@ export function readManifestVersion(root: string, relativePath: string): string 
 export function checkVersionSync(
   root: string,
   manifestPaths: readonly string[] = MANIFEST_PATHS,
+  /** 발행된 태그: 직전 태그 하나, 또는 [직전, 그 앞]. 태그 직후 맞춤 PR 전까지 앞 태그도 허용한다 (#2124). */
+  publishedTags: string | readonly string[] | null = null,
 ): CheckResult {
   const manifests: ManifestVersion[] = manifestPaths.map((file) => ({
     file,
     version: readManifestVersion(root, file),
   }));
 
-  const versions = new Set(manifests.map((entry) => entry.version));
-  const violations = versions.size <= 1 ? [] : manifests;
+  const pluginEntries = manifests.filter((entry) => (PLUGIN_PATHS as readonly string[]).includes(entry.file));
+  const coreEntries = manifests.filter((entry) => !pluginEntries.includes(entry));
+  const rootVersion = coreEntries[0]?.version ?? '';
+  const tagList = (publishedTags === null ? [] : typeof publishedTags === 'string' ? [publishedTags] : publishedTags)
+    .filter((tag) => tag !== '')
+    .map((tag) => tag.replace(/^v/, ''));
 
-  return { manifests, violations };
+  let pluginOk = true;
+  const notes: string[] = [];
+  if (pluginEntries.length > 0) {
+    const pluginVersion = new Set(pluginEntries.map((entry) => entry.version)).size === 1 ? (pluginEntries[0]?.version ?? null) : null;
+    if (pluginVersion === null) {
+      pluginOk = false;
+    } else if (tagList.length > 0) {
+      // 태그를 읽었으면 루트와 같더라도 발행된 태그 목록에 있어야 한다 (#2124: 루트 2.3.19, 태그 2.3.18, 플러그인 2.3.19 가 버그 상태).
+      const ahead = compareVersions(pluginVersion, rootVersion);
+      pluginOk = tagList.includes(pluginVersion) && (ahead === null || ahead <= 0);
+      const latest = tagList[0];
+      if (pluginOk && pluginVersion !== latest) {
+        notes.push(`플러그인 파일이 직전 태그 ${latest} 가 아니라 ${pluginVersion} 에 머문다. 발행 뒤 맞춤 PR 로 ${latest} 로 맞춰야 한다.`);
+      }
+    } else {
+      // 태그를 못 읽은 경우(얕은 체크아웃)에만 루트와 비교한다.
+      pluginOk = pluginVersion === rootVersion;
+      if (pluginOk) notes.push('태그를 읽지 못해 플러그인 버전이 발행되었는지 확인하지 못했다. 루트 버전과만 비교했다.');
+    }
+  }
+
+  const coreOk = new Set(coreEntries.map((entry) => entry.version)).size <= 1;
+  const violations = coreOk && pluginOk ? [] : manifests;
+
+  return { manifests, violations, notes };
 }
 
 export type ChangelogSkipReason = 'no-tag' | 'release-prep' | 'no-commits';
@@ -346,10 +379,12 @@ function printVersionReport(result: CheckResult): void {
   for (const entry of result.manifests) {
     console.log(`  ${entry.file}: ${entry.version}`);
   }
+  for (const note of result.notes ?? []) console.log(`  참고: ${note}`);
   console.log(`\n위반 ${result.violations.length}건`);
   if (result.violations.length > 0) {
+    console.log('매니페스트와 플러그인 설정의 version 이 어긋나면 서버가 서로 다른 버전을 보고한다 (#1077).');
     console.log(
-      '매니페스트와 플러그인 설정의 version 이 어긋나면 배포 레이아웃에 따라 서버가 서로 다른 버전을 보고한다 (#1077).',
+      '플러그인 파일은 서로 같고, 발행된 직전 태그(태그 직후에는 그 앞 태그)와 같아야 한다. 루트 버전이 아직 발행되지 않았으면 플러그인이 루트를 따라 올라가면 안 된다 (#2124). 태그가 없는 얕은 체크아웃이면 루트 버전과만 비교한다.',
     );
     for (const violation of result.violations) {
       console.log(`  ${violation.file}: ${violation.version}`);
@@ -407,8 +442,14 @@ function main(): void {
 
   let result: CheckResult;
   let readError: string | null = null;
+  const tagFacts = readGitFacts(REPO_ROOT);
+  const previousTag = readPreviousTag(REPO_ROOT, tagFacts.lastTag);
   try {
-    result = checkVersionSync(REPO_ROOT);
+    result = checkVersionSync(
+      REPO_ROOT,
+      MANIFEST_PATHS,
+      [tagFacts.lastTag, previousTag].filter((tag): tag is string => tag !== null),
+    );
   } catch (error) {
     readError = error instanceof Error ? error.message : String(error);
     console.error(readError);
@@ -423,7 +464,7 @@ function main(): void {
     changelog: readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf-8'),
     fragmentCount: fragments.fragments.length,
     packageVersion: result.manifests[0].version,
-    ...readGitFacts(REPO_ROOT),
+    ...tagFacts,
   });
   printChangelogReport(gate);
   if (fragments.problems.length > 0) {

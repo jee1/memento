@@ -110,6 +110,100 @@ describe('checkVersionSync', () => {
     expect(result.violations).toHaveLength(5);
     expect(result.violations.find((v) => v.file === 'plugins/memento/.mcp.json')?.version).toBe('latest');
   });
+
+  it('플러그인 버전이 루트보다 하나 앞설 때 위반이다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.20');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.20');
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인 버전이 lastTag 와 같고 루트보다 낮으면 통과한다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.18');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.18');
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(0);
+  });
+
+  it('lastTag 의 v 접두사는 무시한다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.18');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.18');
+    const result = checkVersionSync(root, MANIFEST_PATHS, 'v2.3.18');
+    expect(result.violations).toHaveLength(0);
+  });
+
+  it('플러그인 버전이 루트보다 크면 lastTag 와 무관하게 위반이다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.20');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.20');
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.20');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인 버전이 lastTag 와 다르면 위반이다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.17');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.17');
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인 파일 두 개의 버전이 서로 다르면 위반이다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.18');
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인이 루트와 같아도 그 버전이 발행된 태그가 아니면 위반이다 (#2124 이슈 상태)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인이 루트와 같고 그 버전이 태그면 통과한다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    const result = checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']);
+    expect(result.violations).toHaveLength(0);
+  });
+
+  it('lastTag 가 null 이고 플러그인이 루트와 같으면 통과하며 확인 못 했다는 참고를 남긴다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    const result = checkVersionSync(root, MANIFEST_PATHS, null);
+    expect(result.violations).toHaveLength(0);
+    expect(result.notes?.join(' ')).toContain('태그를 읽지 못해');
+  });
+
+  it('lastTag 가 null 이면 플러그인 버전은 루트와 같아야 통과한다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    writeTarget('plugins/memento/.mcp.json', '2.3.18');
+    writeTarget('plugins/memento/.claude-plugin/plugin.json', '2.3.18');
+    const result = checkVersionSync(root, MANIFEST_PATHS, null);
+    expect(result.violations).toHaveLength(5);
+  });
 });
 
 const changelogWith = (unreleasedBody: string) =>
@@ -370,5 +464,31 @@ describe('checkPrChangelogGate (#1489)', () => {
     });
     expect(result.violated).toBe(false);
     expect(result.skipReason).toBe('exempt-label');
+  });
+});
+
+describe('checkVersionSync 플러그인 파일 (#2124 리뷰 보강)', () => {
+  const setup = (rootV: string, pluginV: string) => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, file.startsWith('plugins/') ? pluginV : rootV);
+    }
+  };
+  it('태그를 건 직후 플러그인이 그 앞 태그에 머물러도 통과한다', () => {
+    setup('2.3.19', '2.3.18');
+    const result = checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']);
+    expect(result.violations).toHaveLength(0);
+    expect(result.notes?.join(' ')).toContain('2.3.19');
+  });
+  it('앞 태그보다 더 뒤면 위반이다', () => {
+    setup('2.3.19', '2.3.17');
+    expect(checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']).violations).toHaveLength(5);
+  });
+  it('형식을 못 읽어도 모두 같으면 통과한다', () => {
+    setup('2.4.0-rc.1', '2.4.0-rc.1');
+    expect(checkVersionSync(root, MANIFEST_PATHS, null).violations).toHaveLength(0);
+  });
+  it('플러그인 경로가 없는 목록은 위반이 아니다', () => {
+    writeTarget('package.json', '1.0.0');
+    expect(checkVersionSync(root, ['package.json']).violations).toHaveLength(0);
   });
 });

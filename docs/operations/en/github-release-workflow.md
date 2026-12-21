@@ -8,7 +8,7 @@ Full procedures (KO): [github-release-workflow.md (KO)](../ko/github-release-wor
 
 - Deploy and release are separate. Every PR merged to main goes to the production Docker instance right away (`npm run deploy:docker`). PRs are not held for a release.
 - Releases go out every Monday, only when something changed since the last release. Urgent fixes (security, data loss, production outage, broken npm install) go out at once.
-- The tag goes on the release-prep commit that already ran in production, not on the tip of main. Right after the release-prep PR merges, main is bumped to the next version (#1792).
+- The tag goes on the release-prep commit that already ran in production, not on the tip of main. Right after the release-prep PR merges, main is bumped to the next version (#1792). The bump does not touch `plugins/memento/.mcp.json` or `plugins/memento/.claude-plugin/plugin.json`: they keep pointing at the version published on npm, because the marketplace reads the default branch and an unpublished `memento-mcp-server@<next>` fails with E404. The PR that merges CHANGELOG after publishing sets both files to the version just published (#2124).
 
 ## Typical flow
 

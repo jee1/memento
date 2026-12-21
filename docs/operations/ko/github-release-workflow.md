@@ -175,9 +175,9 @@ npm run release:changelog -- --version 1.31.0             # CHANGELOG.md 갱신,
 - `packages/memento-core/package.json`
 - `packages/memento-server/package.json`
 - `plugins/memento/.mcp.json` (`args`의 `memento-mcp-server@<version>`)
-- `plugins/memento/.claude-plugin/plugin.json` (`version`. 그대로면 플러그인 사용자에게 갱신이 안 나간다)
+- `plugins/memento/.claude-plugin/plugin.json` (`version`. 그대로면 플러그인 사용자에게 갱신이 안 나간다. 이 두 플러그인 파일은 릴리스 준비 때가 아니라 발행 뒤에 맞춘다, 아래 「릴리스 준비 PR 머지 직후 다음 버전으로 올린다」)
 
-서로 다르거나 태그와 다르면 릴리스 워크플로가 `E_VERSION_MISMATCH` 로 실패합니다.
+세 패키지 매니페스트가 서로 다르거나 태그와 다르면 릴리스 워크플로가 `E_VERSION_MISMATCH` 로 실패합니다. 플러그인 두 파일은 이 검사 대상이 아니고 `check:version-sync` 가 따로 봅니다(발행 순서: 태그, 발행, 플러그인 파일을 맞추는 PR. 태그와 그 PR 사이에는 플러그인 파일이 한 칸 앞 태그에 있어도 통과합니다).
 
 예전에는 워크플로가 발행 시점에 루트 `package.json` 을 태그 버전으로 덮어썼습니다. 그
 변경은 저장소로 되돌아오지 않았기 때문에, tarball 은 올바른 버전으로 나가도 저장소는 낡은
@@ -191,8 +191,9 @@ npm run release:changelog -- --version 1.31.0             # CHANGELOG.md 갱신,
 
 ## 릴리스 준비 PR 머지 직후 다음 버전으로 올린다
 
-릴리스 준비 PR(2.3.11 이라면 버전과 CHANGELOG 절을 만든 PR)을 머지한 직후, 다음 PR 로 매니페스트 다섯 곳과 `server.json`, `package-lock.json` 을 다음 패치 버전(2.3.12)으로 올립니다. 올리지 않으면 릴리스 사이에 머지된 커밋이 모두 직전 릴리스 버전을 달고 운영 이미지에 올라갑니다.
+릴리스 준비 PR(2.3.11 이라면 버전과 CHANGELOG 절을 만든 PR)을 머지한 직후, 다음 PR 로 매니페스트 세 곳과 `server.json`, `package-lock.json` 을 다음 패치 버전(2.3.12)으로 올립니다(플러그인 두 파일은 아래 설명대로 올리지 않습니다). 올리지 않으면 릴리스 사이에 머지된 커밋이 모두 직전 릴리스 버전을 달고 운영 이미지에 올라갑니다.
 
 - **태그는 운영에서 돈 릴리스 준비 커밋에 건다.** main 의 최신 커밋이 아니라 릴리스 준비 PR 의 머지 커밋에 `git tag 2.3.11 <sha>` 를 걸어 푸시하고, 그 태그로 `gh release create 2.3.11 --verify-tag` 를 합니다. `release.yml` 은 태그 커밋을 체크아웃해 세 매니페스트가 태그와 같은지 검사하므로(`Verify package.json version matches the tag`), 이렇게 하면 main 이 2.3.12 로 앞서 있어도 2.3.11 이 게시됩니다. 태그 없이 Release 를 main 대상으로 만들면 태그가 main 끝에 생겨 `E_VERSION_MISMATCH` 로 멈춥니다.
 - **`check:version-sync` 는 이 상태를 통과한다.** 매니페스트 버전이 직전 태그보다 앞서 있으면 CHANGELOG 게이트를 생략합니다(`release-prep`). 버전을 올려 둔 동안 이 게이트는 쉬고, 릴리스 준비 PR 에서 `release:changelog` 가 합칠 항목이 없으면 실패하는 것으로 노트 누락을 막습니다.
+- **플러그인 두 파일은 올리지 않는다 (#2124).** `plugins/memento/.mcp.json` 의 서버 버전과 `plugins/memento/.claude-plugin/plugin.json` 의 `version` 은 npm 에 발행된 버전을 가리킨다. 마켓플레이스가 저장소 기본 브랜치를 ref 없이 읽으므로, 다음 버전(2.3.12)을 가리키면 발행 전까지 `npx -y memento-mcp-server@2.3.12` 가 E404 로 실패해 새로 설치한 사용자의 MCP 서버가 뜨지 않는다. 그래서 다음 버전 올림 PR 은 이 두 파일을 건드리지 않는다. 릴리스를 발행한 뒤 CHANGELOG 를 합치는 PR 이 두 파일을 방금 발행한 버전(2.3.11)으로 맞춘다. `check:version-sync` 는 두 파일이 서로 같고, 그 버전이 발행된 태그(직전 태그, 태그 직후에는 그 앞 태그)일 때 통과한다. 루트 버전과 같아도 아직 태그가 없으면 위반이다. 태그를 읽지 못한 얕은 체크아웃에서만 루트 버전과 비교한다.
 - `[Unreleased]` 가 아니라 `changelog.d/` 조각이 다음 절의 재료다. 버전을 올려도 `CHANGELOG.md` 에 2.3.12 절을 미리 만들지 않습니다.
