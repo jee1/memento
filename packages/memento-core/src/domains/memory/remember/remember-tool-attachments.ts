@@ -13,6 +13,7 @@ import type { ToolContext } from '../../../tools/types.js';
 import {
   buildAttachmentBlocks,
   buildAudioBlock,
+  tidyConvertedText,
   type AttachmentSummary,
   type ConvertedAttachment,
   type OriginAttachment,
@@ -104,7 +105,7 @@ async function ofKind<T>(kind: AttachmentFailureKind, run: () => Promise<T>): Pr
 const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>): AttachmentFailureKind => (kind === 'pdf' ? 'pdf' : 'image');
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
-async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, signal: AbortSignal): Promise<ConvertedAttachment> {
+async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, signal: AbortSignal): Promise<ConvertedAttachment> {
   const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
@@ -113,7 +114,7 @@ async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInp
       isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail(), kind: 'audio' } : {},
     );
   }
-  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, signal));
+  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, budgetChars, signal));
 }
 
 async function convertDetected(
@@ -122,6 +123,7 @@ async function convertDetected(
   sha256: string,
   opened: OpenedInboxAttachment,
   input: AttachmentInput,
+  budgetChars: number,
   signal: AbortSignal,
 ): Promise<ConvertedAttachment> {
   const jobDir = await createJobDir().catch((error: unknown) => {
@@ -138,7 +140,7 @@ async function convertDetected(
       maxChars: childMaxChars(),
       modulesDir: mementoConfig.attachmentModulesDir,
       ...(mementoConfig.attachmentPdfOcrMaxPages > 0
-        ? { pageOcr: { maxPages: mementoConfig.attachmentPdfOcrMaxPages, budgetChars: mementoConfig.attachmentTextMaxChars } }
+        ? { pageOcr: { maxPages: mementoConfig.attachmentPdfOcrMaxPages, budgetChars } }
         : {}),
       signal,
     });
@@ -167,14 +169,31 @@ function describedOrUndefined(input: AttachmentInput): string | undefined {
   return input.description?.trim() ? input.description : undefined;
 }
 
+/** 앞 첨부부터 하나씩 바꾼다. 글자 예산에서 모든 설명과 앞 첨부의 글을 뺀 몫만 쪽 글자 읽기에 준다(buildAttachmentBlocks 와 같은 셈) */
+async function convertInOrder(
+  items: ReadonlyArray<{ index: number; input: AttachmentInput; open: () => Promise<OpenedInboxAttachment> }>,
+  budgetChars: number,
+  signal: AbortSignal,
+): Promise<ConvertedAttachment[]> {
+  let remaining = budgetChars - items.reduce((sum, { input }) => sum + (describedOrUndefined(input)?.length ?? 0), 0);
+  const out: ConvertedAttachment[] = [];
+  for (const { index, input, open } of items) {
+    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), signal));
+    remaining -= tidyConvertedText(item.text).length;
+    out.push(item);
+  }
+  return out;
+}
+
 /** 받아쓰기가 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
 async function ingestConvertOnly(inputs: AttachmentInput[], signal: AbortSignal): Promise<IngestedAttachments> {
   return withConversionSlot(async () => {
     await sweepStaleTemp().catch(() => undefined);
-    const converted: ConvertedAttachment[] = [];
-    for (const [i, input] of inputs.entries()) {
-      converted.push(await atIndex(i, async () => convertOpened(await openInboxAttachment(input.path), input, signal)));
-    }
+    const converted = await convertInOrder(
+      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path) })),
+      mementoConfig.attachmentTextMaxChars,
+      signal,
+    );
     const built = buildAttachmentBlocks(converted, mementoConfig.attachmentTextMaxChars);
     return { kind: 'ingested', body: built.body, origin: built.origin, summaries: built.summaries };
   }, signal);
@@ -275,15 +294,17 @@ async function ingestWithAudio(
         return { kind: 'same_audio', hit };
       }
     }
+    const audio = spooled && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, spooled, converter);
+    const budget = mementoConfig.attachmentTextMaxChars - (audio?.descriptionChars ?? 0);
     const imageAt = classified.flatMap((c, i) => (c.audio ? [] : [i]));
     const converted = imageAt.length === 0 ? [] : await withConversionSlot(async () => {
       await sweepStaleTemp().catch(() => undefined);
-      const out: ConvertedAttachment[] = [];
-      for (const i of imageAt) out.push(await atIndex(i, () => convertOpened(classified[i]!.opened, inputs[i]!, signal)));
-      return out;
+      return convertInOrder(
+        imageAt.map((i) => ({ index: i, input: inputs[i]!, open: async () => classified[i]!.opened })),
+        budget,
+        signal,
+      );
     }, signal);
-    const audio = spooled && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, spooled, converter);
-    const budget = mementoConfig.attachmentTextMaxChars - (audio?.descriptionChars ?? 0);
     const built = buildAttachmentBlocks(converted, budget, imageAt.map((i) => i + 1));
     const blocks = byIndex([
       ...built.blocks.map((block, k) => ({ index: imageAt[k]! + 1, block })),

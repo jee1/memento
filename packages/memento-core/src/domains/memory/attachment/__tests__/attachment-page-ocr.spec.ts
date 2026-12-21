@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
-import { PAGE_OCR_MAX_PAGES, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
+import { PAGE_OCR_MAX_PAGES, fillEmptyPages, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
 import { blankPage, buildPdf, scannedPage } from './pdf-fixtures.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
@@ -211,5 +211,20 @@ describe('readPdfPages 의 경계', () => {
   it('패키지가 없으면 자식을 띄우지 않고 null 이다', async () => {
     expect(await withFakeChild(WRITE_PID, [1], { modulesDir: jobDir, searchServerModules: false })).toBeNull();
     expect(existsSync(join(jobDir, 'pid'))).toBe(false);
+  });
+});
+
+describe('fillEmptyPages 의 글자 예산', () => {
+  it('자모로 쪼개진 글 층은 본문처럼 NFC 로 맞춘 글자 수로 센다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, "process.stdout.write(JSON.stringify({ page: 2, text: String(JSON.parse(process.argv[2]).maxChars) }) + '\\n');");
+    const text = `${'각'.repeat(10).normalize('NFD')}\n`;
+    expect(text).toHaveLength(31);
+    const out = await fillEmptyPages(
+      { text, converter: 'x', emptyPages: 1, emptySlots: [{ page: 2, at: text.length }] },
+      { maxPages: 12, budgetChars: 15 },
+      input(Buffer.from('%PDF-1.4'), [], { childPath }),
+    );
+    expect(out).toMatchObject({ text: `${text}5`, ocrPages: { read: 1, missing: 0 } });
   });
 });

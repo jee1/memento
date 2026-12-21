@@ -4,6 +4,7 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import { tidyConvertedText } from './attachment-body.js';
 import { childFailureError, isChildFailure, runConvertChild } from './attachment-child-process.js';
 import type { EmptySlot } from './attachment-convert-child.js';
@@ -121,7 +122,9 @@ export async function fillEmptyPages(
   source: Omit<PageOcrInput, 'pages' | 'maxChars'>,
 ): Promise<FilledPdf> {
   const { emptySlots, ...unread } = layer;
-  const charsBefore = (slot: EmptySlot) => tidyConvertedText(layer.text.slice(0, slot.at)).length;
+  /** 본문과 같은 셈: NFC 로 맞추고 공백을 정리한 글자 수 */
+  const bodyChars = (text: string) => tidyConvertedText(toNfc(text)).length;
+  const charsBefore = (slot: EmptySlot) => bodyChars(layer.text.slice(0, slot.at));
   // 앞 쪽들의 글로 예산이 찬 자리는 읽어도 본문에 들어가지 않는다
   const chosen = emptySlots.filter((slot) => charsBefore(slot) < limits.budgetChars).slice(0, limits.maxPages);
   if (chosen.length === 0) return unread;
@@ -132,14 +135,18 @@ export async function fillEmptyPages(
   const pageTexts = new Map(ocr.pages.map(({ page, text }) => [page, text]));
   let text = '';
   let from = 0;
+  let read = 0;
   for (const { page, at } of chosen) {
-    text += layer.text.slice(from, at) + (pageTexts.get(page) ?? '');
+    text += layer.text.slice(from, at);
+    const pageText = pageTexts.get(page);
+    // 앞에 읽은 쪽들의 글에 밀려 예산 밖에서 시작하는 쪽은 본문에 한 글자도 없으니 빠진 쪽이다
+    if (pageText !== undefined && bodyChars(text) < limits.budgetChars) read++;
+    text += pageText ?? '';
     from = at;
   }
   text += layer.text.slice(from);
-  if (ocr.error && !text.trim()) throw ocr.error;
+  if (ocr.error && ocr.pages.length === 0 && !text.trim()) throw ocr.error;
 
-  const read = ocr.pages.length;
   return {
     text,
     converter: read > 0 ? `${layer.converter}+${ocr.converter}` : layer.converter,

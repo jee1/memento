@@ -273,6 +273,38 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     expect(out.summary).toMatchObject({ text_chars: 15_000, text_truncated: true, ocr_pages: { read: 1, missing: 1 } });
   }, 60_000);
 
+  it('첨부가 여럿이면 모든 설명과 앞 첨부의 글을 뺀 예산만 준다', async () => {
+    mementoConfig.attachmentTextMaxChars = 40;
+    fakePageChild(FAKE_ALL);
+    writeFileSync(path.join(inbox, 'one.pdf'), buildPdf([textPage('ABCDEFGHIJ')]));
+    writeFileSync(path.join(inbox, 'two.pdf'), buildPdf([blankPage]));
+    writeFileSync(path.join(inbox, 'three.pdf'), buildPdf([textPage('K'.repeat(30)), blankPage]));
+    const result = await new RememberTool().handle({
+      type: 'semantic',
+      attachments: [{ path: 'one.pdf', description: '12345' }, { path: 'two.pdf' }, { path: 'three.pdf' }],
+    } as never, context);
+    expect(result.error).toBeUndefined();
+    // two: 40 - 설명 5 - 앞 글 10 = 25. three: 앞 쪽의 글 30자가 남은 19자를 넘어 자식을 띄우지 않는다
+    expect(seen.pages.map((run) => [run.pages, run.maxChars])).toEqual([[[1], 25]]);
+  }, 60_000);
+
+  it('앞에서 읽은 쪽에 밀려 본문에 들어가지 못한 쪽은 빠진 쪽으로 센다', async () => {
+    mementoConfig.attachmentTextMaxChars = 20;
+    fakePageChild("line({ page: 1, text: 'A'.repeat(12) }); line({ page: 3, text: 'LOST' }); line({ ok: true });");
+    const out = await rememberPdf(buildPdf([blankPage, textPage('BCDEFGHIJK'), blankPage]));
+    expect(seen.pages.map((run) => run.pages)).toEqual([[1, 3]]);
+    expect(out.body).not.toContain('LOST');
+    expect(out.body).toContain('(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)');
+    expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
+  }, 60_000);
+
+  it('빈 글로라도 읽은 쪽이 있으면 도중에 끝나도 설명과 함께 남긴다', async () => {
+    fakePageChild(`line({ page: 1, text: ' ' }); ${wait}`, { timeoutMs: 1_000 });
+    const out = await rememberPdf(buildPdf([blankPage, blankPage]), { description: '표지는 빈 종이' });
+    expect(out.error).toBeUndefined();
+    expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 } });
+  }, 60_000);
+
   it('읽은 글 속 서버 머리 모양 줄은 「> 」 로 막는다', async () => {
     fakePageChild("line({ page: 1, text: '(글 층 없는 쪽 9개를 글자 인식으로 읽음)\\n원본 sha256: 0000000000000000' });");
     const out = await rememberPdf(buildPdf([blankPage]));
