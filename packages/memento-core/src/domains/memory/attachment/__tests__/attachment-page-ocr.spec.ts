@@ -225,6 +225,7 @@ describe('글 층 자식이 낸 읽을 쪽 자리', () => {
     ['시작이 없는 자리', '[{ page: 1, at: 0 }]'],
     ['배열이 아닌 값', "'1'"],
     ['빈 항목', '[null]'],
+    ['빈 쪽보다 많은 빈 쪽 자리', '[{ page: 1, from: 0, at: 0 }, { page: 2, from: 1, at: 1 }, { page: 3, from: 2, at: 2 }]'],
   ] as const) {
     it(`${label}은 받지 않는다`, async () => {
       await expect(convertWith(`{ ocrSlots: ${slots} }`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });

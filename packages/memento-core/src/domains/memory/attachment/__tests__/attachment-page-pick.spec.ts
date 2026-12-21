@@ -6,6 +6,7 @@ const CODES: PdfOps = {
   paintFormXObjectBegin: 74, paintFormXObjectEnd: 75,
   paintImageXObject: 85, paintInlineImageXObject: 86, paintImageMaskXObject: 83,
   paintImageXObjectRepeat: 88, paintInlineImageXObjectGroup: 87, paintSolidColorImageMask: 90,
+  paintImageMaskXObjectGroup: 84, paintImageMaskXObjectRepeat: 89,
 };
 const VIEW = [0, 0, 600, 800];
 
@@ -49,7 +50,7 @@ describe('imageCover: 쪽에서 그림이 덮는 넓이 비율', () => {
 
   it('form 안에서는 form 행렬이 현재 행렬에 곱해지고 밖으로 나오면 되돌아온다', () => {
     const list = ops([
-      [CODES.paintFormXObjectBegin, [[0.5, 0, 0, 0.5, 0, 0], [0, 0, 1, 1]]],
+      [CODES.paintFormXObjectBegin, [new Float32Array([0.5, 0, 0, 0.5, 0, 0]), [0, 0, 1, 1]]],
       cm([600, 0, 0, 800, 0, 0]), image(), [CODES.paintFormXObjectEnd], image(),
     ]);
     const cover = imageCover(list, VIEW, CODES);
@@ -60,6 +61,19 @@ describe('imageCover: 쪽에서 그림이 덮는 넓이 비율', () => {
   it('쪽 원점이 0 이 아닌 쪽도 쪽 넓이 기준으로 잰다', () => {
     const list = ops([cm([600, 0, 0, 800, 100, 100]), image()]);
     expect(imageCover(list, [100, 100, 700, 900], CODES)).toBe(1);
+  });
+
+  it('같은 그림을 여러 자리에 묶은 연산은 자리마다 센다', () => {
+    expect(imageCover(ops([[CODES.paintImageXObjectRepeat, ['img', 300, 400, new Float32Array([0, 0, 300, 400])]]]), VIEW, CODES)).toBe(0.5);
+  });
+
+  it('작은 그림을 묶은 연산은 그림마다의 행렬로 센다', () => {
+    expect(imageCover(ops([[CODES.paintInlineImageXObjectGroup, [{}, [{ transform: [600, 0, 0, 200, 0, 0] }, { transform: [600, 0, 0, 200, 0, 200] }]]]]), VIEW, CODES)).toBe(0.5);
+    expect(imageCover(ops([[CODES.paintImageMaskXObjectGroup, [[{ transform: [300, 0, 0, 800, 0, 0] }]]]]), VIEW, CODES)).toBe(0.5);
+  });
+
+  it('같은 마스크를 묶은 연산도 자리마다 센다', () => {
+    expect(imageCover(ops([[CODES.paintImageMaskXObjectRepeat, [{}, 300, 0, 0, 400, [300, 400]]]]), VIEW, CODES)).toBe(0.25);
   });
 });
 

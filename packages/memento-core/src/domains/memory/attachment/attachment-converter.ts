@@ -88,12 +88,12 @@ function toChildResult(line: Record<string, unknown>): ChildResult | undefined {
   if (emptyPages === undefined) return { ok: true, text };
   if (!Number.isInteger(emptyPages) || (emptyPages as number) < 0) return undefined;
   if (ocrSlots === undefined) return { ok: true, text, emptyPages: emptyPages as number };
-  const slots = toOcrSlots(ocrSlots, text.length);
+  const slots = toOcrSlots(ocrSlots, text.length, emptyPages as number);
   return slots ? { ok: true, text, emptyPages: emptyPages as number, ocrSlots: slots } : undefined;
 }
 
-/** 자식이 낸 읽을 쪽 자리. 쪽 번호는 다음 자식의 일로 넘어가므로 문서 안의 오름차순 정수, 자리는 글 안의 겹치지 않는 구간만 받는다 (spec 20.8) */
-function toOcrSlots(value: unknown, textLength: number): OcrSlot[] | undefined {
+/** 자식이 낸 읽을 쪽 자리. 쪽 번호는 다음 자식의 일로 넘어가므로 문서 안의 오름차순 정수, 자리는 글 안의 겹치지 않는 구간만 받는다. 글 층 없는 쪽 자리는 글 층 없는 쪽 수보다 많을 수 없다 (spec 20.8) */
+function toOcrSlots(value: unknown, textLength: number, emptyPages: number): OcrSlot[] | undefined {
   if (!Array.isArray(value) || value.length > PDF_MAX_PAGES) return undefined;
   const slots: OcrSlot[] = [];
   let last: OcrSlot = { page: 0, from: 0, at: 0 };
@@ -108,6 +108,7 @@ function toOcrSlots(value: unknown, textLength: number): OcrSlot[] | undefined {
     slots.push(slot);
     last = slot;
   }
+  if (slots.filter((slot) => slot.from === slot.at).length > emptyPages) return undefined;
   return slots;
 }
 

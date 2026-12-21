@@ -200,6 +200,8 @@ async function convertPdf(job: Extract<ChildJob, { kind: 'pdf' }>): Promise<Chil
     cMapPacked: true,
     standardFontDataUrl: `${join(job.modules.pdfjsDir, 'standard_fonts')}/`,
     disableFontFace: true,
+    // 화소가 해석 상한을 넘는 그림은 풀지 않고 그림 연산에서 뺀다. 글 층이 짧은 쪽의 그림 넓이를 잴 때 큰 그림 하나가 자식을 메모리 부족으로 끝내지 못한다(글 추출에는 쓰지 않는다)
+    maxImageSize: DECODE_MAX_PIXELS,
     verbosity: 0,
   }).promise;
   if (doc.numPages > job.maxPages) return { ok: false, code: 'too_large', limit: 'pages' };

@@ -3,7 +3,7 @@
 /** 빈칸을 뺀 글 층 글자가 이 수 이하인 쪽만 「글 층이 짧은 쪽」이다 */
 export const SHORT_LAYER_CHARS = 50;
 /** 그림이 쪽 넓이의 이 비율 이상을 덮어야 읽는다 */
-export const MIN_IMAGE_COVER = 0.05;
+const MIN_IMAGE_COVER = 0.05;
 
 /** pdfjs 의 OPS 표 가운데 쓰는 것. 값은 pdfjs 가 주는 숫자 */
 export interface PdfOps {
@@ -11,16 +11,18 @@ export interface PdfOps {
   paintFormXObjectBegin: number; paintFormXObjectEnd: number;
   paintImageXObject: number; paintInlineImageXObject: number; paintImageMaskXObject: number;
   paintImageXObjectRepeat: number; paintInlineImageXObjectGroup: number; paintSolidColorImageMask: number;
+  paintImageMaskXObjectGroup: number; paintImageMaskXObjectRepeat: number;
 }
 export interface OperatorList { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }
 
 /** 쪽을 나누는 격자 한 변의 칸 수 */
 const GRID = 64;
-/** 숫자 여섯 개로 된 행렬. 아니면 null */
+/** 숫자 여섯 개로 된 행렬(배열이나 Float32Array 같은 형식 배열). 아니면 null */
 function matrixOf(args: unknown): number[] | null {
-  if (!Array.isArray(args) || args.length < 6) return null;
-  const head = args.slice(0, 6);
-  return head.every((v) => typeof v === 'number') ? head : null;
+  const list = ArrayBuffer.isView(args) && !(args instanceof DataView) ? Array.from(args as unknown as ArrayLike<number>) : args;
+  if (!Array.isArray(list) || list.length < 6) return null;
+  const head = list.slice(0, 6);
+  return head.every((v) => typeof v === 'number' && Number.isFinite(v)) ? head : null;
 }
 /** ctm = ctm × m (PDF 의 cm 과 같다) */
 function mul(m: number[], n: number[]): number[] {
@@ -31,24 +33,61 @@ function mul(m: number[], n: number[]): number[] {
   ];
 }
 
+/** [x0, y0, x1, y1, ...] 꼴(배열이나 형식 배열)을 [x, y] 쌍으로 */
+function pairs(value: unknown): Array<[number, number]> {
+  const list = ArrayBuffer.isView(value) && !(value instanceof DataView) ? Array.from(value as unknown as ArrayLike<number>) : value;
+  if (!Array.isArray(list)) return [];
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i + 1 < list.length; i += 2) {
+    const [x, y] = [list[i], list[i + 1]];
+    if (typeof x === 'number' && typeof y === 'number') out.push([x, y]);
+  }
+  return out;
+}
+
+/** 그림 연산 하나가 그리는 그림마다, 현재 행렬에 곱할 행렬. 그림 연산이 아니면 빈 목록 */
+function imagePlaces(fn: number, args: unknown, codes: PdfOps): number[][] {
+  const list = Array.isArray(args) ? args : [];
+  if (fn === codes.paintImageXObject || fn === codes.paintInlineImageXObject || fn === codes.paintImageMaskXObject || fn === codes.paintSolidColorImageMask) {
+    return [[1, 0, 0, 1, 0, 0]];
+  }
+  if (fn === codes.paintImageXObjectRepeat) {
+    // pdfjs 가 같은 그림 여럿을 묶은 연산: [objId, scaleX, scaleY, positions(x, y 차례)]
+    const [, sx, sy, positions] = list;
+    if (typeof sx !== 'number' || typeof sy !== 'number') return [];
+    return pairs(positions).map(([x, y]) => [sx, 0, 0, sy, x, y]);
+  }
+  if (fn === codes.paintImageMaskXObjectRepeat) {
+    // [img, a, b, c, d, positions]
+    const [, a, b, c, d, positions] = list;
+    if (typeof a !== 'number' || typeof b !== 'number' || typeof c !== 'number' || typeof d !== 'number') return [];
+    return pairs(positions).map(([x, y]) => [a, b, c, d, x, y]);
+  }
+  if (fn === codes.paintInlineImageXObjectGroup || fn === codes.paintImageMaskXObjectGroup) {
+    // 작은 그림 여럿을 묶은 연산. 그림마다 transform 을 가진다: inline 은 [img, map], mask 는 [images]
+    const items: unknown = fn === codes.paintInlineImageXObjectGroup ? list[1] : list[0];
+    return (Array.isArray(items) ? items : []).flatMap((item: unknown) => {
+      const m = matrixOf((item as { transform?: unknown } | null)?.transform);
+      return m ? [m] : [];
+    });
+  }
+  return [];
+}
+
 /** 쪽(view = [x0, y0, x1, y1], PDF 단위) 넓이 가운데 그림이 덮는 비율(0~1) */
 export function imageCover(ops: OperatorList, view: readonly number[], codes: PdfOps): number {
   const width = view[2]! - view[0]!;
   const height = view[3]! - view[1]!;
   if (width <= 0 || height <= 0) return 0;
-  const imageFns = new Set<number>([
-    codes.paintImageXObject, codes.paintInlineImageXObject, codes.paintImageMaskXObject,
-    codes.paintImageXObjectRepeat, codes.paintInlineImageXObjectGroup, codes.paintSolidColorImageMask,
-  ]);
   let ctm = [1, 0, 0, 1, 0, 0];
   const stack: number[][] = [];
   const cells = new Set<number>();
-  const paint = () => {
+  const paint = (m: number[]) => {
     const xs: number[] = [];
     const ys: number[] = [];
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-      xs.push(ctm[0]! * x + ctm[2]! * y + ctm[4]!);
-      ys.push(ctm[1]! * x + ctm[3]! * y + ctm[5]!);
+      xs.push(m[0]! * x + m[2]! * y + m[4]!);
+      ys.push(m[1]! * x + m[3]! * y + m[5]!);
     }
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs);
@@ -80,8 +119,8 @@ export function imageCover(ops: OperatorList, view: readonly number[], codes: Pd
     } else if (fn === codes.paintFormXObjectEnd) {
       const saved = stack.pop();
       if (saved) ctm = saved;
-    } else if (imageFns.has(fn)) {
-      paint();
+    } else {
+      for (const m of imagePlaces(fn, args, codes)) paint(mul(ctm, m));
     }
   }
   return cells.size / (GRID * GRID);
