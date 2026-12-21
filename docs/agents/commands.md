@@ -252,7 +252,7 @@ docker compose up -d memento-mcp-server
 
 1. 변환 패키지를 따로 설치한다(Memento 와 함께 설치되지 않는다, 약 178MB): `npm install --prefix ~/.memento/attachment-modules --ignore-scripts tesseract.js@7.0.0 @tesseract.js-data/kor@1.0.0 @tesseract.js-data/eng@1.0.0 pdfjs-dist@6.5.438 @hyzyla/pdfium@3.0.1 sharp@0.35.6`. `MEMENTO_ATTACHMENT_MODULES_DIR` 를 바꿨으면 `--prefix` 를 그 폴더로. docker 는 `--build-arg MEMENTO_ATTACHMENT_MODULES=1` 로 이미지를 다시 빌드한다(디스크 약 129MB, 압축 약 56MB).
 2. 받는 폴더를 만들고 `MEMENTO_ATTACHMENTS_ENABLED=true`. docker 는 `docker-compose.override.example.yml` 주석 블록(`:ro` bind, `group_add`, `MEMENTO_ATTACHMENT_INBOX_HOST_DIR`).
-3. docker 는 `mem_limit` 을 1.5g 이상으로 올린다(PDF 쪽 글자 읽기를 켜면 1.75g 이상). 변환 자식이 최대 약 474MB 를 써서 서버(평소 620~820MiB)와 합치면 1g 를 넘는다. 넘으면 커널이 자식만 죽이고(`oom_score_adj` 1000) 호출자는 메모리 부족 오류를 받는다. `memory.oom.group=1` 인 실행 환경(systemd `OOMPolicy=stop`, cgroup v2 의 Kubernetes 1.28 이상)에서는 cgroup 전체가 죽어 서버도 함께 죽는다.
+3. docker 는 `mem_limit` 을 1.5g 이상으로 올린다(PDF 쪽 글자 읽기를 켜면 1.75g 이상). 변환 자식이 최대 약 474MB 를 써서 서버(평소 620~820MiB)와 합치면 1g 를 넘는다. 쪽 글자 읽기는 자식 456MiB, 서버를 약 850MiB 로 채웠을 때 컨테이너 최대 1,420MiB 였다. 넘으면 커널이 자식만 죽이고(`oom_score_adj` 1000) 호출자는 메모리 부족 오류를 받는다. `memory.oom.group=1` 인 실행 환경(systemd `OOMPolicy=stop`, cgroup v2 의 Kubernetes 1.28 이상)에서는 cgroup 전체가 죽어 서버도 함께 죽는다.
 
 알아 둘 것:
 
@@ -261,7 +261,7 @@ docker compose up -d memento-mcp-server
 - 그림을 볼 수 있는 클라이언트는 `description` 에 보이는 것, 도표의 값과 축, 화면 상태를 적는다. 글자도 설명도 없는 그림은 거절한다.
 - 서버 글자 인식만 쓸 때의 한계(1단계 측정): 화면 정답 사실 비율 약 0.82. 표(7/12), 두 단(8/12), 이슈 화면(8/12)이 약하고 단위가 붙은 숫자와 짧은 영문을 일부 틀린다. 사진 속 글자는 약 0.42, 도표의 값은 읽지 못한다(제목, 축, 범례만). 글 층이 없는 스캔 PDF 는 아래 쪽 글자 읽기를 켜야 글이 나온다.
 - 그림 하나 60초, PDF 글 층 120초, PDF 쪽 글자 읽기 120초, 한 호출 300초(대기 포함) 상한. 3840×2160 화소를 넘는 그림은 줄여 읽는다. 파일 10MB, PDF 50쪽.
-- 스캔형 PDF 의 쪽 글자 읽기(단계 5)는 기본 꺼짐이다. `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` 를 1~12 로 두면 PDF 하나에서 글 층 없는 쪽을 앞에서부터 그만큼 글자 인식으로 읽어 쪽 순서대로 넣는다. `remember` 가 그 자리에서 기다려 12쪽에 약 62초(CPU 4개) 걸린다. 권하는 값은 12, 요청 제한이 60초인 클라이언트(MCP SDK 기본값)가 있으면 8 이다. 120초 안에 못 읽은 쪽과 글자 예산 뒤의 쪽은 빠지고, 본문 끝 줄과 응답의 `ocr_pages: { read, missing }` 에 수가 나온다. 스캔형 PDF 여럿을 한 호출에 붙이면 300초를 넘어 호출이 실패하기도 하니 하나씩 붙인다. 쪽 상한 때문에 빠진 쪽은 나중에 값을 올려도 다시 읽지 않는다. 클라이언트가 먼저 끊어도 서버는 저장을 마치므로, 다시 보내기 전에 `recall` 로 확인한다.
+- 스캔형 PDF 의 쪽 글자 읽기(단계 5)는 기본 꺼짐이다. `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` 를 1~12 로 두면 PDF 하나에서 글 층 없는 쪽을 앞에서부터 그만큼 글자 인식으로 읽어 쪽 순서대로 넣는다. `remember` 가 그 자리에서 기다려 12쪽에 약 65초(CPU 4개) 걸린다. 권하는 값은 12, 요청 제한이 60초인 클라이언트(MCP SDK 기본값)가 있으면 8 이다. 120초 안에 못 읽은 쪽과 글자 예산 뒤의 쪽은 빠지고, 본문 끝 줄과 응답의 `ocr_pages: { read, missing }` 에 수가 나온다. 스캔형 PDF 여럿을 한 호출에 붙이면 300초를 넘어 호출이 실패하기도 하니 하나씩 붙인다. 쪽 상한 때문에 빠진 쪽은 나중에 값을 올려도 다시 읽지 않는다. 클라이언트가 먼저 끊어도 서버는 변환과 저장을 계속하므로, 다시 보내기 전에 `recall` 로 확인한다.
 - 변환하는 동안 `<DB 폴더>/tmp/attachments/` 에 원본 바이트 사본이 있다(끝나면 지우고, 서버가 도중에 죽으면 최대 1시간). DB 폴더째 복사하는 백업이면 그 사본이 백업에 실리기도 한다.
 
 | 변수 | 기본값 | 설명 |
