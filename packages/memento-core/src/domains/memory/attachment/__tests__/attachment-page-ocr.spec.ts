@@ -241,13 +241,13 @@ describe('글 층 자식이 낸 읽을 쪽 자리', () => {
     expect(out).toMatchObject({ text: '제목\n1\n본문 한 줄\n둘째 쪽', emptyPages: 0, ocrPages: { read: 1, missing: 0 } });
   }, 20_000);
 
-  it('글 층이 짧은 쪽에서 보탤 줄이 없으면 글은 그대로이고 읽은 쪽으로 센다', async () => {
+  it('글 층이 짧은 쪽에서 보탤 줄이 없으면 글은 그대로이고 읽은 쪽으로 센다, 버린 줄 수가 없는 줄은 0 으로 받는다', async () => {
     const childPath = join(jobDir, 'fake-child.mjs');
     writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
       if (job.kind === 'pdf') line({ ok: true, text: '제목\\n1\\n둘째 쪽', emptyPages: 0, ocrSlots: [{ page: 1, from: 0, at: 4 }] });
       else line({ page: 1, text: '제목\\n1' });`);
     const out = await convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 } });
-    expect(out).toMatchObject({ text: '제목\n1\n둘째 쪽', ocrPages: { read: 1, missing: 0 } });
+    expect(out).toMatchObject({ text: '제목\n1\n둘째 쪽', ocrPages: { read: 1, missing: 0 }, ocrDroppedLines: 0 });
   }, 20_000);
 
   it('자식이 센 버린 줄 수를 쪽마다 더해 결과에 단다', async () => {

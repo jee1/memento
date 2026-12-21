@@ -133,9 +133,18 @@ describe('mergeTwoPass', () => {
     ]);
   });
 
-  it('mergeTwoPassLines 는 영어 읽기가 같거나 바꾼 영숫자 덩어리에 영어 낱말 신뢰도를 쓴다', () => {
-    const korEng = page([{ ...word('API', 0, 60), confidence: 40 }, { ...word('Ho|', 80, 140), confidence: 30 }, { ...word('응답', 160, 220), confidence: 95 }]);
-    const english = page([{ ...word('API', 2, 58), confidence: 92 }, { ...word('HDMI', 82, 138), confidence: 88 }]);
-    expect(mergeTwoPassLines(korEng, english)[0]!.tokens).toEqual([{ text: 'API', confidence: 92 }, { text: 'HDMI', confidence: 88 }, { text: '응답', confidence: 95 }]);
+  it('mergeTwoPassLines 는 바꾼 영숫자 덩어리에 영어 신뢰도를, 같은 글이면 두 읽기 중 높은 쪽을 쓴다', () => {
+    const korEng = page([
+      { ...word('API', 0, 60), confidence: 40 }, { ...word('Ho|', 80, 140), confidence: 30 }, { ...word('2024', 160, 220), confidence: 90 }, { ...word('응답', 240, 300), confidence: 95 },
+    ]);
+    const english = page([{ ...word('API', 2, 58), confidence: 92 }, { ...word('HDMI', 82, 138), confidence: 88 }, { ...word('2024', 162, 218), confidence: 60 }]);
+    expect(mergeTwoPassLines(korEng, english)[0]!.tokens).toEqual([
+      { text: 'API', confidence: 92 }, { text: 'HDMI', confidence: 88 }, { text: '2024', confidence: 90 }, { text: '응답', confidence: 95 },
+    ]);
+  });
+
+  it('mergeTwoPassLines 는 영어 낱말에 신뢰도가 없으면 kor+eng 신뢰도를 쓴다', () => {
+    const korEng = page([{ ...word('API', 0, 60), confidence: 40 }]);
+    expect(mergeTwoPassLines(korEng, page([word('API', 2, 58)]))[0]!.tokens).toEqual([{ text: 'API', confidence: 40 }]);
   });
 });

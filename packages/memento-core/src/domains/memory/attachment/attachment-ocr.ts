@@ -179,7 +179,7 @@ function pageLines(page: OcrPage): Array<{ words: OcrWord[]; confidence: number 
 
 const alnumCount = (text: string): number => text.match(ALNUM)?.length ?? 0;
 
-/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말. 영어 읽기가 같은 글이거나 바꾼 글이면 신뢰도도 영어 낱말 평균이다 */
+/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말. 신뢰도는 바꾼 글이면 영어 낱말 평균, 같은 글이면 두 읽기 중 높은 쪽이다 */
 function replaceFromEnglish(word: OcrWord, english: OcrWord[]): { text: string; confidence: number | undefined } {
   if (HANGUL.test(word.text) || !/[0-9A-Za-z]/.test(word.text)) return { text: word.text, confidence: word.confidence };
   const box = word.bbox;
@@ -195,10 +195,11 @@ function replaceFromEnglish(word: OcrWord, english: OcrWord[]): { text: string; 
   const candidate = hits.map((e) => e.text).join(' ');
   const accept = hits.length > 0 && /[A-Za-z]/.test(candidate)
     && alnumCount(candidate) >= alnumCount(word.text) - 1 && candidate !== word.text;
-  const confidence = hits.length > 0 && (accept || candidate === word.text)
-    ? hits.reduce((sum, hit) => sum + (hit.confidence ?? 0), 0) / hits.length
-    : word.confidence;
-  return { text: accept ? candidate : word.text, confidence };
+  const text = accept ? candidate : word.text;
+  const scores = hits.map((hit) => hit.confidence).filter((score): score is number => score !== undefined);
+  if (hits.length === 0 || scores.length < hits.length || !(accept || candidate === word.text)) return { text, confidence: word.confidence };
+  const englishMean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  return { text, confidence: accept ? englishMean : Math.max(englishMean, word.confidence ?? englishMean) };
 }
 
 /** kor+eng 결과의 줄 구조에 eng 결과의 영숫자 낱말을 합친다 */

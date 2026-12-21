@@ -184,6 +184,8 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     expect(out.error).toBeUndefined();
     expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${OCR_CONVERTER}):\nFirst page\nSCANNED TWO\nThird page\n(글 층이 없거나 짧은 쪽 2개를 글자 인식으로 읽음)\n원본 sha256: <sha>`);
     expect(out.summary).toEqual({ ...plainSummary(out, 'First page\nSCANNED TWO\nThird page'.length), converter: OCR_CONVERTER, ocr_pages: { read: 2, missing: 0 }, ocr_dropped_lines: expect.any(Number) });
+    const dropped = (out.summary as { ocr_dropped_lines?: number }).ocr_dropped_lines;
+    expect(Number.isSafeInteger(dropped) && dropped! >= 0).toBe(true);
     expect(JSON.stringify(out.summary)).not.toContain('SCANNED');
     expect(out.origin).toEqual([expect.objectContaining({ converter: OCR_CONVERTER, path: 'scan.pdf' })]);
     expect(tempLeft()).toEqual([]);

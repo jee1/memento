@@ -145,11 +145,12 @@ describe('pickReadLine: 읽은 줄 남기기', () => {
   });
 
   it('숫자와 단위, 날짜 줄은 낱말 꼴로 본다', () => {
-    for (const text of ['5월 3일', '3만 원', '1만 2천 원', '오후 3:30', '5/3']) {
-      expect(pickReadLine({ text, confidence: 80 }, 'empty')).toBe(text);
-      expect(pickReadLine({ text, confidence: 93 }, 'short')).toBe(text);
+    for (const text of ['5월 3일', '3만 원', '1만 2천 원', '3:30', '5/3', '0.5']) {
+      expect(pickReadLine({ text, confidence: 55 }, 'empty')).toBe(text);
+      expect(pickReadLine({ text, confidence: 75 }, 'short')).toBe(text);
     }
     expect(pickReadLine({ text: '3 4', confidence: 80 }, 'empty')).toBeNull();
+    expect(pickReadLine({ text: '5월 3일', confidence: 54 }, 'empty')).toBeNull();
   });
 
   it('글 층이 짧은 쪽은 맞는 낱말이 셋 이상이면 줄 신뢰도가 낮아도 남기고 깨진 조각만 뺀다', () => {
@@ -175,6 +176,19 @@ describe('pickReadLine: 읽은 줄 남기기', () => {
     const slogan = [{ text: '함께', confidence: 93 }, { text: 'Aw', confidence: 20 }, { text: '끌까지', confidence: 85 }, { text: '간다', confidence: 90 }];
     expect(pickReadLine({ text: '함께 Aw 끌까지 간다', confidence: 54, tokens: slogan }, 'short')).toBeNull();
     expect(pickReadLine({ text: '함께 Aw 끌까지 간다', confidence: 62, tokens: slogan }, 'short')).toBe('함께 끌까지 간다');
+  });
+
+  it('구하기 문턱: 낱말 꼴 덩어리 신뢰도 80 이 셋, 줄 신뢰도 60, 뺄 덩어리 신뢰도 70 미만', () => {
+    const line = (confidence: number, third: number, shard: number) => {
+      const tokens = [{ text: 'ne', confidence: shard }, { text: '넓은', confidence: 93 }, { text: '바위에서는', confidence: 90 }, { text: '여름마다', confidence: third }];
+      return { text: tokens.map((token) => token.text).join(' '), confidence, tokens };
+    };
+    expect(pickReadLine(line(70, 80, 12), 'short')).toBe('넓은 바위에서는 여름마다');
+    expect(pickReadLine(line(70, 79, 12), 'short')).toBeNull();
+    expect(pickReadLine(line(60, 80, 12), 'short')).toBe('넓은 바위에서는 여름마다');
+    expect(pickReadLine(line(59, 80, 12), 'short')).toBeNull();
+    expect(pickReadLine(line(70, 80, 69), 'short')).toBe('넓은 바위에서는 여름마다');
+    expect(pickReadLine(line(70, 80, 70), 'short')).toBe('ne 넓은 바위에서는 여름마다');
   });
 });
 
