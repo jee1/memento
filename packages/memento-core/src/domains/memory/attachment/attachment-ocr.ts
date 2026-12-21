@@ -3,6 +3,8 @@
  * 1단계에서 잰 파이썬 전처리와 두 번 읽기를 그대로 옮겼다. 규칙을 바꾸면 변환기 문자열에 규칙 판을 붙인다(spec 6.2).
  */
 
+import type { ReadLine } from './attachment-page-pick.js';
+
 /** 변환기가 실제로 읽는 화소 상한(3840×2160). 넘는 그림은 줄여 읽는다 (spec 6.1) */
 export const READ_MAX_PIXELS = 8_294_400;
 /** 해석 상한. 압축 폭탄 막기, 48MP 폰 사진까지 받는다 */
@@ -162,14 +164,14 @@ export interface OcrBox { x0: number; y0: number; x1: number; y1: number }
 export interface OcrWord { text: string; bbox: OcrBox }
 /** tesseract.js 의 blocks 출력 중 쓰는 부분 */
 export interface OcrPage {
-  blocks?: Array<{ paragraphs: Array<{ lines: Array<{ words: OcrWord[] }> }> }> | null;
+  blocks?: Array<{ paragraphs: Array<{ lines: Array<{ words: OcrWord[]; confidence: number }> }> }> | null;
 }
 
-function pageLines(page: OcrPage): OcrWord[][] {
-  const lines: OcrWord[][] = [];
+function pageLines(page: OcrPage): Array<{ words: OcrWord[]; confidence: number }> {
+  const lines: Array<{ words: OcrWord[]; confidence: number }> = [];
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
-      for (const line of paragraph.lines) lines.push(line.words);
+      for (const line of paragraph.lines) lines.push({ words: line.words, confidence: line.confidence });
     }
   }
   return lines;
@@ -198,8 +200,13 @@ function replaceFromEnglish(word: OcrWord, english: OcrWord[]): string {
 
 /** kor+eng 결과의 줄 구조에 eng 결과의 영숫자 낱말을 합친다 */
 export function mergeTwoPass(korEng: OcrPage, english: OcrPage): string {
-  const englishWords = pageLines(english).flat();
-  return pageLines(korEng).map((words) => {
+  return mergeTwoPassLines(korEng, english).map((line) => line.text).join('\n');
+}
+
+/** kor+eng 결과의 줄마다 eng 결과의 영숫자 낱말을 합친 글과 그 줄의 신뢰도 */
+export function mergeTwoPassLines(korEng: OcrPage, english: OcrPage): ReadLine[] {
+  const englishWords = pageLines(english).flatMap((line) => line.words);
+  return pageLines(korEng).map(({ words, confidence }) => {
     let line = '';
     let prev: OcrBox | null = null;
     for (const word of words) {
@@ -208,6 +215,6 @@ export function mergeTwoPass(korEng: OcrPage, english: OcrPage): string {
       line += prev === null ? text : (word.bbox.x0 - prev.x1 > height * 0.25 ? ' ' : '') + text;
       prev = word.bbox;
     }
-    return line;
-  }).join('\n');
+    return { text: line, confidence };
+  });
 }

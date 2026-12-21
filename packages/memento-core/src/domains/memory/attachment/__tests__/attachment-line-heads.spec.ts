@@ -22,13 +22,14 @@ describe('서버 줄 머리 표', () => {
     const samples = [
       SERVER_LINE_HEADS.attachmentBlock.render(12, '그림'), SERVER_LINE_HEADS.callerDescription.render(),
       SERVER_LINE_HEADS.ocrText.render('ocr:x'), SERVER_LINE_HEADS.pdfText.render('pdf-text:y'), SERVER_LINE_HEADS.sha256.render('b'.repeat(64)),
-      SERVER_LINE_HEADS.truncated.render(), SERVER_LINE_HEADS.emptyPages.render(3), SERVER_LINE_HEADS.injectionAttachment.render(3, 2, '/h/a.png', '있음'),
+      SERVER_LINE_HEADS.truncated.render(), SERVER_LINE_HEADS.emptyPages.render(3), SERVER_LINE_HEADS.ocrPages.render(3, 3),
+      SERVER_LINE_HEADS.injectionAttachment.render(3, 2, '/h/a.png', '있음'),
       SERVER_LINE_HEADS.partialSupersedeItem.render(4, 'mem_1'), SERVER_LINE_HEADS.transcriptionPending.render(),
       SERVER_LINE_HEADS.transcriptionFailed.render('attachment_conversion_timeout'), SERVER_LINE_HEADS.transcriptionText.render('stt:python#0123456789ab'),
     ];
     expect(samples.length).toBe(Object.keys(SERVER_LINE_HEADS).length);
     expect(samples.filter((line) => !guarded(line))).toEqual([]);
-    expect([SERVER_LINE_HEADS.emptyPages.render(3, 3), SERVER_LINE_HEADS.emptyPages.render(3, 1)].filter((line) => !guarded(line))).toEqual([]);
+    expect([SERVER_LINE_HEADS.ocrPages.render(3, 0), SERVER_LINE_HEADS.ocrPages.render(3, 1)].filter((line) => !guarded(line))).toEqual([]);
   });
 
   it('본문 덩어리, 조회 줄, 부분 대체 줄을 만드는 함수가 낸 서버 줄은 모두 막기 목록에 있다', () => {

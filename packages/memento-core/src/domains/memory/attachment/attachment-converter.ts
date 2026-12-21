@@ -5,10 +5,10 @@
 
 import { fileURLToPath } from 'node:url';
 import { childFailureError, INSTALL_HINT, isChildFailure, runConvertChild } from './attachment-child-process.js';
-import type { ChildFailureResult, ChildJob, ChildResult, EmptySlot } from './attachment-convert-child.js';
+import type { ChildFailureResult, ChildJob, ChildResult, OcrSlot } from './attachment-convert-child.js';
 import { AttachmentError } from './attachment-errors.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules, type AttachmentModules } from './attachment-module-resolver.js';
-import { fillEmptyPages, type FilledPdf } from './attachment-page-ocr.js';
+import { fillOcrSlots, type FilledPdf } from './attachment-page-ocr.js';
 
 export type AttachmentKind = 'image' | 'pdf';
 
@@ -83,25 +83,28 @@ const DEFAULT_CHILD_PATH = fileURLToPath(new URL('./attachment-convert-child.js'
 /** 자식의 결과 줄이면 그 값, 아니면 undefined. 모양이 다른 줄은 결과로 치지 않는다 (spec 6.3) */
 function toChildResult(line: Record<string, unknown>): ChildResult | undefined {
   if (isChildFailure(line)) return line;
-  const { ok, text, emptyPages, emptySlots } = line;
+  const { ok, text, emptyPages, ocrSlots } = line;
   if (ok !== true || typeof text !== 'string') return undefined;
   if (emptyPages === undefined) return { ok: true, text };
   if (!Number.isInteger(emptyPages) || (emptyPages as number) < 0) return undefined;
-  if (emptySlots === undefined) return { ok: true, text, emptyPages: emptyPages as number };
-  const slots = toEmptySlots(emptySlots, text.length, emptyPages as number);
-  return slots ? { ok: true, text, emptyPages: emptyPages as number, emptySlots: slots } : undefined;
+  if (ocrSlots === undefined) return { ok: true, text, emptyPages: emptyPages as number };
+  const slots = toOcrSlots(ocrSlots, text.length);
+  return slots ? { ok: true, text, emptyPages: emptyPages as number, ocrSlots: slots } : undefined;
 }
 
-/** 자식이 낸 빈 쪽 자리. 쪽 번호는 다음 자식의 일로 넘어가므로 문서 안의 오름차순 정수만 받는다 (spec 20.8) */
-function toEmptySlots(value: unknown, textLength: number, emptyPages: number): EmptySlot[] | undefined {
-  if (!Array.isArray(value) || value.length > emptyPages) return undefined;
-  const slots: EmptySlot[] = [];
-  let last: EmptySlot = { page: 0, at: 0 };
+/** 자식이 낸 읽을 쪽 자리. 쪽 번호는 다음 자식의 일로 넘어가므로 문서 안의 오름차순 정수, 자리는 글 안의 겹치지 않는 구간만 받는다 (spec 20.8) */
+function toOcrSlots(value: unknown, textLength: number): OcrSlot[] | undefined {
+  if (!Array.isArray(value) || value.length > PDF_MAX_PAGES) return undefined;
+  const slots: OcrSlot[] = [];
+  let last: OcrSlot = { page: 0, from: 0, at: 0 };
   for (const item of value as unknown[]) {
-    const { page, at } = (item ?? {}) as Record<string, unknown>;
-    if (!Number.isInteger(page) || !Number.isInteger(at)) return undefined;
-    const slot = { page: page as number, at: at as number };
-    if (slot.page <= last.page || slot.page > PDF_MAX_PAGES || slot.at < last.at || slot.at > textLength) return undefined;
+    const { page, from, at } = (item ?? {}) as Record<string, unknown>;
+    if (!Number.isInteger(page) || !Number.isInteger(from) || !Number.isInteger(at)) return undefined;
+    const slot = { page: page as number, from: from as number, at: at as number };
+    if (
+      slot.page <= last.page || slot.page > PDF_MAX_PAGES
+      || slot.from < last.at || slot.at < slot.from || slot.at > textLength
+    ) return undefined;
     slots.push(slot);
     last = slot;
   }
@@ -118,7 +121,7 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   }
   const result = await runConvertChild({
     childPath: input.childPath ?? DEFAULT_CHILD_PATH,
-    job: input.pageOcr && prepared.job.kind === 'pdf' ? { ...prepared.job, emptySlots: true } : prepared.job,
+    job: input.pageOcr && prepared.job.kind === 'pdf' ? { ...prepared.job, ocrSlots: true } : prepared.job,
     jobDir: input.jobDir,
     readRoots: modules.readRoots,
     extraPermissions: entry.extraPermissions,
@@ -126,10 +129,10 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
     signal: input.signal,
   }, toChildResult);
   if (result.ok === true) {
-    const { text, emptyPages, emptySlots } = result;
-    if (!input.pageOcr || !emptyPages || !emptySlots) return { text, converter: prepared.converter, emptyPages };
+    const { text, emptyPages, ocrSlots } = result;
+    if (!input.pageOcr || !ocrSlots || (!emptyPages && ocrSlots.length === 0)) return { text, converter: prepared.converter, emptyPages };
     const { filePath, jobDir, modulesDir, signal, childPath, searchServerModules } = input;
-    return fillEmptyPages({ text, converter: prepared.converter, emptyPages, emptySlots, truncated: text.length > input.maxChars }, input.pageOcr, {
+    return fillOcrSlots({ text, converter: prepared.converter, emptyPages: emptyPages ?? 0, ocrSlots, truncated: text.length > input.maxChars }, input.pageOcr, {
       filePath, jobDir, modulesDir, signal, childPath, searchServerModules,
     });
   }

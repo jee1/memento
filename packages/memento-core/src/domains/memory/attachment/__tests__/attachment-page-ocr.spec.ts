@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
-import { PAGE_OCR_MAX_PAGES, fillEmptyPages, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
+import { PAGE_OCR_MAX_PAGES, fillOcrSlots, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
 import { blankPage, buildPdf, scannedPage } from './pdf-fixtures.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
@@ -51,7 +51,7 @@ describe('readPdfPages 와 실제 자식', () => {
     expect(out?.pages.map((p) => p.page)).toEqual([2, 3]);
     expect(out?.pages[0]?.text).toContain('MEMENTO 1937');
     expect(out?.pages[1]?.text.trim()).toBe('');
-    expect(out?.converter).toBe('ocr:pdfium-3.0.1@100/tesseract.js-7.0.0/kor+eng');
+    expect(out?.converter).toBe('ocr:pdfium-3.0.1@100/tesseract.js-7.0.0r2/kor+eng');
   }, 120_000);
 
   it('쪽 크기를 부풀린 PDF 도 읽기 상한 안에서 그려 읽는다', async () => {
@@ -143,7 +143,7 @@ describe('readPdfPages 와 끝나지 않거나 도중에 죽는 자식', () => {
   }, 20_000);
 });
 
-describe('글 층 자식이 낸 빈 쪽 자리', () => {
+describe('글 층 자식이 낸 읽을 쪽 자리', () => {
   /** 글 층 자식의 결과 줄을 흉내낸다. 자리가 맞으면 쪽 글자 읽기까지 같은 가짜 자식이 답한다 */
   const convertWith = (result: string) => {
     const childPath = join(jobDir, 'fake-child.mjs');
@@ -155,32 +155,52 @@ describe('글 층 자식이 낸 빈 쪽 자리', () => {
   };
 
   it('자리마다 읽은 글이 들어간다', async () => {
-    const out = await convertWith('{ emptySlots: [{ page: 1, at: 0 }, { page: 3, at: 1 }] }');
+    const out = await convertWith('{ ocrSlots: [{ page: 1, from: 0, at: 0 }, { page: 3, from: 1, at: 1 }] }');
     expect(out).toMatchObject({ text: '<1>a<3>b', ocrPages: { read: 2, missing: 0 } });
   }, 20_000);
 
   for (const [label, slots] of [
-    ['정수가 아닌 쪽', "[{ page: '1', at: 0 }]"],
-    ['0쪽', '[{ page: 0, at: 0 }]'],
-    ['50쪽 뒤', '[{ page: 51, at: 0 }]'],
-    ['같은 쪽 두 번', '[{ page: 1, at: 0 }, { page: 1, at: 1 }]'],
-    ['글 밖의 자리', '[{ page: 1, at: 3 }]'],
-    ['뒤로 가는 자리', '[{ page: 1, at: 2 }, { page: 2, at: 1 }]'],
-    ['빈 쪽보다 많은 자리', '[{ page: 1, at: 0 }, { page: 2, at: 0 }, { page: 3, at: 0 }]'],
+    ['정수가 아닌 쪽', "[{ page: '1', from: 0, at: 0 }]"],
+    ['0쪽', '[{ page: 0, from: 0, at: 0 }]'],
+    ['50쪽 뒤', '[{ page: 51, from: 0, at: 0 }]'],
+    ['같은 쪽 두 번', '[{ page: 1, from: 0, at: 0 }, { page: 1, from: 1, at: 1 }]'],
+    ['글 밖의 자리', '[{ page: 1, from: 0, at: 3 }]'],
+    ['뒤로 가는 자리', '[{ page: 1, from: 2, at: 2 }, { page: 2, from: 1, at: 1 }]'],
+    ['끝보다 뒤인 시작', '[{ page: 1, from: 2, at: 1 }]'],
+    ['앞 쪽과 겹치는 구간', '[{ page: 1, from: 0, at: 2 }, { page: 2, from: 1, at: 2 }]'],
+    ['시작이 없는 자리', '[{ page: 1, at: 0 }]'],
     ['배열이 아닌 값', "'1'"],
     ['빈 항목', '[null]'],
   ] as const) {
     it(`${label}은 받지 않는다`, async () => {
-      await expect(convertWith(`{ emptySlots: ${slots} }`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+      await expect(convertWith(`{ ocrSlots: ${slots} }`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
     }, 20_000);
   }
+
+  it('글 층이 짧은 쪽은 글 층 뒤에 줄을 바꿔 보태고 글 층과 겹치는 줄은 버린다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+      if (job.kind === 'pdf') line({ ok: true, text: '제목\\n1\\n둘째 쪽', emptyPages: 0, ocrSlots: [{ page: 1, from: 0, at: 4 }] });
+      else line({ page: 1, text: '제 목\\n본문 한 줄\\n1' });`);
+    const out = await convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 } });
+    expect(out).toMatchObject({ text: '제목\n1\n본문 한 줄\n둘째 쪽', emptyPages: 0, ocrPages: { read: 1, missing: 0 } });
+  }, 20_000);
+
+  it('글 층이 짧은 쪽에서 보탤 줄이 없으면 글은 그대로이고 읽은 쪽으로 센다', async () => {
+    const childPath = join(jobDir, 'fake-child.mjs');
+    writeFileSync(childPath, `const job = JSON.parse(process.argv[2]); const line = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+      if (job.kind === 'pdf') line({ ok: true, text: '제목\\n1\\n둘째 쪽', emptyPages: 0, ocrSlots: [{ page: 1, from: 0, at: 4 }] });
+      else line({ page: 1, text: '제목\\n1' });`);
+    const out = await convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr: { maxPages: 12, budgetChars: 50 } });
+    expect(out).toMatchObject({ text: '제목\n1\n둘째 쪽', ocrPages: { read: 1, missing: 0 } });
+  }, 20_000);
 
   it('쪽 글자 읽기를 켜지 않으면 글 층 자식의 일에 새 칸이 없다', async () => {
     const childPath = join(jobDir, 'fake-child.mjs');
     writeFileSync(childPath, "process.stdout.write(JSON.stringify({ ok: true, text: Object.keys(JSON.parse(process.argv[2])).join() + process.execArgv.filter((a) => /worker|addons/.test(a)).join() }) + '\\n');");
     const run = (pageOcr?: { maxPages: number; budgetChars: number }) => convertAttachment({ kind: 'pdf', filePath: join(jobDir, 'input'), jobDir, maxChars: 100, childPath, pageOcr });
     expect((await run()).text).toBe('kind,filePath,maxChars,modules,maxPages');
-    expect((await run({ maxPages: 1, budgetChars: 50 })).text).toBe('kind,filePath,maxChars,modules,maxPages,emptySlots');
+    expect((await run({ maxPages: 1, budgetChars: 50 })).text).toBe('kind,filePath,maxChars,modules,maxPages,ocrSlots');
   }, 20_000);
 });
 
@@ -214,14 +234,14 @@ describe('readPdfPages 의 경계', () => {
   });
 });
 
-describe('fillEmptyPages 의 글자 예산', () => {
+describe('fillOcrSlots 의 글자 예산', () => {
   it('자모로 쪼개진 글 층은 본문처럼 NFC 로 맞춘 글자 수로 센다', async () => {
     const childPath = join(jobDir, 'fake-child.mjs');
     writeFileSync(childPath, "process.stdout.write(JSON.stringify({ page: 2, text: String(JSON.parse(process.argv[2]).maxChars) }) + '\\n');");
     const text = `${'각'.repeat(10).normalize('NFD')}\n`;
     expect(text).toHaveLength(31);
-    const out = await fillEmptyPages(
-      { text, converter: 'x', emptyPages: 1, emptySlots: [{ page: 2, at: text.length }], truncated: false },
+    const out = await fillOcrSlots(
+      { text, converter: 'x', emptyPages: 1, ocrSlots: [{ page: 2, from: text.length, at: text.length }], truncated: false },
       { maxPages: 12, budgetChars: 15 },
       input(Buffer.from('%PDF-1.4'), [], { childPath }),
     );

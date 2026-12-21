@@ -59,7 +59,7 @@ export interface AttachmentSummary {
   text_chars: number;
   text_truncated: boolean;
   description_chars: number;
-  /** PDF 의 글 층 없는 쪽을 글자 인식으로 읽으려 했을 때만 (spec 20.5) */
+  /** PDF 쪽 글자 읽기를 시도했을 때만. read + missing 은 글 층이 없거나 짧은 그림 쪽 수 (spec 20.5, 20.10) */
   ocr_pages?: { read: number; missing: number };
 }
 
@@ -119,7 +119,8 @@ export function buildAttachmentBlocks(
     const lines = [HEADS.attachmentBlock.render(indexes[i]!, KIND_LABEL[item.kind])];
     if (item.description) lines.push(HEADS.callerDescription.render(), quoteHeaderLines(item.description));
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${HEADS.truncated.render()}` : ''));
-    if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages, item.ocrPages?.read));
+    if (item.ocrPages) lines.push(HEADS.ocrPages.render(item.ocrPages.read + item.ocrPages.missing, item.ocrPages.read));
+    else if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages));
     lines.push(HEADS.sha256.render(item.sha256));
     blocks.push(lines.join('\n'));
     summaries.push({

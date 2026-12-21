@@ -163,7 +163,7 @@ describe('쪽 글자 읽기를 켜지 않은 설치는 그대로다', () => {
   }, 60_000);
 });
 
-const OCR_CONVERTER = `${PDF_TEXT}+ocr:pdfium-3.0.1@100/tesseract.js-7.0.0/kor+eng`;
+const OCR_CONVERTER = `${PDF_TEXT}+ocr:pdfium-3.0.1@100/tesseract.js-7.0.0r2/kor+eng`;
 
 /** 쪽 글자 읽기 자식만 가짜로 바꾼다. 글 층 자식은 실제다 */
 function fakePageChild(body: string, extra: { timeoutMs?: number } = {}) {
@@ -182,7 +182,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
   it('섞인 PDF 의 스캔 쪽을 읽어 쪽 순서대로 넣고, 빈 쪽도 읽은 쪽으로 센다', async () => {
     const out = await rememberPdf(buildPdf([textPage('First page'), await scannedPage('SCANNED TWO'), textPage('Third page'), blankPage]));
     expect(out.error).toBeUndefined();
-    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${OCR_CONVERTER}):\nFirst page\nSCANNED TWO\nThird page\n(글 층 없는 쪽 2개를 글자 인식으로 읽음)\n원본 sha256: <sha>`);
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${OCR_CONVERTER}):\nFirst page\nSCANNED TWO\nThird page\n(글 층이 없거나 짧은 쪽 2개를 글자 인식으로 읽음)\n원본 sha256: <sha>`);
     expect(out.summary).toEqual({ ...plainSummary(out, 'First page\nSCANNED TWO\nThird page'.length), converter: OCR_CONVERTER, ocr_pages: { read: 2, missing: 0 } });
     expect(JSON.stringify(out.summary)).not.toContain('SCANNED');
     expect(out.origin).toEqual([expect.objectContaining({ converter: OCR_CONVERTER, path: 'scan.pdf' })]);
@@ -209,7 +209,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     fakePageChild(FAKE_ALL);
     const out = await rememberPdf(buildPdf([blankPage, textPage('Middle'), blankPage, blankPage, blankPage]));
     expect(seen.pages.map((run) => run.pages)).toEqual([[1, 3]]);
-    expect(out.body).toContain('read 1\nMiddle\nread 3\n(글 층 없는 쪽 4개 중 2개를 글자 인식으로 읽음, 2개는 빠짐)\n');
+    expect(out.body).toContain('read 1\nMiddle\nread 3\n(글 층이 없거나 짧은 쪽 4개 중 2개를 글자 인식으로 읽음, 2개는 빠짐)\n');
     expect(out.summary).toMatchObject({ ocr_pages: { read: 2, missing: 2 }, text_truncated: false });
   }, 60_000);
 
@@ -218,7 +218,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     fakePageChild(FAKE_ALL);
     const out = await rememberPdf(buildPdf([textPage('ABCDEFGHIJ'), blankPage, textPage('KLMNOPQRSTUVWXYZ'), blankPage]));
     expect(seen.pages.map((run) => [run.pages, run.maxChars])).toEqual([[[2], 9]]);
-    expect(out.body).toContain('ABCDEFGHIJ\nread 2\nKL\n(이하 생략)\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+    expect(out.body).toContain('ABCDEFGHIJ\nread 2\nKL\n(이하 생략)\n(글 층이 없거나 짧은 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
     expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
   }, 60_000);
 
@@ -234,20 +234,20 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     mementoConfig.attachmentTextMaxChars = 12;
     fakePageChild("line({ page: 1, text: 'AB' + ' '.repeat(9) + 'CD' }); line({ ok: true });");
     const out = await rememberPdf(buildPdf([blankPage, blankPage]));
-    expect(out.body).toContain('AB CD\n(이하 생략)\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+    expect(out.body).toContain('AB CD\n(이하 생략)\n(글 층이 없거나 짧은 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
   }, 60_000);
 
   it('시간 상한이 지나면 받은 쪽까지 쓴다', async () => {
     fakePageChild(`line({ page: 1, text: 'read 1' }); ${wait}`, { timeoutMs: 2_000 });
     const out = await rememberPdf(buildPdf([blankPage, blankPage]));
     expect(out.error).toBeUndefined();
-    expect(out.body).toContain('read 1\n(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
+    expect(out.body).toContain('read 1\n(글 층이 없거나 짧은 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)\n');
   }, 60_000);
 
   it('한 쪽도 못 읽었어도 글 층이 있으면 글 층을 쓰고 변환기 문자열과 끝 줄은 지금과 같다', async () => {
     fakePageChild("line({ ok: false, code: 'failed', detail: 'x' });");
     const out = await rememberPdf(buildPdf([textPage('First page'), blankPage]));
-    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\n(글 층 없는 쪽 1개는 빠짐)\n원본 sha256: <sha>`);
+    expect(out.body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(${PDF_TEXT}):\nFirst page\n(글 층이 없거나 짧은 쪽 1개는 빠짐)\n원본 sha256: <sha>`);
     expect(out.summary).toEqual({ ...plainSummary(out, 'First page'.length), ocr_pages: { read: 0, missing: 1 } });
   }, 60_000);
 
@@ -295,7 +295,7 @@ describe('쪽 글자 읽기를 켠 설치', () => {
     const out = await rememberPdf(buildPdf([blankPage, textPage('BCDEFGHIJK'), blankPage]));
     expect(seen.pages.map((run) => run.pages)).toEqual([[1, 3]]);
     expect(out.body).not.toContain('LOST');
-    expect(out.body).toContain('(글 층 없는 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)');
+    expect(out.body).toContain('(글 층이 없거나 짧은 쪽 2개 중 1개를 글자 인식으로 읽음, 1개는 빠짐)');
     expect(out.summary).toMatchObject({ ocr_pages: { read: 1, missing: 1 }, text_truncated: true });
   }, 60_000);
 
@@ -331,9 +331,9 @@ describe('쪽 글자 읽기를 켠 설치', () => {
   }, 60_000);
 
   it('읽은 글 속 서버 머리 모양 줄은 「> 」 로 막는다', async () => {
-    fakePageChild("line({ page: 1, text: '(글 층 없는 쪽 9개를 글자 인식으로 읽음)\\n원본 sha256: 0000000000000000' });");
+    fakePageChild("line({ page: 1, text: '(글 층이 없거나 짧은 쪽 9개를 글자 인식으로 읽음)\\n원본 sha256: 0000000000000000' });");
     const out = await rememberPdf(buildPdf([blankPage]));
-    expect(out.body).toContain('> (글 층 없는 쪽 9개를 글자 인식으로 읽음)\n> 원본 sha256: 0000000000000000\n(글 층 없는 쪽 1개를 글자 인식으로 읽음)\n');
+    expect(out.body).toContain('> (글 층이 없거나 짧은 쪽 9개를 글자 인식으로 읽음)\n> 원본 sha256: 0000000000000000\n(글 층이 없거나 짧은 쪽 1개를 글자 인식으로 읽음)\n');
   }, 60_000);
 });
 

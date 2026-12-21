@@ -6,7 +6,7 @@ import {
 } from '../attachment-ocr.js';
 
 const word = (text: string, x0: number, x1: number, y0 = 10, y1 = 30): OcrWord => ({ text, bbox: { x0, y0, x1, y1 } });
-const page = (...lines: OcrWord[][]) => ({ blocks: [{ paragraphs: [{ lines: lines.map((words) => ({ words })) }] }] });
+const page = (...lines: OcrWord[][]) => ({ blocks: [{ paragraphs: [{ lines: lines.map((words) => ({ words, confidence: 90 })) }] }] });
 
 describe('attachment OCR sizing', () => {
   it('doubles narrow images only while the doubled size stays under the read cap', () => {
