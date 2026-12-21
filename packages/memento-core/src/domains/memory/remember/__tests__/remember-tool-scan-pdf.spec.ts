@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
+import { ToolRegistry } from '../../../../tools/tool-registry.js';
 import type { ToolContext } from '../../../../tools/types.js';
 import { blankPage, buildPdf, scannedPage, textPage } from '../../attachment/__tests__/pdf-fixtures.js';
 import type { ConvertInput } from '../../attachment/attachment-converter.js';
@@ -381,4 +382,60 @@ describe('쪽 글자 읽기와 요청에서 온 값', () => {
     }
     expect([seen.convert, seen.pages, rows()]).toEqual([[], [], []]);
   });
+});
+
+/** 쪽 글자 읽기는 클라이언트의 요청 제한보다 오래 걸리기도 한다. 끊겨도 서버는 저장을 마치므로 다시 보내도 기억은 하나여야 한다 (#1938) */
+describe('끊긴 요청을 다시 보내기', () => {
+  const params = { type: 'semantic', content: '스캔 문서', attachments: [{ path: 'scan.pdf' }] };
+  const SLOW = "setTimeout(() => { for (const page of JSON.parse(process.argv[2]).pages) line({ page, text: 'read ' + page }); }, 700);";
+  const all = () => db.prepare('SELECT id, content, num_times FROM memory_item').all() as Array<{ id: string; content: string; num_times: number }>;
+  const payload = (result: { content?: Array<{ text?: string }> }) => JSON.stringify(result);
+
+  /** 첫 호출만 100ms 에 끊는다. 끊긴 뒤에도 처리기는 서버에서 계속 돈다 */
+  function cutFirstCall() {
+    const tool = new RememberTool();
+    const handled: Array<Promise<unknown>> = [];
+    const registry = new ToolRegistry({ enableLogging: false });
+    registry.register({
+      ...tool.getDefinition(),
+      handler: (input, ctx) => {
+        const run = tool.handle(input as never, ctx);
+        handled.push(run);
+        return run;
+      },
+      executionLimitMs: () => (handled.length <= 1 ? 100 : 60_000),
+    });
+    return { send: () => registry.execute('remember', params, context), handled };
+  }
+
+  beforeEach(() => {
+    mementoConfig.attachmentPdfOcrMaxPages = 12;
+    fakePageChild(SLOW);
+    writeFileSync(path.join(inbox, 'scan.pdf'), buildPdf([blankPage, blankPage]));
+  });
+
+  it('서버가 저장을 마친 뒤 다시 보내면 있던 기억을 다시 확인됨으로 기록한다', async () => {
+    const { send, handled } = cutFirstCall();
+    await expect(send()).rejects.toThrow('Tool execution timeout: remember');
+    expect(all()).toHaveLength(0);
+    await handled[0];
+    const [first] = all();
+    expect(first?.content).toContain('read 1\nread 2');
+
+    const again = await send();
+    expect(all()).toEqual([{ ...first, num_times: 2 }]);
+    expect(payload(again)).toContain('reconfirmed');
+    expect(payload(again)).toContain(first!.id);
+  }, 60_000);
+
+  it('첫 요청이 서버에서 도는 동안 다시 보내도 기억은 하나다', async () => {
+    const { send, handled } = cutFirstCall();
+    await expect(send()).rejects.toThrow('Tool execution timeout: remember');
+    expect(all()).toHaveLength(0);
+    const again = await send();
+    await handled[0];
+    expect(all()).toHaveLength(1);
+    expect(all()[0]).toMatchObject({ num_times: 2 });
+    expect(payload(again)).toContain('reconfirmed');
+  }, 60_000);
 });
