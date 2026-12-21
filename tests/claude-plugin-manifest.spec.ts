@@ -49,7 +49,7 @@ describe("Claude Code plugin marketplace (#764)", () => {
 
     expect(server).toBeDefined();
     expect(server?.command).toBe("npx");
-    // 서버 버전은 npm 에 발행된 판을 가리킨다: 루트 버전과 같거나 그보다 뒤다 (#2124, scripts/check-version-sync.ts 가 태그까지 검사).
+    // 서버 버전은 npm 에 발행된 판을 가리킨다: 루트 버전보다 뒤다 (#2124, scripts/check-version-sync.ts 가 태그까지 검사).
     const pinned = server?.args?.find((arg) => arg.startsWith("memento-mcp-server@"))?.slice("memento-mcp-server@".length);
     expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
     const toTuple = (v: string) => v.split(".").map(Number);

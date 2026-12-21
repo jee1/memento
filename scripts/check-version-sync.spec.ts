@@ -170,12 +170,29 @@ describe('checkVersionSync', () => {
     expect(result.violations).toHaveLength(5);
   });
 
-  it('플러그인 버전이 루트와 같으면 통과한다 (#2124)', () => {
+  it('플러그인이 루트와 같아도 그 버전이 발행된 태그가 아니면 위반이다 (#2124 이슈 상태)', () => {
     for (const file of MANIFEST_PATHS) {
       writeTarget(file, '2.3.19');
     }
     const result = checkVersionSync(root, MANIFEST_PATHS, '2.3.18');
+    expect(result.violations).toHaveLength(5);
+  });
+
+  it('플러그인이 루트와 같고 그 버전이 태그면 통과한다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    const result = checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']);
     expect(result.violations).toHaveLength(0);
+  });
+
+  it('lastTag 가 null 이고 플러그인이 루트와 같으면 통과하며 확인 못 했다는 참고를 남긴다 (#2124)', () => {
+    for (const file of MANIFEST_PATHS) {
+      writeTarget(file, '2.3.19');
+    }
+    const result = checkVersionSync(root, MANIFEST_PATHS, null);
+    expect(result.violations).toHaveLength(0);
+    expect(result.notes?.join(' ')).toContain('태그를 읽지 못해');
   });
 
   it('lastTag 가 null 이면 플러그인 버전은 루트와 같아야 통과한다 (#2124)', () => {
@@ -458,7 +475,9 @@ describe('checkVersionSync 플러그인 파일 (#2124 리뷰 보강)', () => {
   };
   it('태그를 건 직후 플러그인이 그 앞 태그에 머물러도 통과한다', () => {
     setup('2.3.19', '2.3.18');
-    expect(checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']).violations).toHaveLength(0);
+    const result = checkVersionSync(root, MANIFEST_PATHS, ['2.3.19', '2.3.18']);
+    expect(result.violations).toHaveLength(0);
+    expect(result.notes?.join(' ')).toContain('2.3.19');
   });
   it('앞 태그보다 더 뒤면 위반이다', () => {
     setup('2.3.19', '2.3.17');
