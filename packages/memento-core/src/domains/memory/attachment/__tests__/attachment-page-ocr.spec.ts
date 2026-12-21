@@ -2,7 +2,6 @@
  * 스캔형 PDF 쪽 글자 읽기 시험 (#1937 단계 5, spec 20.4). 실제 자식은 빌드된 dist 파일로 띄운다.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,9 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { OUT_OF_MEMORY_DETAIL } from '../attachment-child-process.js';
 import { convertAttachment } from '../attachment-converter.js';
 import { PAGE_OCR_MAX_PAGES, readPdfPages, type PageOcrInput } from '../attachment-page-ocr.js';
+import { blankPage, buildPdf, scannedPage } from './pdf-fixtures.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
-const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer) => { jpeg(): { toBuffer(): Promise<Buffer> } };
 /** process.exit 를 부른 뒤 영원히 멈춘다. 17분 멈춘 자식처럼 신호 처리기도 돌지 않는다 */
 const HANG_IN_EXIT = "process.on('exit', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });";
 const WRITE_PID = "import { writeFileSync } from 'node:fs'; writeFileSync('pid', String(process.pid));";
@@ -43,50 +42,9 @@ function expectChildGone() {
   expect(() => process.kill(pid, 0)).toThrow();
 }
 
-type ScanPage = { width: number; height: number; image?: { jpeg: Buffer; width: number; height: number } };
-
-/** 쪽마다 그림 하나뿐이고 글 층이 없는 PDF. image 가 없으면 빈 쪽 */
-function scanPdf(pages: ScanPage[]): Buffer {
-  const objects: Buffer[] = [
-    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-    Buffer.from(`<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages.length} >>`),
-  ];
-  const stream = (dict: string, data: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream')]);
-  pages.forEach(({ width, height, image }, i) => {
-    const at = 3 + i * 3;
-    objects.push(
-      Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents ${at + 1} 0 R /Resources << ${image ? `/XObject << /Im0 ${at + 2} 0 R >>` : ''} >> >>`),
-      stream('', Buffer.from(image ? `q ${width} 0 0 ${height} 0 0 cm /Im0 Do Q` : '')),
-      image
-        ? stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, image.jpeg)
-        : Buffer.from('null'),
-    );
-  });
-  const parts: Buffer[] = [Buffer.from('%PDF-1.4\n')];
-  let size = parts[0]!.length;
-  const offsets = objects.map((object, i) => {
-    const at = size;
-    const part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), object, Buffer.from('\nendobj\n')]);
-    parts.push(part);
-    size += part.length;
-    return at;
-  });
-  const xref = offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
-  parts.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`));
-  return Buffer.concat(parts);
-}
-
-/** 글자가 그려진 A4 꼴 스캔 쪽 */
-async function scannedPage(text: string, width = 595, height = 842): Promise<ScanPage> {
-  const px = { width: 1240, height: 1754 };
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px.width}" height="${px.height}"><rect width="100%" height="100%" fill="white"/>`
-    + `<text x="120" y="400" font-family="DejaVu Sans, Arial, sans-serif" font-size="60" fill="black">${text}</text></svg>`;
-  return { width, height, image: { jpeg: await sharp(Buffer.from(svg)).jpeg().toBuffer(), ...px } };
-}
-
 describe('readPdfPages 와 실제 자식', () => {
   it('고른 쪽만 읽고, 빈 쪽은 빈 글로 읽은 쪽에 든다', async () => {
-    const pdf = scanPdf([await scannedPage('SKIPPED PAGE'), await scannedPage('MEMENTO 1937'), { width: 595, height: 842 }]);
+    const pdf = buildPdf([await scannedPage('SKIPPED PAGE'), await scannedPage('MEMENTO 1937'), blankPage]);
     const out = await readPdfPages(input(pdf, [2, 3]));
     expect(out?.error).toBeUndefined();
     expect(out?.missing).toEqual([]);
@@ -97,19 +55,19 @@ describe('readPdfPages 와 실제 자식', () => {
   }, 120_000);
 
   it('쪽 크기를 부풀린 PDF 도 읽기 상한 안에서 그려 읽는다', async () => {
-    const out = await readPdfPages(input(scanPdf([await scannedPage('HUGE PAGE 42', 10_180, 14_400)]), [1]));
+    const out = await readPdfPages(input(buildPdf([await scannedPage('HUGE PAGE 42', 10_180, 14_400)]), [1]));
     expect(out?.pages[0]?.text).toContain('HUGE PAGE 42');
   }, 120_000);
 
   it('없는 쪽은 빠진 쪽으로 남고 나머지는 읽는다', async () => {
-    const out = await readPdfPages(input(scanPdf([await scannedPage('ONLY PAGE')]), [1, 9]));
+    const out = await readPdfPages(input(buildPdf([await scannedPage('ONLY PAGE')]), [1, 9]));
     expect(out?.pages.map((p) => p.page)).toEqual([1]);
     expect(out?.missing).toEqual([9]);
   }, 120_000);
 
   it('글자 예산이 차면 뒤 쪽을 읽지 않는다', async () => {
     const page = await scannedPage('BUDGET FULL');
-    const out = await readPdfPages(input(scanPdf([page, page]), [1, 2], { maxChars: 4 }));
+    const out = await readPdfPages(input(buildPdf([page, page]), [1, 2], { maxChars: 4 }));
     expect(out?.pages).toEqual([{ page: 1, text: 'BUDGE' }]);
     expect(out?.missing).toEqual([2]);
   }, 120_000);
@@ -120,7 +78,7 @@ describe('readPdfPages 와 실제 자식', () => {
   }, 60_000);
 
   it('pdfium 이 있어도 글 층 읽기의 결과는 그대로다', async () => {
-    const { filePath } = input(scanPdf([await scannedPage('SCAN')]), [1]);
+    const { filePath } = input(buildPdf([await scannedPage('SCAN')]), [1]);
     expect(await convertAttachment({ kind: 'pdf', filePath, jobDir, maxChars: 15_000, childPath: DIST_CHILD }))
       .toEqual({ text: '', converter: 'pdf-text:pdfjs-6.5.438', emptyPages: 1 });
   }, 60_000);
