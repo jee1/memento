@@ -94,8 +94,16 @@ _Avoid_: caption, vision text
 _Avoid_: vision converter, vision provider
 
 **Description job (그림 설명 작업)**:
-그림 첨부 하나를 설명할 할 일(`attachment_description_job` 행). 대기, 진행, 다음 시도 시각을 담는다. 받아쓰기 작업과 표가 다르다.
+그림 첨부 하나를 설명할 할 일(`attachment_description_job` 행). 대기(`queued`), 진행(`running`), 기억 삭제로 정리할 자리(`cancelled`)와 다음 시도 시각을 담는다. 성공하거나 실패하면 행을 지운다. 받아쓰기 작업과 표가 다르다.
 _Avoid_: vision job
+
+**Description spool (그림 설명 사본)**:
+글자 인식 전에 방향을 세우고 줄여 `<DB 폴더>/tmp/describe-spool/<DB 파일 이름>/<작업 id>.jpg` 로 둔 그림. 그림 설명 명령은 받는 폴더의 원본이 아니라 이것을 읽는다. 모델 서버가 꺼져 있으면 며칠을 기다리기도 하고, 작업이 끝나거나 취소되면 지운다.
+_Avoid_: temp file(단독), 썸네일, 복사본(복사본은 원본을 보관하는 파일이다)
+
+**Attachment job worker (첨부 작업 일꾼)**:
+첨부 작업 표 하나를 맡아 행을 하나씩 점유하고 명령을 돌리는 서버 프로세스 안 루프. 점유, 되찾기, 정리는 한 벌이고 받아쓰기와 그림 설명이 표마다 다른 규칙만 따로 갖는다. 표마다 DB 전체에서 하나만 돈다. 배치 스케줄러에 등록하지 않는다.
+_Avoid_: scheduler job, batch job
 
 **Stored copy (복사본)**:
 Memento 가 첨부 받는 폴더의 파일을 복사해 복사본 보관 폴더에 둔 파일(#1937 단계 3, 설계 단계). 기억과 수명이 같다: 그 파일을 쓰는 기억이 모두 지워지면(자동 정리 포함) 지운다. 「원본」 은 사용자가 받는 폴더에 둔 파일만 가리키고, 작업이 끝나면 지우는 임시 파일(받아쓰기 사본, 그림 사본)은 「사본」 이다.

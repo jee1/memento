@@ -185,6 +185,7 @@
     "scripts/auto-setup.js",
     "scripts/lib/cli-runtime.js",
     "scripts/lib/postinstall-db-init.js",
+    "scripts/describe-image-client.mjs",
     "scripts/stt-http-client.mjs",
     "prompts",
     "config",

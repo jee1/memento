@@ -1,17 +1,21 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 서버 전용 받아쓰기 사본 폴더만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 /**
- * 받아쓰기 사본 폴더 `<DB 폴더>/tmp/stt-spool` (#1937 단계 4, spec 19.5).
+ * 작업 사본 폴더: 받아쓰기는 `<DB 폴더>/tmp/stt-spool` (#1937 단계 4, spec 19.5), 그림 설명은 describeSpoolRoot (단계 9, spec 21.3).
  * 사본 이름은 `<작업 id>.<ext>`, 자식 작업 폴더는 `work-<작업 id>` 라 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
  * 일꾼의 쓰기 트랜잭션 사이에서 부르므로 모두 동기다.
  */
-import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
-import { SPOOL_EXTENSIONS, type SpoolExt } from './attachment-transcription-job.js';
+import { SPOOL_EXTENSIONS } from './attachment-transcription-job.js';
 
 const SPOOL_ROOT_MODE = 0o700;
 const WORK_PREFIX = 'work-';
+const DESCRIBE_SPOOL_DIR = 'describe-spool';
+/** 이 폴더 모양을 쓰는 사본의 확장자: 소리와 그림 설명 사본(jpg, spec 21.3) */
+const SPOOL_FILE_EXTENSIONS = [...SPOOL_EXTENSIONS, 'jpg'] as const;
+export type SpoolFileExt = (typeof SPOOL_FILE_EXTENSIONS)[number];
 /** 서버가 뽑는 작업 id 모양. 손으로 고친 행의 id 가 경로 밖을 가리키지 못하게 한다 */
 const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -19,6 +23,26 @@ const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export function resolveSpoolRoot(dbName: string): string | null {
   if (dbName === '' || isSpecialDbPath(dbName)) return null;
   return path.join(path.dirname(path.resolve(dbName)), 'tmp', 'stt-spool');
+}
+
+/**
+ * 그림 설명 사본 폴더 `<DB 폴더>/tmp/describe-spool/<DB 파일 이름>`. DB 파일마다 하위 폴더를 둔다:
+ * 며칠을 기다리는 사본을 같은 폴더의 다른 DB 가 「행 없는 사본」 으로 보고 지우지 않게 하려는 것이다(spec 21.3).
+ * 링크로 연 DB 도 같은 폴더를 보게 실제 파일 이름을 쓴다
+ */
+export function describeSpoolRoot(dbName: string): string | null {
+  if (dbName === '' || isSpecialDbPath(dbName)) return null;
+  const file = realPathOf(path.resolve(dbName));
+  return path.join(path.dirname(file), 'tmp', DESCRIBE_SPOOL_DIR, path.basename(file));
+}
+
+/** 아직 없는 파일이면 받은 경로 그대로 */
+function realPathOf(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
 }
 
 function isJobId(id: string): boolean {
@@ -57,24 +81,38 @@ function narrowOwnedDir(p: string): boolean {
   }
 }
 
-/** 뿌리가 없으면 만들고(umask 와 상관없이 0700), 서버 사용자의 0700 폴더가 되었는지 확인한다. 아니면 attachment_conversion_failed */
-export function ensureSpoolRoot(root: string): void {
+/** 폴더 하나를 만들고(umask 와 상관없이 0700), 서버 사용자의 0700 폴더가 되었는지 확인한다. 아니면 attachment_conversion_failed */
+function ensureOwnedDir(dir: string): void {
   try {
-    mkdirSync(path.dirname(root), { recursive: true, mode: SPOOL_ROOT_MODE });
-    mkdirSync(root, { mode: SPOOL_ROOT_MODE });
-    chmodSync(root, SPOOL_ROOT_MODE);
+    mkdirSync(path.dirname(dir), { recursive: true, mode: SPOOL_ROOT_MODE });
+    mkdirSync(dir, { mode: SPOOL_ROOT_MODE });
+    chmodSync(dir, SPOOL_ROOT_MODE);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw failed();
   }
-  // 새로 만든 뿌리도 같은 확인을 지난다: chmod 가 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
-  if (!narrowOwnedDir(root)) throw failed();
+  // 새로 만든 폴더도 같은 확인을 지난다: chmod 가 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
+  if (!narrowOwnedDir(dir)) throw failed();
+}
+
+/** 서버가 만들고 확인할 폴더. 그림 설명은 DB 이름 폴더의 부모(describe-spool)도 서버 것이라, 링크나 남의 폴더를 지나 쓰거나 지우지 않게 함께 본다 */
+function ownedDirsOf(root: string): string[] {
+  const parent = path.dirname(root);
+  return path.basename(parent) === DESCRIBE_SPOOL_DIR ? [parent, root] : [root];
+}
+
+export function ensureSpoolRoot(root: string): void {
+  for (const dir of ownedDirsOf(root)) ensureOwnedDir(dir);
+}
+
+function isOwnedRoot(root: string): boolean {
+  return ownedDirsOf(root).every(narrowOwnedDir);
 }
 
 function assertJobId(id: string): void {
   if (!isJobId(id)) throw failed();
 }
 
-export function spoolPathFor(root: string, id: string, ext: SpoolExt): string {
+export function spoolPathFor(root: string, id: string, ext: SpoolFileExt): string {
   assertJobId(id);
   return path.join(root, `${id}.${ext}`);
 }
@@ -84,7 +122,7 @@ export function workDirFor(root: string, id: string): string {
   return path.join(root, `${WORK_PREFIX}${id}`);
 }
 
-export function hasSpoolFile(root: string, id: string, ext: SpoolExt): boolean {
+export function hasSpoolFile(root: string, id: string, ext: SpoolFileExt): boolean {
   try {
     return lstatSync(spoolPathFor(root, id, ext)).isFile();
   } catch {
@@ -106,6 +144,16 @@ export function createWorkDir(root: string, id: string): string {
   return dir;
 }
 
+/** 다시 돌릴 작업의 작업 폴더만 지운다. 사본은 남긴다. 못 지운 것은 다음 createWorkDir 가 지운다 */
+export function removeWorkDir(root: string, id: string): void {
+  if (!isJobId(id) || !isOwnedRoot(root)) return;
+  try {
+    rmSync(workDirFor(root, id), { recursive: true, force: true });
+  } catch {
+    // createWorkDir 가 다시 지운다
+  }
+}
+
 function rootMissing(root: string): boolean {
   try {
     lstatSync(root);
@@ -123,9 +171,9 @@ export function removeJobFiles(root: string, id: string): boolean {
   if (!isJobId(id)) return true;
   if (rootMissing(root)) return true;
   // 뿌리가 링크이거나 남의 폴더면 그 밖의 같은 이름을 지우게 되어 건드리지 않는다
-  if (!narrowOwnedDir(root)) return false;
+  if (!isOwnedRoot(root)) return false;
   let removed = true;
-  const targets = [...SPOOL_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
+  const targets = [...SPOOL_FILE_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
   for (const target of targets) {
     try {
       rmSync(target, { recursive: true, force: true });
@@ -149,7 +197,7 @@ export interface SpoolEntry {
 
 /** 뿌리가 없거나 서버 사용자의 폴더가 아니면 빈 목록(남의 폴더와 링크는 건드리지 않는다) */
 export function listSpoolEntries(root: string): SpoolEntry[] {
-  if (!narrowOwnedDir(root)) return [];
+  if (!isOwnedRoot(root)) return [];
   let names: string[];
   try {
     names = readdirSync(root);

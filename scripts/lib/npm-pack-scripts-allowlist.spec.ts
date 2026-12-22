@@ -47,6 +47,7 @@ describe('findDisallowedScriptPaths (#859)', () => {
     const { ALLOWED_PACKAGE_SCRIPT_PATHS } = await import('./npm-pack-scripts-allowlist.js');
     expect([...ALLOWED_PACKAGE_SCRIPT_PATHS].sort()).toEqual([
       'package/scripts/auto-setup.js',
+      'package/scripts/describe-image-client.mjs',
       'package/scripts/lib/cli-runtime.js',
       'package/scripts/lib/postinstall-db-init.js',
       'package/scripts/stt-http-client.mjs',
