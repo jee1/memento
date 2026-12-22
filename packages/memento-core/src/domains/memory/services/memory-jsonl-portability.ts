@@ -45,6 +45,7 @@ export const MEMORY_JSONL_TABLE_CLASS = {
   // 받아쓰기 할 일과 같은 소리 표지, 그 소리 sha256(#1937). 사본 파일이 없는 곳에서는 쓸모가 없고, 받아쓴 글과 상태는 memory_item 에 있다
   attachment_transcription_job: 'not_user_data',
   attachment_transcription_audio: 'not_user_data',
+  attachment_description_job: 'not_user_data',
   memory_supersede_judge_failure: 'not_user_data',
   cluster_judge_score: 'not_user_data',
   consolidation_label_free_vector: 'not_user_data',

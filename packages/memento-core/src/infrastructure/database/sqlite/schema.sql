@@ -572,6 +572,39 @@ BEGIN
     WHERE memory_id = OLD.id AND state IN ('queued', 'running', 'done');
 END;
 
+-- 그림 설명 작업 (migration 081, Issue #1937)
+CREATE TABLE IF NOT EXISTS attachment_description_job (
+  id              TEXT PRIMARY KEY,
+  memory_id       TEXT NOT NULL,
+  state           TEXT NOT NULL CHECK (state IN ('queued', 'running', 'cancelled')),
+  next_attempt_at INTEGER NOT NULL,
+  interrupts      INTEGER NOT NULL DEFAULT 0,
+  unavailable     INTEGER NOT NULL DEFAULT 0,
+  rejects         INTEGER NOT NULL DEFAULT 0,
+  lease_owner     TEXT,
+  lease_until     INTEGER,
+  child           TEXT,
+  created_at      TEXT NOT NULL,
+  started_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_attachment_description_job_due
+  ON attachment_description_job(state, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_attachment_description_job_memory
+  ON attachment_description_job(memory_id);
+CREATE TRIGGER IF NOT EXISTS trg_attachment_description_job_soft_delete
+  AFTER UPDATE OF is_deleted ON memory_item
+  WHEN NEW.is_deleted = 1 AND COALESCE(OLD.is_deleted, 0) = 0
+BEGIN
+  UPDATE attachment_description_job SET state = 'cancelled'
+    WHERE memory_id = NEW.id AND state IN ('queued', 'running');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_attachment_description_job_hard_delete
+  AFTER DELETE ON memory_item
+BEGIN
+  UPDATE attachment_description_job SET state = 'cancelled'
+    WHERE memory_id = OLD.id AND state IN ('queued', 'running');
+END;
+
 -- Quality assurance (migration 009: 009-quality-assurance-schema.sql)
 -- 품질 측정 이력: measurement_type 'batch'|'test'|'manual', status 'success'|'warning'|'error'
 CREATE TABLE IF NOT EXISTS quality_measurement_history (
