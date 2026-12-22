@@ -70,11 +70,11 @@ _Avoid_: sanitizer, 프롬프트 방어
 _Avoid_: cleanup, audit
 
 **Attachment (첨부)**:
-`remember` 에 함께 넘긴 파일 하나(그림, PDF, 뒤 단계에서 소리). 글로 바꾼 결과와 원본 sha256 한 줄이 기억 본문에 들어간다. 원본 보관(`memory_attachment` 행과 원본 보관 폴더)은 측정 기준을 넘을 때만 붙는 뒤 단계다(#1937, 설계 단계).
+`remember` 에 함께 넘긴 파일 하나(그림, PDF, 뒤 단계에서 소리). 글로 바꾼 결과와 원본 sha256 한 줄이 기억 본문에 들어간다. 복사본 보관(`memory_attachment` 행과 복사본 보관 폴더)은 켠 설치만 하는 뒤 단계다(#1937, 설계 단계).
 _Avoid_: blob, binary memory, 파일 기억
 
 **Attachment converter (변환기)**:
-첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이 먼저고, 서버 쪽 그림 설명(vision, 외부 API 라 기본 꺼짐, 그림을 못 보는 호출자를 위한 선택지)은 뒤 단계다. 소리 받아쓰기(STT)는 서버 안 변환기가 아니라 운영자가 정한 받아쓰기 명령이 맡는다.
+첨부를 글로 바꾸는 서버 쪽 부품. 글자 인식(OCR)과 PDF 글 추출이다. 소리 받아쓰기(STT)와 그림 설명은 서버 안 변환기가 아니라 운영자가 정한 명령이 맡는다.
 _Avoid_: parser, extractor(단독)
 
 **Page OCR (쪽 글자 읽기)**:
@@ -85,8 +85,28 @@ _Avoid_: PDF OCR(글 추출과 섞임), 스캔 변환
 `remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글(`attachments[].description`). 서버가 만든 글이 아니라 본문과 `origin_source.attachments[].caller_description` 에서 변환 글과 따로 둔다(#1937).
 _Avoid_: hint, caption
 
-**Attachment store (원본 보관 폴더)**:
-원본 보관 단계에서 서버가 첨부 원본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. 살아 있는 기억이 가리키지 않는 원본은 정리 작업이 지운다.
+**Image description (그림 설명)**:
+운영자가 정한 그림 설명 명령이 그림을 보고 쓴 글(#1937 단계 9, 설계 단계). 기억을 먼저 만들고 나중에 본문에 채운다. 글자 인식 결과, 호출자 설명과 다른 머리 줄 아래 둔다.
+_Avoid_: caption, vision text
+
+**Image description command (그림 설명 명령)**:
+운영자가 `MEMENTO_IMAGE_DESCRIBE_COMMAND` 로 정한 서버 밖 프로그램. 그림 사본의 경로 하나를 받아 설명 글을 표준 출력으로 낸다. 그림은 이 명령에만 넘기고 실패해도 다른 제공자로 넘기지 않는다.
+_Avoid_: vision converter, vision provider
+
+**Description job (그림 설명 작업)**:
+그림 첨부 하나를 설명할 할 일(`attachment_description_job` 행). 대기, 진행, 다음 시도 시각을 담는다. 받아쓰기 작업과 표가 다르다.
+_Avoid_: vision job
+
+**Stored copy (복사본)**:
+Memento 가 첨부 받는 폴더의 파일을 복사해 복사본 보관 폴더에 둔 파일(#1937 단계 3, 설계 단계). 기억과 수명이 같다: 그 파일을 쓰는 기억이 모두 지워지면(자동 정리 포함) 지운다. 「원본」 은 사용자가 받는 폴더에 둔 파일만 가리키고, 작업이 끝나면 지우는 임시 파일(받아쓰기 사본, 그림 사본)은 「사본」 이다.
+_Avoid_: 원본(보관 폴더의 파일을 가리킬 때), original, backup
+
+**Reduced copy (줄인 복사본)**:
+보관 상한을 넘는 영상 대신 복사본 보관 폴더에 두는 작은 영상. 복사본의 한 가지이고, 원본의 위치와 sha256 은 따로 남는다.
+_Avoid_: thumbnail, preview
+
+**Attachment store (복사본 보관 폴더)**:
+복사본 보관 단계에서 서버가 복사본을 sha256 이름으로 두는 폴더. 사람이 직접 넣거나 지우는 곳이 아니다. 가리키던 기억이 모두 지워진 복사본은 정리 작업이 지운다. 처음부터 행이 없는 파일은 지우지 않고 개수만 알린다.
 _Avoid_: upload dir
 
 **Attachment inbox (첨부 받는 폴더)**:
