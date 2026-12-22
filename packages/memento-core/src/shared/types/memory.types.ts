@@ -211,7 +211,7 @@ export interface MementoConfig {
   attachmentTextMaxChars: number;
   /** 변환 패키지를 설치하는 첨부 모듈 폴더. Env: MEMENTO_ATTACHMENT_MODULES_DIR (기본 ~/.memento/attachment-modules) */
   attachmentModulesDir: string;
-  /** 글 층 없는 PDF 쪽을 글자 인식으로 읽는 최대 쪽 수, 0 은 꺼짐 (#1937 단계 5). Env: MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES (기본 0, 0~12) */
+  /** 글 층이 없거나 짧은 그림 PDF 쪽을 글자 인식으로 읽는 최대 쪽 수, 0 은 꺼짐 (#1937 단계 5). Env: MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES (기본 0, 0~12) */
   attachmentPdfOcrMaxPages: number;
   /** 받아쓰기 명령(#1937 단계 4, spec 19.5). 모양만 본 값이고 실행 파일 검사는 기동 때 한다. Env: MEMENTO_STT_COMMAND (없으면 소리를 받지 않음) */
   sttCommand: readonly string[] | undefined;

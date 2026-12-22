@@ -45,6 +45,8 @@ export interface ConvertedAttachment {
   text: string;
   emptyPages?: number;
   ocrPages?: { read: number; missing: number };
+  /** 글자 인식 줄 규칙이 버린 줄 수 (spec 20.10) */
+  ocrDroppedLines?: number;
   description?: string;
   /** 자식이 이미 잘라 보냈다(공백 정리 뒤 예산 안이어도 잘린 것으로 표시한다) */
   sourceTruncated?: boolean;
@@ -59,8 +61,10 @@ export interface AttachmentSummary {
   text_chars: number;
   text_truncated: boolean;
   description_chars: number;
-  /** PDF 의 글 층 없는 쪽을 글자 인식으로 읽으려 했을 때만 (spec 20.5) */
+  /** PDF 쪽 글자 읽기를 시도했을 때만. read + missing 은 글 층이 없거나 짧은 그림 쪽 수 (spec 20.5, 20.10) */
   ocr_pages?: { read: number; missing: number };
+  /** ocr_pages 와 함께만. 글자 인식 줄 규칙이 버린 줄 수, 글 층과 겹쳐 뺀 줄은 세지 않는다 (spec 20.10) */
+  ocr_dropped_lines?: number;
 }
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
@@ -119,7 +123,8 @@ export function buildAttachmentBlocks(
     const lines = [HEADS.attachmentBlock.render(indexes[i]!, KIND_LABEL[item.kind])];
     if (item.description) lines.push(HEADS.callerDescription.render(), quoteHeaderLines(item.description));
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${HEADS.truncated.render()}` : ''));
-    if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages, item.ocrPages?.read));
+    if (item.ocrPages) lines.push(HEADS.ocrPages.render(item.ocrPages.read + item.ocrPages.missing, item.ocrPages.read));
+    else if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages));
     lines.push(HEADS.sha256.render(item.sha256));
     blocks.push(lines.join('\n'));
     summaries.push({
@@ -131,7 +136,7 @@ export function buildAttachmentBlocks(
       text_chars: text.length,
       text_truncated: truncated,
       description_chars: item.description?.length ?? 0,
-      ...(item.ocrPages ? { ocr_pages: item.ocrPages } : {}),
+      ...(item.ocrPages ? { ocr_pages: item.ocrPages, ocr_dropped_lines: item.ocrDroppedLines ?? 0 } : {}),
     });
   });
   const origin = items.map((item) => ({

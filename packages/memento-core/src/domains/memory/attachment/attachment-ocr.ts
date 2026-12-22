@@ -3,6 +3,8 @@
  * 1단계에서 잰 파이썬 전처리와 두 번 읽기를 그대로 옮겼다. 규칙을 바꾸면 변환기 문자열에 규칙 판을 붙인다(spec 6.2).
  */
 
+import type { ReadLine } from './attachment-page-pick.js';
+
 /** 변환기가 실제로 읽는 화소 상한(3840×2160). 넘는 그림은 줄여 읽는다 (spec 6.1) */
 export const READ_MAX_PIXELS = 8_294_400;
 /** 해석 상한. 압축 폭탄 막기, 48MP 폰 사진까지 받는다 */
@@ -159,17 +161,17 @@ export function findColumnCuts(grey: Uint8Array, width: number, height: number):
 }
 
 export interface OcrBox { x0: number; y0: number; x1: number; y1: number }
-export interface OcrWord { text: string; bbox: OcrBox }
+export interface OcrWord { text: string; bbox: OcrBox; confidence?: number }
 /** tesseract.js 의 blocks 출력 중 쓰는 부분 */
 export interface OcrPage {
-  blocks?: Array<{ paragraphs: Array<{ lines: Array<{ words: OcrWord[] }> }> }> | null;
+  blocks?: Array<{ paragraphs: Array<{ lines: Array<{ words: OcrWord[]; confidence: number }> }> }> | null;
 }
 
-function pageLines(page: OcrPage): OcrWord[][] {
-  const lines: OcrWord[][] = [];
+function pageLines(page: OcrPage): Array<{ words: OcrWord[]; confidence: number }> {
+  const lines: Array<{ words: OcrWord[]; confidence: number }> = [];
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
-      for (const line of paragraph.lines) lines.push(line.words);
+      for (const line of paragraph.lines) lines.push({ words: line.words, confidence: line.confidence });
     }
   }
   return lines;
@@ -177,9 +179,9 @@ function pageLines(page: OcrPage): OcrWord[][] {
 
 const alnumCount = (text: string): number => text.match(ALNUM)?.length ?? 0;
 
-/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말 */
-function replaceFromEnglish(word: OcrWord, english: OcrWord[]): string {
-  if (HANGUL.test(word.text) || !/[0-9A-Za-z]/.test(word.text)) return word.text;
+/** 한글 없는 영숫자 낱말을 그 상자 안의 영어 전용 낱말로 바꾼다. 받을 조건이 아니면 원래 낱말. 신뢰도는 바꾼 글이면 영어 낱말 평균, 같은 글이면 두 읽기 중 높은 쪽이다 */
+function replaceFromEnglish(word: OcrWord, english: OcrWord[]): { text: string; confidence: number | undefined } {
+  if (HANGUL.test(word.text) || !/[0-9A-Za-z]/.test(word.text)) return { text: word.text, confidence: word.confidence };
   const box = word.bbox;
   const pad = Math.max(2, (box.y1 - box.y0) * 0.15);
   const hits = english
@@ -193,21 +195,37 @@ function replaceFromEnglish(word: OcrWord, english: OcrWord[]): string {
   const candidate = hits.map((e) => e.text).join(' ');
   const accept = hits.length > 0 && /[A-Za-z]/.test(candidate)
     && alnumCount(candidate) >= alnumCount(word.text) - 1 && candidate !== word.text;
-  return accept ? candidate : word.text;
+  const text = accept ? candidate : word.text;
+  const scores = hits.map((hit) => hit.confidence).filter((score): score is number => score !== undefined);
+  if (hits.length === 0 || scores.length < hits.length || !(accept || candidate === word.text)) return { text, confidence: word.confidence };
+  const englishMean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  return { text, confidence: accept ? englishMean : Math.max(englishMean, word.confidence ?? englishMean) };
 }
 
 /** kor+eng 결과의 줄 구조에 eng 결과의 영숫자 낱말을 합친다 */
 export function mergeTwoPass(korEng: OcrPage, english: OcrPage): string {
-  const englishWords = pageLines(english).flat();
-  return pageLines(korEng).map((words) => {
-    let line = '';
+  return mergeTwoPassLines(korEng, english).map((line) => line.text).join('\n');
+}
+
+/** kor+eng 결과의 줄마다 eng 결과의 영숫자 낱말을 합친 글과 그 줄의 신뢰도 */
+export function mergeTwoPassLines(korEng: OcrPage, english: OcrPage): ReadLine[] {
+  const englishWords = pageLines(english).flatMap((line) => line.words);
+  return pageLines(korEng).map(({ words, confidence }) => {
+    const tokens: Array<{ text: string; sum: number; count: number }> = [];
     let prev: OcrBox | null = null;
     for (const word of words) {
-      const text = replaceFromEnglish(word, englishWords);
+      const read = replaceFromEnglish(word, englishWords);
       const height = word.bbox.y1 - word.bbox.y0;
-      line += prev === null ? text : (word.bbox.x0 - prev.x1 > height * 0.25 ? ' ' : '') + text;
+      const last = tokens.at(-1);
+      const wordConfidence = read.confidence ?? confidence;
+      if (prev === null || last === undefined || word.bbox.x0 - prev.x1 > height * 0.25) tokens.push({ text: read.text, sum: wordConfidence, count: 1 });
+      else Object.assign(last, { text: last.text + read.text, sum: last.sum + wordConfidence, count: last.count + 1 });
       prev = word.bbox;
     }
-    return line;
-  }).join('\n');
+    return {
+      text: tokens.map((token) => token.text).join(' '),
+      confidence,
+      tokens: tokens.map((token) => ({ text: token.text, confidence: token.sum / token.count })),
+    };
+  });
 }

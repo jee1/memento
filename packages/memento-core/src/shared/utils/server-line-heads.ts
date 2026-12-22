@@ -33,14 +33,19 @@ export const SERVER_LINE_HEADS = {
   transcriptionPending: { render: () => '받아쓰기: 받아쓰는 중', guard: /^받아쓰기:/u },
   transcriptionFailed: { render: (code: string) => `받아쓰기: 실패(${code})`, guard: /^받아쓰기:/u },
   transcriptionText: { render: (converter: string) => `받아쓰기(${converter}):`, guard: /^받아쓰기\(/u },
-  /** read 는 글자 인식으로 읽은 쪽 수. 0 이면 단계 2 의 줄 그대로다 (spec 20.5) */
+  /** 쪽 글자 읽기를 시도하지 않은 PDF 의 글 층 없는 쪽 수 (spec 4.3, 20.5) */
   emptyPages: {
-    render: (count: number, read = 0) => {
-      if (read === 0) return `(글 층 없는 쪽 ${count}개는 빠짐)`;
-      if (read === count) return `(글 층 없는 쪽 ${count}개를 글자 인식으로 읽음)`;
-      return `(글 층 없는 쪽 ${count}개 중 ${read}개를 글자 인식으로 읽음, ${count - read}개는 빠짐)`;
-    },
+    render: (count: number) => `(글 층 없는 쪽 ${count}개는 빠짐)`,
     guard: /^\(글층없는쪽/u,
+  },
+  /** 쪽 글자 읽기를 시도한 PDF. targets 는 글 층이 없거나 짧은 그림 쪽 수, read 는 그 가운데 읽은 쪽 수 (spec 20.5, 20.10) */
+  ocrPages: {
+    render: (targets: number, read: number) => {
+      if (read === targets) return `(글 층이 없거나 짧은 쪽 ${targets}개를 글자 인식으로 읽음)`;
+      if (read === 0) return `(글 층이 없거나 짧은 쪽 ${targets}개를 글자 인식으로 읽지 못함)`;
+      return `(글 층이 없거나 짧은 쪽 ${targets}개 중 ${read}개를 글자 인식으로 읽음, ${targets - read}개는 읽지 못함)`;
+    },
+    guard: /^\(글층이없거나짧은쪽/u,
   },
   /**
    * 서버 표시 경계 안의 줄 (position 은 주입 본문의 기억 번호). 앞에 붙은 목록 기호와 문장 부호는 무엇이든 본다.

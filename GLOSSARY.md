@@ -78,7 +78,7 @@ _Avoid_: blob, binary memory, 파일 기억
 _Avoid_: parser, extractor(단독)
 
 **Page OCR (쪽 글자 읽기)**:
-글 층 없는 PDF 쪽을 그림으로 그려 글자 인식으로 읽는 일(#1937 단계 5). 글 층을 꺼내는 PDF 글 추출과 구분한다. 읽은 글은 쪽 순서대로 글 층의 글 사이에 들어가고, 기본은 꺼짐이다(`MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES`).
+글 층이 없거나 짧은 그림 쪽(글 층 50자 이하, 그림이 쪽의 5% 이상)을 그림으로 그려 글자 인식으로 읽는 일(#1937 단계 5, #2130). 글 층을 꺼내는 PDF 글 추출과 구분한다. 읽은 글은 그 쪽 자리(짧은 쪽은 그 쪽 글 층 뒤)에 들어가고, 기호 줄과 글 층과 겹치는 줄은 버린다. 기본은 꺼짐이다(`MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES`).
 _Avoid_: PDF OCR(글 추출과 섞임), 스캔 변환
 
 **Caller description (호출자 설명)**:
@@ -92,10 +92,6 @@ _Avoid_: upload dir
 **Attachment inbox (첨부 받는 폴더)**:
 호출자가 첨부할 파일을 넣어 두는 폴더 하나. `remember` 의 첨부 경로는 이 폴더 안만 가리킨다. 서버는 읽기만 하고 지우지 않아, 기억을 지워도 원본 파일은 여기 남는다.
 _Avoid_: upload dir, drop folder
-
-**Page OCR (쪽 글자 읽기)**:
-글 층 없는 PDF 쪽을 그림으로 그려 글자 인식으로 읽는 일. 글 층을 꺼내는 PDF 글 추출과 다르다. 글 추출 뒤 빈 쪽만 골라 별도 자식에서 읽고, 읽은 쪽과 빠진 쪽 수를 본문 덩어리 끝에 적는다(#1937 단계 5).
-_Avoid_: 스캔 변환, PDF OCR(단독)
 
 **Transcription command (받아쓰기 명령)**:
 운영자가 `MEMENTO_STT_COMMAND` 로 정한 서버 밖 프로그램. 받아쓰기 사본의 경로 하나를 맨 끝 인자로 받아 받아쓴 글을 표준 출력으로 낸다. 셸 없이 띄우고 env 는 허용 목록만 넘긴다. Memento 가 싣는 부품이 아니라 변환기와 따로 부른다(#1937 단계 4).

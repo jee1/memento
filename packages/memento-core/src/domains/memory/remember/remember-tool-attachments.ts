@@ -160,6 +160,7 @@ async function convertDetected(
       text: toNfc(out.text),
       emptyPages: out.emptyPages,
       ocrPages: out.ocrPages,
+      ocrDroppedLines: out.ocrDroppedLines,
       description,
       sourceTruncated: out.truncated ?? out.text.length > childMaxChars(),
     };
