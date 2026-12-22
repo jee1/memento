@@ -23,6 +23,13 @@ export type TranscriptionErrorCode =
   | 'attachment_conversion_empty'
   | 'attachment_transcription_interrupted';
 
+export type DescriptionErrorCode =
+  | 'attachment_description_unavailable'
+  | 'attachment_description_unclean'
+  | 'attachment_description_interrupted'
+  | 'attachment_conversion_timeout'
+  | 'attachment_conversion_failed';
+
 /** attachment_too_large 가 어느 상한인지. audio_seconds 는 소리 길이, audio_per_call 은 한 호출의 소리 하나(19.4) */
 export type AttachmentLimit = 'bytes' | 'pixels' | 'pages' | 'audio_seconds' | 'audio_per_call';
 
