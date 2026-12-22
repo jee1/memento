@@ -6,11 +6,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ImageModules, PdfiumModules, PdfModules } from './attachment-module-resolver.js';
+import { DESCRIBE_COPY_EDGE, DESCRIBE_COPY_NAME, DESCRIBE_COPY_QUALITY } from './attachment-describe-copy.js';
 import {
   cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
@@ -24,7 +25,7 @@ export interface OcrSlot {
 }
 
 export type ChildJob =
-  | { kind: 'image'; filePath: string; maxChars: number; modules: ImageModules; langSha256: { kor: string; eng: string } }
+  | { kind: 'image'; filePath: string; maxChars: number; modules: ImageModules; langSha256: { kor: string; eng: string }; describeCopy?: true }
   | { kind: 'pdf'; filePath: string; maxChars: number; modules: PdfModules; maxPages: number; ocrSlots?: true }
   | PdfPagesJob;
 
@@ -46,6 +47,7 @@ export type ChildResult =
 
 export type ChildFailureResult =
   | { ok: false; code: 'too_large'; limit: 'pixels' | 'pages' }
+  | { ok: false; code: 'storage_full' }
   | { ok: false; code: 'unsupported' | 'failed'; detail: string };
 
 class ChildFailure extends Error {
@@ -78,7 +80,8 @@ interface SharpPipeline {
   removeAlpha(): SharpPipeline;
   raw(): SharpPipeline;
   extract(region: { left: number; top: number; width: number; height: number }): SharpPipeline;
-  resize(options: { width: number; height: number; kernel: 'lanczos3'; fit?: 'fill' }): SharpPipeline;
+  resize(options: { width: number; height: number; kernel: 'lanczos3'; fit?: 'fill' | 'inside'; withoutEnlargement?: boolean }): SharpPipeline;
+  jpeg(options: { quality: number }): SharpPipeline;
   png(): SharpPipeline;
   toBuffer(): Promise<Buffer>;
   toBuffer(options: { resolveWithObject: true }): Promise<{ data: Buffer; info: { width: number; height: number; channels: number } }>;
@@ -114,6 +117,27 @@ async function recognize(worker: TesseractWorker, image: Buffer): Promise<OcrPag
   return (await worker.recognize(image, {}, { text: true, blocks: true })).data;
 }
 
+/**
+ * 그림 설명 명령에 넘길 그림. 방향을 세운 화소를 다시 그려 촬영 위치 같은 메타데이터가 없다.
+ * 부모는 시간 상한에서 이 자식을 SIGKILL 로 끝낸다. 쓰다 만 파일이 사본이 되지 않게 다른 이름으로 다 쓰고 이름을 바꾼 뒤에 알린다
+ */
+async function writeDescribeCopy(cwd: string, decoded: SharpPipeline): Promise<void> {
+  const jpeg = await decoded
+    .clone()
+    .resize({ width: DESCRIBE_COPY_EDGE, height: DESCRIBE_COPY_EDGE, kernel: 'lanczos3', fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: DESCRIBE_COPY_QUALITY })
+    .toBuffer();
+  const partial = join(cwd, `${DESCRIBE_COPY_NAME}.part`);
+  try {
+    writeFileSync(partial, jpeg, { mode: 0o600 });
+    renameSync(partial, join(cwd, DESCRIBE_COPY_NAME));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw new ChildFailure({ ok: false, code: 'storage_full' });
+    throw error;
+  }
+  process.stdout.write(`${JSON.stringify({ describeCopy: true })}\n`);
+}
+
 async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<ChildResult> {
   const cwd = process.cwd();
   readLangData(cwd, 'kor', job.modules.langKor, job.langSha256.kor);
@@ -136,6 +160,8 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
     .toBuffer({ resolveWithObject: true });
   const { width, height } = info;
   const decoded = sharp(data, { raw: { width, height, channels: info.channels } });
+  // 글자 인식보다 먼저 쓴다. 글자 인식이 시간 상한에 걸려도 그림 설명은 남는다 (spec 21.2)
+  if (job.describeCopy) await writeDescribeCopy(cwd, decoded);
   const factor = upscaleFactor(width, height);
   const xs = [0, ...findColumnCuts(toGrey(data, width, height, info.channels), width, height), width];
 

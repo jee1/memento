@@ -11,7 +11,8 @@ export type AttachmentErrorCode =
   | 'attachment_conversion_empty'
   | 'attachment_conversion_failed'
   | 'attachment_conversion_timeout'
-  | 'attachment_busy';
+  | 'attachment_busy'
+  | 'attachment_storage_full';
 
 /**
  * 받아쓰기가 끝나지 못한 까닭(19.3). origin_source 와 조회에만 나온다. attachment_transcription_interrupted 는
@@ -60,6 +61,7 @@ const ATTACHMENT_ERROR_MESSAGES: Record<AttachmentErrorCode, string> = {
   attachment_conversion_failed: '첨부를 글로 바꾸지 못했습니다.',
   attachment_conversion_timeout: '첨부 변환이 시간 상한을 넘었습니다.',
   attachment_busy: '다른 첨부 변환이 밀려 있습니다. 잠시 뒤 다시 보내십시오.',
+  attachment_storage_full: '서버 디스크가 모자라 첨부의 사본을 두지 못했습니다. 기억도 만들지 않았습니다. 운영자가 데이터 폴더의 여유를 늘린 뒤 다시 보내십시오.',
 };
 
 /** 실패 기록에는 정해진 코드만 남긴다. 목록 밖 값(오류 글 등)은 attachment_unknown (#2110) */

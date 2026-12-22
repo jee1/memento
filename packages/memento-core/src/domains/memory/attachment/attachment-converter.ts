@@ -72,8 +72,12 @@ export interface ConvertInput {
   childPath?: string;
   /** 시험 전용. false 면 첨부 모듈 폴더만 보고 서버 모듈 경로는 찾지 않는다 */
   searchServerModules?: boolean;
+  /** 시험 전용. 변환기의 시간 상한을 줄인다 */
+  timeoutMs?: number;
   /** 쪽 글자 읽기를 켠 설치의 PDF 에만 쓴다 (spec 20). 없으면 글 층만 읽는다 */
   pageOcr?: { maxPages: number; budgetChars: number };
+  /** 그림에만 쓴다. 자식이 그림 설명 사본(DESCRIBE_COPY_NAME)을 jobDir 에 먼저 쓴다 (spec 21.3) */
+  describeCopy?: boolean;
 }
 
 export interface ConvertOutput extends Omit<FilledPdf, 'emptyPages'> { emptyPages?: number }
@@ -112,6 +116,12 @@ function toOcrSlots(value: unknown, textLength: number, emptyPages: number): Ocr
   return slots;
 }
 
+function jobFor(job: ChildJob, input: ConvertInput): ChildJob {
+  if (job.kind === 'pdf' && input.pageOcr) return { ...job, ocrSlots: true };
+  if (job.kind === 'image' && input.describeCopy) return { ...job, describeCopy: true };
+  return job;
+}
+
 /** 첨부 하나를 글로 바꾼다. 실패는 모두 AttachmentError */
 export async function convertAttachment(input: ConvertInput): Promise<ConvertOutput> {
   const entry = CONVERTERS[input.kind];
@@ -120,15 +130,28 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   if (!prepared) {
     throw new AttachmentError('attachment_type_unsupported', { detail: `첨부 기능에 필요한 패키지가 없거나 판이 다릅니다. ${INSTALL_HINT}` });
   }
+  const describeCopy = input.describeCopy === true && prepared.job.kind === 'image';
+  let copied = false;
   const result = await runConvertChild({
     childPath: input.childPath ?? DEFAULT_CHILD_PATH,
-    job: input.pageOcr && prepared.job.kind === 'pdf' ? { ...prepared.job, ocrSlots: true } : prepared.job,
+    job: jobFor(prepared.job, input),
     jobDir: input.jobDir,
     readRoots: modules.readRoots,
     extraPermissions: entry.extraPermissions,
-    timeoutMs: entry.timeoutMs,
+    timeoutMs: input.timeoutMs ?? entry.timeoutMs,
     signal: input.signal,
-  }, toChildResult);
+  }, (line) => {
+    if (describeCopy && line.describeCopy === true) {
+      copied = true;
+      return undefined;
+    }
+    return toChildResult(line);
+  }).catch((error: unknown): ChildResult => {
+    // 사본을 쓴 뒤의 시간 상한은 글자 없음으로 본다. 질감이 센 사진은 글자가 없어도 상한을 다 쓴다 (spec 21.2). 호출 전체 상한은 그대로 실패다
+    if (copied && !input.signal?.aborted && error instanceof AttachmentError && error.code === 'attachment_conversion_timeout') return { ok: true, text: '' };
+    throw error;
+  });
+  if (describeCopy && result.ok === true && !copied) throw new AttachmentError('attachment_conversion_failed');
   if (result.ok === true) {
     const { text, emptyPages, ocrSlots } = result;
     if (!input.pageOcr || !ocrSlots || (!emptyPages && ocrSlots.length === 0)) return { text, converter: prepared.converter, emptyPages };

@@ -121,12 +121,14 @@ export function runConvertChild<T>(run: ChildRun, onMessage: (message: Record<st
 /** 자식이 낸 실패 줄의 모양. 자식은 남이 만든 파일을 해석하므로 값이 오류 응답에 실리기 전에 확인한다 (spec 6.3) */
 export function isChildFailure(value: Record<string, unknown>): value is ChildFailureResult & Record<string, unknown> {
   if (value.ok !== false) return false;
+  if (value.code === 'storage_full') return true;
   if (value.code === 'too_large') return value.limit === 'pixels' || value.limit === 'pages';
   return (value.code === 'unsupported' || value.code === 'failed') && typeof value.detail === 'string';
 }
 
 export function childFailureError(failure: ChildFailureResult): AttachmentError {
   if (failure.code === 'too_large') return new AttachmentError('attachment_too_large', { limit: failure.limit });
+  if (failure.code === 'storage_full') return new AttachmentError('attachment_storage_full');
   logger.debug('첨부 변환 실패', { code: failure.code, detail: scrubStderr(failure.detail) });
   if (failure.code === 'unsupported') {
     return new AttachmentError('attachment_type_unsupported', { detail: `언어 자료가 없거나 판이 다릅니다. ${INSTALL_HINT}` });

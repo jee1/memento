@@ -102,6 +102,61 @@ function fakeChild(body: string): string {
   return path;
 }
 
+const COPY_LINE = `process.stdout.write('{"describeCopy":true}\\n');`;
+
+describe('그림 설명 사본 (#1937 spec 21.2, 21.3)', () => {
+  const metadataOf = (bytes: Buffer) => (createRequire(import.meta.url)('sharp') as (b: Buffer) => { metadata(): Promise<Record<string, unknown>> })(bytes).metadata();
+
+  it('방향을 세우고 긴 변을 1,280px 로 줄인 JPEG 를 쓰고 메타데이터(위치 포함)를 싣지 않는다', async () => {
+    type Pipeline = { withMetadata(o: object): Pipeline; withExif(o: object): Pipeline; jpeg(): { toBuffer(): Promise<Buffer> } };
+    const make = createRequire(import.meta.url)('sharp') as (o: object) => Pipeline;
+    const photo = await make({ create: { width: 2000, height: 1000, channels: 3, background: '#88aacc' } })
+      .withExif({ IFD0: { Make: 'SecretCam' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 30/1 0/1' } })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    expect((await metadataOf(photo)).exif).toBeDefined();
+    const out = await convertAttachment(input('image', photo, { describeCopy: true }));
+    expect(out.text.trim()).toBe('');
+    const copy = readFileSync(join(jobDir, 'describe.jpg'));
+    const meta = await metadataOf(copy);
+    expect(meta).toMatchObject({ format: 'jpeg', width: 640, height: 1280 });
+    expect([meta.exif, meta.xmp, meta.iptc, meta.orientation]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(copy.includes('SecretCam')).toBe(false);
+    expect(existsSync(join(jobDir, 'describe.jpg.part'))).toBe(false);
+  }, 60_000);
+
+  it('작은 그림은 키우지 않고, 부탁하지 않으면 사본을 쓰지 않는다', async () => {
+    const small = await textImage('Hi', 300, 100);
+    await convertAttachment(input('image', small));
+    expect(existsSync(join(jobDir, 'describe.jpg'))).toBe(false);
+    await convertAttachment(input('image', small, { describeCopy: true }));
+    expect(await metadataOf(readFileSync(join(jobDir, 'describe.jpg')))).toMatchObject({ width: 300, height: 100 });
+  }, 60_000);
+
+  it('사본을 쓴 뒤의 시간 상한은 글자 없음이고, 쓰기 전이나 호출 전체 상한이면 지금처럼 실패다', async () => {
+    const png = await textImage('A');
+    const hang = 'setInterval(() => {}, 1000);';
+    const after = fakeChild(`${COPY_LINE} ${hang}`);
+    await expect(convertAttachment(input('image', png, { childPath: after, describeCopy: true, timeoutMs: 1500 }))).resolves.toMatchObject({ text: '' });
+    // 부탁하지 않은 설치에서는 같은 줄을 내도 시간 상한이 실패다
+    await expect(convertAttachment(input('image', png, { childPath: after, timeoutMs: 1500 }))).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 1500);
+    await expect(convertAttachment(input('image', png, { childPath: after, describeCopy: true, signal: controller.signal }))).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
+    await expect(convertAttachment(input('image', png, { childPath: fakeChild(hang), describeCopy: true, timeoutMs: 1000 }))).rejects.toMatchObject({ code: 'attachment_conversion_timeout' });
+  }, 20_000);
+
+  it('사본을 쓴 뒤라도 시간 상한 밖의 실패는 실패이고, 사본 없이 끝나면 conversion_failed, 디스크가 모자라면 storage_full', async () => {
+    const png = await textImage('A');
+    const run = (body: string) => convertAttachment(input('image', png, { childPath: fakeChild(body), describeCopy: true }));
+    const say = (value: object) => `process.stdout.write(${JSON.stringify(JSON.stringify(value))} + '\\n');`;
+    await expect(run(`${COPY_LINE} ${say({ ok: false, code: 'failed', detail: 'x' })}`)).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+    await expect(run(say({ ok: true, text: 'x' }))).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+    await expect(run(say({ ok: false, code: 'storage_full' }))).rejects.toMatchObject({ code: 'attachment_storage_full' });
+  });
+});
+
 describe('install footprint', () => {
   it('keeps converter packages out of what users install', () => {
     const root = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../../../../package.json', import.meta.url)), 'utf8')) as Record<string, Record<string, string> | undefined>;

@@ -15,12 +15,13 @@ const ALL_CODES: AttachmentErrorCode[] = [
   'attachment_conversion_failed',
   'attachment_conversion_timeout',
   'attachment_busy',
+  'attachment_storage_full',
 ];
 
 describe('AttachmentError (spec 4.4)', () => {
-  it('13 코드 모두 고정 문구를 갖고 절대 경로를 담지 않는다', () => {
+  it('14 코드 모두 고정 문구를 갖고 절대 경로를 담지 않는다', () => {
     const messages = ALL_CODES.map((code) => new AttachmentError(code).message);
-    expect(new Set(messages).size).toBe(13);
+    expect(new Set(messages).size).toBe(14);
     for (const message of messages) expect(message).not.toMatch(/(^|\s)\/(tmp|home|app|var|usr)\//);
   });
 
