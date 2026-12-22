@@ -118,7 +118,7 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
-    await this.cleanupTranscriptionJobs(context);
+    await this.cleanupAttachmentJobs(context);
     const walCheckpoint = zero_fill ? this.checkpointWal(context) : 'skipped';
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
@@ -142,16 +142,21 @@ export class WipeMemoryTool extends BaseTool {
   }
 
   /**
-   * 지운 기억의 받아쓰기 자식을 끝내고 사본, 작업 폴더, 취소 행을 지운다(spec 7절, 19.5). 기능이 꺼진 설치에서도 돈다.
+   * 지운 기억의 첨부 작업(받아쓰기, 그림 설명) 자식을 끝내고 사본, 작업 폴더, 취소 행을 지운다(spec 7절, 19.5, 21.3). 기능이 꺼진 설치에서도 돈다.
    * 그 소리의 sha256 행은 영구 삭제 트리거가 secure_delete 구간 안에서 이미 지웠다. 바깥 트랜잭션 안이면 다음 정리에 맡긴다
    */
-  private async cleanupTranscriptionJobs(context: ToolContext): Promise<void> {
+  private async cleanupAttachmentJobs(context: ToolContext): Promise<void> {
     if (context.db.inTransaction) return;
-    try {
-      const { runTranscriptionCleanup } = await import('../attachment/attachment-transcription-cleanup.js');
-      runTranscriptionCleanup(context.db);
-    } catch (error) {
-      logger.warn('wipe_memory 뒤 받아쓰기 정리 실패(다음 기동이나 일꾼 정리에서 다시 한다)', { error: error instanceof Error ? error.name : 'unknown' });
+    const cleanups = [
+      ['받아쓰기', async () => (await import('../attachment/attachment-transcription-cleanup.js')).runTranscriptionCleanup],
+      ['그림 설명', async () => (await import('../attachment/attachment-description-kind.js')).runDescriptionCleanup],
+    ] as const;
+    for (const [label, load] of cleanups) {
+      try {
+        (await load())(context.db);
+      } catch (error) {
+        logger.warn(`wipe_memory 뒤 ${label} 정리 실패(다음 기동이나 일꾼 정리에서 다시 한다)`, { error: error instanceof Error ? error.name : 'unknown' });
+      }
     }
   }
 
