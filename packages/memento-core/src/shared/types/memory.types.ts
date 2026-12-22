@@ -223,6 +223,10 @@ export interface MementoConfig {
   sttTimeFactor: number;
   /** 그림 설명 명령(#1937 단계 9, spec 21.1). 모양과 검사는 sttCommand 와 같다. Env: MEMENTO_IMAGE_DESCRIBE_COMMAND */
   imageDescribeCommand: readonly string[] | undefined;
+  /** 복사본을 만드는 파일 크기 상한(#1937 단계 3, spec 10.1). 0 은 보관하지 않음. Env: MEMENTO_ATTACHMENT_STORE_MAX_BYTES */
+  attachmentStoreMaxBytes: number;
+  /** 복사본 보관 폴더. 없으면 DB 파일 옆 attachments/ (spec 10.3). Env: MEMENTO_ATTACHMENT_STORE_DIR */
+  attachmentStoreDir: string | undefined;
 }
 
 /** meta_memory_stats 테이블과 일대일 대응되는 통계 */

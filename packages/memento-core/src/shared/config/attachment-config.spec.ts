@@ -18,6 +18,8 @@ const KEYS = [
   'MEMENTO_STT_MAX_BYTES',
   'MEMENTO_STT_MAX_SECONDS',
   'MEMENTO_STT_TIME_FACTOR',
+  'MEMENTO_ATTACHMENT_STORE_MAX_BYTES',
+  'MEMENTO_ATTACHMENT_STORE_DIR',
 ] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
@@ -49,6 +51,8 @@ describe('resolveAttachmentConfig (#1937)', () => {
       sttMaxBytes: 209715200,
       sttMaxSeconds: 1800,
       sttTimeFactor: 3,
+      attachmentStoreMaxBytes: 0,
+      attachmentStoreDir: undefined,
     });
   });
 
@@ -201,5 +205,51 @@ describe('resolveAttachmentConfig (#1937)', () => {
     process.env.MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES = '-1';
     expect(resolveAttachmentConfig().attachmentPdfOcrMaxPages).toBe(0);
     expect(write.mock.calls).toHaveLength(2);
+  });
+
+  it('복사본 보관 기본은 0 과 undefined 이고 경고가 없다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(resolveAttachmentConfig()).toMatchObject({ attachmentStoreMaxBytes: 0, attachmentStoreDir: undefined });
+    expect(write.mock.calls).toHaveLength(0);
+  });
+
+  it('복사본 보관 크기 0 은 경고 없이 그대로다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_STORE_MAX_BYTES = '0';
+    expect(resolveAttachmentConfig().attachmentStoreMaxBytes).toBe(0);
+    expect(write.mock.calls).toHaveLength(0);
+  });
+
+  it('복사본 보관 크기는 1MiB~1GiB 로 자르고 경고한다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_STORE_MAX_BYTES = '1';
+    expect(resolveAttachmentConfig().attachmentStoreMaxBytes).toBe(1048576);
+    process.env.MEMENTO_ATTACHMENT_STORE_MAX_BYTES = '2147483648';
+    expect(resolveAttachmentConfig().attachmentStoreMaxBytes).toBe(1073741824);
+    process.env.MEMENTO_ATTACHMENT_STORE_MAX_BYTES = '209715200';
+    expect(resolveAttachmentConfig().attachmentStoreMaxBytes).toBe(209715200);
+    expect(write.mock.calls).toHaveLength(2);
+    expect(write.mock.calls.map(([line]) => String(line)).join('')).toMatch(/^\[CONFIG WARN\] MEMENTO_ATTACHMENT_STORE_MAX_BYTES=1 /);
+  });
+
+  it('복사본 보관 크기가 정수가 아니면 0 과 경고다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_STORE_MAX_BYTES = 'abc';
+    expect(resolveAttachmentConfig().attachmentStoreMaxBytes).toBe(0);
+    expect(write.mock.calls.map(([line]) => String(line))).toEqual([expect.stringMatching(/^\[CONFIG WARN\] MEMENTO_ATTACHMENT_STORE_MAX_BYTES="abc" /)]);
+  });
+
+  it('복사본 보관 폴더는 ~/x 를 홈 아래 절대 경로로 만들고 빈 글자는 undefined 다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    process.env.MEMENTO_ATTACHMENT_STORE_DIR = '~/x';
+    expect(resolveAttachmentConfig().attachmentStoreDir).toBe(path.join(os.homedir(), 'x'));
+    process.env.MEMENTO_ATTACHMENT_STORE_DIR = '';
+    expect(resolveAttachmentConfig().attachmentStoreDir).toBeUndefined();
+    expect(write.mock.calls).toHaveLength(0);
   });
 });
