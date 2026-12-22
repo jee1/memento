@@ -4,10 +4,11 @@
  * 사본 이름은 `<작업 id>.<ext>`, 자식 작업 폴더는 `work-<작업 id>` 라 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
  * 일꾼의 쓰기 트랜잭션 사이에서 부르므로 모두 동기다.
  */
-import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
+import { ensureOwnedDir, narrowOwnedDir } from './attachment-owned-dir.js';
 import { SPOOL_EXTENSIONS } from './attachment-transcription-job.js';
 
 const SPOOL_ROOT_MODE = 0o700;
@@ -51,47 +52,6 @@ function isJobId(id: string): boolean {
 
 function failed(): AttachmentError {
   return new AttachmentError('attachment_conversion_failed');
-}
-
-/**
- * 서버 사용자의 실제 폴더인지 보고, 남이 쓸 수 없는 넓은 권한(예: 0755)이면 0700 으로 좁힌다 (#2109).
- * 0700 이 된 것을 다시 확인했을 때만 true. 링크(O_NOFOLLOW), 남의 폴더, 그룹이나 남이 쓸 수 있는 폴더,
- * chmod 가 먹지 않는 마운트, 없는 경로는 false. 좁히기는 연 폴더 자체에 해서, 확인과 좁히기 사이에 경로가 바뀌어도 다른 곳을 고치지 않는다.
- */
-function narrowOwnedDir(p: string): boolean {
-  let fd: number;
-  try {
-    fd = openSync(p, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
-  } catch {
-    return false;
-  }
-  try {
-    const st = fstatSync(fd);
-    const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
-    if (!st.isDirectory() || !uidOk) return false;
-    const mode = st.mode & 0o777;
-    if (mode === SPOOL_ROOT_MODE) return true;
-    if ((mode & 0o022) !== 0) return false;
-    fchmodSync(fd, SPOOL_ROOT_MODE);
-    return (fstatSync(fd).mode & 0o777) === SPOOL_ROOT_MODE;
-  } catch {
-    return false;
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/** 폴더 하나를 만들고(umask 와 상관없이 0700), 서버 사용자의 0700 폴더가 되었는지 확인한다. 아니면 attachment_conversion_failed */
-function ensureOwnedDir(dir: string): void {
-  try {
-    mkdirSync(path.dirname(dir), { recursive: true, mode: SPOOL_ROOT_MODE });
-    mkdirSync(dir, { mode: SPOOL_ROOT_MODE });
-    chmodSync(dir, SPOOL_ROOT_MODE);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw failed();
-  }
-  // 새로 만든 폴더도 같은 확인을 지난다: chmod 가 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
-  if (!narrowOwnedDir(dir)) throw failed();
 }
 
 /** 서버가 만들고 확인할 폴더. 그림 설명은 DB 이름 폴더의 부모(describe-spool)도 서버 것이라, 링크나 남의 폴더를 지나 쓰거나 지우지 않게 함께 본다 */

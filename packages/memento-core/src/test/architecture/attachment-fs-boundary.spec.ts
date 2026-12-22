@@ -24,6 +24,7 @@ const MODULE_ALLOWLIST: Record<string, readonly string[]> = {
     'attachment-convert-child.ts',
     'attachment-module-resolver.ts',
     'attachment-proc.ts',
+    'attachment-owned-dir.ts',
     'attachment-stt-spool.ts',
     'attachment-stt-intake.ts',
     'attachment-command-runner.ts',
