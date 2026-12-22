@@ -33,6 +33,10 @@ export const SERVER_LINE_HEADS = {
   transcriptionPending: { render: () => '받아쓰기: 받아쓰는 중', guard: /^받아쓰기:/u },
   transcriptionFailed: { render: (code: string) => `받아쓰기: 실패(${code})`, guard: /^받아쓰기:/u },
   transcriptionText: { render: (converter: string) => `받아쓰기(${converter}):`, guard: /^받아쓰기\(/u },
+  /** 그림 설명 줄 (spec 21.5). 막는 머리는 「그림설명:」 와 「그림설명(」 둘뿐이라 「그림 설명 연습」 같은 보통 줄은 그대로 둔다 */
+  descriptionPending: { render: () => '그림 설명: 쓰는 중', guard: /^그림설명:/u },
+  descriptionFailed: { render: (code: string) => `그림 설명: 실패(${code})`, guard: /^그림설명:/u },
+  descriptionText: { render: (describer: string) => `그림 설명(모델이 씀, 장소와 제품 이름은 틀리기도 함, ${describer}):`, guard: /^그림설명\(/u },
   /** 쪽 글자 읽기를 시도하지 않은 PDF 의 글 층 없는 쪽 수 (spec 4.3, 20.5) */
   emptyPages: {
     render: (count: number) => `(글 층 없는 쪽 ${count}개는 빠짐)`,

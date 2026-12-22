@@ -17,6 +17,7 @@ import ts from 'typescript';
  * 2026-12-11 받아쓰기 같은 소리 찾기가 후보 기억을 current-state 로 확인하는 파일을 더해 72파일 (#1937).
  * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 73파일 (#2028).
  * 2026-12-17 db:residue 의 잔재 SQL 을 저장소 scripts 에서 core 로 옮겨(검사 범위 안으로 들어와) 74파일 (#2091).
+ * 2026-12-23 받아쓰기 끝내기의 기억 쓰기를 그림 설명과 함께 쓰는 파일로 옮겨 74파일 그대로 (#1937).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -66,8 +67,8 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '같은 소리 찾기 후보 기억을 owner, 프로젝트, current-state 공용 조건으로 확인 (#1937)',
   },
   {
-    path: 'packages/memento-core/src/domains/memory/attachment/attachment-transcription-result.ts',
-    rationale: '받아쓰기 끝내기: 소리 덩어리 본문, origin_source 소리 항목, version 을 한 트랜잭션에서 고침 (#1937)',
+    path: 'packages/memento-core/src/domains/memory/attachment/attachment-job-result.ts',
+    rationale: '받아쓰기와 그림 설명의 끝내기: 첨부 덩어리 본문, origin_source 항목, version 을 한 트랜잭션에서 고침 (#1937)',
   },
   {
     path: 'packages/memento-core/src/domains/memory/introspection/introspection-healing-service.ts',

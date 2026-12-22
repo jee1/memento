@@ -25,6 +25,8 @@ const DEADLINE_MS = Number(process.env.DESCRIBE_CLIENT_TEST_DEADLINE_MS) || 540_
 const PHOTO_REJECTED = new Set([400, 413, 415, 422]);
 const SCHEMA_REJECTED = new Set([400, 422]);
 const MIN_DETAIL = 40;
+/** 묘사 칸의 상한(500자)과 모양 제한 없는 답(max_tokens 700)보다 넉넉하다. 더 긴 글은 검사 정규식이 오래 걸리기도 해 먼저 버린다 */
+const MAX_DETAIL = 4000;
 
 const koreanField = (min, max) => ({ type: 'string', pattern: `^[가-힣0-9 ,.]{${min},${max}}$` });
 const field = (min, max) => ({ type: 'string', minLength: min, maxLength: max });
@@ -111,22 +113,21 @@ async function readImage(file) {
   }
 }
 
-function requestBody({ model, extraBody }, prompt, image, withSchema) {
+function photoContent(prompt, image) {
+  return [
+    { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${image.toString('base64')}` } },
+    { type: 'text', text: `${prompt.question} ${prompt.face}` },
+  ];
+}
+
+function requestBody({ model, extraBody }, prompt, content, withSchema) {
   const { response_format: _dropped, ...extra } = extraBody;
   const body = {
     temperature: 0.2,
     max_tokens: 700,
     ...extra,
     model,
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${image.toString('base64')}` } },
-          { type: 'text', text: `${prompt.question} ${prompt.face}` },
-        ],
-      },
-    ],
+    messages: [{ role: 'user', content }],
   };
   if (!withSchema) return body;
   const schema = { type: 'object', properties: prompt.fields, required: Object.keys(prompt.fields), additionalProperties: false };
@@ -227,6 +228,7 @@ function cleanDescription(choice, lang, prompt) {
   const answer = typeof choice.message?.content === 'string' ? choice.message.content.normalize('NFC') : '';
   const full = detailOf(answer, prompt);
   if (full === '') unclean('빈 글');
+  if (full.length > MAX_DETAIL) unclean('너무 긴 글');
   const leaked = leakRule(answer, full, prompt);
   if (leaked) unclean(leaked);
   if (lang !== 'ko') return full;
@@ -244,9 +246,15 @@ const key = args.keyFile ? await readKey(args.keyFile) : null;
 const image = await readImage(args.image);
 setTimeout(() => fail('모델 서버의 응답을 기다리다 시간이 지났습니다', TRY_LATER), DEADLINE_MS);
 
-let response = await post(target, key, requestBody(args, prompt, image, true));
+const content = photoContent(prompt, image);
+let response = await post(target, key, requestBody(args, prompt, content, true));
 // 모양 제한을 모르는 서버에는 같은 주소에 그것만 빼고 한 번 더 보낸다
-if (SCHEMA_REJECTED.has(response.status)) response = await post(target, key, requestBody(args, prompt, image, false));
+if (SCHEMA_REJECTED.has(response.status)) response = await post(target, key, requestBody(args, prompt, content, false));
+if (SCHEMA_REJECTED.has(response.status)) {
+  // 400, 422 는 그림 거절이기도 하고 틀린 모델 이름이나 --extra-body 이기도 하다. 그림을 뺀 같은 요청도 거절되면 설정의 문제다
+  const probe = await post(target, key, requestBody(args, prompt, [{ type: 'text', text: '1' }], false));
+  if (probe.status !== 200) fail(`그림이 없는 요청도 거절됐습니다(HTTP ${probe.status}). 모델 이름과 --extra-body 를 확인하십시오`, TRY_LATER);
+}
 if (response.status !== 200) {
   fail(`모델 서버 응답 실패(HTTP ${response.status})`, PHOTO_REJECTED.has(response.status) ? CANNOT_DESCRIBE : TRY_LATER);
 }

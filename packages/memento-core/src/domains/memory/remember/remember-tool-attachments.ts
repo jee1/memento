@@ -3,6 +3,7 @@
  * 꺼짐, 묶인 토큰, Windows 를 먼저 거절하고, 변환 뮤텍스 안에서 첨부를 하나씩 읽어 글로 바꾼다.
  * 하나라도 실패하면 기억을 만들지 않는다(전부 아니면 없음). 호출 전체 상한 300초는 뮤텍스 대기를 포함한다.
  * 받아쓰기 일꾼이 있으면 소리도 받는다: 사본을 뜨고 길이를 읽는 데까지 이 호출에서 하고(뮤텍스 밖), 받아쓰기는 일꾼이 한다.
+ * 그림 설명 일꾼이 있으면 호출자 설명이 없는 그림마다 줄인 사본을 하나 남긴다(spec 21.2, 21.3). 설명은 일꾼이 한다.
  */
 
 import { mementoConfig } from '../../../shared/config/index.js';
@@ -13,6 +14,7 @@ import type { ToolContext } from '../../../tools/types.js';
 import {
   buildAttachmentBlocks,
   buildAudioBlock,
+  DESCRIPTION_MAX_CHARS,
   tidyConvertedText,
   type AttachmentSummary,
   type ConvertedAttachment,
@@ -21,14 +23,17 @@ import {
 } from '../attachment/attachment-body.js';
 import { detectAudioFormat, isCertainAudioHead } from '../attachment/attachment-audio-format.js';
 import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../attachment/attachment-converter.js';
+import { discardDescribeCopy, takeDescribeCopy, type DescribeCopy } from '../attachment/attachment-describe-intake.js';
+import { assertDescriptionQueueRoom } from '../attachment/attachment-description-job.js';
 import { AttachmentError, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
-import { sttConverterOf } from '../attachment/attachment-stt-converter.js';
+import { commandTagOf, sttConverterOf } from '../attachment/attachment-stt-converter.js';
 import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
+import { describeSpoolRoot } from '../attachment/attachment-stt-spool.js';
 import { createJobDir, removeJobDir, sweepStaleTemp, writeJobFile } from '../attachment/attachment-temp.js';
 import { assertQueueRoom, findSameAudio, type SameAudioHit, type SameAudioKey, type SpoolExt } from '../attachment/attachment-transcription-job.js';
 
-export { discardSpooledAudio };
+export { discardDescribeCopy, discardSpooledAudio };
 
 const childMaxChars = (): number => mementoConfig.attachmentTextMaxChars * 2;
 const sttUnavailableDetail = (): string =>
@@ -66,7 +71,28 @@ export interface IngestedAttachments {
   summaries: Array<AttachmentSummary | AudioSummary>;
   /** 부르는 쪽이 넘겨받는다. 작업 행이 커밋되지 않으면 사본을 지운다 */
   audio?: PendingAudio;
+  /** 그림 설명 작업의 사본과 원본 sha256. 부르는 쪽이 audio 와 같이 넘겨받는다 */
+  descriptions: PendingDescription[];
 }
+
+export interface PendingDescription extends DescribeCopy {
+  sha256: string;
+}
+
+/** 이 호출에서 그림 설명 작업을 만드는 법. 사본은 made 에 쌓아 실패하면 모두 지운다 */
+interface DescribePlan {
+  context: ToolContext;
+  spoolRoot: string;
+  describer: string;
+  made: PendingDescription[];
+  /** 호출 전체 상한이 되는 때(epoch ms) */
+  deadline: number;
+  /** 지금 그림 하나가 쓸 시간. convertInOrder 가 첨부마다 정한다 */
+  timeLimitMs?: number;
+}
+
+/** 마지막 그림을 바꾼 뒤 사본을 옮기고 본문을 만드는 몫 */
+const AFTER_CONVERT_MS = 15_000;
 
 /** 같은 owner, 프로젝트의 살아 있는 기억이 같은 소리를 품었다(19.1 규칙 2). 사본은 이미 지웠고 그림과 PDF 는 변환하지 않았다 */
 export interface SameAudioFound {
@@ -105,7 +131,7 @@ async function ofKind<T>(kind: AttachmentFailureKind, run: () => Promise<T>): Pr
 const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>): AttachmentFailureKind => (kind === 'pdf' ? 'pdf' : 'image');
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
-async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, signal: AbortSignal): Promise<ConvertedAttachment> {
+async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, describe: DescribePlan | null, signal: AbortSignal): Promise<ConvertedAttachment> {
   const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
@@ -114,7 +140,7 @@ async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInp
       isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail(), kind: 'audio' } : {},
     );
   }
-  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, budgetChars, signal));
+  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, budgetChars, describe, signal));
 }
 
 async function convertDetected(
@@ -124,8 +150,13 @@ async function convertDetected(
   opened: OpenedInboxAttachment,
   input: AttachmentInput,
   budgetChars: number,
+  describe: DescribePlan | null,
   signal: AbortSignal,
 ): Promise<ConvertedAttachment> {
+  const description = describedOrUndefined(input);
+  const describing = kind === 'image' && !description ? describe : null;
+  // 대기열이 차 있으면 변환하기 전에 거절한다. 넣는 트랜잭션 안에서 다시 본다
+  if (describing) assertDescriptionQueueRoom(describing.context.db);
   const jobDir = await createJobDir().catch((error: unknown) => {
     process.stderr.write('[CONFIG WARN] 첨부 변환 폴더를 만들지 못했습니다. <DB 폴더>/tmp/attachments 의 소유자와 권한(0700)을 확인하십시오.\n');
     throw error;
@@ -142,11 +173,13 @@ async function convertDetected(
       ...(mementoConfig.attachmentPdfOcrMaxPages > 0
         ? { pageOcr: { maxPages: mementoConfig.attachmentPdfOcrMaxPages, budgetChars } }
         : {}),
+      ...(describing ? { describeCopy: true, timeoutMs: describing.timeLimitMs } : {}),
       signal,
     });
-    const description = describedOrUndefined(input);
+    const copy = describing && { ...(await takeDescribeCopy(jobDir, describing.spoolRoot)), sha256 };
+    if (copy) describing.made.push(copy);
     // 앞 첨부가 예산을 다 써 읽지 않은 PDF 는 빠진 쪽 수만 남긴다
-    if (!out.text.trim() && !description) {
+    if (!out.text.trim() && !description && !copy) {
       if (out.error) throw out.error;
       if (!out.truncated) throw new AttachmentError('attachment_conversion_empty');
     }
@@ -162,6 +195,7 @@ async function convertDetected(
       ocrPages: out.ocrPages,
       ocrDroppedLines: out.ocrDroppedLines,
       description,
+      ...(copy ? { describe: { jobId: copy.jobId, describer: describing.describer } } : {}),
       sourceTruncated: out.truncated ?? out.text.length > childMaxChars(),
     };
   } finally {
@@ -174,33 +208,44 @@ function describedOrUndefined(input: AttachmentInput): string | undefined {
   return input.description?.trim() ? input.description : undefined;
 }
 
-/** 앞 첨부부터 하나씩 바꾼다. 글자 예산에서 모든 설명과 앞 첨부의 글을 뺀 몫만 쪽 글자 읽기에 준다(buildAttachmentBlocks 와 같은 셈) */
+/**
+ * 앞 첨부부터 하나씩 바꾼다. 글자 예산에서 모든 설명과 앞 첨부의 글을 뺀 몫만 쪽 글자 읽기에 준다(buildAttachmentBlocks 와 같은 셈).
+ * 서버가 나중에 쓸 그림 설명의 몫은 그 그림을 바꾼 뒤에 뺀다. 설명을 맡은 그림은 남은 호출 시간을 남은 첨부 수로 나눈 만큼만 글자를 읽는다.
+ * 질감이 센 사진 다섯이 저마다 60초를 다 써 호출 전체 상한에 걸리면 기억이 하나도 남지 않는다(spec 21.2)
+ */
 async function convertInOrder(
   items: ReadonlyArray<{ index: number; input: AttachmentInput; open: () => Promise<OpenedInboxAttachment> }>,
   budgetChars: number,
+  describe: DescribePlan | null,
   signal: AbortSignal,
 ): Promise<ConvertedAttachment[]> {
   let remaining = budgetChars - items.reduce((sum, { input }) => sum + (describedOrUndefined(input)?.length ?? 0), 0);
   const out: ConvertedAttachment[] = [];
-  for (const { index, input, open } of items) {
-    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), signal));
-    remaining -= tidyConvertedText(item.text).length;
+  for (const [at, { index, input, open }] of items.entries()) {
+    const plan = describe && { ...describe, timeLimitMs: Math.max(1, (describe.deadline - AFTER_CONVERT_MS - Date.now()) / (items.length - at)) };
+    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), plan, signal));
+    remaining -= tidyConvertedText(item.text).length + (item.describe ? DESCRIPTION_MAX_CHARS : 0);
     out.push(item);
   }
   return out;
 }
 
+/** 작업마다 설명 글의 몫을 먼저 떼고 남은 예산(spec 21.2) */
+const budgetAfterDescriptions = (budgetChars: number, items: readonly ConvertedAttachment[]): number =>
+  budgetChars - DESCRIPTION_MAX_CHARS * items.filter((item) => item.describe).length;
+
 /** 받아쓰기가 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
-async function ingestConvertOnly(inputs: AttachmentInput[], signal: AbortSignal): Promise<IngestedAttachments> {
+async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePlan | null, signal: AbortSignal): Promise<IngestedAttachments> {
   return withConversionSlot(async () => {
     await sweepStaleTemp().catch(() => undefined);
     const converted = await convertInOrder(
       inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path) })),
       mementoConfig.attachmentTextMaxChars,
+      describe,
       signal,
     );
-    const built = buildAttachmentBlocks(converted, mementoConfig.attachmentTextMaxChars);
-    return { kind: 'ingested', body: built.body, origin: built.origin, summaries: built.summaries };
+    const built = buildAttachmentBlocks(converted, budgetAfterDescriptions(mementoConfig.attachmentTextMaxChars, converted));
+    return { kind: 'ingested', body: built.body, origin: built.origin, summaries: built.summaries, descriptions: describe?.made ?? [] };
   }, signal);
 }
 
@@ -268,6 +313,7 @@ async function ingestWithAudio(
   context: ToolContext,
   scope: Omit<SameAudioKey, 'sha256'>,
   converter: string,
+  describe: DescribePlan | null,
   signal: AbortSignal,
 ): Promise<IngestedAttachments | SameAudioFound> {
   const classified: ClassifiedInput[] = [];
@@ -307,10 +353,12 @@ async function ingestWithAudio(
       return convertInOrder(
         imageAt.map((i) => ({ index: i, input: inputs[i]!, open: async () => classified[i]!.opened })),
         budget,
+        describe,
         signal,
       );
     }, signal);
-    const built = buildAttachmentBlocks(converted, budget, imageAt.map((i) => i + 1));
+    const textBudget = budgetAfterDescriptions(budget, converted);
+    const built = buildAttachmentBlocks(converted, textBudget, imageAt.map((i) => i + 1));
     const blocks = byIndex([
       ...built.blocks.map((block, k) => ({ index: imageAt[k]! + 1, block })),
       ...(audio ? [{ index: audioAt + 1, block: audio.block }] : []),
@@ -325,7 +373,8 @@ async function ingestWithAudio(
       body: blocks.map((b) => b.block).join('\n\n'),
       origin,
       summaries: byIndex<AttachmentSummary | AudioSummary>([...built.summaries, ...(audio ? [audio.summary] : [])]),
-      ...(spooled ? { audio: { spooled, textBudget: Math.max(0, budget - used) } } : {}),
+      ...(spooled ? { audio: { spooled, textBudget: Math.max(0, textBudget - used) } } : {}),
+      descriptions: describe?.made ?? [],
     };
     spooled = undefined;
     return result;
@@ -341,6 +390,13 @@ function sttConverterFor(context: ToolContext): string | null {
   return context.services.attachmentTranscription && command ? sttConverterOf(command) : null;
 }
 
+/** 그림 설명을 쓰는 설치면 작업 만드는 법. 일꾼이 떠 있고 명령이 있고 사본 폴더를 둘 자리가 있는 DB 일 때만 */
+function describePlanFor(context: ToolContext): DescribePlan | null {
+  const command = mementoConfig.imageDescribeCommand;
+  const spoolRoot = context.services.attachmentDescription && command ? describeSpoolRoot(context.db.name) : null;
+  return spoolRoot && command ? { context, spoolRoot, describer: commandTagOf(command), made: [], deadline: Date.now() + ATTACHMENT_CALL_DEADLINE_MS } : null;
+}
+
 export async function ingestAttachments(
   inputs: AttachmentInput[],
   context: ToolContext,
@@ -349,11 +405,15 @@ export async function ingestAttachments(
   assertAttachmentsAllowed(context);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ATTACHMENT_CALL_DEADLINE_MS);
+  const describe = describePlanFor(context);
   try {
     const converter = sttConverterFor(context);
     return converter
-      ? await ingestWithAudio(inputs, context, scope, converter, controller.signal)
-      : await ingestConvertOnly(inputs, controller.signal);
+      ? await ingestWithAudio(inputs, context, scope, converter, describe, controller.signal)
+      : await ingestConvertOnly(inputs, describe, controller.signal);
+  } catch (error) {
+    describe?.made.forEach(discardDescribeCopy);
+    throw error;
   } finally {
     clearTimeout(timer);
   }

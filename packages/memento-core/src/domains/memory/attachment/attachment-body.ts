@@ -4,7 +4,7 @@
  */
 
 import type { AttachmentKind } from './attachment-converter.js';
-import type { TranscriptionErrorCode } from './attachment-errors.js';
+import type { DescriptionErrorCode, TranscriptionErrorCode } from './attachment-errors.js';
 import { visibleForm } from './attachment-path-chars.js';
 import { SERVER_LINE_GUARDS, SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
@@ -17,6 +17,13 @@ export interface OriginAttachment {
   path: string;
   converter: string;
   caller_description: boolean;
+  /** 그림 설명 상태 (spec 21.5). 작업을 만들지 않은 그림에는 아래 네 칸이 없다 */
+  described?: 'queued' | 'done' | 'failed';
+  /** 설명 명령 표시 '<명령 이름>#<12자>' */
+  describer?: string;
+  describe_error?: DescriptionErrorCode;
+  /** 작업 id. 일꾼이 이 값으로 항목을 찾는다 */
+  describe_job?: string;
 }
 
 /**
@@ -48,6 +55,8 @@ export interface ConvertedAttachment {
   /** 글자 인식 줄 규칙이 버린 줄 수 (spec 20.10) */
   ocrDroppedLines?: number;
   description?: string;
+  /** 이 그림에 만들 그림 설명 작업. describer 는 명령 표시 */
+  describe?: { jobId: string; describer: string };
   /** 자식이 이미 잘라 보냈다(공백 정리 뒤 예산 안이어도 잘린 것으로 표시한다) */
   sourceTruncated?: boolean;
 }
@@ -65,6 +74,8 @@ export interface AttachmentSummary {
   ocr_pages?: { read: number; missing: number };
   /** ocr_pages 와 함께만. 글자 인식 줄 규칙이 버린 줄 수, 글 층과 겹쳐 뺀 줄은 세지 않는다 (spec 20.10) */
   ocr_dropped_lines?: number;
+  /** 서버가 나중에 그림 설명을 채운다 (spec 21.5) */
+  described?: 'queued';
 }
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
@@ -125,6 +136,7 @@ export function buildAttachmentBlocks(
     if (full) lines.push(textHeader(item.converter), quoteHeaderLines(text) + (truncated ? `${text ? '\n' : ''}${HEADS.truncated.render()}` : ''));
     if (item.ocrPages) lines.push(HEADS.ocrPages.render(item.ocrPages.read + item.ocrPages.missing, item.ocrPages.read));
     else if (item.emptyPages) lines.push(HEADS.emptyPages.render(item.emptyPages));
+    if (item.describe) lines.push(HEADS.descriptionPending.render());
     lines.push(HEADS.sha256.render(item.sha256));
     blocks.push(lines.join('\n'));
     summaries.push({
@@ -137,6 +149,7 @@ export function buildAttachmentBlocks(
       text_truncated: truncated,
       description_chars: item.description?.length ?? 0,
       ...(item.ocrPages ? { ocr_pages: item.ocrPages, ocr_dropped_lines: item.ocrDroppedLines ?? 0 } : {}),
+      ...(item.describe ? { described: 'queued' as const } : {}),
     });
   });
   const origin = items.map((item) => ({
@@ -146,6 +159,7 @@ export function buildAttachmentBlocks(
     path: item.relPath,
     converter: item.converter,
     caller_description: !!item.description,
+    ...(item.describe ? { described: 'queued' as const, describer: item.describe.describer, describe_job: item.describe.jobId } : {}),
   }));
   return { body: blocks.join('\n\n'), blocks, summaries, origin };
 }
@@ -153,6 +167,8 @@ export function buildAttachmentBlocks(
 const AUDIO_LABEL = '소리';
 /** 서버가 만든 소리 덩어리 머리. 숫자는 보지 않는다(작업 행이 순번을 모른다, 19.1 규칙 4) */
 const AUDIO_BLOCK_HEAD = /^\[첨부 \d+: 소리, 원본은 받는 폴더에\]$/;
+/** 서버가 만든 그림 덩어리 머리 */
+const IMAGE_BLOCK_HEAD = /^\[첨부 \d+: 그림, 원본은 받는 폴더에\]$/;
 /** 서버가 만든 첨부 덩어리 머리(종류 무관). 호출자 설명과 변환 글 속 흉내 줄은 「> 」 로 막혀 여기에 걸리지 않는다 */
 const BLOCK_HEAD = /^\[첨부 (\d+): [^\]]+, 원본은 받는 폴더에\]$/;
 
@@ -164,40 +180,66 @@ export function buildAudioBlock(index: number, audio: { sha256: string; descript
   return lines.join('\n');
 }
 
-/**
- * 받아쓴 글 줄. 만들 때 작업 행에 적어 둔 남은 예산(text_budget) 안으로 자르고 넘치면 「(이하 생략)」 을 붙인다.
- * 받아쓴 글 속 서버 머리 모양 줄은 「> 」 로 막는다
- */
-export function renderTranscribedLines(converter: string, text: string, budgetChars: number): string {
+/** 명령이 낸 글을 예산 안으로 자르고 넘치면 「(이하 생략)」 을 붙인다. 서버 머리 모양 줄은 「> 」 로 막는다 */
+function renderTrimmedText(text: string, budgetChars: number): string {
   const full = tidyConvertedText(text);
   const kept = sliceWhole(full, Math.max(0, Math.min(full.length, budgetChars)));
   const truncated = kept.length < full.length;
-  const body = quoteHeaderLines(kept) + (truncated ? `${kept ? '\n' : ''}${HEADS.truncated.render()}` : '');
-  return `${HEADS.transcriptionText.render(converter)}\n${body}`;
+  return quoteHeaderLines(kept) + (truncated ? `${kept ? '\n' : ''}${HEADS.truncated.render()}` : '');
+}
+
+/** 받아쓴 글 줄. 예산은 만들 때 작업 행에 적어 둔 값(text_budget)이다 */
+export function renderTranscribedLines(converter: string, text: string, budgetChars: number): string {
+  return `${HEADS.transcriptionText.render(converter)}\n${renderTrimmedText(text, budgetChars)}`;
 }
 
 export function renderTranscriptionFailure(code: TranscriptionErrorCode): string {
   return HEADS.transcriptionFailed.render(code);
 }
 
+/** 그림 설명 글의 상한(spec 21.5). 작업마다 글자 예산에서 이만큼을 먼저 뗀다 */
+export const DESCRIPTION_MAX_CHARS = 1000;
+
+export function renderDescribedLines(describer: string, text: string): string {
+  return `${HEADS.descriptionText.render(describer)}\n${renderTrimmedText(text, DESCRIPTION_MAX_CHARS)}`;
+}
+
+export function renderDescriptionFailure(code: DescriptionErrorCode): string {
+  return HEADS.descriptionFailed.render(code);
+}
+
+/** 자리 줄만 든 그림 덩어리. 그 사이 본문이 바뀌어 자리가 없을 때 끝에 붙인다 */
+export function buildDescribedImageBlock(index: number, sha256: string): string {
+  return [HEADS.attachmentBlock.render(index, KIND_LABEL.image), HEADS.descriptionPending.render(), HEADS.sha256.render(sha256)].join('\n');
+}
+
 /**
- * 본문에서 「원본 sha256: <sha256>」 줄이 바로 뒤따르는 「받아쓰기: 받아쓰는 중」 줄 가운데 마지막 것을 replacement 로 바꾼다(19.1 규칙 4).
- * 그 줄 위의 가장 가까운 덩어리 머리가 소리 덩어리여야 한다. 한 기억에 소리 덩어리가 여럿이어도(제자리 갱신) 이 작업의 소리 자리만 고른다.
+ * 본문에서 「원본 sha256: <sha256>」 줄이 바로 뒤따르는 자리 줄(pending) 가운데 마지막 것을 replacement 로 바꾼다.
+ * 그 줄 위의 가장 가까운 덩어리 머리가 kindHead 여야 한다. 한 기억에 덩어리가 여럿이어도(제자리 갱신) 이 작업의 자리만 고른다.
  * 호출자 글은 첨부 덩어리보다 앞에 놓여, 뒤에서부터 찾으면 그 흉내를 지나친다. 자리가 없으면 null(부르는 쪽이 끝에 붙인다)
  */
-export function replaceTranscriptionLine(body: string, sha256: string, replacement: string): string | null {
+function replacePendingLine(body: string, sha256: string, pending: string, kindHead: RegExp, replacement: string): string | null {
   const lines = body.split('\n');
-  const pending = HEADS.transcriptionPending.render();
   const shaLine = HEADS.sha256.render(sha256);
   for (let i = lines.length - 2; i >= 0; i--) {
     if (lines[i] !== pending || lines[i + 1] !== shaLine) continue;
     let head = i - 1;
     while (head >= 0 && !BLOCK_HEAD.test(lines[head]!)) head--;
-    if (head < 0 || !AUDIO_BLOCK_HEAD.test(lines[head]!)) continue;
+    if (head < 0 || !kindHead.test(lines[head]!)) continue;
     lines.splice(i, 1, replacement);
     return lines.join('\n');
   }
   return null;
+}
+
+/** 소리 덩어리의 「받아쓰기: 받아쓰는 중」 줄을 바꾼다(19.1 규칙 4) */
+export function replaceTranscriptionLine(body: string, sha256: string, replacement: string): string | null {
+  return replacePendingLine(body, sha256, HEADS.transcriptionPending.render(), AUDIO_BLOCK_HEAD, replacement);
+}
+
+/** 그림 덩어리의 「그림 설명: 쓰는 중」 줄을 바꾼다(spec 21.5) */
+export function replaceDescriptionLine(body: string, sha256: string, replacement: string): string | null {
+  return replacePendingLine(body, sha256, HEADS.descriptionPending.render(), IMAGE_BLOCK_HEAD, replacement);
 }
 
 /** 본문의 첨부 덩어리 번호 가운데 가장 큰 것(없으면 0). 자리 줄이 없어 끝에 붙이는 소리 덩어리의 번호를 겹치지 않게 고른다 */
@@ -208,6 +250,36 @@ export function lastBlockIndex(body: string): number {
     if (m) max = Math.max(max, Number(m[1]));
   }
   return max;
+}
+
+/** 서버가 쓴 그림 설명의 첫 줄. 다른 글 속 흉내 줄은 「> 」 로 막혀 걸리지 않는다 */
+const DESCRIPTION_LINE = /^그림 설명[:(]/;
+const IMAGE_SHA_LINE = /^원본 sha256: [0-9a-f]{64}$/;
+
+/**
+ * 같은 요청인지 견줄 꼴(spec 21.2). 서버가 설명을 맡은 그림 덩어리는 머리, 「그림 설명: 쓰는 중」, sha256 세 줄만 남긴다.
+ * 설명은 나중에 채워지고, 글자 인식은 시간 상한에 걸리면 비어 같은 그림도 부를 때마다 다르기도 하다. 다른 덩어리와 덩어리 밖은 그대로다
+ */
+export function sameRequestForm(body: string): string {
+  const out: string[] = [];
+  let inImage = false;
+  let described = false;
+  /** 지금 덩어리에서 머리 다음 줄이 out 에 놓일 자리 */
+  let start = 0;
+  for (const line of body.split('\n')) {
+    if (BLOCK_HEAD.test(line)) {
+      inImage = IMAGE_BLOCK_HEAD.test(line);
+      described = false;
+      start = out.length + 1;
+    } else if (inImage && DESCRIPTION_LINE.test(line)) {
+      described = true;
+    } else if (inImage && IMAGE_SHA_LINE.test(line)) {
+      if (described) out.splice(start, out.length - start, HEADS.descriptionPending.render());
+      inImage = false;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
 }
 
 function attachmentsOf(originSource: string | null | undefined): OriginAttachment[] {
@@ -235,7 +307,9 @@ export function mergeOriginAttachments(previous: string | null | undefined, next
   }
   const merged = [...attachmentsOf(next)];
   for (const item of old) {
-    const same = merged.find((m) => m.sha256 === item.sha256 && m.path === item.path);
+    // 한 호출에 같은 그림이 둘이면 작업도 둘이다. 하나로 합치면 남은 작업이 제 항목을 찾지 못한다
+    const same = merged.find((m) => m.sha256 === item.sha256 && m.path === item.path
+      && !(m.describe_job && item.describe_job && m.describe_job !== item.describe_job));
     if (same) same.caller_description ||= item.caller_description;
     else merged.push(item);
   }

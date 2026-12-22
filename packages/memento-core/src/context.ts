@@ -74,7 +74,8 @@ function createToolContextFromServerContext(serverContext: ServerContext): ToolC
       batchScheduler: serverContext.services.batchScheduler,
       introspectionScanCache: serverContext.services.introspectionScanCache,
       telemetryService: serverContext.services.telemetryService,
-      attachmentTranscription: serverContext.services.attachmentTranscription
+      attachmentTranscription: serverContext.services.attachmentTranscription,
+      attachmentDescription: serverContext.services.attachmentDescription
     }
   };
 }

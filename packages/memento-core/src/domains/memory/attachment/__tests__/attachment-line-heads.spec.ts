@@ -25,6 +25,8 @@ describe('서버 줄 머리 표', () => {
       SERVER_LINE_HEADS.truncated.render(), SERVER_LINE_HEADS.emptyPages.render(3), SERVER_LINE_HEADS.ocrPages.render(3, 3),
       SERVER_LINE_HEADS.injectionAttachment.render(3, 2, '/h/a.png', '있음'),
       SERVER_LINE_HEADS.partialSupersedeItem.render(4, 'mem_1'), SERVER_LINE_HEADS.transcriptionPending.render(),
+      SERVER_LINE_HEADS.descriptionPending.render(), SERVER_LINE_HEADS.descriptionFailed.render('attachment_description_unclean'),
+      SERVER_LINE_HEADS.descriptionText.render('describe.sh#0123456789ab'),
       SERVER_LINE_HEADS.transcriptionFailed.render('attachment_conversion_timeout'), SERVER_LINE_HEADS.transcriptionText.render('stt:python#0123456789ab'),
     ];
     expect(samples.length).toBe(Object.keys(SERVER_LINE_HEADS).length);

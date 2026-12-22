@@ -278,8 +278,8 @@ describe('describe-image-client 는 정한 주소 하나에만 보낸다', () =>
 
 describe('describe-image-client 끝 코드', () => {
   it.each([
-    [400, 1, 2],
-    [422, 1, 2],
+    [400, 75, 3],
+    [422, 75, 3],
     [413, 1, 1],
     [415, 1, 1],
     [401, 75, 1],
@@ -296,6 +296,24 @@ describe('describe-image-client 끝 코드', () => {
     const { url, seen } = await serve((_s, res) => res.writeHead(status).end(`비밀 ${KEY}`));
     expectQuiet(await runClient([url, 'm', '--key-file', keyFile, photo]), code, '비밀');
     expect(seen).toHaveLength(requests);
+  });
+
+  it.each([400, 422])('그림이 든 요청만 %i 면 그 그림의 문제라 1, 그림을 뺀 확인 요청은 같은 주소에 한 번이고 그림이 없다', async (status) => {
+    const hasPhoto = (s: Seen) => JSON.stringify(s.body.messages).includes('image_url');
+    const { url, seen } = await serve((s, res) => (hasPhoto(s) ? res.writeHead(status).end('bad image') : answer('1')(s, res)));
+    expectQuiet(await runClient([url, 'm', '--extra-body', '{"top_k":1}', photo]), 1, 'bad image');
+    expect(seen.map(hasPhoto)).toEqual([true, true, false]);
+    expect(seen.map((s) => s.path)).toEqual(Array(3).fill('/v1/chat/completions'));
+    const { messages: _photo, ...second } = seen[1]!.body;
+    const { messages, ...third } = seen[2]!.body;
+    expect(third).toEqual(second);
+    expect(messages).toEqual([{ role: 'user', content: [{ type: 'text', text: '1' }] }]);
+  });
+
+  it('틀린 모델 이름에 400 을 주는 서버는 75: 이름을 고치면 기다리던 작업이 이어서 돈다', async () => {
+    const { url } = await serve((s, res) => (s.body.model === 'right' ? answer(fields(GOOD))(s, res) : res.writeHead(400).end('unknown model')));
+    expectQuiet(await runClient([url, 'wrong', photo]), 75, 'unknown model');
+    expect(await runClient([url, 'right', photo])).toMatchObject({ code: 0 });
   });
 
   it('연결하지 못하면 75', async () => {
@@ -374,6 +392,13 @@ describe('describe-image-client 깨끗함(ko)', () => {
   ])('%s 은 65 이고 버린 글을 쓰지 않는다', async (_label, detail) => {
     expectQuiet(await describeWith(fields(detail)), 65, detail.slice(0, 8));
   });
+
+  it('4,000자를 넘는 글은 정규식으로 보기 전에 65 로 끝낸다', async () => {
+    const started = Date.now();
+    expectQuiet(await describeWith(`${'a'.repeat(300_000)}.`), 65);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expectQuiet(await describeWith(`${'b'.repeat(300_000)}.`, ['--lang', 'en']), 65);
+  }, 20_000);
 
   it('앞 칸에 얼굴 문구가 새도 65', async () => {
     expectQuiet(await describeWith(fields(GOOD, '얼굴을 보고 누구인지 알아내지 않고 이름을 쓰지 않습니다. 사진에 사람이 있어도 얼굴을 보고 누구인지 알아내지 않고 이름을 쓰지 않습니다.')), 65);

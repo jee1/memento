@@ -14,6 +14,7 @@ const KEYS = [
   'MEMENTO_ATTACHMENT_MODULES_DIR',
   'MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES',
   'MEMENTO_STT_COMMAND',
+  'MEMENTO_IMAGE_DESCRIBE_COMMAND',
   'MEMENTO_STT_MAX_BYTES',
   'MEMENTO_STT_MAX_SECONDS',
   'MEMENTO_STT_TIME_FACTOR',
@@ -148,6 +149,21 @@ describe('resolveAttachmentConfig (#1937)', () => {
     const lines = write.mock.calls.map(([line]) => String(line));
     expect(lines).toHaveLength(7);
     expect(lines.every((line) => line.startsWith('[CONFIG WARN] MEMENTO_STT_COMMAND 는 ') && !line.includes('stt.py'))).toBe(true);
+  });
+
+  it('그림 설명 명령은 받아쓰기 명령과 같은 모양 검사를 지나고, 틀리면 값 없는 경고 한 줄이다', () => {
+    clear();
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(resolveAttachmentConfig().imageDescribeCommand).toBeUndefined();
+    process.env.MEMENTO_IMAGE_DESCRIBE_COMMAND = '["/usr/local/bin/node", "/app/d.mjs", "http://10.0.0.5:8000/v1/chat/completions"]';
+    expect(resolveAttachmentConfig()).toMatchObject({
+      imageDescribeCommand: ['/usr/local/bin/node', '/app/d.mjs', 'http://10.0.0.5:8000/v1/chat/completions'],
+      sttCommand: undefined,
+    });
+    expect(write.mock.calls).toHaveLength(0);
+    process.env.MEMENTO_IMAGE_DESCRIBE_COMMAND = '["node", "/app/d.mjs"]';
+    expect(resolveAttachmentConfig().imageDescribeCommand).toBeUndefined();
+    expect(write.mock.calls.map(([line]) => String(line))).toEqual([expect.stringMatching(/^\[CONFIG WARN\] MEMENTO_IMAGE_DESCRIBE_COMMAND 는 (?!.*d\.mjs).*그림 설명을 쓰지 않습니다\.\n$/)]);
   });
 
   it('소리 크기는 1~1,024MB, 길이는 60~14,400초로 자르고 경고한다', () => {

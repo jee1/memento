@@ -9,7 +9,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { softDeleteMemoryItem } from '../../forgetting/index.js';
-import { hasTranscriptionJobTable } from '../attachment/attachment-transcription-scope.js';
+import { hasDescriptionJobTable, hasTranscriptionJobTable } from '../attachment/attachment-transcription-scope.js';
 
 export interface MemoryItemEntity {
   id: string;
@@ -329,6 +329,24 @@ export interface MemoryReconfirmResult {
   lastMentionedAt: string;
 }
 
+export interface MemoryReconfirmIncoming {
+  tags: readonly string[] | undefined;
+  numTimes: number;
+  mentionedAt: string;
+  importance: number | undefined;
+}
+
+export interface ReconfirmableRow {
+  id: string;
+  content: string;
+  tags: string | null;
+  num_times: number | null;
+  last_mentioned_at: string | null;
+  importance: number | null;
+}
+
+const RECONFIRM_COLUMNS = 'm.id, m.content, m.tags, m.num_times, m.last_mentioned_at, m.importance';
+
 /** JSON 배열이 아니면 null. 옛 import 가 넣은 다른 꼴의 태그를 덮어쓰지 않게 가른다 */
 function parseTagList(raw: string | null | undefined): string[] | null {
   if (!raw) return [];
@@ -354,29 +372,64 @@ export function reconfirmSameContentMemory(
   db: Database.Database,
   scope: MemoryReconfirmScope,
   content: string,
-  incoming: { tags: readonly string[] | undefined; numTimes: number; mentionedAt: string; importance: number | undefined },
+  incoming: MemoryReconfirmIncoming,
 ): MemoryReconfirmResult | null {
-  // 받아쓰는 중인 기억은 받아쓰는 사이 본문이 바뀌어 다시 확인됨 대상이 아니다(#1937 spec 19.1 규칙 1)
+  // 받아쓰거나 그림을 설명하는 중인 기억은 그 사이 본문이 바뀌어 다시 확인됨 대상이 아니다(#1937 spec 19.1 규칙 1, 21.2)
   const notTranscribing = hasTranscriptionJobTable(db)
     ? `AND NOT EXISTS (SELECT 1 FROM attachment_transcription_job tj WHERE tj.memory_id = m.id AND tj.state IN ('queued', 'running'))`
     : '';
+  const notDescribing = hasDescriptionJobTable(db)
+    ? `AND NOT EXISTS (SELECT 1 FROM attachment_description_job dj WHERE dj.memory_id = m.id AND dj.state IN ('queued', 'running'))`
+    : '';
   const row = db
     .prepare(
-      `SELECT m.id, m.tags, m.num_times, m.last_mentioned_at, m.importance
+      `SELECT ${RECONFIRM_COLUMNS}
        FROM memory_item m
        WHERE m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
          AND m.content = ?
          AND COALESCE(m.is_deleted, 0) = 0
          AND NOT ${supersedeByActiveTargetSql('m')}
          ${notTranscribing}
+         ${notDescribing}
        ORDER BY m.created_at DESC
        LIMIT 1`,
     )
-    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as
-    | { id: string; tags: string | null; num_times: number | null; last_mentioned_at: string | null; importance: number | null }
-    | undefined;
-  if (!row) return null;
+    .get(scope.type, scope.ownerId, scope.projectId, scope.privacyScope, content) as ReconfirmableRow | undefined;
+  return row ? reconfirmMemoryRow(db, row, incoming) : null;
+}
 
+/** 본문에 token 이 든 같은 범위의 살아 있는 기억, 최근 것부터. token 은 FTS 낱말 하나(원본 sha256)다 (#1937 spec 21.2) */
+export function findMemoriesWithToken(
+  db: Database.Database,
+  scope: MemoryReconfirmScope,
+  token: string,
+): Array<ReconfirmableRow & { origin_source: string | null }> {
+  return db
+    .prepare(
+      `SELECT ${RECONFIRM_COLUMNS}, m.origin_source
+       FROM memory_item_fts f JOIN memory_item m ON m.rowid = f.rowid
+       WHERE memory_item_fts MATCH ?
+         AND m.type = ? AND m.owner_id IS ? AND m.project_id IS ? AND m.privacy_scope = ?
+         AND COALESCE(m.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('m')}
+       ORDER BY m.created_at DESC`,
+    )
+    .all(`content : "${token.replaceAll('"', '""')}"`, scope.type, scope.ownerId, scope.projectId, scope.privacyScope) as Array<
+    ReconfirmableRow & { origin_source: string | null }
+  >;
+}
+
+/** 다시 확인된 기억의 첨부 기록을 바꾼다(다른 자리로 옮긴 같은 파일의 경로를 더할 때) */
+export function writeOriginSource(db: Database.Database, memoryId: string, originSource: string): void {
+  db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(originSource, memoryId);
+}
+
+/** 읽어 둔 행을 다시 확인됨으로 갱신한다. 그 사이 본문이 바뀌었거나 지워졌거나 대체됐으면 null */
+export function reconfirmMemoryRow(
+  db: Database.Database,
+  row: ReconfirmableRow,
+  incoming: MemoryReconfirmIncoming,
+): MemoryReconfirmResult | null {
   const existingTags = parseTagList(row.tags);
   const tags = existingTags === null || !incoming.tags?.length
     ? row.tags
@@ -390,7 +443,7 @@ export function reconfirmSameContentMemory(
        SET num_times = ?, last_mentioned_at = ?, tags = ?, importance = ?
        WHERE m.id = ? AND m.content = ? AND COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`,
     )
-    .run(numTimes, lastMentionedAt, tags, importance, row.id, content).changes;
+    .run(numTimes, lastMentionedAt, tags, importance, row.id, row.content).changes;
   return changed === 1 ? { memoryId: row.id, numTimes, lastMentionedAt } : null;
 }
 

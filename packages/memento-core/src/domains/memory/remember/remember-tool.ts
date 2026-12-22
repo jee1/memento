@@ -28,6 +28,7 @@ import { validateReflectionNotesJson } from './remember-tool-reflection.js';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { AttachmentError, toAttachmentFailureCode, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
 import type { IngestedAttachments } from './remember-tool-attachments.js';
+import { descriptionLease } from '../attachment/attachment-description-job.js';
 import { readJob } from '../attachment/attachment-transcription-job.js';
 import { sameAudioPayload } from './remember-tool-audio.js';
 
@@ -71,6 +72,14 @@ const PAGE_OCR_SCHEMA_PATCH = {
   addNote: (description: string) => description.replace(/서버가 (?:글자를 읽어 넣는다|글을 읽어 넣고)/, '$&(글 층 없는 PDF 는 쪽마다 몇 초)'),
 } as const;
 
+/**
+ * 그림 설명 명령을 정한 설치(spec 21.1)는 설명을 적지 않아도 된다는 말을 그림 설명 안내 뒤에 끼운다.
+ * 그 자리는 칸 이름과 같은 말뿐인 tags, source 설명을 빼서 만든다
+ */
+const DESCRIBE_SCHEMA_PATCH = {
+  addNote: (description: string) => description.replace(' 얼굴로 사람을', ' 적지 않으면 서버가 나중에 채운다. 얼굴로 사람을'),
+} as const;
+
 /** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
 function redactAttachments<T>(params: T): T {
   if (params && typeof params === 'object' && 'attachments' in (params as object)) {
@@ -86,6 +95,34 @@ function sentArgNames(params: unknown): string[] {
 
 function clampToNow(iso: string | undefined): string | undefined {
   return iso !== undefined && new Date(iso).getTime() > Date.now() ? new Date().toISOString() : iso;
+}
+
+/** 기억 행과 같은 트랜잭션에서 넣을 첨부 작업들 */
+function jobPlansOf(
+  { audio, descriptions }: IngestedAttachments,
+  scope: { ownerId: string | null; projectId: string | null },
+  params: RememberParams,
+): Pick<MemoryItemContext, 'audioJob' | 'descriptionJobs'> {
+  return {
+    ...(audio ? { audioJob: { ...audio, key: { ...scope, sha256: audio.spooled.sha256 }, unsaved: sentArgNames(params) } } : {}),
+    ...(descriptions.length > 0
+      ? { descriptionJobs: { jobIds: descriptions.map((d) => d.jobId), sha256s: descriptions.map((d) => d.sha256) } }
+      : {}),
+  };
+}
+
+/** 작업 행이 커밋되지 않았으면(같은 소리, 같은 요청, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다 */
+async function discardUncommittedCopies(context: ToolContext, { audio, descriptions }: IngestedAttachments): Promise<void> {
+  if (!audio && descriptions.length === 0) return;
+  try {
+    const { discardDescribeCopy, discardSpooledAudio } = await import('./remember-tool-attachments.js');
+    if (audio && !readJob(context.db, audio.spooled.jobId)) discardSpooledAudio(audio.spooled);
+    for (const copy of descriptions) {
+      if (!descriptionLease.read(context.db, copy.jobId)) discardDescribeCopy(copy);
+    }
+  } catch {
+    // 정리 실패가 원래 결과를 덮지 않게 한다. 행 없는 사본은 다음 기동 정리가 지운다
+  }
 }
 
 export class RememberTool extends BaseTool {
@@ -212,6 +249,11 @@ export class RememberTool extends BaseTool {
         ...(mementoConfig.sttCommand ? { description: STT_SCHEMA_PATCH.attachments } : {}),
         maxItems: mementoConfig.attachmentMaxPerCall,
       };
+      if (mementoConfig.imageDescribeCommand) {
+        properties.attachments.description = DESCRIBE_SCHEMA_PATCH.addNote(properties.attachments.description!);
+        delete properties.tags!.description;
+        delete properties.source!.description;
+      }
       if (mementoConfig.attachmentPdfOcrMaxPages > 0) {
         properties.type!.description = PAGE_OCR_SCHEMA_PATCH.type;
         properties.update_mode!.description = STT_SCHEMA_PATCH.update_mode;
@@ -398,7 +440,6 @@ export class RememberTool extends BaseTool {
           : await handleVaultMemory({ key, value, immutable, origin_source, ownerId, startTime }, context, this.host);
       }
 
-      const audio = attachments?.audio;
       try {
         return await handleMemoryItem(
           parsedParams,
@@ -406,24 +447,16 @@ export class RememberTool extends BaseTool {
           {
             ...this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime, params.importance != null),
             ...(attachments ? { attachmentBody: attachments.body, attachmentSummaries: attachments.summaries } : {}),
-            ...(audio ? { audioJob: { ...audio, key: { ...scope, sha256: audio.spooled.sha256 }, unsaved: sentArgNames(params) } } : {}),
+            ...(attachments ? jobPlansOf(attachments, scope, params) : {}),
           },
           this.host
         );
       } catch (error) {
         // 넣는 트랜잭션 안에서 다시 본 대기열 상한(attachment_busy)
         if (!(error instanceof AttachmentError)) throw error;
-        // 여기서 나는 것은 소리 작업의 대기열 상한뿐이다
-        return this.attachmentErrorResult(error, context, audio ? 'audio' : error.kind);
+        return this.attachmentErrorResult(error, context, error.kind ?? (attachments?.audio ? 'audio' : 'image'));
       } finally {
-        // 작업 행이 커밋되지 않았으면(같은 소리, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다
-        try {
-          if (audio && !readJob(context.db, audio.spooled.jobId)) {
-            (await import('./remember-tool-attachments.js')).discardSpooledAudio(audio.spooled);
-          }
-        } catch {
-          // 정리 실패가 원래 결과를 덮지 않게 한다. 행 없는 사본은 다음 기동 정리가 지운다
-        }
+        if (attachments) await discardUncommittedCopies(context, attachments);
       }
     } catch (error) {
       const executionTime = Date.now() - startTime;
