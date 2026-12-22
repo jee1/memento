@@ -4,7 +4,7 @@
  * 사본 이름은 `<작업 id>.<ext>`, 자식 작업 폴더는 `work-<작업 id>` 라 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
  * 일꾼의 쓰기 트랜잭션 사이에서 부르므로 모두 동기다.
  */
-import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
@@ -27,12 +27,22 @@ export function resolveSpoolRoot(dbName: string): string | null {
 
 /**
  * 그림 설명 사본 폴더 `<DB 폴더>/tmp/describe-spool/<DB 파일 이름>`. DB 파일마다 하위 폴더를 둔다:
- * 며칠을 기다리는 사본을 같은 폴더의 다른 DB 가 「행 없는 사본」 으로 보고 지우지 않게 하려는 것이다(spec 21.3)
+ * 며칠을 기다리는 사본을 같은 폴더의 다른 DB 가 「행 없는 사본」 으로 보고 지우지 않게 하려는 것이다(spec 21.3).
+ * 링크로 연 DB 도 같은 폴더를 보게 실제 파일 이름을 쓴다
  */
 export function describeSpoolRoot(dbName: string): string | null {
   if (dbName === '' || isSpecialDbPath(dbName)) return null;
-  const file = path.resolve(dbName);
+  const file = realPathOf(path.resolve(dbName));
   return path.join(path.dirname(file), 'tmp', DESCRIBE_SPOOL_DIR, path.basename(file));
+}
+
+/** 아직 없는 파일이면 받은 경로 그대로 */
+function realPathOf(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
 }
 
 function isJobId(id: string): boolean {

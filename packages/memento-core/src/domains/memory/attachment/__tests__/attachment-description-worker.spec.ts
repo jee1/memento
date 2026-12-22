@@ -218,6 +218,17 @@ describe.skipIf(process.platform !== 'linux')('그림 설명 일꾼 (spec 21.3, 
     await waitFor(() => groupMembers(pid).length === 0, 8000, 'child gone');
     expect(results).toEqual([]);
   });
+
+  it('명령이 75 로 끝나기 전에 기억을 지웠으면 대기열로 되돌리지 않고 행과 사본을 없앤다', async () => {
+    const { jobId, memoryId } = seed();
+    const fake = runner({ [jobId]: [UNAVAILABLE] }, 'sleep 0.3');
+    const results = startWorker(fake.runner);
+    await waitFor(() => !!read(jobId)?.child, 8000, 'running');
+    softDeleteMemoryItem(db, memoryId, { reason: 'test', policy: 'test' });
+    await waitFor(() => read(jobId) === null && !hasSpoolFile(root, jobId, 'jpg'), 8000, 'cleaned');
+    expect(fake.started).toHaveLength(1);
+    expect(results).toEqual([]);
+  });
 });
 
 describe('그림 설명 정리', () => {

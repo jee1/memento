@@ -16,7 +16,7 @@ import { describeSpoolRoot } from './attachment-stt-spool.js';
 export type DescriptionOutcome = { ok: true; text: string; describer: string } | { ok: false; error: DescriptionErrorCode };
 
 /** 명령 하나의 시간 상한(spec 21.4). 예시 명령은 540초에 스스로 75 로 끝난다 */
-export const DESCRIPTION_TIME_LIMIT_MS = 600_000;
+const DESCRIPTION_TIME_LIMIT_MS = 600_000;
 
 export const descriptionKind: JobKind<DescriptionJobRow, DescriptionOutcome> = {
   label: '그림 설명',

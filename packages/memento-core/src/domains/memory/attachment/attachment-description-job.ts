@@ -25,7 +25,7 @@ export const DESCRIPTION_QUEUE_LIMIT = 1000;
 /** 도는 중에 서버가 이만큼 멈췄으면 다음 점유는 띄우지 않고 interrupted 로 끝낸다 */
 export const DESCRIPTION_MAX_INTERRUPTS = 3;
 /** 깨끗하지 않은 글과 시간 상한 초과를 합쳐 이 횟수째에 실패로 끝낸다 */
-export const DESCRIPTION_MAX_REJECTS = 3;
+const DESCRIPTION_MAX_REJECTS = 3;
 /** 만든 지 이만큼 지난 작업이 또 unavailable 이면 실패로 끝낸다. 나이만 보고 끝내지는 않는다 */
 export const DESCRIPTION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 

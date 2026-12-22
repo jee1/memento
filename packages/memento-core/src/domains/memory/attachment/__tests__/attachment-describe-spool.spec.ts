@@ -42,6 +42,15 @@ describe('describe-spool', () => {
     expect(describeSpoolRoot('file:x.db?mode=memory')).toBeNull();
   });
 
+  it('링크로 연 DB 도 실제 파일과 같은 폴더를 쓴다', () => {
+    const file = path.join(sb.base, 'data', 'memory.db');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, '');
+    const alias = path.join(sb.base, 'alias.db');
+    symlinkSync(file, alias);
+    expect(describeSpoolRoot(alias)).toBe(describeSpoolRoot(file));
+  });
+
   it('umask 와 상관없이 두 단계 모두 0700 으로 만든다', () => {
     ensureSpoolRoot(root);
     expect([mode(parent), mode(root)]).toEqual([0o700, 0o700]);

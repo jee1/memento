@@ -86,6 +86,7 @@ function parseTarget(url) {
     badConfig('주소를 읽지 못했습니다');
   }
   if (target.protocol !== 'http:' && target.protocol !== 'https:') badConfig('주소는 http 나 https 여야 합니다');
+  if (target.username || target.password) badConfig('주소에 사용자 정보를 넣지 않습니다. 키는 --key-file 로 줍니다');
   return target;
 }
 
@@ -173,10 +174,12 @@ function detailOf(answer, prompt) {
   return (typeof detail === 'string' ? detail : answer).trim();
 }
 
-const SENTENCE_END = /[.!?]['’”)]?(?=\s|$)/g;
+const SENTENCE_END = /[.!?]['’”")]?(?=\s|$)/g;
 /** 간판이나 상표를 따옴표로 옮긴 부분. 영어 줄과 한글 비율을 셀 때 뺀다 */
-const QUOTED = /(?<![A-Za-z0-9])['‘“](?:[^'‘’“”\n]|(?<=[A-Za-z])['’](?=[A-Za-z])){1,160}['’”](?![A-Za-z])/g;
+const QUOTED = /(?<![A-Za-z0-9])['‘“](?:[^'‘’“”\n]|(?<=[A-Za-z])['’](?=[A-Za-z])){1,160}['’”](?![A-Za-z])|"[^"\n]{1,160}"/g;
 const HANGUL = /[가-힣ㄱ-ㅣ]/;
+/** 유니코드가 글자로 치지만 단위와 구분점으로 쓰는 것(마이크로, 옴, 도, 리터, 아래아 점). NFC 를 지난 모양이다 */
+const UNIT_LETTERS = /[µμΩºªℓㆍ]/g;
 
 /** 마지막 온전한 문장까지. 끝이 온전하면 그대로, 온전한 문장이 없으면 빈 글 */
 function wholeSentences(text) {
@@ -208,9 +211,9 @@ function leakRule(answer, detail, prompt) {
 
 /** 한국어 설명의 깨끗함(spec 21.4 의 표). 걸린 규칙 이름, 깨끗하면 null */
 function koreanRule(detail) {
-  const letters = detail.match(/\p{L}/gu) ?? [];
+  const letters = detail.replace(UNIT_LETTERS, '').match(/\p{L}/gu) ?? [];
   if (letters.some((c) => !HANGUL.test(c) && c > '\x7f')) return '다른 글자';
-  const bare = detail.replace(QUOTED, ' ');
+  const bare = detail.replace(QUOTED, ' ').replace(UNIT_LETTERS, '');
   if (/[A-Za-z]+(?:[ ,.]+[A-Za-z]+){3,}/.test(bare)) return '영어 줄';
   const bareLetters = bare.match(/\p{L}/gu) ?? [];
   if (bareLetters.length === 0 || bareLetters.filter((c) => HANGUL.test(c)).length / bareLetters.length < 0.6) return '한글 60% 미만';

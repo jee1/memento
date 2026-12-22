@@ -35,8 +35,6 @@ export interface TranscriptionJobRow extends LeasedJobRow {
 export const transcriptionLease = jobLease<TranscriptionJobRow>('attachment_transcription_job');
 export const readJob = transcriptionLease.read;
 export const renewLease = transcriptionLease.renew;
-export const recordChild = transcriptionLease.recordChild;
-export const requeueJob = transcriptionLease.requeue;
 
 function countActiveJobs(db: Database.Database): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM attachment_transcription_job WHERE state IN ('queued', 'running')`).get() as { n: number }).n;

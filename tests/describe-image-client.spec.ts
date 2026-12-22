@@ -334,6 +334,7 @@ describe('describe-image-client 끝 코드', () => {
       [url],
       ['ftp://example.invalid', 'm', photo],
       ['not a url', 'm', photo],
+      ['http://user:p%zz@127.0.0.1:1/v1', 'm', photo],
       [url, 'm', '--lang', 'xx', photo],
       [url, 'm', '--unknown', '1', photo],
       [url, 'm', '--extra-body', '[]', photo],
@@ -381,6 +382,9 @@ describe('describe-image-client 깨끗함(ko)', () => {
   it.each([
     ['상표 이름, 숫자, 단위', '이 사진은 Acme Turbo 3000 청소기를 보여줍니다. 무게는 2.5kg 이고 손잡이는 빨간색입니다. 바닥에는 전선이 놓여 있습니다.'],
     ['따옴표로 옮긴 간판 글자', "이 사진은 가게 앞면을 보여줍니다. 간판에는 'FRESH BREAD EVERY MORNING FROM SIX'라는 문구가 적혀 있습니다. 문 옆에는 화분이 있습니다."],
+    ['곧은 큰따옴표로 옮긴 간판 글자', '이 사진은 가게 앞면을 보여줍니다. 간판에는 "FRESH BREAD EVERY MORNING FROM SIX"라는 문구가 적혀 있습니다. 문 옆에는 화분이 있습니다.'],
+    ['큰따옴표로 끝나는 문장', '이 사진은 가게 앞면을 보여줍니다. 문 옆에는 화분이 있습니다. 안내판에는 이렇게 적혀 있습니다. "지금 영업 중입니다."'],
+    ['글자로 치는 단위와 구분점', '이 사진은 노랑ㆍ파랑 무늬의 필름을 보여줍니다. 두께는 5µm 와 7μm 이고 온도는 25ºC, 저항은 10Ω, 들이는 2ℓ 라고 적혀 있습니다.'],
     ['첫 어절이 같은 문장 셋', '주전자는 파란색입니다. 주전자는 탁자 위에 있습니다. 주전자는 크고 둥급니다. 옆에는 흰 컵 두 개가 있습니다.'],
   ])('%s 은 지나간다', async (_label, detail) => {
     expect(await describeWith(fields(detail))).toMatchObject({ code: 0, stdout: `${detail}\n` });
