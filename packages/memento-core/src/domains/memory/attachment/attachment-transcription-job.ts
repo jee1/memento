@@ -10,6 +10,9 @@ import type { OriginAudioAttachment } from './attachment-body.js';
 import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { AttachmentError, type TranscriptionErrorCode } from './attachment-errors.js';
+import { JOB_LEASE_MS, jobLease, type LeasedJobRow } from './attachment-job-lease.js';
+
+export { formatProcessMark, parseProcessMark, type ProcessMark } from './attachment-job-lease.js';
 
 export type TranscriptionJobState = 'queued' | 'running' | 'done' | 'cancelled';
 export const SPOOL_EXTENSIONS = ['wav', 'flac', 'ogg', 'mp3', 'm4a'] as const;
@@ -19,53 +22,21 @@ export type SpoolExt = (typeof SPOOL_EXTENSIONS)[number];
 export const TRANSCRIPTION_QUEUE_LIMIT = 10;
 /** 점유 횟수 상한. 넘은 행은 띄우지 않고 attachment_transcription_interrupted 로 끝낸다 */
 export const TRANSCRIPTION_MAX_ATTEMPTS = 3;
-export const TRANSCRIPTION_LEASE_MS = 120_000;
-export const TRANSCRIPTION_RENEW_MS = 30_000;
 
-/** 같은 boot, 같은 pid 네임스페이스 안에서 pid 와 시작 표시(/proc/<pid>/stat 의 starttime)가 프로세스 하나를 가리킨다 */
-export interface ProcessMark {
-  bootId: string;
-  pidNs: string;
-  pid: number;
-  /** 읽지 못했으면 빈 값. 빈 값은 어느 시작 표시와도 다르다 */
-  startTime: string;
-}
-
-export interface TranscriptionJobRow {
-  id: string;
-  memory_id: string;
+export interface TranscriptionJobRow extends LeasedJobRow {
   state: TranscriptionJobState;
   spool_ext: SpoolExt;
   size_bytes: number;
   duration_ms: number;
   text_budget: number;
   attempts: number;
-  /** ProcessMark JSON */
-  lease_owner: string | null;
-  /** epoch ms */
-  lease_until: number | null;
-  /** ProcessMark JSON. 프로세스 묶음 우두머리 */
-  child: string | null;
-  created_at: string;
-  started_at: string | null;
 }
 
-export function formatProcessMark(mark: ProcessMark): string {
-  return JSON.stringify({ bootId: mark.bootId, pidNs: mark.pidNs, pid: mark.pid, startTime: mark.startTime });
-}
-
-/** 깨졌거나 손으로 고친 값은 null. 부르는 쪽은 null 을 「주인 없음」 으로 본다 */
-export function parseProcessMark(text: string | null | undefined): ProcessMark | null {
-  if (!text) return null;
-  try {
-    const v = JSON.parse(text) as Partial<ProcessMark>;
-    if (typeof v.bootId !== 'string' || typeof v.pidNs !== 'string' || typeof v.startTime !== 'string') return null;
-    if (typeof v.pid !== 'number' || !Number.isInteger(v.pid) || v.pid <= 1) return null;
-    return { bootId: v.bootId, pidNs: v.pidNs, pid: v.pid, startTime: v.startTime };
-  } catch {
-    return null;
-  }
-}
+export const transcriptionLease = jobLease<TranscriptionJobRow>('attachment_transcription_job');
+export const readJob = transcriptionLease.read;
+export const renewLease = transcriptionLease.renew;
+export const recordChild = transcriptionLease.recordChild;
+export const requeueJob = transcriptionLease.requeue;
 
 function countActiveJobs(db: Database.Database): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM attachment_transcription_job WHERE state IN ('queued', 'running')`).get() as { n: number }).n;
@@ -156,10 +127,6 @@ export function insertTranscriptionJob(db: Database.Database, job: NewTranscript
   withSecureDelete(db, () => db.prepare(`INSERT INTO attachment_transcription_audio (job_id, sha256) VALUES (?, ?)`).run(job.id, job.sha256));
 }
 
-export function readJob(db: Database.Database, id: string): TranscriptionJobRow | null {
-  return (db.prepare(`SELECT * FROM attachment_transcription_job WHERE id = ?`).get(id) as TranscriptionJobRow | undefined) ?? null;
-}
-
 /**
  * DB 전체에서 하나만 돌게 한 문장으로 점유한다(19.2). 돌고 있는 행이 있거나, 취소된 행의 자식이 아직 남았으면 잡지 않는다.
  * 그래서 stdio 서버가 여럿 떠도 받아쓰기 자식은 기계 전체에 하나다
@@ -168,7 +135,7 @@ export function claimNextJob(
   db: Database.Database,
   ownerJson: string,
   nowMs: number,
-  leaseMs = TRANSCRIPTION_LEASE_MS,
+  leaseMs = JOB_LEASE_MS,
 ): TranscriptionJobRow | null {
   const row = db
     .prepare(
@@ -179,32 +146,6 @@ export function claimNextJob(
     )
     .get(ownerJson, nowMs + leaseMs, new Date(nowMs).toISOString()) as TranscriptionJobRow | undefined;
   return row ?? null;
-}
-
-/** 0 이면 그 행은 이제 자기 것이 아니다(취소, 정리로 지워짐, 다른 프로세스가 되찾음) */
-export function renewLease(db: Database.Database, id: string, ownerJson: string, nowMs: number, leaseMs = TRANSCRIPTION_LEASE_MS): number {
-  return db
-    .prepare(`UPDATE attachment_transcription_job SET lease_until = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
-    .run(nowMs + leaseMs, id, ownerJson).changes;
-}
-
-export function recordChild(db: Database.Database, id: string, ownerJson: string, childJson: string): number {
-  return db
-    .prepare(`UPDATE attachment_transcription_job SET child = ? WHERE id = ? AND lease_owner = ? AND state = 'running'`)
-    .run(childJson, id, ownerJson).changes;
-}
-
-/**
- * running 을 queued 로 되돌린다. 읽어 둔 주인 칸 그대로일 때만(되찾기, 정상 종료). 주인 칸이 비었거나 깨진 행도 되찾기가 되돌린다.
- * 정상 종료는 child 를 남겨 다음 점유가 끝내게 하고, 되찾기는 자식을 끝낸 뒤 비운다
- */
-export function requeueJob(db: Database.Database, id: string, expectedOwnerJson: string | null, keepChild: boolean): number {
-  return db
-    .prepare(
-      `UPDATE attachment_transcription_job SET state = 'queued', lease_owner = NULL, lease_until = NULL${keepChild ? '' : ', child = NULL'}
-        WHERE id = ? AND state = 'running' AND lease_owner IS ?`,
-    )
-    .run(id, expectedOwnerJson).changes;
 }
 
 /** 성공한 끝내기: 같은 소리 표지로 남긴다. 점유와 자식 칸을 비운다 */
@@ -223,22 +164,6 @@ export function deleteJob(db: Database.Database, id: string): void {
     db.prepare(`DELETE FROM attachment_transcription_audio WHERE job_id = ?`).run(id);
     db.prepare(`DELETE FROM attachment_transcription_job WHERE id = ?`).run(id);
   });
-}
-
-export function listExpiredRunning(db: Database.Database, nowMs: number): TranscriptionJobRow[] {
-  return db
-    .prepare(`SELECT * FROM attachment_transcription_job WHERE state = 'running' AND (lease_until IS NULL OR lease_until < ?) ORDER BY created_at, id`)
-    .all(nowMs) as TranscriptionJobRow[];
-}
-
-export function listCancelled(db: Database.Database): TranscriptionJobRow[] {
-  return db.prepare(`SELECT * FROM attachment_transcription_job WHERE state = 'cancelled' ORDER BY created_at, id`).all() as TranscriptionJobRow[];
-}
-
-/** 사본 이름(작업 id)마다 행 상태. 정리가 남길 사본과 지울 사본을 가른다 */
-export function jobStatesById(db: Database.Database): Map<string, TranscriptionJobState> {
-  const rows = db.prepare(`SELECT id, state FROM attachment_transcription_job`).all() as Array<{ id: string; state: TranscriptionJobState }>;
-  return new Map(rows.map((r) => [r.id, r.state]));
 }
 
 /** 조회(9.2)용: 기억 id 마다 소리 sha256 별 작업 행 상태. 지운 기억의 행(cancelled)은 걸리지 않는다. 행이 없으면 상태 계산이 cancelled 로 본다 */

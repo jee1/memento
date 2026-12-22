@@ -1,6 +1,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 서버 전용 받아쓰기 사본 폴더만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 /**
- * 받아쓰기 사본 폴더 `<DB 폴더>/tmp/stt-spool` (#1937 단계 4, spec 19.5).
+ * 작업 사본 폴더: 받아쓰기는 `<DB 폴더>/tmp/stt-spool` (#1937 단계 4, spec 19.5), 그림 설명은 describeSpoolRoot (단계 9, spec 21.3).
  * 사본 이름은 `<작업 id>.<ext>`, 자식 작업 폴더는 `work-<작업 id>` 라 정리와 삭제가 작업 행만 보고 지울 파일을 안다.
  * 일꾼의 쓰기 트랜잭션 사이에서 부르므로 모두 동기다.
  */
@@ -8,10 +8,13 @@ import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, 
 import path from 'node:path';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
-import { SPOOL_EXTENSIONS, type SpoolExt } from './attachment-transcription-job.js';
+import { SPOOL_EXTENSIONS } from './attachment-transcription-job.js';
 
 const SPOOL_ROOT_MODE = 0o700;
 const WORK_PREFIX = 'work-';
+/** 이 폴더 모양을 쓰는 사본의 확장자: 소리와 그림 설명 사본(jpg, spec 21.3) */
+const SPOOL_FILE_EXTENSIONS = [...SPOOL_EXTENSIONS, 'jpg'] as const;
+export type SpoolFileExt = (typeof SPOOL_FILE_EXTENSIONS)[number];
 /** 서버가 뽑는 작업 id 모양. 손으로 고친 행의 id 가 경로 밖을 가리키지 못하게 한다 */
 const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -19,6 +22,16 @@ const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export function resolveSpoolRoot(dbName: string): string | null {
   if (dbName === '' || isSpecialDbPath(dbName)) return null;
   return path.join(path.dirname(path.resolve(dbName)), 'tmp', 'stt-spool');
+}
+
+/**
+ * 그림 설명 사본 폴더 `<DB 폴더>/tmp/describe-spool/<DB 파일 이름>`. DB 파일마다 하위 폴더를 둔다:
+ * 며칠을 기다리는 사본을 같은 폴더의 다른 DB 가 「행 없는 사본」 으로 보고 지우지 않게 하려는 것이다(spec 21.3)
+ */
+export function describeSpoolRoot(dbName: string): string | null {
+  if (dbName === '' || isSpecialDbPath(dbName)) return null;
+  const file = path.resolve(dbName);
+  return path.join(path.dirname(file), 'tmp', 'describe-spool', path.basename(file));
 }
 
 function isJobId(id: string): boolean {
@@ -74,7 +87,7 @@ function assertJobId(id: string): void {
   if (!isJobId(id)) throw failed();
 }
 
-export function spoolPathFor(root: string, id: string, ext: SpoolExt): string {
+export function spoolPathFor(root: string, id: string, ext: SpoolFileExt): string {
   assertJobId(id);
   return path.join(root, `${id}.${ext}`);
 }
@@ -84,7 +97,7 @@ export function workDirFor(root: string, id: string): string {
   return path.join(root, `${WORK_PREFIX}${id}`);
 }
 
-export function hasSpoolFile(root: string, id: string, ext: SpoolExt): boolean {
+export function hasSpoolFile(root: string, id: string, ext: SpoolFileExt): boolean {
   try {
     return lstatSync(spoolPathFor(root, id, ext)).isFile();
   } catch {
@@ -106,6 +119,16 @@ export function createWorkDir(root: string, id: string): string {
   return dir;
 }
 
+/** 다시 돌릴 작업의 작업 폴더만 지운다. 사본은 남긴다. 못 지운 것은 다음 createWorkDir 가 지운다 */
+export function removeWorkDir(root: string, id: string): void {
+  if (!isJobId(id) || !narrowOwnedDir(root)) return;
+  try {
+    rmSync(workDirFor(root, id), { recursive: true, force: true });
+  } catch {
+    // createWorkDir 가 다시 지운다
+  }
+}
+
 function rootMissing(root: string): boolean {
   try {
     lstatSync(root);
@@ -125,7 +148,7 @@ export function removeJobFiles(root: string, id: string): boolean {
   // 뿌리가 링크이거나 남의 폴더면 그 밖의 같은 이름을 지우게 되어 건드리지 않는다
   if (!narrowOwnedDir(root)) return false;
   let removed = true;
-  const targets = [...SPOOL_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
+  const targets = [...SPOOL_FILE_EXTENSIONS.map((ext) => spoolPathFor(root, id, ext)), workDirFor(root, id)];
   for (const target of targets) {
     try {
       rmSync(target, { recursive: true, force: true });

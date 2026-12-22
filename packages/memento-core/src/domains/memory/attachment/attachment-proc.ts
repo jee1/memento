@@ -4,7 +4,7 @@
  * 같은 boot, 같은 pid 네임스페이스 안에서 pid 와 starttime 이 프로세스 하나를 가리킨다. /proc 가 없는 기계는 bootId 'noproc'.
  */
 import { readFileSync, statSync } from 'node:fs';
-import type { ProcessMark } from './attachment-transcription-job.js';
+import type { ProcessMark } from './attachment-job-lease.js';
 
 export interface HostMark {
   bootId: string;
