@@ -91,6 +91,14 @@ describe('assertAttachmentInboxSafe (spec 5.1)', () => {
       await expect(check({ storeDir: path.join(sb.base, 'copies') })).resolves.toBeUndefined();
     });
 
+    it('서버가 비우는 DB 폴더의 tmp, backups, logs, quarantine 안이거나 그것을 품으면 실패한다', async () => {
+      const data = path.join(sb.base, 'data');
+      for (const storeDir of [path.join(data, 'tmp', 'attachments'), path.join(data, 'tmp', 'stt-spool'), path.join(data, 'backups'), path.join(data, 'logs', 'x'), path.join(data, 'quarantine'), data]) {
+        await expect(check({ storeDir }), storeDir).rejects.toThrow(/MEMENTO_ATTACHMENT_STORE_DIR/);
+      }
+      await expect(check({ storeDir: path.join(data, 'attachments') })).resolves.toBeUndefined();
+    });
+
     it('정적 경로 안이면 실패하고, 받는 폴더와 나란히 DB 폴더 안에 있으면 통과한다', async () => {
       await expect(check({ storeDir: path.join(sb.base, 'static', 'copies') })).rejects.toThrow(/정적 경로/);
       mementoConfig.attachmentStoreMaxBytes = 1;

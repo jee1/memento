@@ -262,7 +262,7 @@ export async function probeInboxFile(
 /** 기동 검사가 받은 정적 경로. 첫 첨부 때 같은 검사를 다시 할 때 쓴다 */
 let bootStaticRoot: string | undefined;
 
-/** DB 폴더 옆에 서버가 쓰는 폴더. 받는 폴더가 이것을 품거나 이 안에 들면 백업 사본, 로그, 다른 변환의 임시 입력이 첨부로 읽힌다 */
+/** DB 폴더 옆에 서버가 쓰는 폴더. 받는 폴더가 이것을 품거나 이 안에 들면 백업 사본, 로그, 다른 변환의 임시 입력이 첨부로 읽힌다. 보관 폴더가 그러면 임시 폴더 정리가 복사본을 지운다 */
 const DB_SIBLING_DIRS = ['backups', 'logs', 'quarantine', 'tmp'] as const;
 
 export interface InboxSafetyInput {
@@ -295,14 +295,20 @@ async function canonicalize(target: string): Promise<string> {
 }
 
 /**
- * 복사본 보관 폴더가 받는 폴더와 겹치거나(어느 쪽이 품든) 정적 경로 안에 들면 그 까닭, 아니면 null (spec 10.3).
+ * 복사본 보관 폴더가 받는 폴더나 서버가 쓰는 폴더(DB_SIBLING_DIRS)와 겹치거나(어느 쪽이 품든) 정적 경로 안에 들면 그 까닭, 아니면 null (spec 10.3).
  * 기동 검사는 이것으로 멈추고, 정리는 지우기 전에 같은 검사를 한다. 첨부를 끈 설치는 기동 검사가 돌지 않아 정적 경로를 환경 변수에서 읽는다
  */
-export async function attachmentStoreConflict(input: { storeDir: string; inboxDir?: string; staticRoot?: string }): Promise<string | null> {
+export async function attachmentStoreConflict(input: { storeDir: string; dbPath: string; inboxDir?: string; staticRoot?: string }): Promise<string | null> {
   const store = await canonicalize(input.storeDir);
   const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir);
   if (isInside(inbox, store) || isInside(store, inbox)) {
     return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})와 첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 겹칩니다. 둘을 떼어 놓으십시오.`;
+  }
+  for (const name of DB_SIBLING_DIRS) {
+    const sibling = await canonicalize(path.join(path.dirname(path.resolve(input.dbPath)), name));
+    if (isInside(store, sibling) || isInside(sibling, store)) {
+      return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})가 DB 폴더의 ${name} 폴더(${sibling})를 품거나 그 안에 있습니다. 보관 폴더를 다른 곳으로 옮기십시오.`;
+    }
   }
   const staticRoot = input.staticRoot ?? bootStaticRoot ?? process.env.MEMENTO_STATIC_ROOT?.trim();
   if (staticRoot && isInside(await canonicalize(staticRoot), store)) {
@@ -356,7 +362,7 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): P
     }
   }
   const storeDir = input.storeDir !== undefined ? input.storeDir : mementoConfig.attachmentStoreMaxBytes > 0 ? resolveStoreRoot(dbPath) : null;
-  const conflict = storeDir ? await attachmentStoreConflict({ storeDir, inboxDir: inbox, staticRoot: input.staticRoot }) : null;
+  const conflict = storeDir ? await attachmentStoreConflict({ storeDir, dbPath, inboxDir: inbox, staticRoot: input.staticRoot }) : null;
   if (conflict) throw new AttachmentInboxUnsafeError(conflict);
   if (input.staticRoot && isInside(await canonicalize(input.staticRoot), inbox)) {
     throw new AttachmentInboxUnsafeError(

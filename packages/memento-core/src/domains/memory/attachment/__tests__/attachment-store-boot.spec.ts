@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import { startAttachmentStore, type AttachmentStoreHandle } from '../attachment-store-boot.js';
-import { forget, saveCopy } from './store-test-kit.js';
+import { fingerprint, forget, modeOf, saveCopy } from './store-test-kit.js';
 import { createSandbox, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb, waitFor } from './transcription-test-kit.js';
 
@@ -44,6 +44,26 @@ describe.skipIf(process.platform === 'win32')('startAttachmentStore', () => {
     forget(db, third.memoryId);
     await new Promise((r) => setTimeout(r, 80));
     expect(existsSync(third.file)).toBe(true);
+  });
+
+  it.each([['끈 설치', 0], ['켠 설치', 1024 * 1024]])('%s의 보관 폴더가 받는 폴더와 겹치면 기동 정리를 거쳐도 받는 폴더의 권한과 파일이 그대로다', async (_label, max) => {
+    const { memoryId } = await saveCopy(db, '1');
+    forget(db, memoryId);
+    const sub = path.join(sb.inbox, 'ab');
+    mkdirSync(sub);
+    writeFileSync(path.join(sub, `${'ab'.repeat(32)}.png`), 'original');
+    writeFileSync(path.join(sb.inbox, '.memento-store'), path.relative(sb.inbox, db.name));
+    for (const dir of [sb.inbox, sub]) chmodSync(dir, 0o755);
+    const before = fingerprint(sb.inbox);
+    for (const storeDir of [sb.inbox, sub]) {
+      Object.assign(mementoConfig, { attachmentsEnabled: max > 0, attachmentStoreMaxBytes: max, attachmentStoreDir: storeDir });
+      const running = await startAttachmentStore(db);
+      expect(running).not.toBeNull();
+      await new Promise((r) => setTimeout(r, 50));
+      await running!.stop();
+      expect([sb.inbox, sub].map(modeOf)).toEqual([0o755, 0o755]);
+    }
+    expect(fingerprint(sb.inbox)).toEqual(before);
   });
 
   it('정리 사이에 DB 가 닫혀도 던지지 않는다', async () => {

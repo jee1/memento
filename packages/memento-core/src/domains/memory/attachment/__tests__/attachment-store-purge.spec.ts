@@ -8,7 +8,7 @@ import { createTestMemory } from '../../../../test/helpers/test-database.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem, undeleteMemoryItem } from '../../../forgetting/index.js';
 import { ForgettingPolicyService } from '../../../forgetting/services/forgetting-policy-service.js';
 import { IntrospectionHealingService } from '../../introspection/introspection-healing-service.js';
-import { runAttachmentPurge, warnRowlessFiles } from '../attachment-store-purge.js';
+import { runAttachmentPurge } from '../attachment-store-purge.js';
 import { filesUnder, fingerprint, forget, place, rows, saveCopy, stage } from './store-test-kit.js';
 import { createSandbox, put, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
@@ -210,6 +210,7 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
       ['보관 폴더가 받는 폴더와 같음', () => sb.inbox],
       ['보관 폴더가 받는 폴더 안', () => path.join(sb.inbox, 'sub')],
       ['보관 폴더가 받는 폴더를 품음', () => sb.base],
+      ['보관 폴더가 서버 임시 폴더 안', () => path.join(sb.base, 'data', 'tmp', 'attachments')],
     ])('%s: 아무것도 지우지 않고 알린다', async (_label, dir) => {
       const { memoryId, file, root } = await save();
       forget(db, memoryId);
@@ -343,7 +344,7 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
       expect(await runAttachmentPurge(db)).toBe('clean');
       expect(existsSync(next.file)).toBe(false);
       expect(existsSync(lost.file)).toBe(true);
-      warnRowlessFiles(db);
+      await runAttachmentPurge(db, { reportRowless: true });
       expect(warned()).toEqual([expect.stringMatching(/attachment_store_rowless.*1개/)]);
     });
   });

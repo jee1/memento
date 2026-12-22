@@ -5,7 +5,7 @@
  * 이름 바꾸기, 되돌리기, 지우기, 표지 쓰기는 동기이고 쓰기 트랜잭션 안에서만 한다. 보관과 정리의 경쟁을 DB 쓰기 잠금 하나로 막는다.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, constants as fsConstants, fstatSync, fsyncSync, lstatSync, opendirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, fsyncSync, linkSync, lstatSync, opendirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import type { Dir } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -123,6 +123,23 @@ function hasPlacedFile(root: string): boolean {
   return false;
 }
 
+/** keepExisting 은 하드 링크를 못 쓰는 마운트에서 표지를 바로 만들 때 쓴다. 이미 있으면 그대로 둔다 */
+function writeNewFile(target: string, text: string, opts: { keepExisting?: boolean } = {}): void {
+  let fd: number;
+  try {
+    fd = openSync(target, CREATE_NEW, FILE_MODE);
+  } catch (error) {
+    if (opts.keepExisting && errnoOf(error) === 'EEXIST') return;
+    throw error;
+  }
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** 이름 바꾸기를 디스크에 내린다. 폴더 fsync 를 받지 않는 파일 시스템이면 그대로 둔다 */
 function syncDir(dir: string): void {
   const fd = openSync(dir, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
@@ -142,15 +159,18 @@ function syncDir(dir: string): void {
  */
 function claimStoreMark(db: Database.Database, root: string): void {
   if (countStoredRows(db) > 0 || readStoreMark(root, db.name) !== 'missing' || hasPlacedFile(root)) return;
+  const mark = path.join(root, MARK_NAME);
   const staged = path.join(root, STAGE_DIR, `${randomUUID()}.part`);
-  const fd = openSync(staged, CREATE_NEW, FILE_MODE);
+  const line = `${markValueFor(root, db.name)}\n`;
+  writeNewFile(staged, line);
   try {
-    writeSync(fd, `${markValueFor(root, db.name)}\n`);
-    fsyncSync(fd);
+    // 이름 바꾸기는 그 사이 다른 DB 가 만든 표지를 덮는다(쓰기 잠금은 DB 마다 따로다). 링크는 있으면 실패한다
+    linkSync(staged, mark);
+  } catch (error) {
+    if (errnoOf(error) !== 'EEXIST') writeNewFile(mark, line, { keepExisting: true });
   } finally {
-    closeSync(fd);
+    removeStagePath(staged);
   }
-  renameSync(staged, path.join(root, MARK_NAME));
   syncDir(root);
 }
 
@@ -246,10 +266,14 @@ export function placeStagedCopy(db: Database.Database, staged: StagedCopy, row: 
   if (!target || !narrowOwnedDir(staged.root)) throw new AttachmentError('attachment_conversion_failed');
   try {
     claimStoreMark(db, staged.root);
-    ensureOwnedDir(path.dirname(target), toStoreError);
+    const shard = path.dirname(target);
+    ensureOwnedDir(shard, toStoreError);
     const existed = isPlainFile(target);
     if (!(existed && !isPlainFile(staged.stagePath))) renameSync(staged.stagePath, target);
     if (!existed) staged.createdPath = target;
+    // 보관 폴더가 DB 와 다른 디스크면 행만 남고 파일이 사라지기도 한다. 행을 커밋하기 전에 이름을 내린다
+    syncDir(shard);
+    syncDir(staged.root);
   } catch (error) {
     throw toStoreError(error);
   }

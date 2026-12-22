@@ -57,18 +57,27 @@ function purgeSha(db: Database.Database, root: string, sha256: string): ShaResul
   return 'done';
 }
 
-export async function runAttachmentPurge(db: Database.Database, opts: { now?: number; signal?: AbortSignal } = {}): Promise<PurgeOutcome> {
+/** 제자리에 있으나 행이 없는 파일의 수를 알린다. 지우지 않는다: 옛 백업으로 DB 를 되돌리면 그 뒤의 복사본이 모두 이 꼴이 된다 */
+function warnRowlessFiles(db: Database.Database, root: string): void {
+  const known = storedShas(db);
+  const rowless = listStoredFileShas(root).filter((sha) => !known.has(sha)).length;
+  if (rowless > 0) logger.warn(`복사본 보관 폴더에 가리키는 기억이 없는 파일이 ${rowless}개 있습니다. 자동으로 지우지 않습니다.`, { code: 'attachment_store_rowless', files: rowless });
+}
+
+export async function runAttachmentPurge(db: Database.Database, opts: { now?: number; signal?: AbortSignal; reportRowless?: boolean } = {}): Promise<PurgeOutcome> {
   if (db.inTransaction) return 'deferred';
   const root = activeStoreRoot(db);
   if (!root) return 'inactive';
   const now = opts.now ?? Date.now();
-  const conflict = await attachmentStoreConflict({ storeDir: root });
+  const conflict = await attachmentStoreConflict({ storeDir: root, dbPath: db.name });
   if (conflict) {
     warnDaily(root, 'overlap', now, `${conflict} 그동안 복사본을 지우지 않습니다.`);
     return 'overlap';
   }
+  // 폴더를 만지는 일은 모두 이 아래에 둔다. 확인만 해도 권한을 0700 으로 좁혀, 겹친 받는 폴더를 다른 계정이 읽지 못하게 된다
   if (narrowOwnedDir(root)) {
     sweepStaleStages(root, now - STALE_STAGE_MS);
+    if (opts.reportRowless && readStoreMark(root, db.name) === 'match') warnRowlessFiles(db, root);
   } else if (countStoredRows(db) > 0 && readStoreMark(root, db.name) !== 'missing') {
     warnDaily(root, 'unsafe_dir', now, '복사본 보관 폴더가 링크이거나 서버 사용자의 것이 아니어서 복사본을 지우지 않습니다. 소유자와 권한(0700)을 확인하십시오.');
     return 'unsafe_dir';
@@ -90,13 +99,4 @@ export async function runAttachmentPurge(db: Database.Database, opts: { now?: nu
   }
   if (outcome === 'undeletable') warnDaily(root, outcome, now, '지우지 못한 복사본이 있어 다음 정리가 다시 봅니다. 보관 폴더의 소유자와 권한(0700)을 확인하십시오.');
   return outcome;
-}
-
-/** 제자리에 있으나 행이 없는 파일의 수를 알린다. 지우지 않는다: 옛 백업으로 DB 를 되돌리면 그 뒤의 복사본이 모두 이 꼴이 된다 */
-export function warnRowlessFiles(db: Database.Database): void {
-  const root = activeStoreRoot(db);
-  if (!root || !narrowOwnedDir(root) || readStoreMark(root, db.name) !== 'match') return;
-  const known = storedShas(db);
-  const rowless = listStoredFileShas(root).filter((sha) => !known.has(sha)).length;
-  if (rowless > 0) logger.warn(`복사본 보관 폴더에 가리키는 기억이 없는 파일이 ${rowless}개 있습니다. 자동으로 지우지 않습니다.`, { code: 'attachment_store_rowless', files: rowless });
 }

@@ -13,7 +13,7 @@ export interface AttachmentStoreHandle {
  * 첫 정리를 기다리지 않는다. 정리 모듈(fs)은 여기서 동적으로만 불러온다
  */
 export async function startAttachmentStore(db: Database.Database, everyMs = PURGE_EVERY_MS): Promise<AttachmentStoreHandle | null> {
-  const { activeStoreRoot, runAttachmentPurge, warnRowlessFiles } = await import('./attachment-store-purge.js');
+  const { activeStoreRoot, runAttachmentPurge } = await import('./attachment-store-purge.js');
   if (!activeStoreRoot(db)) return null;
   const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
@@ -21,8 +21,7 @@ export async function startAttachmentStore(db: Database.Database, everyMs = PURG
     running = running.then(async () => {
       if (stopping.signal.aborted || !db.open) return;
       try {
-        await runAttachmentPurge(db, { signal: stopping.signal });
-        if (first && db.open) warnRowlessFiles(db);
+        await runAttachmentPurge(db, { signal: stopping.signal, reportRowless: first });
       } catch (error) {
         // fs 오류 문구에는 보관 폴더의 경로가 들어 코드만 남긴다
         logger.warn('복사본 정리를 하지 못했습니다. 다음 차례에 다시 합니다', { code: String((error as { code?: unknown })?.code ?? 'unknown') });
