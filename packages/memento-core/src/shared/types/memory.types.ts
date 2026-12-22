@@ -221,6 +221,8 @@ export interface MementoConfig {
   sttMaxSeconds: number;
   /** 받아쓰기 시간 상한의 소리 길이 배수(시간 상한 = 길이 × 배수 + 120초). Env: MEMENTO_STT_TIME_FACTOR (기본 3, 1~20) */
   sttTimeFactor: number;
+  /** 그림 설명 명령(#1937 단계 9, spec 21.1). 모양과 검사는 sttCommand 와 같다. Env: MEMENTO_IMAGE_DESCRIBE_COMMAND */
+  imageDescribeCommand: readonly string[] | undefined;
 }
 
 /** meta_memory_stats 테이블과 일대일 대응되는 통계 */

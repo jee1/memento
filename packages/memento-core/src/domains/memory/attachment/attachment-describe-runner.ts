@@ -17,7 +17,7 @@ const EXIT_UNCLEAN = 65;
 
 export interface DescribeRunnerOptions {
   argv: readonly string[];
-  timeLimitMs: number;
+  timeLimitMs: (job: DescriptionJobRow) => number;
   /** 시간 상한의 SIGTERM 뒤 SIGKILL 까지 */
   killGraceMs?: number;
 }
@@ -37,13 +37,13 @@ export function createDescribeRunner(options: DescribeRunnerOptions): JobRunner<
   const argv = [...options.argv];
   const describer = commandTagOf(argv);
   return {
-    start(_job, { spoolPath, workDir }) {
+    start(job, { spoolPath, workDir }) {
       const { pid, end } = startCommand({
         argv,
         label: '그림 설명',
         spoolPath,
         workDir,
-        timeLimitMs: options.timeLimitMs,
+        timeLimitMs: options.timeLimitMs(job),
         stdoutLimitBytes: DESCRIBE_STDOUT_LIMIT_BYTES,
         onOverflow: 'truncate',
         killGraceMs: options.killGraceMs,

@@ -118,7 +118,7 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
 
-  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 일곱(오류 문구, 금지 글자, 기동 진입, 본문, 받아쓰기 작업 행, 받아쓰기 기동, 받아쓰는 중 고르기)뿐이다(나머지는 지연 불러오기)', async () => {
+  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 아홉(오류 문구, 금지 글자, 기동 진입, 본문, 받아쓰기와 그림 설명의 작업 행과 기동, 작업 중인 기억 고르기)뿐이다(나머지는 지연 불러오기)', async () => {
     const srcRoot = path.resolve(attachmentDir, '..', '..', '..');
     // 정적으로 불러도 되는 것은 fs 와 자식 프로세스를 쓰지 않는 순수 모듈뿐이다(쓰기 트랜잭션 안의 합치기가 이벤트 루프를 넘기지 않게 본문 모듈도 여기)
     const STATIC_OK = new Set([
@@ -129,6 +129,8 @@ describe('attachment fs boundary (#1937)', () => {
       'attachment-transcription-job.js',
       'attachment-transcription-boot.js',
       'attachment-transcription-scope.js',
+      'attachment-description-job.js',
+      'attachment-description-boot.js',
     ]);
     // 첨부가 든 호출에서만 동적으로 불러오는 진입. 이 파일 안의 정적 import 는 괜찮고, 이 파일을 정적으로 부르면 안 된다
     const LAZY_ENTRY = 'domains/memory/remember/remember-tool-attachments.ts';
@@ -157,12 +159,16 @@ describe('attachment fs boundary (#1937)', () => {
     expect(boot).not.toMatch(/^import .*attachment-(path-guard|temp)\.js/m);
     const sttBoot = await readFile(path.join(attachmentDir, 'attachment-transcription-boot.ts'), 'utf8');
     expect(sttBoot).not.toMatch(/^import (?!type ).*attachment-(transcription-cleanup|transcription-worker|proc|stt-spool)\.js/m);
+    const describeBoot = await readFile(path.join(attachmentDir, 'attachment-description-boot.ts'), 'utf8');
+    expect(describeBoot).not.toMatch(/^import (?!type )(?!.*(?:config|logger|remember)).*\.js/m);
     for (const file of [
       'attachment-errors.ts',
       'attachment-path-chars.ts',
       'attachment-body.ts',
       'attachment-transcription-job.ts',
       'attachment-transcription-boot.ts',
+      'attachment-description-job.ts',
+      'attachment-description-boot.ts',
     ]) {
       expect(findWatchedUsage(await readFile(path.join(attachmentDir, file), 'utf8'), file), file).toEqual([]);
     }

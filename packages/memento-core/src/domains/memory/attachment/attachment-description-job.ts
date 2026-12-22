@@ -39,7 +39,7 @@ export function assertDescriptionQueueRoom(db: Database.Database): void {
   const { n } = db
     .prepare(`SELECT COUNT(*) AS n FROM attachment_description_job WHERE state IN ('queued', 'running')`)
     .get() as { n: number };
-  if (n >= DESCRIPTION_QUEUE_LIMIT) throw new AttachmentError('attachment_busy');
+  if (n >= DESCRIPTION_QUEUE_LIMIT) throw new AttachmentError('attachment_busy', { kind: 'image' });
 }
 
 export interface NewDescriptionJob {
@@ -81,6 +81,17 @@ export function claimNextDescriptionJob(
 
 export function deleteDescriptionJob(db: Database.Database, id: string): void {
   db.prepare(`DELETE FROM attachment_description_job WHERE id = ?`).run(id);
+}
+
+/** 조회용: 작업 id 별 대기, 진행 상태. 지운 기억의 행(cancelled)은 걸리지 않는다 */
+export function descriptionJobStatesFor(db: Database.Database, memoryIds: readonly string[]): Map<string, 'queued' | 'running'> {
+  const rows = db
+    .prepare(
+      `SELECT id, state FROM attachment_description_job
+        WHERE state IN ('queued', 'running') AND memory_id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(memoryIds)) as Array<{ id: string; state: 'queued' | 'running' }>;
+  return new Map(rows.map((r) => [r.id, r.state]));
 }
 
 /** 이번 것까지 센 횟수로 1, 2, 4, 8, 16분, 그 뒤 30분 */

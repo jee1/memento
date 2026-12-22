@@ -597,10 +597,11 @@ describe('ops summary zones: 첨부 실패 (#2110)', () => {
     event.run('e2', 'attachments_disabled', at);
     event.run('e3', 'attachment_conversion_failed', '2026-11-01T00:00:00.000Z');
     const run = db.prepare(`INSERT INTO job_run (id, job_name, trigger, started_at, ended_at, success, duration_ms, details_json)
-      VALUES (?, 'attachment_transcription', 'schedule', ?, ?, ?, 1, ?)`);
-    run.run('j1', at, at, 0, JSON.stringify({ code: 'attachment_conversion_failed' }));
-    run.run('j2', at, at, 0, JSON.stringify({ code: 'transcription_target_missing' }));
-    run.run('j3', at, at, 1, null);
+      VALUES (?, ?, 'schedule', ?, ?, ?, 1, ?)`);
+    run.run('j1', 'attachment_transcription', at, at, 0, JSON.stringify({ code: 'attachment_conversion_failed' }));
+    run.run('j2', 'attachment_transcription', at, at, 0, JSON.stringify({ code: 'transcription_target_missing' }));
+    run.run('j3', 'attachment_transcription', at, at, 1, null);
+    run.run('j4', 'attachment_description', at, at, 0, JSON.stringify({ code: 'attachment_description_unclean' }));
 
     const zones = buildOpsSummaryZones({
       db,
@@ -613,8 +614,9 @@ describe('ops summary zones: 첨부 실패 (#2110)', () => {
     } as Parameters<typeof buildOpsSummaryZones>[0]);
     const items = zones.doing_work.filter((i) => i.key.startsWith('attachment_failure'));
     expect(items.map((i) => [i.key, i.value])).toEqual([
-      ['attachment_failure_count', 2],
+      ['attachment_failure_count', 3],
       ['attachment_failure_code_attachment_conversion_failed', 2],
+      ['attachment_failure_code_attachment_description_unclean', 1],
       ['attachment_failure_code_attachments_disabled', 1],
     ]);
     db.close();

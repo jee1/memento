@@ -5,7 +5,8 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
-import type { TranscriptionErrorCode } from './attachment-errors.js';
+import type { DescriptionErrorCode, TranscriptionErrorCode } from './attachment-errors.js';
+import { descriptionJobStatesFor } from './attachment-description-job.js';
 import {
   transcriptionJobStatesFor,
   transcriptionStatusOf,
@@ -13,7 +14,7 @@ import {
   type TranscriptionJobState,
   type TranscriptionStatus,
 } from './attachment-transcription-job.js';
-import { hasTranscriptionJobTable } from './attachment-transcription-scope.js';
+import { hasDescriptionJobTable, hasTranscriptionJobTable } from './attachment-transcription-scope.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
 import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
@@ -27,7 +28,17 @@ export interface AttachmentRef {
   index: number;
   /** 소리 항목의 origin_source 받아쓰기 기록 */
   transcription?: OriginTranscription;
+  /** 그림 항목의 origin_source 설명 기록. 작업을 만들지 않은 그림에는 없다 */
+  described?: OriginDescription;
 }
+
+interface OriginDescription {
+  state: 'queued' | 'done' | 'failed';
+  error?: DescriptionErrorCode;
+  jobId?: string;
+}
+
+export type DescriptionStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface RecallAttachment {
   /** 1부터 */
@@ -42,6 +53,8 @@ export interface RecallAttachment {
   state?: InboxFileState;
   /** 소리 항목만(19.3). 작업 행이 있으면 그 상태, 없으면 origin_source 값 */
   transcription?: { state: TranscriptionStatus; error?: TranscriptionErrorCode };
+  /** 서버가 설명을 맡은 그림만(21.5). 작업 행이 있으면 그 상태, 없으면 origin_source 값 */
+  described?: { state: DescriptionStatus; error?: DescriptionErrorCode };
 }
 
 const STATE_WORD: Record<InboxFileState, string> = { present: '있음', missing: '없음', changed: '바뀜' };
@@ -52,6 +65,20 @@ const TRANSCRIPTION_WORD: Record<TranscriptionStatus, string> = {
   failed: '받아쓰기 실패',
   cancelled: '받아쓰기 취소',
 };
+/** 끝난 설명은 본문에 있어 주입 줄에 적지 않는다 */
+const DESCRIPTION_WORD: Partial<Record<DescriptionStatus, string>> = {
+  queued: '설명 쓰는 중',
+  running: '설명 쓰는 중',
+  failed: '설명 실패',
+};
+const ORIGIN_DESCRIPTIONS: ReadonlySet<unknown> = new Set(['queued', 'done', 'failed']);
+const DESCRIPTION_ERRORS: ReadonlySet<unknown> = new Set<DescriptionErrorCode>([
+  'attachment_conversion_failed',
+  'attachment_conversion_timeout',
+  'attachment_description_unavailable',
+  'attachment_description_unclean',
+  'attachment_description_interrupted',
+]);
 const ORIGIN_TRANSCRIPTIONS: ReadonlySet<unknown> = new Set(['queued', 'done', 'failed']);
 /** 가져오기나 손으로 고친 행의 글을 그대로 내보내지 않게 아는 코드만 받는다 */
 const TRANSCRIPTION_ERRORS: ReadonlySet<unknown> = new Set<TranscriptionErrorCode>([
@@ -66,6 +93,22 @@ function originTranscriptionOf(e: Record<string, unknown>): OriginTranscription 
     transcription: (ORIGIN_TRANSCRIPTIONS.has(e.transcription) ? e.transcription : 'queued') as OriginTranscription['transcription'],
     ...(TRANSCRIPTION_ERRORS.has(e.transcription_error) ? { transcription_error: e.transcription_error as TranscriptionErrorCode } : {}),
   };
+}
+
+function originDescriptionOf(e: Record<string, unknown>): OriginDescription | undefined {
+  if (!ORIGIN_DESCRIPTIONS.has(e.described)) return undefined;
+  return {
+    state: e.described as OriginDescription['state'],
+    ...(DESCRIPTION_ERRORS.has(e.describe_error) ? { error: e.describe_error as DescriptionErrorCode } : {}),
+    ...(typeof e.describe_job === 'string' ? { jobId: e.describe_job } : {}),
+  };
+}
+
+/** 작업 행이 있으면 그 상태. queued 인데 행이 없으면 작업이 없어진 것이라 cancelled(지웠다 되살림, JSONL 가져오기, 옛 백업) */
+function descriptionStatusOf(origin: OriginDescription, jobs: JobStates): NonNullable<RecallAttachment['described']> {
+  if (origin.state === 'failed') return origin.error ? { state: 'failed', error: origin.error } : { state: 'failed' };
+  if (origin.state === 'done') return { state: 'done' };
+  return { state: (origin.jobId && jobs.descriptions.get(origin.jobId)) || 'cancelled' };
 }
 
 function parseObject(value: unknown): Record<string, unknown> | null {
@@ -98,7 +141,9 @@ function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
     // 저장된 경로는 받는 폴더 기준 상대 경로여야 한다. 가져오기나 손으로 고친 행의 절대 경로, .. 는 내보내지 않는다
     if (!isInboxRelative(e.path)) return [];
     const ref: AttachmentRef = { kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1 };
-    return [e.kind === 'audio' ? { ...ref, transcription: originTranscriptionOf(e) } : ref];
+    if (e.kind === 'audio') return [{ ...ref, transcription: originTranscriptionOf(e) }];
+    const described = e.kind === 'image' ? originDescriptionOf(e) : undefined;
+    return [described ? { ...ref, described } : ref];
   });
 }
 
@@ -113,9 +158,18 @@ function hostPathOf(relPath: string): string {
   return path.join(base, ...relPath.split('/'));
 }
 
-type JobStates = ReturnType<typeof transcriptionJobStatesFor>;
+interface JobStates {
+  /** 기억 id, 소리 sha256 순 */
+  transcriptions: ReturnType<typeof transcriptionJobStatesFor>;
+  /** 작업 id */
+  descriptions: ReturnType<typeof descriptionJobStatesFor>;
+}
 
-async function buildAttachmentViews(refs: readonly AttachmentRef[], jobStates: ReadonlyMap<string, TranscriptionJobState> | undefined): Promise<RecallAttachment[]> {
+async function buildAttachmentViews(
+  refs: readonly AttachmentRef[],
+  transcriptions: ReadonlyMap<string, TranscriptionJobState> | undefined,
+  jobs: JobStates,
+): Promise<RecallAttachment[]> {
   const probe = mementoConfig.attachmentsEnabled;
   return Promise.all(
     refs.map(async (ref): Promise<RecallAttachment> => ({
@@ -126,24 +180,29 @@ async function buildAttachmentViews(refs: readonly AttachmentRef[], jobStates: R
       sha256: ref.sha256,
       ...(probe ? { state: await probeInboxFile(ref.path, ref.size_bytes) } : {}),
       ...(ref.transcription
-        ? { transcription: transcriptionStatusOf(ref.transcription, jobStates?.get(ref.sha256)) }
+        ? { transcription: transcriptionStatusOf(ref.transcription, transcriptions?.get(ref.sha256)) }
         : {}),
+      ...(ref.described ? { described: descriptionStatusOf(ref.described, jobs) } : {}),
     })),
   );
 }
 
-/** 소리 항목이 있는 기억만 작업 행 상태를 읽는다. 작업 표가 없는 DB 는 origin_source 값으로 본다 */
+/** 소리나 설명을 맡은 그림이 있는 기억만 작업 행 상태를 읽는다. 작업 표가 없는 DB 는 origin_source 값으로 본다 */
 function jobStatesFor(db: Database.Database | undefined, refsById: ReadonlyMap<string, AttachmentRef[]>): JobStates {
-  const ids = [...refsById].filter(([, refs]) => refs.some((r) => r.kind === 'audio')).map(([id]) => id);
-  if (!db || ids.length === 0 || !hasTranscriptionJobTable(db)) return new Map();
-  return transcriptionJobStatesFor(db, ids);
+  const idsWith = (has: (ref: AttachmentRef) => boolean) => [...refsById].filter(([, refs]) => refs.some(has)).map(([id]) => id);
+  const audioIds = idsWith((r) => r.kind === 'audio');
+  const describedIds = idsWith((r) => r.described?.state === 'queued');
+  return {
+    transcriptions: db && audioIds.length > 0 && hasTranscriptionJobTable(db) ? transcriptionJobStatesFor(db, audioIds) : new Map(),
+    descriptions: db && describedIds.length > 0 && hasDescriptionJobTable(db) ? descriptionJobStatesFor(db, describedIds) : new Map(),
+  };
 }
 
 /** (id, origin_source) 쌍 가운데 허용된 id 의 첨부 칸을 기억 id 별로 만든다. 허용 판단(권한, 소유)은 부르는 쪽이 한다(9.3) */
 export async function attachmentViewsForOrigins(
   entries: ReadonlyArray<{ id: string; originSource: unknown }>,
   allowedIds: ReadonlySet<string>,
-  /** 소리 항목의 받아쓰기 상태를 작업 행에서 읽을 DB */
+  /** 받아쓰기와 그림 설명 상태를 작업 행에서 읽을 DB */
   db?: Database.Database,
 ): Promise<Map<string, RecallAttachment[]>> {
   const refsById = new Map<string, AttachmentRef[]>();
@@ -152,11 +211,11 @@ export async function attachmentViewsForOrigins(
     const refs = parseAttachmentRefs(entry.originSource);
     if (refs.length > 0) refsById.set(entry.id, refs);
   }
-  const jobStates = jobStatesFor(db, refsById);
+  const jobs = jobStatesFor(db, refsById);
   const out = new Map<string, RecallAttachment[]>();
   await Promise.all(
     [...refsById].map(async ([id, refs]) => {
-      out.set(id, await buildAttachmentViews(refs, jobStates.get(id)));
+      out.set(id, await buildAttachmentViews(refs, jobs.transcriptions.get(id), jobs));
     }),
   );
   return out;
@@ -165,7 +224,11 @@ export async function attachmentViewsForOrigins(
 /** memory_injection 서버 표시 경계의 첨부 줄. position 은 주입 본문의 기억 번호. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
 export function formatAttachmentLines(position: number, views: readonly RecallAttachment[]): string[] {
   return views.map((v) => {
-    const words = [v.state && STATE_WORD[v.state], v.transcription && TRANSCRIPTION_WORD[v.transcription.state]].filter(Boolean);
+    const words = [
+      v.state && STATE_WORD[v.state],
+      v.transcription && TRANSCRIPTION_WORD[v.transcription.state],
+      v.described && DESCRIPTION_WORD[v.described.state],
+    ].filter(Boolean);
     return SERVER_LINE_HEADS.injectionAttachment.render(position, v.index, v.host_path, words.length > 0 ? words.join(', ') : undefined);
   });
 }

@@ -24,7 +24,7 @@ function command(body: string): string {
 }
 
 const run = (argv: string[], timeLimitMs = 10_000) =>
-  createDescribeRunner({ argv, timeLimitMs, killGraceMs: 200 }).start(JOB, { spoolPath, workDir });
+  createDescribeRunner({ argv, timeLimitMs: () => timeLimitMs, killGraceMs: 200 }).start(JOB, { spoolPath, workDir });
 
 beforeAll(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), 'describe-runner-'));

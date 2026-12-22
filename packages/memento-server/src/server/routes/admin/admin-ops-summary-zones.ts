@@ -269,7 +269,7 @@ function readAttachmentFailures(
   }
   if (tableExists(db, 'job_run')) {
     sources.push(`SELECT json_extract(details_json, '$.code') AS code, ended_at AS at FROM job_run
-      WHERE job_name = 'attachment_transcription' AND success = 0 AND ended_at >= ? AND ended_at <= ?`);
+      WHERE job_name IN ('attachment_transcription', 'attachment_description') AND success = 0 AND ended_at >= ? AND ended_at <= ?`);
     params.push(window.since, window.until);
   }
   const rows = sources.length

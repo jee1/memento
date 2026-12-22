@@ -17,6 +17,7 @@ type AttachmentConfig = Pick<
   | 'sttMaxBytes'
   | 'sttMaxSeconds'
   | 'sttTimeFactor'
+  | 'imageDescribeCommand'
 >;
 
 const MIB = 1024 * 1024;
@@ -69,11 +70,11 @@ function resolveClampedInt(key: string, fallback: number, [min, max]: readonly [
 }
 
 /**
- * 받아쓰기 명령의 모양만 본다(spec 19.5): JSON 문자열 배열이나 실행 파일 절대 경로 하나. 공백으로 나누지 않고 첫 칸은 절대 경로여야 한다.
- * 틀리면 경고 한 줄과 없음(소리를 받지 않는다). 값은 사용자 이름이 든 경로라 경고에 넣지 않는다
+ * 받아쓰기와 그림 설명 명령의 모양만 본다(spec 19.5): JSON 문자열 배열이나 실행 파일 절대 경로 하나. 공백으로 나누지 않고 첫 칸은 절대 경로여야 한다.
+ * 틀리면 경고 한 줄(whenOff 는 무엇이 꺼지는지)과 없음. 값은 사용자 이름이 든 경로라 경고에 넣지 않는다
  */
-function resolveSttCommand(): readonly string[] | undefined {
-  const raw = getRawEnvValue('MEMENTO_STT_COMMAND')?.trim();
+function resolveCommand(key: string, whenOff: string): readonly string[] | undefined {
+  const raw = getRawEnvValue(key)?.trim();
   if (!raw) return undefined;
   let argv: unknown = [raw];
   if (raw.startsWith('[')) {
@@ -87,7 +88,7 @@ function resolveSttCommand(): readonly string[] | undefined {
     && argv.every((arg) => typeof arg === 'string' && arg !== '' && !arg.includes('\0'))
     && path.isAbsolute(argv[0] as string);
   if (!valid) {
-    warn('MEMENTO_STT_COMMAND', ' 는 JSON 문자열 배열이나 실행 파일 절대 경로 하나여야 하고 첫 칸은 절대 경로여야 합니다. 소리 첨부를 받지 않습니다.');
+    warn(key, ` 는 JSON 문자열 배열이나 실행 파일 절대 경로 하나여야 하고 첫 칸은 절대 경로여야 합니다. ${whenOff}`);
     return undefined;
   }
   return Object.freeze([...(argv as string[])]);
@@ -125,9 +126,10 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     attachmentTextMaxChars: text,
     attachmentModulesDir: resolvePath('MEMENTO_ATTACHMENT_MODULES_DIR', path.join(os.homedir(), '.memento', 'attachment-modules')),
     attachmentPdfOcrMaxPages: resolveClampedInt('MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES', 0, PDF_OCR_MAX_PAGES_RANGE),
-    sttCommand: resolveSttCommand(),
+    sttCommand: resolveCommand('MEMENTO_STT_COMMAND', '소리 첨부를 받지 않습니다.'),
     sttMaxBytes: resolveClampedInt('MEMENTO_STT_MAX_BYTES', STT_DEFAULT_MAX_BYTES, STT_MAX_BYTES_RANGE),
     sttMaxSeconds: resolveClampedInt('MEMENTO_STT_MAX_SECONDS', STT_DEFAULT_MAX_SECONDS, STT_MAX_SECONDS_RANGE),
     sttTimeFactor: resolveClampedInt('MEMENTO_STT_TIME_FACTOR', STT_DEFAULT_TIME_FACTOR, STT_TIME_FACTOR_RANGE),
+    imageDescribeCommand: resolveCommand('MEMENTO_IMAGE_DESCRIBE_COMMAND', '그림 설명을 쓰지 않습니다.'),
   };
 }

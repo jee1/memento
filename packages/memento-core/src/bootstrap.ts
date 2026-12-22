@@ -43,6 +43,11 @@ import {
   startAttachmentTranscription,
   type AttachmentTranscriptionHandle
 } from './domains/memory/attachment/attachment-transcription-boot.js';
+import {
+  startAttachmentDescription,
+  type AttachmentDescriptionHandle,
+  type DescriptionBootOptions
+} from './domains/memory/attachment/attachment-description-boot.js';
 
 export interface ServerServices {
   searchEngine: SearchEngine;
@@ -77,6 +82,8 @@ export interface ServerServices {
   runtimeDiagnosticsSamplerCleanup?: () => Promise<void>;
   /** #1937 받아쓰기 일꾼. 꺼졌거나 실행기가 없으면 없음 */
   attachmentTranscription?: AttachmentTranscriptionHandle | null;
+  /** #1937 그림 설명 일꾼. 꺼졌거나 명령을 못 쓰면 없음 */
+  attachmentDescription?: AttachmentDescriptionHandle | null;
 }
 
 export async function initializeServices(db: Database.Database): Promise<ServerServices> {
@@ -130,14 +137,21 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
       batchScheduler,
       runtimeDiagnosticsLogger
     });
+    const jobOptions: Pick<DescriptionBootOptions, 'augmentation' | 'recordRun'> = {
+      augmentation: { embeddingService, relationGraph },
+      recordRun: (on, run) => appendJobRunSafe(on, run, (message) => logger.warn(message, { code: 'job_run_append_failed' })),
+    };
     let attachmentTranscription: AttachmentTranscriptionHandle | null = null;
     try {
-      attachmentTranscription = await startAttachmentTranscription(db, {
-        augmentation: { embeddingService, relationGraph },
-        recordRun: (on, run) => appendJobRunSafe(on, run, (message) => logger.warn(message, { code: 'job_run_append_failed' })),
-      });
+      attachmentTranscription = await startAttachmentTranscription(db, jobOptions);
     } catch (error) {
       logger.warn('받아쓰기 일꾼 시작 실패', { code: (error as { code?: unknown })?.code });
+    }
+    let attachmentDescription: AttachmentDescriptionHandle | null = null;
+    try {
+      attachmentDescription = await startAttachmentDescription(db, jobOptions);
+    } catch (error) {
+      logger.warn('그림 설명 일꾼 시작 실패', { code: (error as { code?: unknown })?.code });
     }
 
     return {
@@ -164,7 +178,8 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
       llmUsageRepository,
       runtimeDiagnosticsLogger,
       runtimeDiagnosticsSamplerCleanup,
-      attachmentTranscription
+      attachmentTranscription,
+      attachmentDescription
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -186,11 +201,16 @@ export async function shutdownServices(services: ServerServices | null | undefin
     return;
   }
 
-  try {
-    await services.attachmentTranscription?.stop();
-  } catch (error) {
-    logger.warn('받아쓰기 일꾼 중지 실패', { code: (error as { code?: unknown })?.code });
-  }
+  // 자식을 기다리는 유예가 겹치게 함께 멈춘다. docker 의 종료 유예 안에 끝나야 한다
+  const stops = await Promise.allSettled([
+    services.attachmentTranscription?.stop(),
+    services.attachmentDescription?.stop(),
+  ]);
+  stops.forEach((stop, i) => {
+    if (stop.status === 'rejected') {
+      logger.warn(`${i === 0 ? '받아쓰기' : '그림 설명'} 일꾼 중지 실패`, { code: (stop.reason as { code?: unknown })?.code });
+    }
+  });
 
   try {
     await services.runtimeDiagnosticsSamplerCleanup?.();

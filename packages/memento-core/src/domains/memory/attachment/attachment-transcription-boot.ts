@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
 import type { AugmentationServices } from '../remember/remember-tool-augmentation.js';
-import type { TranscriptionRunRecord } from './attachment-transcription-result.js';
+import type { JobRunRecord } from './attachment-job-result.js';
 import type { TranscriptionWorkerDeps } from './attachment-transcription-worker.js';
 
 export interface AttachmentTranscriptionHandle {
@@ -13,7 +13,7 @@ export interface TranscriptionBootOptions extends Partial<TranscriptionWorkerDep
   /** 받아쓴 글로 바뀐 기억의 임베딩과 관계를 다시 만드는 서버 서비스 */
   augmentation?: AugmentationServices;
   /** 끝내기마다 job_run 한 줄(끝내는 트랜잭션 안). 도메인은 저장소를 부르지 않아 bootstrap 이 넣는다 */
-  recordRun?: (db: Database.Database, run: TranscriptionRunRecord) => void;
+  recordRun?: (db: Database.Database, run: JobRunRecord) => void;
 }
 
 /**
@@ -46,6 +46,7 @@ export async function startAttachmentTranscription(
   }
   const { sttConverterOf } = await import('./attachment-stt-converter.js');
   const result = await import('./attachment-transcription-result.js');
+  const { augmentMemoryAfterJob, WRITE_FAILED } = await import('./attachment-job-result.js');
   const { TranscriptionWorker } = await import('./attachment-transcription-worker.js');
   const converter = sttConverterOf(command ?? []);
   const { augmentation, recordRun } = options;
@@ -53,15 +54,13 @@ export async function startAttachmentTranscription(
     timeLimitMs: cleanup.defaultTimeLimitMs,
     writeResult: (on, job, outcome) => {
       const written = result.writeTranscriptionResult(on, job, outcome, converter);
-      recordRun?.(on, result.transcriptionRunOf(job, outcome, written, Date.now()));
+      recordRun?.(on, result.transcriptionRunOf(job, result.transcriptionCodeOf(outcome, written), Date.now()));
       return written;
     },
     recordWriteFailure: (on, job, outcome) => {
-      const run = result.transcriptionRunOf(job, outcome, false, Date.now());
-      // 받아쓰기는 됐는데 저장만 실패한 것은 변환기 탓으로 보이지 않게 코드를 나눈다
-      recordRun?.(on, 'error' in outcome ? run : { ...run, details_json: JSON.stringify({ code: 'attachment_write_failed' }) });
+      recordRun?.(on, result.transcriptionRunOf(job, 'error' in outcome ? outcome.error : WRITE_FAILED, Date.now()));
     },
-    afterResult: augmentation ? (job) => result.augmentTranscribedMemory(db, job.memory_id, augmentation) : undefined,
+    afterResult: augmentation ? (job) => augmentMemoryAfterJob(db, job.memory_id, augmentation) : undefined,
     ...options,
     runner,
   });

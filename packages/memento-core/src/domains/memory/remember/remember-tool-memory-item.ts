@@ -41,11 +41,18 @@ import {
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
-import { reconfirmSameContentMemory, type MemoryReconfirmResult } from '../repositories/memory-item-repository.js';
-import { transcribingMemoryIds } from '../attachment/attachment-transcription-scope.js';
+import {
+  reconfirmSameContentMemory,
+  type MemoryReconfirmIncoming,
+  type MemoryReconfirmResult,
+  type MemoryReconfirmScope,
+} from '../repositories/memory-item-repository.js';
+import { describingMemoryIds, transcribingMemoryIds } from '../attachment/attachment-transcription-scope.js';
 import { callerMemoryScope, projectWriteBinding } from '../../../tools/caller-scope.js';
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { enqueueAudioJob, persistAudioMemory, type AudioJobPlan } from './remember-tool-audio.js';
+import { enqueueDescriptionJobs, reconfirmSameRequest, type DescriptionJobPlan } from './remember-tool-description.js';
+import { wakeWorker, withJobCommitLock } from './remember-tool-job-commit.js';
 
 export interface MemoryItemContext {
   type: MemoryTypeRequest;
@@ -70,6 +77,8 @@ export interface MemoryItemContext {
    * 본문이 아직 다 오지 않아 판정 근거가 못 된다(spec 19.1 규칙 1)
    */
   audioJob?: AudioJobPlan;
+  /** #1937 단계 9: 같은 트랜잭션에서 넣을 그림 설명 작업. 중복 판정은 audioJob 과 같은 까닭으로 건너뛰고 같은 요청만 찾는다(spec 21.2) */
+  descriptionJobs?: DescriptionJobPlan;
 }
 
 async function assertMemoryVersionConflict(
@@ -300,13 +309,18 @@ async function persistMemoryItem(
   finalReflectionNotes: string | null,
   host: RememberToolHost,
   mergeHistory: MergeHistoryInput | null = null,
-): Promise<{ casVersion?: number }> {
+  /** 트랜잭션 안에서 행을 넣기 전에 부른다. 결과가 있으면 새 행을 만들지 않는다 */
+  reconfirm?: () => MemoryReconfirmResult | null,
+): Promise<{ casVersion?: number; reconfirmed?: MemoryReconfirmResult }> {
   const { update_mode, expected_version } = params;
   const isUpdate = isInPlaceUpdate(existingMemory, update_mode);
   const previous = isUpdate ? existingMemory : null;
+  let reconfirmed: MemoryReconfirmResult | null = null;
 
   try {
     await DatabaseUtils.runTransaction(db, async () => {
+      reconfirmed = reconfirm?.() ?? null;
+      if (reconfirmed) return;
       const createdAt = new Date().toISOString();
       // 제자리 갱신이 origin_source 를 덮어도 옛 첨부 기록은 남긴다. 대체 자동 적용 제외가 풀리지 않게 (#1937 spec 4.2)
       const origin_source = isUpdate
@@ -319,6 +333,7 @@ async function persistMemoryItem(
       } else {
         await insertMemoryItemRow(db, id, sharedValues, ctx, createdAt, existingMemory, update_mode, host);
         if (ctx.audioJob) enqueueAudioJob(db, id, ctx.audioJob, createdAt);
+        if (ctx.descriptionJobs) enqueueDescriptionJobs(db, id, ctx.descriptionJobs, createdAt);
       }
     });
   } catch (error) {
@@ -328,6 +343,7 @@ async function persistMemoryItem(
     throw error;
   }
 
+  if (reconfirmed) return { reconfirmed };
   return isUpdate && expected_version !== undefined ? { casVersion: expected_version + 1 } : {};
 }
 
@@ -344,12 +360,30 @@ function reconfirmIfSameContent(
   ctx: MemoryItemContext,
 ): MemoryReconfirmResult | null {
   if (draft.explicitTarget || !RECONFIRM_TYPES.has(ctx.type)) return null;
-  return reconfirmSameContentMemory(
-    db,
-    { type: ctx.type, ownerId: ctx.ownerId, projectId: draft.projectId, privacyScope: draft.params.privacy_scope },
-    draft.params.content!,
-    { tags: draft.params.tags, numTimes: ctx.numTimes, importance: draft.importanceGiven ? draft.params.importance : undefined, mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString() },
-  );
+  const { scope, incoming } = reconfirmArgs(draft, ctx);
+  return reconfirmSameContentMemory(db, scope, draft.params.content!, incoming);
+}
+
+/** 그림 설명 작업이 든 호출이 같은 요청을 찾는 법(spec 21.2). 소리가 함께 든 요청은 같은 소리 찾기가 맡는다 */
+function sameRequestFinder(db: Database.Database, draft: WriteDraft, ctx: MemoryItemContext): (() => MemoryReconfirmResult | null) | undefined {
+  const { descriptionJobs } = ctx;
+  if (!descriptionJobs || ctx.audioJob || !RECONFIRM_TYPES.has(ctx.type)) return undefined;
+  return () => {
+    const { scope, incoming } = reconfirmArgs(draft, ctx);
+    return reconfirmSameRequest(db, scope, draft.params.content!, ctx.origin_source, descriptionJobs, incoming);
+  };
+}
+
+function reconfirmArgs(draft: WriteDraft, ctx: MemoryItemContext): { scope: MemoryReconfirmScope; incoming: MemoryReconfirmIncoming } {
+  return {
+    scope: { type: ctx.type, ownerId: ctx.ownerId, projectId: draft.projectId, privacyScope: draft.params.privacy_scope },
+    incoming: {
+      tags: draft.params.tags,
+      numTimes: ctx.numTimes,
+      importance: draft.importanceGiven ? draft.params.importance : undefined,
+      mentionedAt: ctx.last_mentioned_at_param ?? new Date().toISOString(),
+    },
+  };
 }
 
 function shouldSkipNearDupSearch(
@@ -544,9 +578,11 @@ async function resolveNearDuplicates(
     draft.nearDupContents = nearDupResult.contents;
     draft.nearDupPreviews = buildRelatedPreviews(nearDupResult.candidates, nearDupResult.contents, context);
     if (isNearDupMergeType(type) && nearDupResult.candidates.length > 0) {
-      // 받아쓰는 중인 기억에 병합하면 받아쓰는 사이 본문과 첨부 기록이 바뀐다(#1937 spec 19.1 규칙 1)
-      const transcribing = transcribingMemoryIds(db, nearDupResult.candidates.map((c) => c.id));
-      const mergeable = nearDupResult.candidates.filter((c) => !transcribing.has(c.id));
+      // 받아쓰거나 그림을 설명하는 중인 기억에 병합하면 그 사이 본문과 첨부 기록이 바뀐다(#1937 spec 19.1 규칙 1, 21.2)
+      const ids = nearDupResult.candidates.map((c) => c.id);
+      const transcribing = transcribingMemoryIds(db, ids);
+      const describing = describingMemoryIds(db, ids);
+      const mergeable = nearDupResult.candidates.filter((c) => !transcribing.has(c.id) && !describing.has(c.id));
       const selected = selectMergeTarget(mergeable, nearDupResult.contents, draft.params.content!, {
         factFloor: mementoConfig.rememberMergeFactFloor,
         wordFloor: mementoConfig.rememberMergeWordFloor,
@@ -655,6 +691,28 @@ function recordWriteCompleted(
   });
 }
 
+type PersistResult = Awaited<ReturnType<typeof persistMemoryItem>>;
+
+/** 첨부 작업이 있으면 커밋 잠금 안에서 쓰고 그 일꾼을 깨운다. 없으면 바로 쓴다 */
+async function storeWithJobs(
+  db: Database.Database,
+  ctx: MemoryItemContext,
+  context: ToolContext,
+  persist: () => Promise<PersistResult>,
+): Promise<PersistResult | { sameAudio: Record<string, unknown> }> {
+  const { attachmentTranscription, attachmentDescription } = context.services;
+  let stored: PersistResult;
+  if (ctx.audioJob) {
+    const outcome = await persistAudioMemory(db, ctx.audioJob, persist, attachmentTranscription);
+    if ('sameAudio' in outcome) return outcome;
+    ({ stored } = outcome);
+  } else {
+    stored = ctx.descriptionJobs ? await withJobCommitLock(db, persist) : await persist();
+  }
+  if (ctx.descriptionJobs && !stored.reconfirmed) wakeWorker(attachmentDescription);
+  return stored;
+}
+
 export async function handleMemoryItem(
   params: RememberParams,
   context: ToolContext,
@@ -692,28 +750,26 @@ export async function handleMemoryItem(
     ? await prepareReflectionNotes(db, reflection_notes, task_goal, { ownerId: ctx.ownerId, projectId: draft.projectId }, host)
     : null;
 
-  const reconfirmed = ctx.audioJob ? null : reconfirmIfSameContent(db, draft, ctx);
+  const hasJobs = !!(ctx.audioJob || ctx.descriptionJobs);
+  const reconfirmedResult = (hit: MemoryReconfirmResult, attachments: object): ToolResult => {
+    recordWriteCompleted(context, ctx, hit.memoryId, contentHash, draft, true);
+    return host.createSuccessResult({
+      memory_id: hit.memoryId,
+      type,
+      reconfirmed: { memory_id: hit.memoryId, num_times: hit.numTimes, last_mentioned_at: hit.lastMentionedAt },
+      ...attachments,
+      message: `같은 내용의 기억이 이미 있어 다시 확인됨으로 기록했습니다: ${hit.memoryId}`,
+    });
+  };
+  const reconfirmed = hasJobs ? null : reconfirmIfSameContent(db, draft, ctx);
   if (reconfirmed && ctx.attachmentSummaries) {
     // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
     const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(reconfirmed.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
     db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(mergeOriginAttachments(ctx.origin_source, old ?? ctx.origin_source), reconfirmed.memoryId);
   }
-  if (reconfirmed) {
-    recordWriteCompleted(context, ctx, reconfirmed.memoryId, contentHash, draft, true);
-    return host.createSuccessResult({
-      memory_id: reconfirmed.memoryId,
-      type,
-      reconfirmed: {
-        memory_id: reconfirmed.memoryId,
-        num_times: reconfirmed.numTimes,
-        last_mentioned_at: reconfirmed.lastMentionedAt,
-      },
-      ...attachmentsResult,
-      message: `같은 내용의 기억이 이미 있어 다시 확인됨으로 기록했습니다: ${reconfirmed.memoryId}`,
-    });
-  }
+  if (reconfirmed) return reconfirmedResult(reconfirmed, attachmentsResult);
 
-  if (!ctx.audioJob) await resolveNearDuplicates(db, draft, ctx, context, host);
+  if (!hasJobs) await resolveNearDuplicates(db, draft, ctx, context, host);
 
   if (!draft.existingMemoryId && mementoConfig.rememberDedupMode === 'strict' && draft.nearDupCandidates.length > 0) {
     const similarity_warning = buildSimilarityWarningFromCandidates(draft.nearDupCandidates, 'rejected', {
@@ -738,15 +794,15 @@ export async function handleMemoryItem(
     finalReflectionNotes,
     host,
     draft.mergeHistory,
+    sameRequestFinder(db, draft, ctx),
   );
-  let casVersion: number | undefined;
-  if (ctx.audioJob) {
-    const outcome = await persistAudioMemory(db, ctx.audioJob, persist, context.services.attachmentTranscription);
-    if ('sameAudio' in outcome) return host.createSuccessResult(outcome.sameAudio);
-    ({ casVersion } = outcome.stored);
-  } else {
-    ({ casVersion } = await persist());
+  const outcome = await storeWithJobs(db, ctx, context, persist);
+  if ('sameAudio' in outcome) return host.createSuccessResult(outcome.sameAudio);
+  if (outcome.reconfirmed) {
+    // 새 작업을 만들지 않았다. 그 기억의 설명 상태는 recall 이 보여 준다
+    return reconfirmedResult(outcome.reconfirmed, { attachments: ctx.attachmentSummaries?.map((s) => ({ ...s, described: undefined })) });
   }
+  const { casVersion } = outcome;
 
   recordInPlaceUpdateEvent(context, draft, id);
 

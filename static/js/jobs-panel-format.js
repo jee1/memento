@@ -33,6 +33,7 @@
     query_planner_stats: '검색 계획 통계 갱신',
     agent_session_sweep: '만료 에이전트 세션 정리',
     attachment_transcription: '소리 받아쓰기',
+    attachment_description: '그림 설명',
   };
 
   ns.TRIGGER_LABELS = {
