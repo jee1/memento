@@ -11,6 +11,7 @@ import type {
 import type { RelationType } from '../../../shared/types/relation.js';
 import type { MemoryType } from '../../../shared/types/memory.types.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { type Outbound, type OutboundText, outboundTextFrom, splitOutbound } from '../../../shared/utils/attachment-egress.js';
 import { cosineSimilarity } from '../../../shared/utils/vector-math.js';
 import { mcpLogger } from '../../../shared/utils/mcp-logger.js';
 import { MemoryEmbeddingService } from '../../embedding/index.js';
@@ -142,11 +143,11 @@ export class SleepConsolidationService {
   private async findMergeTarget(
     clusterId: string,
     ownerId: string | null,
-    summaryText: string
-  ): Promise<{ id: string; content: string; originSource: string } | null> {
+    summaryText: OutboundText
+  ): Promise<{ id: string; content: OutboundText; originSource: string } | null> {
     const mergeTh = getMergeSimilarityThreshold();
     const uni = this.memoryEmbedding.getUnifiedEmbeddingService();
-    let mergeTarget: { id: string; content: string; originSource: string } | null = null;
+    const similar: Array<{ sim: number; semantic: { id: string; content: string; originSource: string } }> = [];
     const sumEmbRes = await uni.generateEmbedding(summaryText);
     if (sumEmbRes?.embedding && Array.isArray(sumEmbRes.embedding)) {
       const sumVec = sumEmbRes.embedding as number[];
@@ -157,7 +158,6 @@ export class SleepConsolidationService {
         provider: sumEmbRes.provider,
         model: sumEmbRes.model
       });
-      let bestSim = -1;
       let withoutEmbedding = 0;
       for (const sem of semantics) {
         if (!sem.embedding) {
@@ -165,9 +165,8 @@ export class SleepConsolidationService {
           continue;
         }
         const sim = cosineSimilarity(sumVec, sem.embedding);
-        if (sim >= mergeTh && sim > bestSim) {
-          bestSim = sim;
-          mergeTarget = sem;
+        if (sim >= mergeTh) {
+          similar.push({ sim, semantic: sem });
         }
       }
       if (withoutEmbedding > 0) {
@@ -184,23 +183,30 @@ export class SleepConsolidationService {
       }
     }
 
-    if (mergeTarget && this.clusterJudge) {
-      const [judged] = await this.clusterJudge.scorePairs([{ a: summaryText, b: mergeTarget.content }]);
+    // 병합 대상의 본문은 판정기와 요약 모델로 간다. 첨부 글을 뺀 나머지에서 가장 비슷한 것을 고른다 (#1937)
+    similar.sort((a, b) => b.sim - a.sim);
+    const [sendableTarget] = splitOutbound(this.db, similar.map(({ semantic }) => semantic)).sendable;
+    if (!sendableTarget) {
+      return null;
+    }
+
+    if (this.clusterJudge) {
+      const [judged] = await this.clusterJudge.scorePairs([{ a: summaryText, b: sendableTarget.content }]);
       const score = judged?.score;
       const accepted = typeof score === 'number' && score >= getClusterJudgeThreshold();
       mcpLogger.logServer('info', 'Consolidation judge: merge target', {
         clusterId,
-        mergeTargetId: mergeTarget.id,
+        mergeTargetId: sendableTarget.id,
         score: Number.isFinite(score) ? score : null,
         accepted,
         cacheHit: judged?.cacheHit ?? false
       });
       if (!accepted) {
-        mergeTarget = null;
+        return null;
       }
     }
 
-    return mergeTarget;
+    return sendableTarget;
   }
 
   async run(options: SleepConsolidationRunOptions = {}): Promise<SleepConsolidationRunResult> {
@@ -244,14 +250,17 @@ export class SleepConsolidationService {
     try {
       const lookback = options.lookbackDays ?? this.repo.getLookbackDays();
       const ownerFilter = options.ownerIdFilter ?? null;
-      const candidates = this.repo.findEpisodicCandidates(ownerFilter, lookback);
+      const found = this.repo.findEpisodicCandidates(ownerFilter, lookback);
+      // 첨부 기억은 군집을 짓기 전에 뺀다. 판정에서 빼면 점수 없는 구성원이 되어 군집 전체가 미뤄진다 (#1937)
+      const outbound = this.clusterJudge || consolidationMode === 'summarize' ? splitOutbound(this.db, found).sendable : null;
+      const candidates: EpisodicCandidateRow[] = outbound ?? found;
       const provider = this.memoryEmbedding.getUnifiedEmbeddingService?.()?.getCurrentProviderName?.() ?? undefined;
       const embMap = this.repo.loadEmbeddingsMap(candidates.map(c => c.id), provider ? { provider } : {});
       const fullCandidateSet = ownerFilter === null && options.lookbackDays === undefined;
       await this.useLabelFreeEmbeddings(candidates, embMap, provider, fullCandidateSet);
       const { clusters, deferredClusters } = await this.verifyClustersWithJudge(
         this.clustering.buildClusters(candidates, embMap),
-        candidates
+        outbound ?? []
       );
       result.clustersFound = clusters.length;
       result.judgeDeferredClusters = deferredClusters;
@@ -291,10 +300,17 @@ export class SleepConsolidationService {
             continue;
           }
 
+          const sendableEpisodes = splitOutbound(this.db, episodes).sendable;
+          if (sendableEpisodes.length < episodes.length) {
+            // 후보를 고른 뒤에 첨부가 붙었다. 다음 실행이 다시 묶는다
+            result.clustersSkipped++;
+            continue;
+          }
+
           const quotaStop = await this.processSummarizeCluster(
             cluster,
             clusterId,
-            episodes,
+            sendableEpisodes,
             result
           );
           if (quotaStop) {
@@ -345,7 +361,7 @@ export class SleepConsolidationService {
   private async processSummarizeCluster(
     cluster: ConsolidationCluster,
     clusterId: string,
-    episodes: EpisodicCandidateRow[],
+    episodes: Array<Outbound<EpisodicCandidateRow>>,
     result: SleepConsolidationRunResult
   ): Promise<boolean> {
     const summary = await this.summarization.summarizeCluster({
@@ -364,7 +380,7 @@ export class SleepConsolidationService {
     const summaryText = summary.content;
     const method = summary.method;
 
-    const mergeTarget = await this.findMergeTarget(clusterId, cluster.ownerId, summaryText);
+    const mergeTarget = await this.findMergeTarget(clusterId, cluster.ownerId, outboundTextFrom(summaryText, episodes));
 
     if (mergeTarget) {
       const merged = await this.summarization.summarizeMergeForConsolidation({
@@ -651,7 +667,7 @@ export class SleepConsolidationService {
    */
   private async verifyClustersWithJudge(
     clusters: ConsolidationCluster[],
-    candidates: EpisodicCandidateRow[]
+    candidates: Array<Outbound<EpisodicCandidateRow>>
   ): Promise<{ clusters: ConsolidationCluster[]; deferredClusters: number }> {
     const judge = this.clusterJudge;
     if (!judge || clusters.length === 0) {
@@ -662,7 +678,7 @@ export class SleepConsolidationService {
     for (const cluster of clusters) {
       const [seedId, ...memberIds] = cluster.episodicIds;
       for (const memberId of memberIds) {
-        pairs.push({ a: contentById.get(seedId!) ?? '', b: contentById.get(memberId) ?? '' });
+        pairs.push({ a: contentById.get(seedId!)!, b: contentById.get(memberId)! });
       }
     }
     const scores = await judge.scorePairs(pairs);

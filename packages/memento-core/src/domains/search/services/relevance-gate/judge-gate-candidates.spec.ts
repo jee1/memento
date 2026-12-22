@@ -1,0 +1,85 @@
+import type Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setupTestDatabase } from '../../../../test/helpers/test-database.js';
+import { mementoConfig } from '../../../../shared/config/index.js';
+import { judgeGateCandidates, UNSENT_KEEP_MIN_RELEVANCE, UNSENT_KEEP_MIN_TEXT, UNSENT_KEEP_MIN_VECTOR } from './judge-gate-candidates.js';
+
+/** 첨부 기억을 보내지 않을 때의 남기기 규칙 (#1937) */
+describe('judgeGateCandidates', () => {
+  let db: Database.Database;
+  const onError = mementoConfig.searchRejectionGateOnError;
+
+  beforeEach(async () => {
+    db = await setupTestDatabase();
+  });
+  afterEach(() => {
+    db.close();
+    mementoConfig.searchRejectionGateOnError = onError;
+    mementoConfig.attachmentTextEgress = false;
+  });
+
+  function candidate(id: string, opts: { attachment?: boolean; relevance?: number; text?: number; vector?: number } = {}) {
+    db.prepare(`INSERT INTO memory_item (id, type, content, origin_source) VALUES (?, 'episodic', ?, ?)`)
+      .run(id, `본문 ${id}`, JSON.stringify(opts.attachment ? { attachments: [{ kind: 'image' }] } : {}));
+    const relevance = opts.relevance ?? 0.9;
+    return { id, content: `본문 ${id}`, textScore: opts.text ?? relevance, vectorScore: opts.vector ?? relevance };
+  }
+  const gate = (...scores: number[]) => ({ score: vi.fn(async (_query: string, docs: string[]) => docs.map((_, i) => scores[i] ?? Number.NaN)) });
+  const near = UNSENT_KEEP_MIN_RELEVANCE;
+
+  it('보낸 후보가 기각되면 기준을 넘는 첨부만 남긴다', async () => {
+    const g = gate(0.01);
+    const items = [candidate('plain'), candidate('photo', { attachment: true, relevance: near }), candidate('far', { attachment: true, relevance: near - 0.01 })];
+
+    const judged = await judgeGateCandidates(g, db, 'q', items);
+
+    expect(g.score).toHaveBeenCalledWith('q', ['본문 plain']);
+    expect(judged).toMatchObject({ outcome: 'passed', judgeVerdict: 'rejected', withheld: 2, verdict: { rejected: true, topScore: 0.01 } });
+    expect([...judged.keptUnsentIds]).toEqual(['photo']);
+    expect(judged.scores).toEqual([0.01, Number.NaN, Number.NaN]);
+  });
+
+  it('보낸 후보가 기각되고 첨부도 기준에 못 미치면 기각이다', async () => {
+    const judged = await judgeGateCandidates(gate(0.01), db, 'q', [candidate('plain'), candidate('far', { attachment: true, relevance: 0.2 })]);
+    expect(judged).toMatchObject({ outcome: 'rejected', verdict: { rejected: true } });
+  });
+
+  it.each([[0.9, 'passed'], [0.2, 'rejected']] as const)('첨부뿐이면 묻지 않고 로컬 점수(%s)로만 정한다', async (relevance, outcome) => {
+    const g = gate();
+    const judged = await judgeGateCandidates(g, db, 'q', [candidate('photo', { attachment: true, relevance })]);
+    expect(g.score).not.toHaveBeenCalled();
+    expect(judged).toMatchObject({ outcome, judgeVerdict: 'not_asked', withheld: 1, verdict: { topScore: null } });
+  });
+
+  it.each([
+    ['낱말이 안 겹쳐도 뜻이 가깝다', { text: 0, vector: UNSENT_KEEP_MIN_VECTOR }, true],
+    ['뜻이 덜 가깝고 낱말도 안 겹친다', { text: 0, vector: UNSENT_KEEP_MIN_VECTOR - 0.01 }, false],
+    ['임베딩이 없고 낱말이 맞는다', { text: UNSENT_KEEP_MIN_TEXT, vector: 0 }, true],
+    ['임베딩이 없고 낱말이 덜 맞는다', { text: UNSENT_KEEP_MIN_TEXT - 0.01, vector: 0 }, false],
+    ['낱말은 맞지만 잰 벡터가 멀다', { text: UNSENT_KEEP_MIN_TEXT, vector: 0.1 }, false],
+  ])('한 레인만 맞은 첨부: %s', async (_name, scores, kept) => {
+    const judged = await judgeGateCandidates(gate(0.01), db, 'q', [candidate('plain'), candidate('photo', { attachment: true, ...scores })]);
+    expect(judged.keptUnsentIds.has('photo')).toBe(kept);
+  });
+
+  it('점수는 보낸 후보의 원래 자리에 놓인다', async () => {
+    const items = [candidate('photo', { attachment: true }), candidate('a'), candidate('gone-photo', { attachment: true }), candidate('b')];
+    const judged = await judgeGateCandidates(gate(0.7, 0.3), db, 'q', items);
+    expect(judged.scores).toEqual([Number.NaN, 0.7, Number.NaN, 0.3]);
+    expect(judged).toMatchObject({ outcome: 'passed', verdict: { rejected: false, unscored: 0 } });
+  });
+
+  it('DB 에 없는 기억은 첨부였는지 알 수 없어 보내지 않는다', async () => {
+    const g = gate(0.9);
+    const items = [candidate('plain'), candidate('deleted')];
+    db.prepare(`DELETE FROM memory_item WHERE id = 'deleted'`).run();
+    await judgeGateCandidates(g, db, 'q', items);
+    expect(g.score).toHaveBeenCalledWith('q', ['본문 plain']);
+  });
+
+  it('게이트가 점수를 못 주면 전과 같이 on_error 를 따른다', async () => {
+    const items = [candidate('plain'), candidate('photo', { attachment: true })];
+    mementoConfig.searchRejectionGateOnError = 'pass';
+    expect(await judgeGateCandidates(gate(), db, 'q', items)).toMatchObject({ outcome: 'fail_open', verdict: { rejected: false } });
+  });
+});

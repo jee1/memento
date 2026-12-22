@@ -85,6 +85,10 @@ _Avoid_: PDF OCR(글 추출과 섞임), 스캔 변환
 `remember` 를 부르는 LLM 이 그림을 직접 보고 첨부와 함께 넘긴 설명 글(`attachments[].description`). 서버가 만든 글이 아니라 본문과 `origin_source.attachments[].caller_description` 에서 변환 글과 따로 둔다(#1937).
 _Avoid_: hint, caption
 
+**Attachment egress (첨부 글 내보내기)**:
+첨부가 붙은 기억의 본문을 Memento 가 부르는 밖의 모델(검색 게이트, 관계, 군집, 대체, 절차 판정)로 보내는 일(#1937). 기본은 보내지 않음이고 `MEMENTO_ATTACHMENT_TEXT_EGRESS` 로 켠다. 보내지 않은 기억은 withheld 로 센다. `recall` 을 부른 AI 도구가 읽는 것은 이 말에 들지 않는다.
+_Avoid_: export(JSONL 내보내기와 섞임), 유출
+
 **Image description (그림 설명)**:
 운영자가 정한 그림 설명 명령이 그림을 보고 쓴 글(#1937 단계 9). 기억을 먼저 만들고 나중에 본문에 채운다. 글자 인식 결과, 호출자 설명과 다른 머리 줄 아래 둔다.
 _Avoid_: caption, vision text

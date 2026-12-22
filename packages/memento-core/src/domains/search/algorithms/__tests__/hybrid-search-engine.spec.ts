@@ -3,6 +3,7 @@
  * 클린코드 리팩토링 후 테스트 가능한 구조 검증
  */
 
+import { PLAIN_MEMORY_DB } from '../../../../test/helpers/outbound-test-kit.js';
 import { describe, it, expect, beforeEach, vi, Mock, afterEach } from 'vitest';
 import { HybridSearchEngine, createHybridSearchEngine, SearchError, SearchErrorType, resolveHybridVectorPrefetchLimit, SearchResultCombiner } from '../hybrid-search-engine.js';
 import type { ITextSearchEngine, IEmbeddingService, IVectorSearchEngine, ISearchResultCombiner, IAdaptiveWeightCalculator, ISearchLogger, IProceduralMemoryMatcher } from '../hybrid-search-engine.js';
@@ -2742,7 +2743,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.01, 0.05]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       expect(out.items).toHaveLength(0);
       expect(out.total_count).toBe(0);
@@ -2754,7 +2755,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.9, 0.2]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       expect(out.items).toHaveLength(2);
       expect(out.items[0]?.id).toBe('m1');
@@ -2769,7 +2770,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       };
       hybridSearchEngine.setRejectionGate(gate);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       expect(out.gate_item_scores).toEqual([
         { id: 'm1', score: 0.9 },
@@ -2789,7 +2790,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       stubRanked(hybridSearchEngine, [fakeItem('m1', 'a')]);
       hybridSearchEngine.setRejectionGate(null);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       expect(out.gate_item_scores).toBeUndefined();
       expect(out.rejection_gate).toEqual({ verdict: 'off', top_score: null, unscored: 0 });
@@ -2800,7 +2801,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       stubRanked(hybridSearchEngine, [fakeItem('m1', 'a'), fakeItem('m2', 'b')]);
       hybridSearchEngine.setRejectionGate(null);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 기본 설정이 SEARCH_REJECTION_GATE=off 라 운영에서는 이 경로를 탄다.
       expect(out.items).toHaveLength(2);
@@ -2815,7 +2816,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       };
       hybridSearchEngine.setRejectionGate(gate);
 
-      await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 임계값은 top-10 최고 점수로 교정한다. 후보를 더 넣으면 최고 점수가 올라가 기각이 느슨해진다.
       expect(gate.score).toHaveBeenCalledTimes(1);
@@ -2830,7 +2831,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       };
       hybridSearchEngine.setRejectionGate(gate);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // WAF 차단·타임아웃으로 점수를 못 얻었을 때 검색이 빈 결과를 내면 안 된다.
       expect(out.items).toHaveLength(2);
@@ -2843,7 +2844,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       hybridSearchEngine.setRejectionGate(gate);
       const query = '김치찌개 끓이는 법';
 
-      await hybridSearchEngine.search(mockDb, { query, limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query, limit: 10 });
 
       expect((gate.score as Mock).mock.calls[0]?.[0]).toBe(query);
     });
@@ -2856,7 +2857,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       };
       hybridSearchEngine.setRejectionGate(gate);
 
-      const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 통과 자체는 기존 동작이고, 이 테스트가 고정하는 것은 그 통과가 관측된다는 점이다.
       expect(out.items).toHaveLength(2);
@@ -2874,7 +2875,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.9, 0.2]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       const steps = (mockLogger.logSearchStep as Mock).mock.calls.map((call) => call[1]);
       expect(steps).not.toContain('기각 게이트: 점수 없음 통과 (fail-open)');
@@ -2886,7 +2887,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.9, 0.2]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 통과 경로에 로그가 없으면 「무엇이 임계값을 넘겼나」를 사후에 알 수 없다.
       const passCall = (mockLogger.logSearchStep as Mock).mock.calls.find(
@@ -2902,7 +2903,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.9, 0.2]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 최고점만으로는 어떤 기억이 통과시켰는지 되짚을 수 없다. 본문은 남기지 않는다.
       const passCall = (mockLogger.logSearchStep as Mock).mock.calls.find(
@@ -2922,7 +2923,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
       const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([0.01, 0.05]) };
       hybridSearchEngine.setRejectionGate(gate);
 
-      await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+      await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
       // 관련 질의가 잘못 기각됐을 때 어떤 후보가 채점됐는지 봐야 게이트 실패와 검색 실패를 가른다.
       const rejectCall = (mockLogger.logSearchStep as Mock).mock.calls.find(
@@ -2941,7 +2942,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         stubRanked(hybridSearchEngine, [fakeItem('m1', 'a'), fakeItem('m2', 'b')]);
         hybridSearchEngine.setRejectionGate({ score: vi.fn().mockResolvedValue([0.01, 0.05]) });
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.rejection_gate).toEqual({ verdict: 'rejected', top_score: 0.05, unscored: 0 });
       });
@@ -2951,7 +2952,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         stubRanked(hybridSearchEngine, [fakeItem('m1', 'a'), fakeItem('m2', 'b')]);
         hybridSearchEngine.setRejectionGate({ score: vi.fn().mockResolvedValue([0.9, Number.NaN]) });
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.rejection_gate).toEqual({ verdict: 'passed', top_score: 0.9, unscored: 1 });
       });
@@ -2961,7 +2962,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         stubRanked(hybridSearchEngine, [fakeItem('m1', 'a'), fakeItem('m2', 'b')]);
         hybridSearchEngine.setRejectionGate({ score: vi.fn().mockResolvedValue([Number.NaN, Number.NaN]) });
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.items).toHaveLength(2);
         expect(out.rejection_gate).toEqual({ verdict: 'fail_open', top_score: null, unscored: 2 });
@@ -2972,7 +2973,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         stubRanked(hybridSearchEngine, [fakeItem('m1', 'a')]);
         hybridSearchEngine.setRejectionGate(null);
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.rejection_gate).toEqual({ verdict: 'off', top_score: null, unscored: 0 });
       });
@@ -2983,7 +2984,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         const gate: IRelevanceGatePort = { score: vi.fn().mockResolvedValue([]) };
         hybridSearchEngine.setRejectionGate(gate);
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(gate.score).not.toHaveBeenCalled();
         expect(out.rejection_gate).toBeUndefined();
@@ -3018,7 +3019,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
           }),
         });
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.stage_ms).toMatchObject({ text_ms: expect.any(Number), embedding_ms: 0, vector_ms: 12 });
         expect(out.stage_ms.gate_ms).toBeGreaterThanOrEqual(20);
@@ -3029,7 +3030,7 @@ describe('IProceduralMemoryMatcher 인터페이스', () => {
         stubRanked(hybridSearchEngine, [fakeItem('m1', 'a')]);
         hybridSearchEngine.setRejectionGate(null);
 
-        const out = await hybridSearchEngine.search(mockDb, { query: '김치찌개 끓이는 법', limit: 10 });
+        const out = await hybridSearchEngine.search(PLAIN_MEMORY_DB, { query: '김치찌개 끓이는 법', limit: 10 });
 
         expect(out.rejection_gate?.verdict).toBe('off');
         expect(out.stage_ms.gate_ms).toBeUndefined();

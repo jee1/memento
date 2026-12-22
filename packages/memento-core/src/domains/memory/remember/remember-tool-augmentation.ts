@@ -8,6 +8,7 @@
 import type Database from 'better-sqlite3';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { outboundFilter } from '../../../shared/utils/attachment-egress.js';
 import { extractForRemember } from '../../relation/index.js';
 import type { RelationCandidate } from '../../../shared/types/relation.js';
 import type { ToolContext } from '../../../tools/types.js';
@@ -133,10 +134,15 @@ export async function runRelationExtraction(
       relationExtractionOverride: mementoConfig.relationExtractionOverride,
       typesafeApiKey: mementoConfig.typesafeApiKey,
       typesafeModel: mementoConfig.typesafeModel,
+      outbound: outboundFilter(dbRef),
     });
 
     if (outcome.status === 'unavailable') {
       host.logInfo('관계 추출 건너뜀 (LLM 사용 불가)', { memory_id: savedMemoryId });
+      return;
+    }
+    if (outcome.status === 'withheld') {
+      host.logInfo('관계 추출 건너뜀 (첨부 글은 모델에 보내지 않음)', { memory_id: savedMemoryId });
       return;
     }
     if (outcome.status === 'failed') {

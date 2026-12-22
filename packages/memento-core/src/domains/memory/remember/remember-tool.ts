@@ -80,10 +80,13 @@ const DESCRIBE_SCHEMA_PATCH = {
   addNote: (description: string) => description.replace(' 얼굴로 사람을', ' 적지 않으면 서버가 나중에 채운다. 얼굴로 사람을'),
 } as const;
 
-/** 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4) */
+/**
+ * 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4).
+ * task_goal 은 Reflexion 이 새 기억의 본문으로 쓴다. 첨부 글이 옮겨 적혔어도 그 기억에는 첨부 표시가 없어 함께 뺀다 (#1937)
+ */
 function redactAttachments<T>(params: T): T {
   if (params && typeof params === 'object' && 'attachments' in (params as object)) {
-    return { ...(params as object), attachments: '[redacted]' } as T;
+    return { ...(params as object), attachments: '[redacted]', task_goal: undefined } as T;
   }
   return params;
 }

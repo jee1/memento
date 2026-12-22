@@ -11,13 +11,13 @@ import { isFullMemoryItemTypeSet } from '../../../shared/utils/type-guards.js';
 import type {
   HybridSearchEngine,
   HybridSearchResult,
+  GateItemScore,
   RelevanceGateOutcome,
 } from '../../search/index.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import {
   buildItemFilterMeta,
-  type GateItemScore,
   type ItemFilterMeta,
 } from './injection-item-filter.js';
 

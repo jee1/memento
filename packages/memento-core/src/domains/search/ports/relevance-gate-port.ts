@@ -4,16 +4,18 @@
  * #1095
  */
 
+import type { OutboundText } from '../../../shared/utils/attachment-egress.js';
+
 /**
  * 후보 문서마다 "이 문서가 질의에 대한 유효한 맥락이나 답을 담고 있는가"의 확률 P(0~1)를 돌려준다.
  * 반환 배열은 `docs`와 길이와 순서가 같아야 한다.
  * 구현체가 일부 후보를 점수화하지 못하면 그 자리에 `Number.NaN`을 넣는다. 배열을 짧게 반환하면 안 된다.
  */
 export interface IRelevanceGatePort {
-  score(query: string, docs: string[]): Promise<number[]>;
+  score(query: string, docs: OutboundText[]): Promise<number[]>;
 }
 
-interface RelevanceGateVerdict {
+export interface RelevanceGateVerdict {
   /** 질의를 기각해야 하면 true — 호출자는 결과 0건을 반환한다 */
   rejected: boolean;
   /** 후보 점수 중 최댓값. 점수가 하나도 없으면 null */
@@ -27,6 +29,9 @@ interface RelevanceGateVerdict {
 export const REJECTION_GATE_VERDICTS = ['rejected', 'passed', 'fail_open', 'off'] as const;
 
 export type RejectionGateVerdict = (typeof REJECTION_GATE_VERDICTS)[number];
+
+/** 보낸 후보만의 판정. 'not_asked' 는 후보가 모두 첨부 기억이라 묻지 않은 질의다 (#1937) */
+export type JudgeVerdict = Exclude<RejectionGateVerdict, 'off'> | 'not_asked';
 
 /** 기각률 분모용 채점 판정. `off`(미부착)·`fail_open`(점수 없음)은 제외. */
 export const REJECTION_GATE_DECIDED_VERDICTS = REJECTION_GATE_VERDICTS.filter(
@@ -42,6 +47,18 @@ export interface RelevanceGateOutcome {
   verdict: RejectionGateVerdict;
   top_score: number | null;
   unscored: number;
+  /** 첨부 글이라 판정기에 보내지 않은 후보 수 (#1937). 없으면 칸도 없다 */
+  withheld?: number;
+  /** withheld 가 있을 때만. 남긴 첨부 기억 때문에 verdict 가 passed 여도 판정기의 답은 여기 남는다 */
+  judge_verdict?: JudgeVerdict;
+}
+
+/** 게이트가 본 후보 하나. 점수를 못 얻었거나 보내지 않았으면 score 가 null 이다 */
+export interface GateItemScore {
+  id: string;
+  score: number | null;
+  /** 첨부 글이라 보내지 않았고 로컬 검색 점수로 남긴 후보 (#1937) */
+  kept_unsent?: true;
 }
 
 /** shared/config 단일 출처. 도메인 소비자는 이 re-export를 써도 된다. */

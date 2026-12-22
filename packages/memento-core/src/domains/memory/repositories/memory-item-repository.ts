@@ -5,6 +5,7 @@
 
 import type Database from 'better-sqlite3';
 import { callerMemoryScopeSql, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { marksAttachments } from '../../../shared/utils/attachment-egress.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
@@ -124,6 +125,8 @@ export interface SupersedeScopeMemoryRow {
   embedding: number[];
   embeddingModel: string | null;
   origin: MemoryOrigin;
+  /** 첨부 표시나 첨부 덩어리 줄이 있다. 판정에 보내지 않을 기억을 쌍을 짓기 전에 뺀다 (#1937) */
+  holdsAttachment: boolean;
 }
 
 /** 누가 만든 기억인가. `{}` 처럼 출처가 없는 옛 기억은 unknown 이다. */
@@ -566,7 +569,8 @@ const SUPERSEDE_SCOPE_SQL = `SELECT
          julianday(mi.created_at) AS createdJd,
          me.embedding AS embedding,
          me.model AS embeddingModel,
-         mi.origin_source AS originSource
+         mi.origin_source AS originSource,
+         instr(mi.content, '원본은 받는 폴더에]') > 0 AS hasAttachmentLine
        FROM memory_item mi
        LEFT JOIN memory_embedding me
          ON me.memory_id = mi.id
@@ -580,14 +584,17 @@ const SUPERSEDE_SCOPE_SQL = `SELECT
          AND NOT ${supersedeByActiveTargetSql('mi')}
          AND julianday(mi.created_at) IS NOT NULL`;
 
-type SupersedeScopeSqlRow = Omit<SupersedeScopeMemoryRow, 'embedding' | 'origin'> & {
+type SupersedeScopeSqlRow = Omit<SupersedeScopeMemoryRow, 'embedding' | 'origin' | 'holdsAttachment'> & {
   embedding: Buffer | null;
   originSource: string | null;
+  hasAttachmentLine: number;
 };
 
-function toSupersedeScopeRow({ originSource, ...row }: SupersedeScopeSqlRow): SupersedeScopeMemoryRow | null {
+function toSupersedeScopeRow({ originSource, hasAttachmentLine, ...row }: SupersedeScopeSqlRow): SupersedeScopeMemoryRow | null {
   const embedding = embeddingColumnToNumbers(row.embedding);
-  return embedding ? { ...row, embedding, origin: parseMemoryOrigin(originSource) } : null;
+  return embedding
+    ? { ...row, embedding, origin: parseMemoryOrigin(originSource), holdsAttachment: hasAttachmentLine !== 0 || marksAttachments(originSource) }
+    : null;
 }
 
 /** created_at 이 호출 시점 기준 lookback 안에 있는 탐색 대상. 벡터가 없는 행은 뺀다. */

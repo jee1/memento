@@ -391,6 +391,7 @@ export const READ_ONLY_SETTINGS: readonly ReadOnlySettingDefinition[] = [
   { key: 'MEMENTO_OWNER_SCOPE_MODE', secret: false, config: 'ownerScopeMode' },
   { key: 'ENABLE_PII_MASKING', secret: false },
   { key: 'MEMENTO_OFFLINE_STRICT', secret: false, config: 'offlineStrict' },
+  { key: 'MEMENTO_ATTACHMENT_TEXT_EGRESS', secret: false, config: 'attachmentTextEgress' },
   { key: 'ADMIN_JOBS_READ_ONLY', secret: false, config: 'adminJobsReadOnly' },
 ];
 

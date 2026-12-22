@@ -4,7 +4,6 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type Database from 'better-sqlite3';
 import { HybridSearchEngine } from '../hybrid-search-engine.js';
 import type {
   IAdaptiveWeightCalculator,
@@ -16,6 +15,7 @@ import type {
 } from '../hybrid-search-engine.js';
 import { JevRelevanceGate } from '../../services/relevance-gate/jev-relevance-gate.js';
 import type { SystemOneClient } from '../../../../shared/services/typesafe/system-one-client.js';
+import { PLAIN_MEMORY_DB } from '../../../../test/helpers/outbound-test-kit.js';
 import { sqliteRepositoryProvider } from '../../../../infrastructure/database/factories/sqlite-repository-provider.js';
 
 const ANSWER = '주황고래';
@@ -71,7 +71,7 @@ function makeEngine() {
   return { engine, textSearch };
 }
 
-const db = {} as Database.Database;
+const db = PLAIN_MEMORY_DB;
 
 describe('#2003 기각 게이트 창', () => {
   it.each([2, 3])('limit %i 호출도 상위 10개를 판정하고 limit 으로 자른다', async (limit) => {

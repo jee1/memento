@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { plainOutbound } from '../../../../test/helpers/outbound-test-kit.js';
 import { LLMClientInitializer } from '../../../../shared/services/llm-client-initializer.js';
 import type { MemoryItem } from '../../../../shared/types/memory.types.js';
 import { LLMBasedRelationExtractor } from '../llm-based-relation-extractor.js';
@@ -47,6 +48,7 @@ describe('extractForRemember', () => {
         relationExtractionOverride: { kind: 'typesafe' },
         typesafeApiKey: 'typesafe-key',
         typesafeModel: 'jev-latest',
+        outbound: plainOutbound,
       },
     );
 
@@ -75,6 +77,7 @@ describe('extractForRemember', () => {
         relationExtractionOverride: { kind: 'typesafe' },
         typesafeApiKey: '  ',
         typesafeModel: 'jev-latest',
+        outbound: plainOutbound,
       },
     )).resolves.toEqual({ status: 'unavailable' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -91,6 +94,7 @@ describe('extractForRemember', () => {
         relationExtractionOverride: { kind: 'typesafe' },
         typesafeApiKey: 'typesafe-key',
         typesafeModel: 'jev-latest',
+        outbound: plainOutbound,
       },
     )).resolves.toEqual({ status: 'failed', reason: 'timeout' });
   });
@@ -107,6 +111,7 @@ describe('extractForRemember', () => {
         relationExtractionOverride: { kind: 'unset' },
         typesafeApiKey: undefined,
         typesafeModel: 'jev-latest',
+        outbound: plainOutbound,
       },
     )).resolves.toEqual({ status: 'failed', reason: 'chat_failed' });
   });

@@ -213,6 +213,8 @@ export interface MementoConfig {
   attachmentModulesDir: string;
   /** 글 층이 없거나 짧은 그림 PDF 쪽을 글자 인식으로 읽는 최대 쪽 수, 0 은 꺼짐 (#1937 단계 5). Env: MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES (기본 0, 0~12) */
   attachmentPdfOcrMaxPages: number;
+  /** 첨부에서 나온 글이 든 기억을 밖의 모델로 보내도 되는지 (#1937, spec 8절). Env: MEMENTO_ATTACHMENT_TEXT_EGRESS (기본 false) */
+  attachmentTextEgress: boolean;
   /** 받아쓰기 명령(#1937 단계 4, spec 19.5). 모양만 본 값이고 실행 파일 검사는 기동 때 한다. Env: MEMENTO_STT_COMMAND (없으면 소리를 받지 않음) */
   sttCommand: readonly string[] | undefined;
   /** 소리 파일 크기 상한(바이트). Env: MEMENTO_STT_MAX_BYTES (기본 209715200, 1~1,024MB) */

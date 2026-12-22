@@ -41,9 +41,8 @@ import type {
   ITextSearchEngine,
   IVectorSearchEngine,
 } from './hybrid-search-types.js';
-import type { IRelevanceGatePort } from '../ports/relevance-gate-port.js';
-import { judgeRelevanceGate, type RelevanceGateOutcome } from '../ports/relevance-gate-port.js';
-import { mementoConfig } from '../../../shared/config/index.js';
+import type { GateItemScore, IRelevanceGatePort, RelevanceGateOutcome } from '../ports/relevance-gate-port.js';
+import { judgeGateCandidates } from '../services/relevance-gate/judge-gate-candidates.js';
 import type { RepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 
 export {
@@ -149,7 +148,7 @@ export class HybridSearchEngine {
     fallback_used?: boolean;
     rejection_gate?: RelevanceGateOutcome;
     /** #1682 게이트가 채점한 top-10 (id, score). NaN 은 null. 게이트를 탄 경우만. */
-    gate_item_scores?: Array<{ id: string; score: number | null }>;
+    gate_item_scores?: GateItemScore[];
     stage_ms: HybridLaneMs;
     query_embedding_providers?: EmbeddingProvider[];
     union_count: number;
@@ -227,47 +226,45 @@ export class HybridSearchEngine {
       let rejectionGateOutcome: RelevanceGateOutcome | undefined = this.rejectionGate ? undefined : { verdict: 'off', top_score: null, unscored: 0 };
       let gateMs: number | undefined;
       // #1682 memory_injection 항목 필터용. 게이트를 탄 경우에만 채운다(recall 항목에는 붙이지 않음).
-      let gateItemScores: Array<{ id: string; score: number | null }> | undefined;
+      let gateItemScores: GateItemScore[] | undefined;
       // #1095 기각 게이트: 후보 최고 점수가 임계값 미만이면 질의 전체를 기각한다.
       // finalResults 를 재할당하므로 아래 logData·finalIds·return 이 모두 자동으로 따라간다.
       if (this.rejectionGate && finalResults.length > 0) {
         // 임계값은 top-10 안의 최고 점수로 교정한다. 후보를 더 넣으면 최고 점수가
         // 올라가기만 해서 기각이 느슨해진다. 측정한 조건 그대로 상위 10건만 본다.
         const gateCandidates = finalResults.slice(0, GATE_WINDOW);
-        const gateDocs = gateCandidates.map((item) => item.content ?? '');
         const gateStart = process.hrtime.bigint();
-        const gateScores = await this.rejectionGate.score(query.query, gateDocs);
+        const judged = await judgeGateCandidates(this.rejectionGate, db, query.query, gateCandidates);
         gateMs = Number(process.hrtime.bigint() - gateStart) / 1_000_000;
-        const verdict = judgeRelevanceGate(
-          gateScores,
-          mementoConfig.searchRejectionGateThreshold,
-          mementoConfig.searchRejectionGateOnError,
-        );
+        const { verdict } = judged;
         // #922 어떤 후보가 몇 점을 받았는지 세 경로 모두에 남긴다. 본문은 넣지 않는다 —
         // id 로 되짚을 수 있고 검색 로그에 기억 본문이 새어 나가면 안 된다.
         // 점수화하지 못한 후보는 NaN 이고 JSON 직렬화에서 null 로 나간다.
         const gateScorePairs = gateCandidates.map((item, index) => ({
           id: item.id,
-          score: gateScores[index] ?? Number.NaN,
+          score: judged.scores[index] ?? Number.NaN,
         }));
         gateItemScores = gateScorePairs.map((pair) => ({
           id: pair.id,
           score: Number.isFinite(pair.score) ? pair.score : null,
+          ...(judged.keptUnsentIds.has(pair.id) ? { kept_unsent: true as const } : {}),
         }));
         rejectionGateOutcome = {
-          verdict: verdict.rejected ? 'rejected' : verdict.topScore === null ? 'fail_open' : 'passed',
+          verdict: judged.outcome,
           top_score: verdict.topScore,
           unscored: verdict.unscored,
+          ...(judged.withheld > 0 ? { withheld: judged.withheld, judge_verdict: judged.judgeVerdict } : {}),
         };
         if (verdict.rejected) {
           this.logger.logSearchStep(searchId, '기각 게이트: 질의 기각', {
             topScore: verdict.topScore,
             threshold: verdict.threshold,
             unscored: verdict.unscored,
-            candidates: gateDocs.length,
+            candidates: gateCandidates.length,
             scores: gateScorePairs,
           });
-          finalResults = [];
+          // 보내지 않은 첨부 기억은 판정을 받지 않았으니 로컬 점수로 남긴다 (#1937)
+          finalResults = gateCandidates.filter((item) => judged.keptUnsentIds.has(item.id));
         } else if (verdict.topScore === null) {
           // #1125 게이트가 유효 점수를 하나도 얻지 못해 질의를 그대로 통과시켰다 (fail-open).
           // 기각 경로에만 로그가 있으면 이 경로가 조용해서, 무관 질의가 통과한 사실을
@@ -275,7 +272,7 @@ export class HybridSearchEngine {
           this.logger.logSearchStep(searchId, '기각 게이트: 점수 없음 통과 (fail-open)', {
             threshold: verdict.threshold,
             unscored: verdict.unscored,
-            candidates: gateDocs.length,
+            candidates: gateCandidates.length,
             scores: gateScorePairs,
           });
         } else {
@@ -285,7 +282,7 @@ export class HybridSearchEngine {
             topScore: verdict.topScore,
             threshold: verdict.threshold,
             unscored: verdict.unscored,
-            candidates: gateDocs.length,
+            candidates: gateCandidates.length,
             scores: gateScorePairs,
           });
         }

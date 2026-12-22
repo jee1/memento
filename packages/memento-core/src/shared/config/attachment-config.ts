@@ -13,6 +13,7 @@ type AttachmentConfig = Pick<
   | 'attachmentTextMaxChars'
   | 'attachmentModulesDir'
   | 'attachmentPdfOcrMaxPages'
+  | 'attachmentTextEgress'
   | 'sttCommand'
   | 'sttMaxBytes'
   | 'sttMaxSeconds'
@@ -126,6 +127,7 @@ export function resolveAttachmentConfig(): AttachmentConfig {
     attachmentTextMaxChars: text,
     attachmentModulesDir: resolvePath('MEMENTO_ATTACHMENT_MODULES_DIR', path.join(os.homedir(), '.memento', 'attachment-modules')),
     attachmentPdfOcrMaxPages: resolveClampedInt('MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES', 0, PDF_OCR_MAX_PAGES_RANGE),
+    attachmentTextEgress: resolveBoolean('MEMENTO_ATTACHMENT_TEXT_EGRESS', { defaultValue: false }),
     sttCommand: resolveCommand('MEMENTO_STT_COMMAND', '소리 첨부를 받지 않습니다.'),
     sttMaxBytes: resolveClampedInt('MEMENTO_STT_MAX_BYTES', STT_DEFAULT_MAX_BYTES, STT_MAX_BYTES_RANGE),
     sttMaxSeconds: resolveClampedInt('MEMENTO_STT_MAX_SECONDS', STT_DEFAULT_MAX_SECONDS, STT_MAX_SECONDS_RANGE),

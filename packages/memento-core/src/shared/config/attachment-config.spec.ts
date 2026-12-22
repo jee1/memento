@@ -45,6 +45,7 @@ describe('resolveAttachmentConfig (#1937)', () => {
       attachmentTextMaxChars: 15000,
       attachmentModulesDir: path.join(os.homedir(), '.memento', 'attachment-modules'),
       attachmentPdfOcrMaxPages: 0,
+      attachmentTextEgress: false,
       sttCommand: undefined,
       sttMaxBytes: 209715200,
       sttMaxSeconds: 1800,

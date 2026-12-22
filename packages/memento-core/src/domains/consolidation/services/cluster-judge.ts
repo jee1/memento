@@ -6,6 +6,7 @@
  * This fetch stays private. SystemOneClient retries a WAF block with fences removed, and
  * that retry would change consolidation scores.
  */
+import type { OutboundText } from '../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { isClusterJudgeEnabled } from '../../../shared/config/cluster-judge-config.js';
 import { stripMemoryTemplateLabels } from '../../../shared/utils/template-label-normalizer.js';
@@ -16,8 +17,8 @@ import { runWithLlmUsageLogicalContext } from '../../../shared/services/llm-usag
 import { hashMemoryContent } from '../../../shared/utils/memory-content-hash.js';
 
 export interface ClusterJudgePair {
-  a: string;
-  b: string;
+  a: OutboundText;
+  b: OutboundText;
 }
 
 export interface ClusterJudgeScore {

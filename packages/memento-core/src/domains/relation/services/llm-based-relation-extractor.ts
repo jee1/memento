@@ -29,6 +29,7 @@ import { OpenAiChatLlm } from '../../../shared/services/chat-llm/openai-chat-llm
 import { LLMClientInitializer } from '../../../shared/services/llm-client-initializer.js';
 import type { LLMClientInitializationResult } from '../../../shared/services/llm-client-initializer.js';
 import type { MemoryItem } from '../../../shared/types/memory.types.js';
+import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import type {
 ExtractOptions,
 IRelationExtractor,
@@ -372,8 +373,8 @@ ${memoryList}
   }
 
   async extractRelations(
-    newMemory: MemoryItem,
-    existingMemories: MemoryItem[],
+    newMemory: Outbound<MemoryItem>,
+    existingMemories: Array<Outbound<MemoryItem>>,
     options?: ExtractOptions
   ): Promise<RelationCandidate[]> {
     // 초기화 완료를 먼저 기다린 뒤에 가용성을 판정한다. 이전 코드는 await 앞에서
@@ -539,15 +540,15 @@ ${memoryList}
    * @returns 각 새로운 기억별 관계 후보 맵
    */
   async extractRelationsBatch(
-    newMemories: MemoryItem[],
-    existingMemories: MemoryItem[],
+    newMemories: Array<Outbound<MemoryItem>>,
+    existingMemories: Array<Outbound<MemoryItem>>,
     options?: ExtractOptions & { batchSize?: number }
   ): Promise<Map<string, RelationCandidate[]>> {
     const results = new Map<string, RelationCandidate[]>();
     // 배치 크기를 옵션에서 가져오거나, 환경 변수에서 가져오거나, 기본값 사용
     const batchSize = options?.batchSize ?? 
       (process.env.RELATION_EXTRACT_BATCH_SIZE ? parseInt(process.env.RELATION_EXTRACT_BATCH_SIZE, 10) : LIMITS.BATCH_SIZE_DEFAULT);
-    const batches: MemoryItem[][] = [];
+    const batches: Array<Array<Outbound<MemoryItem>>> = [];
 
     // 배치로 나누기
     for (let i = 0; i < newMemories.length; i += batchSize) {

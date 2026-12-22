@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import { getExposedTools } from '../../../../tools/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
+import { splitOutbound } from '../../../../shared/utils/attachment-egress.js';
 import { RememberTool } from '../remember-tool.js';
 import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attachment-errors.js';
 import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
@@ -158,6 +159,17 @@ describe('remember attachments: 거절', () => {
     expect(result.error).toBe('attachment_conversion_empty');
   }, 60_000);
 
+  it.each(['replace', 'incremental', 'versioned'] as const)('첨부 기억을 근거로 만든 요약을 %s 로 고쳐도 근거가 남아 밖으로 보내지 않는다', async (update_mode) => {
+    const add = db.prepare(`INSERT INTO memory_item (id, type, content, privacy_scope, origin_source, created_at) VALUES (?, ?, ?, 'private', ?, datetime('now'))`);
+    add.run('photo', 'episodic', '설명', JSON.stringify({ attachments: [{ kind: 'image' }] }));
+    add.run('digest', 'semantic', '풀어 쓴 요약', JSON.stringify({ tool: 'sleep-consolidation', context: { source_episodic_ids: ['photo'] } }));
+
+    const { memory_id } = payload(await remember({ memory_id: 'digest', update_mode, content: '풀어 쓴 요약', tags: ['고침'] }));
+
+    expect(memory_id).toEqual(update_mode === 'versioned' ? expect.stringMatching(/^(?!digest$).+/) : 'digest');
+    expect(splitOutbound(db, [{ id: String(memory_id), content: '풀어 쓴 요약' }]).sendable).toEqual([]);
+  });
+
   it('모양 오류는 검증 오류이고 실패 기록에 경로와 설명이 가려진다', async () => {
     const tool = new RememberTool();
     const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure');
@@ -170,6 +182,8 @@ describe('remember attachments: 거절', () => {
       await expect(tool.handle({ type: 'semantic', content: 'x', attachments } as never, context)).rejects.toThrow();
     }
     for (const call of failure.mock.calls) expect((call[1] as { attachments: unknown }).attachments).toBe('[redacted]');
+    await expect(tool.handle({ type: 'semantic', content: 'x', task_goal: '사진 속 글을 옮김', attachments: 'not-an-array' } as never, context)).rejects.toThrow();
+    expect(JSON.stringify(failure.mock.calls.at(-1)![1])).not.toContain('사진 속 글을 옮김');
     await expect(tool.handle({ type: 'semantic', memory_id: 'm1', update_mode: 'replace', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'core', key: 'k', value: 'v', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'semantic', update_mode: 'incremental', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();

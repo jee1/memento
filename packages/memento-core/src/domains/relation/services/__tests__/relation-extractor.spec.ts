@@ -10,6 +10,7 @@
  * - 배치 처리 테스트
  */
 
+import { plainOutbound } from '../../../../test/helpers/outbound-test-kit.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RelationExtractor } from '../relation-extractor.js';
 import { RuleBasedRelationExtractor } from '../rule-based-relation-extractor.js';
@@ -159,6 +160,7 @@ describe('RelationExtractor', () => {
 
       // When: 하이브리드 방식으로 관계 추출
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -207,6 +209,7 @@ describe('RelationExtractor', () => {
 
       // When: 하이브리드 방식으로 관계 추출 (minConfidence 0.5)
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -239,6 +242,7 @@ describe('RelationExtractor', () => {
 
       // When: 하이브리드 방식으로 관계 추출
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -270,6 +274,7 @@ describe('RelationExtractor', () => {
 
       // When: 특정 관계 유형만 요청
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         relationTypes: ['FOLLOWS', 'CAUSES']
       });
 
@@ -303,6 +308,7 @@ describe('RelationExtractor', () => {
 
       // When: semantic에 적용 불가능한 관계 유형 요청 (예: CAUSES)
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         relationTypes: ['CAUSES', 'DEPENDS_ON'] // CAUSES는 semantic에 적용 불가
       });
 
@@ -334,6 +340,7 @@ describe('RelationExtractor', () => {
 
       // When: candidateLimit 옵션과 함께 관계 추출
       await extractor.extractRelations(newMemory, existingMemories, {
+        outbound: plainOutbound,
         candidateLimit: 30
       });
 
@@ -362,7 +369,7 @@ describe('RelationExtractor', () => {
       });
 
       // When: candidateLimit 옵션 없이 관계 추출
-      await extractor.extractRelations(newMemory, existingMemories);
+      await extractor.extractRelations(newMemory, existingMemories, { outbound: plainOutbound });
 
       // Then: 기본값 30이 사용되어야 함
       expect(mockLLMExtractor.extractRelations).toHaveBeenCalledWith(
@@ -397,6 +404,7 @@ describe('RelationExtractor', () => {
 
       // When: immediate 옵션과 함께 관계 추출
       await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         immediate: true
       });
 
@@ -424,6 +432,7 @@ describe('RelationExtractor', () => {
 
       // When: immediate 옵션과 함께 관계 추출
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         immediate: true
       });
 
@@ -452,6 +461,7 @@ describe('RelationExtractor', () => {
 
       // When: immediate 옵션이 false로 관계 추출
       await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         immediate: false
       });
 
@@ -474,7 +484,7 @@ describe('RelationExtractor', () => {
       mockRuleExtractor.extractRelations.mockResolvedValue([]);
 
       // When: 배치 처리로 관계 추출
-      const results = await extractor.extractRelationsBatch(newMemories, existingMemories);
+      const results = await extractor.extractRelationsBatch(newMemories, existingMemories, { outbound: plainOutbound });
 
       // Then: 모든 기억에 대한 결과가 반환되어야 함
       expect(results.size).toBe(25);
@@ -496,7 +506,7 @@ describe('RelationExtractor', () => {
       mockCacheService.get.mockReturnValue(null);
 
       // When: 배치 처리로 관계 추출
-      await extractor.extractRelationsBatch(newMemories, existingMemories);
+      await extractor.extractRelationsBatch(newMemories, existingMemories, { outbound: plainOutbound });
 
       // Then: 각 기억에 대해 캐싱이 활성화되어야 함 (immediate: true)
       expect(mockRuleExtractor.extractRelations).toHaveBeenCalledWith(
@@ -530,6 +540,7 @@ describe('RelationExtractor', () => {
 
       // When: method가 "rule"로 설정된 경우
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'rule'
       });
 
@@ -562,6 +573,7 @@ describe('RelationExtractor', () => {
 
       // When: method가 "llm"으로 설정된 경우
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'llm'
       });
 
@@ -608,6 +620,7 @@ describe('RelationExtractor', () => {
 
       // When: 규칙 기반 신뢰도가 낮아 폴백 분기로 들어간다
       const candidates = await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -639,7 +652,7 @@ describe('RelationExtractor', () => {
       mockLLMExtractor.extractRelations.mockResolvedValue(llmCandidates);
 
       await expect(
-        extractor.extractRelations(newMemory, [existingMemory], { method: 'llm' })
+        extractor.extractRelations(newMemory, [existingMemory], { method: 'llm', outbound: plainOutbound })
       ).resolves.toEqual(llmCandidates);
     });
 
@@ -650,7 +663,7 @@ describe('RelationExtractor', () => {
       vi.spyOn(LLMBasedRelationExtractor.prototype, 'isAvailableAsync').mockResolvedValue(false);
 
       await expect(
-        extractor.extractRelations(newMemory, [existingMemory], { method: 'llm' })
+        extractor.extractRelations(newMemory, [existingMemory], { method: 'llm', outbound: plainOutbound })
       ).rejects.toThrow('LLM 서비스가 사용 불가능합니다');
     });
 
@@ -672,6 +685,7 @@ describe('RelationExtractor', () => {
       vi.spyOn(LLMBasedRelationExtractor.prototype, 'isAvailableAsync').mockResolvedValue(false);
 
       await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -704,6 +718,7 @@ describe('RelationExtractor', () => {
       mockLLMExtractor.extractRelations.mockRejectedValue(new Error('boom'));
 
       await extractor.extractRelations(newMemory, [existingMemory], {
+        outbound: plainOutbound,
         method: 'hybrid',
         minConfidence: 0.5
       });
@@ -753,7 +768,7 @@ describe('RelationExtractor', () => {
       const source = createTestMemory('mem1', '원인', 'episodic');
       const peer = createTestMemory('mem2', '결과', 'episodic');
 
-      const candidates = await extractor.extractRelations(source, [peer], { method: 'llm' });
+      const candidates = await extractor.extractRelations(source, [peer], { method: 'llm', outbound: plainOutbound });
 
       expect(available).not.toHaveBeenCalled();
       expect(mockLLMExtractor.extractRelations).not.toHaveBeenCalled();
@@ -785,7 +800,7 @@ describe('RelationExtractor', () => {
       const candidates = await extractor.extractRelations(
         createTestMemory('mem1', '앞', 'episodic'),
         [createTestMemory('mem2', '뒤', 'episodic')],
-        { method: 'hybrid', minConfidence: 0.5 },
+        { method: 'hybrid', minConfidence: 0.5, outbound: plainOutbound },
       );
 
       expect(available).not.toHaveBeenCalled();
@@ -812,7 +827,7 @@ describe('RelationExtractor', () => {
       const candidates = await extractor.extractRelations(
         createTestMemory('mem1', '앞', 'episodic'),
         [createTestMemory('mem2', '뒤', 'episodic')],
-        { method: 'hybrid', minConfidence: 0.5 },
+        { method: 'hybrid', minConfidence: 0.5, outbound: plainOutbound },
       );
 
       expect(candidates).toEqual(rules);

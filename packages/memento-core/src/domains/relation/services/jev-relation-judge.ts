@@ -1,6 +1,7 @@
 import type { SystemOneClient, SystemOneFailureReason } from '../../../shared/services/typesafe/system-one-client.js';
 import { LIMITS } from '../../../shared/constants/relation-constants.js';
 import type { MemoryItem } from '../../../shared/types/memory.types.js';
+import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import type { RelationCandidate, RelationType } from '../../../shared/types/relation.js';
 import { MEMORY_TYPE_RELATION_MAP } from '../../../shared/types/relation.js';
 import type { UnifiedEmbeddingService } from '../../embedding/index.js';
@@ -85,7 +86,7 @@ export class JevRelationJudge {
    * Never throws. No chat client and no provider fallback.
    * Both rounds succeed, or nothing is persistable.
    */
-  async judge(source: MemoryItem, existing: readonly MemoryItem[]): Promise<JevJudgeResult> {
+  async judge(source: Outbound<MemoryItem>, existing: ReadonlyArray<Outbound<MemoryItem>>): Promise<JevJudgeResult> {
     try {
       const pool = await prepareRelationCandidatePool(
         this.embedding,

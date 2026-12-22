@@ -8,6 +8,7 @@
  * 이 모듈은 판정만 돌려주고 기억을 바꾸지 않는다. 예외를 던지지 않는다.
  */
 import { createHash } from 'node:crypto';
+import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import type { ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
 
@@ -110,7 +111,7 @@ function neutralizeDelimiters(text: string): string {
   return text.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
 }
 
-function buildUserPrompt(old: ScopedMemory, next: ScopedMemory): string {
+function buildUserPrompt(old: Outbound<ScopedMemory>, next: Outbound<ScopedMemory>): string {
   const values: Record<string, string> = {
     type: next.type,
     old_at: old.createdAt,
@@ -235,8 +236,8 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
 export async function judgeSupersedePair(
   port: ChatLlmPort,
   model: string,
-  old: ScopedMemory,
-  next: ScopedMemory,
+  old: Outbound<ScopedMemory>,
+  next: Outbound<ScopedMemory>,
 ): Promise<SupersedeJudgeOutcome> {
   let content: string;
   try {

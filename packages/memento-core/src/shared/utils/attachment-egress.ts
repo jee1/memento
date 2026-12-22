@@ -1,0 +1,168 @@
+/**
+ * 첨부에서 나온 글(그림 설명, 받아쓰기, 글자 인식, PDF 글)을 밖의 모델로 보내지 않는 관문 (#1937).
+ *
+ * 밖의 모델을 부르는 판정기는 `OutboundText` 만 받는다. 그 타입은 이 파일만 만들어서, 기억 본문을 그대로 넘기면 컴파일이 깨진다.
+ * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
+ */
+import type Database from 'better-sqlite3';
+import { mementoConfig } from '../config/index.js';
+
+declare const outboundBrand: unique symbol;
+
+/** 밖의 모델에 보내도 되는 기억 본문 */
+export type OutboundText = string & { readonly [outboundBrand]: true };
+export type Outbound<T extends { content: string }> = T & { content: OutboundText };
+
+export interface OutboundSplit<T extends { content: string }> {
+  sendable: Array<Outbound<T>>;
+  withheld: T[];
+}
+
+/**
+ * 서버가 첨부 덩어리에 쓰는 줄(SERVER_LINE_HEADS 의 attachmentBlock, descriptionText, sha256). 첨부 표시가 없는 기억에
+ * 덩어리가 옮겨 적힌 경우를 잡는다. 한 줄로 이어 붙인 글도 있어 줄 처음만 보지 않는다.
+ */
+const ATTACHMENT_LINES = [
+  /\[첨부 \p{Nd}+: [^\]\n]{1,40}, 원본은 받는 폴더에\]/u,
+  /그림 설명\(모델이 씀,/u,
+  /원본 sha256: [0-9a-f]{64}/u,
+];
+
+export function holdsAttachmentLines(text: string): boolean {
+  return ATTACHMENT_LINES.some((line) => line.test(text));
+}
+
+/** 첨부 칸이 있거나, 읽을 수 없는데 그 낱말이 보이면 첨부 기억으로 본다 */
+export function marksAttachments(originSource: string | null): boolean {
+  if (!originSource?.includes('"attachments"')) return false;
+  try {
+    const parsed = JSON.parse(originSource) as { attachments?: unknown } | null;
+    return parsed?.attachments != null;
+  } catch {
+    return true;
+  }
+}
+
+function parsedOrigin(originSource: string | null | undefined): { tool?: unknown; context?: unknown } | null {
+  if (!originSource) return null;
+  try {
+    const parsed: unknown = JSON.parse(originSource);
+    return parsed !== null && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 수면 통합이 만든 시맨틱의 근거 기억. 요약은 머리 줄 없이 풀어 쓴 글이라 근거를 봐야 첨부에서 왔는지 안다 */
+function sourceEpisodicIds(originSource: string | null | undefined): string[] {
+  if (!originSource?.includes('"source_episodic_ids"')) return [];
+  const context = parsedOrigin(originSource)?.context as { source_episodic_ids?: unknown } | null | undefined;
+  const ids = context?.source_episodic_ids;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** 요약을 고쳐 쓰면 origin_source 가 새로 만들어진다. 근거 기억을 이어 두지 않으면 고친 요약이 관문을 지난다 */
+export function inheritEpisodicSources(previous: string | null | undefined, next: string): string {
+  const inherited = sourceEpisodicIds(previous);
+  const parsed = parsedOrigin(next);
+  if (inherited.length === 0 || !parsed) return next;
+  const context = parsed.context !== null && typeof parsed.context === 'object' ? parsed.context : {};
+  return JSON.stringify({
+    ...parsed,
+    context: { ...context, source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] },
+  });
+}
+
+/**
+ * 에이전트 세션 요약은 도구 호출의 입력과 결과를 그대로 이어 붙인다. `remember` 입력의 첨부 설명에는 머리 줄이 없어 첨부 칸 이름으로 찾는다.
+ * 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다
+ */
+function isSessionSummaryWithAttachments(row: OriginRow): boolean {
+  return /attachments\\{0,8}"\s{0,8}:/.test(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary';
+}
+
+function carriesAttachmentText(row: OriginRow): boolean {
+  return marksAttachments(row.originSource) || holdsAttachmentLines(row.content) || isSessionSummaryWithAttachments(row);
+}
+
+interface OriginRow {
+  id: string;
+  originSource: string | null;
+  content: string;
+}
+
+function readOrigins(db: Database.Database, ids: readonly string[]): Map<string, OriginRow> {
+  if (ids.length === 0) return new Map();
+  const rows = db
+    .prepare('SELECT id, origin_source AS originSource, content FROM memory_item WHERE id IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify(ids)) as OriginRow[];
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+export function attachmentTextMayLeave(): boolean {
+  return mementoConfig.attachmentTextEgress;
+}
+
+/**
+ * 밖의 모델에 보내도 되는 기억과 보내지 않는 기억을 가른다. 순서는 그대로다.
+ * DB 에 없는 id 는 첨부 기억이었는지 알 수 없어 보내지 않는다. 요약은 근거 기억 가운데 첨부 기억이 있으면 보내지 않는다.
+ */
+export function splitOutbound<T extends { id: string; content: string }>(
+  db: Database.Database,
+  memories: readonly T[],
+): OutboundSplit<T> {
+  const split: OutboundSplit<T> = { sendable: [], withheld: [] };
+  if (memories.length === 0) return split;
+  if (attachmentTextMayLeave()) {
+    split.sendable = memories as unknown as Array<Outbound<T>>;
+    return split;
+  }
+  const origins = readOrigins(db, memories.map((memory) => memory.id));
+  const sourceIds = new Map([...origins.values()].map((row) => [row.id, sourceEpisodicIds(row.originSource)]));
+  const sources = readOrigins(db, [...new Set([...sourceIds.values()].flat())]);
+  const fromAttachment = (id: string): boolean => {
+    const source = sources.get(id);
+    return source !== undefined && carriesAttachmentText(source);
+  };
+  for (const memory of memories) {
+    const origin = origins.get(memory.id);
+    if (
+      origin === undefined || carriesAttachmentText(origin) || holdsAttachmentLines(memory.content) ||
+      sourceIds.get(memory.id)?.some(fromAttachment)
+    ) {
+      split.withheld.push(memory);
+    } else {
+      split.sendable.push(memory as Outbound<T>);
+    }
+  }
+  return split;
+}
+
+/** `splitOutbound` 를 DB 에 묶은 것. DB 를 모르는 판정 코드에 넘긴다 */
+export type OutboundFilter = <T extends { id: string; content: string }>(memories: readonly T[]) => Array<Outbound<T>>;
+
+export function outboundFilter(db: Database.Database): OutboundFilter {
+  return (memories) => splitOutbound(db, memories).sendable;
+}
+
+export interface OutboundRelationInput<T extends { id: string; content: string }> {
+  source: Outbound<T>;
+  existing: Array<Outbound<T>>;
+}
+
+/** 새 기억을 보낼 수 없거나 견줄 옛 기억이 남지 않으면 null. 이때 모델을 부르지 않는다 */
+export function outboundRelationInput<T extends { id: string; content: string }>(
+  outbound: OutboundFilter,
+  source: T,
+  existing: readonly T[],
+): OutboundRelationInput<T> | null {
+  const [sendableSource] = outbound([source]);
+  if (!sendableSource) return null;
+  const sendable = outbound(existing);
+  return sendable.length > 0 ? { source: sendableSource, existing: sendable } : null;
+}
+
+/** 보내도 되는 기억만으로 만든 글(요약). 근거가 된 기억을 받아 두어 다른 글에 쓰지 못하게 한다 */
+export function outboundTextFrom(text: string, _sources: ReadonlyArray<Outbound<{ content: string }>>): OutboundText {
+  return text as OutboundText;
+}
