@@ -605,6 +605,20 @@ BEGIN
     WHERE memory_id = OLD.id AND state IN ('queued', 'running');
 END;
 
+-- 첨부 복사본 (migration 082, Issue #1937)
+CREATE TABLE IF NOT EXISTS memory_attachment (
+  id            TEXT PRIMARY KEY,
+  memory_id     TEXT NOT NULL,
+  role          TEXT NOT NULL,
+  source_sha256 TEXT NOT NULL,
+  sha256        TEXT NOT NULL,
+  media_type    TEXT NOT NULL,
+  size_bytes    INTEGER NOT NULL,
+  created_at    TEXT NOT NULL,
+  UNIQUE (memory_id, source_sha256, role)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment (sha256);
+
 -- Quality assurance (migration 009: 009-quality-assurance-schema.sql)
 -- 품질 측정 이력: measurement_type 'batch'|'test'|'manual', status 'success'|'warning'|'error'
 CREATE TABLE IF NOT EXISTS quality_measurement_history (

@@ -41,6 +41,8 @@ export const MEMORY_JSONL_TABLE_CLASS = {
   agent_observation: 'excluded_user_data',
   agent_memory_promotion_candidate: 'excluded_user_data',
   process_attribute: 'excluded_user_data',
+  // 첨부 복사본의 행(#1937). 파일이 보관 폴더에 있어 행만 옮기면 없는 파일을 가리킨다
+  memory_attachment: 'excluded_user_data',
   memory_embedding: 'not_user_data',
   // 받아쓰기 할 일과 같은 소리 표지, 그 소리 sha256(#1937). 사본 파일이 없는 곳에서는 쓸모가 없고, 받아쓴 글과 상태는 memory_item 에 있다
   attachment_transcription_job: 'not_user_data',
