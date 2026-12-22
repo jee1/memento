@@ -68,9 +68,9 @@ export interface ConvertInput {
   maxChars: number;
   modulesDir?: string;
   signal?: AbortSignal;
-  /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
+  /** 시험이 빌드된 자식 파일을 가리킬 때만 */
   childPath?: string;
-  /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
+  /** 시험 전용. false 면 첨부 모듈 폴더만 보고 서버 모듈 경로는 찾지 않는다 */
   searchServerModules?: boolean;
   /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
   timeoutMs?: number;
