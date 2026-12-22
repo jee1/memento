@@ -3,7 +3,7 @@
  * fs 와 자식 프로세스를 쓰지 않아 정적으로 불러도 된다(사본 만들기는 remember-tool-attachments 가 첨부 호출에서만 불러온다).
  */
 import type Database from 'better-sqlite3';
-import { mergeOriginAttachments, type OriginAttachment, pendingDescriptionForm } from '../attachment/attachment-body.js';
+import { mergeOriginAttachments, type OriginAttachment, sameRequestForm } from '../attachment/attachment-body.js';
 import { describingMemoryIds } from '../attachment/attachment-transcription-scope.js';
 import { insertDescriptionJob } from '../attachment/attachment-description-job.js';
 import {
@@ -46,7 +46,7 @@ function withoutJobs(originSource: string): string {
 
 /**
  * 같은 요청을 다시 받았는지 본다(21.2). 쓰기 트랜잭션 안에서, 기억 행을 넣기 전에 부른다.
- * 본문이 뒤에 바뀌므로 두 본문의 설명 부분을 「쓰는 중」 으로 되돌려 견준다. 설명이 실패했거나, 대기인데 작업 행이 없는 기억은
+ * 본문이 뒤에 바뀌므로 설명과 글자 인식 글을 뺀 꼴로 견준다. 설명이 실패했거나, 대기인데 작업 행이 없는 기억은
  * 그대로 돌려주면 설명이 채워지지 않아 후보에서 뺀다. 찾으면 그 기억을 다시 확인됨으로 바꾸고 새 경로를 옛 기록에 더한다
  */
 export function reconfirmSameRequest(
@@ -57,9 +57,9 @@ export function reconfirmSameRequest(
   plan: DescriptionJobPlan,
   incoming: MemoryReconfirmIncoming,
 ): MemoryReconfirmResult | null {
-  const pending = pendingDescriptionForm(content);
+  const form = sameRequestForm(content);
   for (const row of findMemoriesWithToken(db, scope, plan.sha256s[0]!)) {
-    if (pendingDescriptionForm(row.content) !== pending) continue;
+    if (sameRequestForm(row.content) !== form) continue;
     const states = attachmentsOf(row.origin_source).flatMap((a) => (a.described ? [a.described] : []));
     if (states.includes('failed')) continue;
     // 작업마다 행이 하나다. 대기 항목 수만큼 살아 있어야 모든 설명이 채워진다

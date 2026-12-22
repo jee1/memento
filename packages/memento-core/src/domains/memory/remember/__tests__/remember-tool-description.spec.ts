@@ -157,6 +157,25 @@ describe('그림 설명: 켜기와 범위', () => {
   });
 });
 
+describe('그림 설명: 호출 전체 상한', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('그림 다섯이 저마다 제 몫을 다 써도 300초 안에 끝나고 모두 저장된다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    const write = convertAttachment.getMockImplementation()!;
+    convertAttachment.mockImplementation(async (input: ConvertInput) => {
+      vi.setSystemTime(Date.now() + Math.min(60_000, input.timeoutMs!) + 500);
+      return write(input);
+    });
+    const result = await remember({ attachments: [1, 2, 3, 4, 5].map((n) => put(`${n}.png`, png(n))) });
+    expect(Date.now() - start).toBeLessThan(290_000);
+    expect(convertAttachment.mock.calls.every(([input]) => input.timeoutMs > 50_000)).toBe(true);
+    expect(result.attachments).toHaveLength(5);
+    expect(jobs()).toHaveLength(5);
+  });
+});
+
 describe('그림 설명: 저장하지 못한 호출은 아무것도 남기지 않는다', () => {
   it('뒤 첨부의 변환 실패, 디스크 부족', async () => {
     const write = convertAttachment.getMockImplementation()!;
@@ -220,6 +239,13 @@ describe('그림 설명: 같은 요청 (spec 21.2)', () => {
     expect(jobs()).toEqual([]);
     expect(entries(first.memory_id)).toHaveLength(1);
     expect(entries(first.memory_id)[0]).toMatchObject({ described: 'done' });
+  });
+
+  it('첫 호출의 글자 인식이 상한에 걸려 비었어도 다시 보낸 호출과 같은 요청이다', async () => {
+    const first = await send();
+    ocrText = '간판 글자';
+    expect((await send()).reconfirmed).toMatchObject({ memory_id: first.memory_id });
+    expect([memories().length, jobs().length, copies().length]).toEqual([1, 1, 1]);
   });
 
   it('동시에 두 번 보내도 하나다', async () => {

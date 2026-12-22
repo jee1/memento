@@ -257,22 +257,24 @@ const DESCRIPTION_LINE = /^그림 설명[:(]/;
 const IMAGE_SHA_LINE = /^원본 sha256: [0-9a-f]{64}$/;
 
 /**
- * 그림 덩어리마다 설명 첫 줄부터 sha256 줄 앞까지를 「그림 설명: 쓰는 중」 한 줄로 되돌린다.
- * 같은 요청을 다시 받았을 때 설명이 이미 찬 기억과 새 본문을 견주는 데 쓴다(spec 21.2). 설명이 없는 덩어리와 덩어리 밖은 그대로다
+ * 같은 요청인지 견줄 꼴(spec 21.2). 서버가 설명을 맡은 그림 덩어리는 머리, 「그림 설명: 쓰는 중」, sha256 세 줄만 남긴다.
+ * 설명은 나중에 채워지고, 글자 인식은 시간 상한에 걸리면 비어 같은 그림도 부를 때마다 다르기도 하다. 다른 덩어리와 덩어리 밖은 그대로다
  */
-export function pendingDescriptionForm(body: string): string {
+export function sameRequestForm(body: string): string {
   const out: string[] = [];
   let inImage = false;
-  /** 지금 덩어리의 설명 첫 줄이 out 에서 놓인 자리 */
-  let start = -1;
+  let described = false;
+  /** 지금 덩어리에서 머리 다음 줄이 out 에 놓일 자리 */
+  let start = 0;
   for (const line of body.split('\n')) {
     if (BLOCK_HEAD.test(line)) {
       inImage = IMAGE_BLOCK_HEAD.test(line);
-      start = -1;
-    } else if (inImage && start < 0 && DESCRIPTION_LINE.test(line)) {
-      start = out.length;
+      described = false;
+      start = out.length + 1;
+    } else if (inImage && DESCRIPTION_LINE.test(line)) {
+      described = true;
     } else if (inImage && IMAGE_SHA_LINE.test(line)) {
-      if (start >= 0) out.splice(start, out.length - start, HEADS.descriptionPending.render());
+      if (described) out.splice(start, out.length - start, HEADS.descriptionPending.render());
       inImage = false;
     }
     out.push(line);

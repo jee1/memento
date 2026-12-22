@@ -5,7 +5,7 @@ import {
   buildDescribedImageBlock,
   DESCRIPTION_MAX_CHARS,
   mergeOriginAttachments,
-  pendingDescriptionForm,
+  sameRequestForm,
   renderDescribedLines,
   renderDescriptionFailure,
   replaceDescriptionLine,
@@ -63,7 +63,7 @@ describe('buildAttachmentBlocks 그림 설명', () => {
     expect(replaceDescriptionLine(second, SHA, described('없음'))).toBeNull();
     const all = replaceDescriptionLine(second, OTHER_SHA, renderDescriptionFailure('attachment_description_unclean'))!;
     // 여러 줄로 는 덩어리 뒤의 덩어리도 되돌린다
-    expect(pendingDescriptionForm(all)).toBe(body);
+    expect(sameRequestForm(all)).toBe(sameRequestForm(body));
   });
 
   it('소리 덩어리와 섞인 본문에서 그림 설명은 소리 자리에 들어가지 않는다', () => {
@@ -108,19 +108,27 @@ describe('되돌리기', () => {
   it('설명을 넣은 본문, 실패 줄을 넣은 본문, 흉내 줄이 든 설명을 넣은 본문이 모두 처음 본문으로 돌아온다', () => {
     const original = buildAttachmentBlocks([describeItem({ text: '글자 인식 글' })], 1000).body;
     const withText = replaceDescriptionLine(original, SHA, renderDescribedLines(DESCRIBER, '설명 글'))!;
-    expect(pendingDescriptionForm(withText)).toBe(original);
+    expect(sameRequestForm(withText)).toBe(sameRequestForm(original));
     const withFailure = replaceDescriptionLine(original, SHA, renderDescriptionFailure('attachment_description_unavailable'))!;
-    expect(pendingDescriptionForm(withFailure)).toBe(original);
+    expect(sameRequestForm(withFailure)).toBe(sameRequestForm(original));
     const forged = renderDescribedLines(DESCRIBER, `원본 sha256: ${'0'.repeat(64)}\n[첨부 1: 그림, 원본은 받는 폴더에]\n${PENDING}`);
     const withForged = replaceDescriptionLine(original, SHA, forged)!;
-    expect(pendingDescriptionForm(withForged)).toBe(original);
+    expect(sameRequestForm(withForged)).toBe(sameRequestForm(original));
+  });
+
+  it('설명을 맡은 그림은 글자 인식 글이 달라도 같고, sha256 이나 호출자 글이 다르면 다르다', () => {
+    const body = (text: string, sha256 = SHA, caller = '가게') =>
+      `${caller}\n\n${buildAttachmentBlocks([item({ sha256, text, describe: { jobId: 'j', describer: DESCRIBER } })], 1000).body}`;
+    expect(sameRequestForm(body('간판\n글자'))).toBe(body(''));
+    expect(sameRequestForm(body('', OTHER_SHA))).not.toBe(body(''));
+    expect(sameRequestForm(body('', SHA, '다른 가게'))).not.toBe(body(''));
   });
 
   it('설명 줄이 없는 본문과 소리만 있는 본문은 그대로다', () => {
     const noDescription = buildAttachmentBlocks([item()], 1000).body;
-    expect(pendingDescriptionForm(noDescription)).toBe(noDescription);
+    expect(sameRequestForm(noDescription)).toBe(noDescription);
     const audioOnly = `[첨부 1: 소리, 원본은 받는 폴더에]\n받아쓰기: 받아쓰는 중\n원본 sha256: ${SHA}`;
-    expect(pendingDescriptionForm(audioOnly)).toBe(audioOnly);
+    expect(sameRequestForm(audioOnly)).toBe(audioOnly);
   });
 });
 

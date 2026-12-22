@@ -68,11 +68,11 @@ export interface ConvertInput {
   maxChars: number;
   modulesDir?: string;
   signal?: AbortSignal;
-  /** 시험이 빌드된 자식 파일을 가리킬 때만 */
+  /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
   childPath?: string;
-  /** 시험 전용. false 면 첨부 모듈 폴더만 보고 서버 모듈 경로는 찾지 않는다 */
+  /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
   searchServerModules?: boolean;
-  /** 시험 전용. 변환기의 시간 상한을 줄인다 */
+  /** 시간 상한을 종류의 기본값보다 줄인다(여러 그림이 호출 전체 상한을 나눠 쓸 때, 시험) */
   timeoutMs?: number;
   /** 쪽 글자 읽기를 켠 설치의 PDF 에만 쓴다 (spec 20). 없으면 글 층만 읽는다 */
   pageOcr?: { maxPages: number; budgetChars: number };
@@ -138,7 +138,7 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
     jobDir: input.jobDir,
     readRoots: modules.readRoots,
     extraPermissions: entry.extraPermissions,
-    timeoutMs: input.timeoutMs ?? entry.timeoutMs,
+    timeoutMs: Math.min(input.timeoutMs ?? entry.timeoutMs, entry.timeoutMs),
     signal: input.signal,
   }, (line) => {
     if (describeCopy && line.describeCopy === true) {

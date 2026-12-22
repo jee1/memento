@@ -5,7 +5,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 
 let commitChain: Promise<unknown> = Promise.resolve();
 /** 열린 트랜잭션을 기다리는 상한. 쓰기 트랜잭션은 보통 수 ms 이고 BUSY 재시도를 다 써도 수 초 안이다 */
-export const OPEN_TRANSACTION_WAIT_MS = 30_000;
+const OPEN_TRANSACTION_WAIT_MS = 30_000;
 
 /**
  * 한 프로세스 안의 작업이 딸린 기억 쓰기를 하나씩 돌린다. runTransaction 은 열린 트랜잭션에 합류해 실패해도 되돌리지 않으므로,

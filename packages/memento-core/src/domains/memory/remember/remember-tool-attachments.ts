@@ -85,7 +85,14 @@ interface DescribePlan {
   spoolRoot: string;
   describer: string;
   made: PendingDescription[];
+  /** 호출 전체 상한이 되는 때(epoch ms) */
+  deadline: number;
+  /** 지금 그림 하나가 쓸 시간. convertInOrder 가 첨부마다 정한다 */
+  timeLimitMs?: number;
 }
+
+/** 마지막 그림을 바꾼 뒤 사본을 옮기고 본문을 만드는 몫 */
+const AFTER_CONVERT_MS = 15_000;
 
 /** 같은 owner, 프로젝트의 살아 있는 기억이 같은 소리를 품었다(19.1 규칙 2). 사본은 이미 지웠고 그림과 PDF 는 변환하지 않았다 */
 export interface SameAudioFound {
@@ -166,7 +173,7 @@ async function convertDetected(
       ...(mementoConfig.attachmentPdfOcrMaxPages > 0
         ? { pageOcr: { maxPages: mementoConfig.attachmentPdfOcrMaxPages, budgetChars } }
         : {}),
-      ...(describing ? { describeCopy: true } : {}),
+      ...(describing ? { describeCopy: true, timeoutMs: describing.timeLimitMs } : {}),
       signal,
     });
     const copy = describing && { ...(await takeDescribeCopy(jobDir, describing.spoolRoot)), sha256 };
@@ -203,7 +210,8 @@ function describedOrUndefined(input: AttachmentInput): string | undefined {
 
 /**
  * 앞 첨부부터 하나씩 바꾼다. 글자 예산에서 모든 설명과 앞 첨부의 글을 뺀 몫만 쪽 글자 읽기에 준다(buildAttachmentBlocks 와 같은 셈).
- * 서버가 나중에 쓸 그림 설명의 몫은 그 그림을 바꾼 뒤에 뺀다
+ * 서버가 나중에 쓸 그림 설명의 몫은 그 그림을 바꾼 뒤에 뺀다. 설명을 맡은 그림은 남은 호출 시간을 남은 첨부 수로 나눈 만큼만 글자를 읽는다.
+ * 질감이 센 사진 다섯이 저마다 60초를 다 써 호출 전체 상한에 걸리면 기억이 하나도 남지 않는다(spec 21.2)
  */
 async function convertInOrder(
   items: ReadonlyArray<{ index: number; input: AttachmentInput; open: () => Promise<OpenedInboxAttachment> }>,
@@ -213,8 +221,9 @@ async function convertInOrder(
 ): Promise<ConvertedAttachment[]> {
   let remaining = budgetChars - items.reduce((sum, { input }) => sum + (describedOrUndefined(input)?.length ?? 0), 0);
   const out: ConvertedAttachment[] = [];
-  for (const { index, input, open } of items) {
-    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), describe, signal));
+  for (const [at, { index, input, open }] of items.entries()) {
+    const plan = describe && { ...describe, timeLimitMs: Math.max(1, (describe.deadline - AFTER_CONVERT_MS - Date.now()) / (items.length - at)) };
+    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), plan, signal));
     remaining -= tidyConvertedText(item.text).length + (item.describe ? DESCRIPTION_MAX_CHARS : 0);
     out.push(item);
   }
@@ -385,7 +394,7 @@ function sttConverterFor(context: ToolContext): string | null {
 function describePlanFor(context: ToolContext): DescribePlan | null {
   const command = mementoConfig.imageDescribeCommand;
   const spoolRoot = context.services.attachmentDescription && command ? describeSpoolRoot(context.db.name) : null;
-  return spoolRoot && command ? { context, spoolRoot, describer: commandTagOf(command), made: [] } : null;
+  return spoolRoot && command ? { context, spoolRoot, describer: commandTagOf(command), made: [], deadline: Date.now() + ATTACHMENT_CALL_DEADLINE_MS } : null;
 }
 
 export async function ingestAttachments(
