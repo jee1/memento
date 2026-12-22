@@ -419,6 +419,28 @@ export function findMemoriesWithToken(
   >;
 }
 
+/** 복사본 행 가운데 기억이 없거나 지워진 것의 sha256. 대체된 기억은 살아 있는 기억이다 (#1937 spec 10.6) */
+export function findDeadAttachmentShas(db: Database.Database): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT a.sha256 FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id
+       WHERE m.id IS NULL OR COALESCE(m.is_deleted, 0) = 1`,
+    )
+    .all() as Array<{ sha256: string }>;
+  return rows.map((r) => r.sha256);
+}
+
+/** 그 파일을 쓰는 복사본 행 모두와 기억이 살아 있는지 */
+export function attachmentRowsBySha(db: Database.Database, sha256: string): Array<{ id: string; media_type: string; alive: boolean }> {
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.media_type, (m.id IS NOT NULL AND COALESCE(m.is_deleted, 0) = 0) AS alive
+       FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id WHERE a.sha256 = ?`,
+    )
+    .all(sha256) as Array<{ id: string; media_type: string; alive: number }>;
+  return rows.map((r) => ({ ...r, alive: r.alive === 1 }));
+}
+
 /** 다시 확인된 기억의 첨부 기록을 바꾼다(다른 자리로 옮긴 같은 파일의 경로를 더할 때) */
 export function writeOriginSource(db: Database.Database, memoryId: string, originSource: string): void {
   db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(originSource, memoryId);

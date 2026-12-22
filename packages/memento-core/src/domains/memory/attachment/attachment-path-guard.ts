@@ -8,6 +8,7 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError, AttachmentInboxUnsafeError } from './attachment-errors.js';
 import { hasUnsafePathChar } from './attachment-path-chars.js';
+import { resolveStoreRoot } from './attachment-store.js';
 
 const MAX_PATH_CHARS = 4096;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -271,6 +272,8 @@ export interface InboxSafetyInput {
   diagnosticsLogDir?: string;
   /** 대시보드 정적 경로. 서버 쪽이 resolveStaticRoot() 값을 넘긴다. */
   staticRoot?: string;
+  /** 복사본 보관 폴더. 기본은 보관을 켰을 때의 자리이고, 보관을 끈 설치는 보지 않는다. */
+  storeDir?: string | null;
 }
 
 /** 아직 없는 경로도 있는 가장 가까운 조상의 realpath 에 남은 이름을 붙여 비교할 수 있게 한다. */
@@ -289,6 +292,23 @@ async function canonicalize(target: string): Promise<string> {
       current = parent;
     }
   }
+}
+
+/**
+ * 복사본 보관 폴더가 받는 폴더와 겹치거나(어느 쪽이 품든) 정적 경로 안에 들면 그 까닭, 아니면 null (spec 10.3).
+ * 기동 검사는 이것으로 멈추고, 정리는 지우기 전에 같은 검사를 한다. 첨부를 끈 설치는 기동 검사가 돌지 않아 정적 경로를 환경 변수에서 읽는다
+ */
+export async function attachmentStoreConflict(input: { storeDir: string; inboxDir?: string; staticRoot?: string }): Promise<string | null> {
+  const store = await canonicalize(input.storeDir);
+  const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir);
+  if (isInside(inbox, store) || isInside(store, inbox)) {
+    return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})와 첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 겹칩니다. 둘을 떼어 놓으십시오.`;
+  }
+  const staticRoot = input.staticRoot ?? bootStaticRoot ?? process.env.MEMENTO_STATIC_ROOT?.trim();
+  if (staticRoot && isInside(await canonicalize(staticRoot), store)) {
+    return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})가 정적 경로(MEMENTO_STATIC_ROOT) 안에 있습니다. 보관 폴더를 다른 곳으로 옮기십시오.`;
+  }
+  return null;
 }
 
 /**
@@ -335,6 +355,9 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}): P
       }
     }
   }
+  const storeDir = input.storeDir !== undefined ? input.storeDir : mementoConfig.attachmentStoreMaxBytes > 0 ? resolveStoreRoot(dbPath) : null;
+  const conflict = storeDir ? await attachmentStoreConflict({ storeDir, inboxDir: inbox, staticRoot: input.staticRoot }) : null;
+  if (conflict) throw new AttachmentInboxUnsafeError(conflict);
   if (input.staticRoot && isInside(await canonicalize(input.staticRoot), inbox)) {
     throw new AttachmentInboxUnsafeError(
       `첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 정적 경로(MEMENTO_STATIC_ROOT) 안에 있습니다. 받는 폴더를 다른 곳으로 옮기십시오.`,
