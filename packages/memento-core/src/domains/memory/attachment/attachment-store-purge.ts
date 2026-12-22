@@ -31,7 +31,7 @@ function warnDaily(root: string, outcome: PurgeOutcome, now: number, message: st
   logger.warn(message, { code: `attachment_store_${outcome}`, ...detail });
 }
 
-export function isStoringEnabled(): boolean {
+function isStoringEnabled(): boolean {
   return mementoConfig.attachmentsEnabled && mementoConfig.attachmentStoreMaxBytes > 0;
 }
 
