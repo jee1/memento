@@ -30,6 +30,7 @@ function createBaseSchema(db: Database.Database): void {
       pinned BOOLEAN DEFAULT FALSE,
       tags TEXT,
       source TEXT,
+      origin_source TEXT,
       view_count INTEGER DEFAULT 0,
       cite_count INTEGER DEFAULT 0,
       edit_count INTEGER DEFAULT 0,

@@ -1,11 +1,13 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { CreateAgentMemoryPromotionCandidateInput } from '../../../domains/agent-integration/repositories/agent-integration-repository.js';
 import type {
   AgentMemoryPromotionCandidate,
   AgentSession,
 } from '../../../domains/agent-integration/types.js';
+import { sessionRecordOrigin } from './agent-session-record-origin.js';
 import {
   mapPromotionCandidate,
   comparablePromotionContent,
@@ -128,11 +130,12 @@ export class AgentIntegrationPromotionStore {
           toNfc(candidate.content),
           candidate.confidence,
           JSON.stringify(['agent-memory', 'promotion', candidate.category]),
-          JSON.stringify({
+          // 후보 본문은 세션 요약과 같은 기록에서 나온 글이다. 기록이 정리된 뒤에는 요약에 적힌 표시로 안다
+          inheritAttachmentSources(this.db, candidate.summaryMemoryId, sessionRecordOrigin(this.db, session.id, {
             tool: 'agent-memory-promotion',
             caller: 'review',
             timestamp: now,
-          }),
+          })),
           session.ownerId,
           session.processId,
           session.id,
@@ -219,7 +222,7 @@ export class AgentIntegrationPromotionStore {
         input.memoryId,
         toNfc(input.content),
         JSON.stringify(['agent-session', 'summary', current.adapterName]),
-        JSON.stringify({
+        sessionRecordOrigin(this.db, current.id, {
           tool: 'agent-session-summary',
           caller: 'agent-integration',
           timestamp: input.createdAt,

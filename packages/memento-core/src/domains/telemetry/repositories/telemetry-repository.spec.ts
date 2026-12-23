@@ -214,6 +214,7 @@ describe('TelemetryRepository', () => {
     record('d-passed', 'o1', { rejection_gate_verdict: 'passed', rejection_gate_top_score: 0.9 });
     record('d-open', 'o1', { rejection_gate_verdict: 'fail_open', rejection_gate_top_score: null });
     record('d-off', 'o1', { rejection_gate_verdict: 'off', rejection_gate_top_score: null });
+    record('d-not-asked', 'o1', { rejection_gate_verdict: 'not_asked', rejection_gate_top_score: null, rejection_gate_withheld: 3 });
     record('d-missing', 'o1', { candidate_count: 0, reranked_count: 0 });
     record('d-other', 'o2', { rejection_gate_verdict: 'rejected', rejection_gate_top_score: 0.01 });
 

@@ -6,6 +6,7 @@
 import { clientSafeReason } from '../../../shared/errors/caller-error.js';
 import { z } from 'zod';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { outboundFilter } from '../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { convertMemoryRowToItem,isMemoryRow } from '../../../shared/utils/type-guards.js';
 import { BaseTool } from '../../../tools/base-tool.js';
@@ -111,7 +112,8 @@ export class ExtractRelationsTool extends BaseTool {
       // force가 true이면 캐시를 무시하고 즉시 처리
       const extractOptions = {
         immediate: force, // force가 true면 즉시 처리 (캐시 무시), false면 캐시 사용
-        minConfidence: 0.5
+        minConfidence: 0.5,
+        outbound: outboundFilter(db)
       };
 
       const candidates = await relationExtractor.extractRelations(

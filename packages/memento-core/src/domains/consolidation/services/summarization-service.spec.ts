@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { SummarizationService, type SummarizationLlmConfig } from './summarization-service.js';
 import type { EpisodicCandidateRow } from '../repositories/consolidation-repository.js';
+import { plainOutbound } from '../../../test/helpers/outbound-test-kit.js';
 
 function row(id: string, content: string, importance: number): EpisodicCandidateRow {
   return {
@@ -41,7 +42,7 @@ describe('SummarizationService', () => {
     delete process.env.GEMINI_API_KEY;
     const svc = new SummarizationService();
     const episodes = [row('1', 'low', 0.2), row('2', 'high body', 0.95)];
-    const out = await svc.summarizeCluster({ clusterEpisodes: episodes });
+    const out = await svc.summarizeCluster({ clusterEpisodes: plainOutbound(episodes) });
     expect(out.ok).toBe(false);
     if (!out.ok) {
       expect(out.reason).toBe('no_llm_configured');
@@ -59,7 +60,7 @@ describe('SummarizationService', () => {
 
     const svc = new SummarizationService();
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [row('1', 'a', 0.5), row('2', 'b', 0.5)]
+      clusterEpisodes: plainOutbound([row('1', 'a', 0.5), row('2', 'b', 0.5)])
     });
     expect(out.ok).toBe(true);
     if (out.ok) {
@@ -79,7 +80,7 @@ describe('SummarizationService', () => {
       llmConfig({ llmProviderOverrides: { consolidation: 'ollama' } }),
     );
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [row('1', 'a', 0.5)],
+      clusterEpisodes: plainOutbound([row('1', 'a', 0.5)]),
     });
     expect(out.ok).toBe(true);
     if (out.ok) {
@@ -104,7 +105,7 @@ describe('SummarizationService', () => {
       llmConfig({ llmProviderOverrides: { consolidation: 'ollama' } }),
     );
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [row('1', 'a', 0.5)],
+      clusterEpisodes: plainOutbound([row('1', 'a', 0.5)]),
     });
     expect(out.ok).toBe(true);
     if (out.ok) {
@@ -124,7 +125,7 @@ describe('SummarizationService', () => {
 
     const svc = new SummarizationService(llmConfig({ llmProvider: 'gemini' }));
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [row('1', 'a', 0.5)],
+      clusterEpisodes: plainOutbound([row('1', 'a', 0.5)]),
     });
     expect(out.ok).toBe(true);
     if (out.ok) {
@@ -145,7 +146,7 @@ describe('SummarizationService', () => {
       llmConfig({ llmProviderOverrides: { consolidation: 'ollama' } }),
     );
     await svc.summarizeCluster({
-      clusterEpisodes: [row('1', 'a', 0.5)],
+      clusterEpisodes: plainOutbound([row('1', 'a', 0.5)]),
     });
     const url = String((global.fetch as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
     expect(url).toContain('/api/chat');

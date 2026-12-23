@@ -25,6 +25,7 @@ function initializeSchema(db: Database.Database): void {
       pinned BOOLEAN DEFAULT FALSE,
       tags TEXT,
       source TEXT,
+      origin_source TEXT,
       is_consolidated BOOLEAN DEFAULT FALSE,
       owner_id TEXT,
       project_id TEXT,

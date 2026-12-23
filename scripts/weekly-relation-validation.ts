@@ -16,6 +16,8 @@ import {
   RelationExtractor,
   RelationQualityValidator,
   DatabaseUtils,
+  outboundFilter,
+  type OutboundFilter,
   RelationEngineSchemaMigration,
   type ExpectedRelation,
   type ExtractedRelation,
@@ -99,6 +101,7 @@ function createBaseSchema(db: CliDatabase): void {
       pinned BOOLEAN DEFAULT FALSE,
       tags TEXT,
       source TEXT,
+      origin_source TEXT,
       view_count INTEGER DEFAULT 0,
       cite_count INTEGER DEFAULT 0,
       edit_count INTEGER DEFAULT 0
@@ -135,7 +138,8 @@ async function extractRelations(
   testDataset: ExpectedRelation[],
   relationExtractor: RelationExtractor,
   method: 'rule' | 'llm' | 'hybrid',
-  minConfidence: number
+  minConfidence: number,
+  outbound: OutboundFilter
 ): Promise<ExtractedRelation[]> {
   const memoryMap = new Map<string, MemoryItem>();
   
@@ -185,7 +189,7 @@ async function extractRelations(
         const candidates = await relationExtractor.extractRelations(
           sourceMemory,
           targetMemories,
-          { method, minConfidence }
+          { method, minConfidence, outbound }
         );
 
         for (const candidate of candidates) {
@@ -337,7 +341,8 @@ async function main() {
     testDataset,
     relationExtractor,
     method,
-    minConfidence
+    minConfidence,
+    outboundFilter(db)
   );
   console.log(`✅ ${extractedRelations.length}건의 관계 추출 완료\n`);
 

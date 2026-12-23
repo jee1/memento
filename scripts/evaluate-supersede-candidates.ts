@@ -19,6 +19,7 @@ import {
   type SupersedeJudgeOutcome,
   type SupersedeVerdict,
 } from '../packages/memento-core/src/domains/memory/supersede/supersede-judge.js';
+import type { Outbound } from '../packages/memento-core/src/shared/utils/attachment-egress.js';
 import { isMain } from './lib/cli-runtime.js';
 import { wilson95 } from './lib/rejection-sweep.js';
 
@@ -288,7 +289,8 @@ async function main(): Promise<void> {
     }).cases.filter((c) => binaryIds.has(c.case_id));
     const collected = await collectLiveVerdicts({
       cases,
-      judge: (old, next) => judgeSupersedePair(llm.port, llm.model, old, next),
+      // 저장소에 든 합성 사례라 DB 의 첨부 표시가 없다
+      judge: (old, next) => judgeSupersedePair(llm.port, llm.model, old as Outbound<ScopedMemory>, next as Outbound<ScopedMemory>),
       provider: llm.port.provider,
       model: llm.model,
       promptVersion: SUPERSEDE_PROMPT_VERSION,

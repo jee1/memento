@@ -36,6 +36,9 @@ function removeOptionalFields(event: AgentEventEnvelope): void {
         payload.output = typeof output.summary === 'string'
           ? { summary: output.summary }
           : undefined;
+      } else {
+        // 글로 온 결과도 객체처럼 비우고 도구를 불렀다는 기록은 남긴다. 통째로 버리면 서버가 그 호출이 있었는지 모른다
+        delete payload.output;
       }
       break;
     case 'PRE_COMPACT':

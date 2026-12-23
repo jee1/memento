@@ -3,6 +3,7 @@
  * 코사인은 지금 기준값 바로 위와 아래의 고정 값이다. 전환 PR 이 기준값을 바꾸면 여기 기대가 함께 바뀐다.
  */
 
+import { PLAIN_MEMORY_DB } from '../../../test/helpers/outbound-test-kit.js';
 import type Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,7 +52,7 @@ describe('기억끼리 기준값 fixture (#1729)', () => {
 
   it('요약 합침 대상: 0.804 는 고르고 0.784 는 버린다(consolidationMerge 0.794)', async () => {
     const findMergeTarget = (semantics: Array<{ id: string; embedding: number[] }>) => {
-      const service = new SleepConsolidationService({} as Database.Database, {
+      const service = new SleepConsolidationService(PLAIN_MEMORY_DB, {
         relationGraph: {} as never,
         consolidationRepository: {
           findSemanticsByOwner: () => semantics.map((s) => ({ ...s, content: s.id, originSource: '{}' })),

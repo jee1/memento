@@ -24,12 +24,16 @@ import { LLMBasedRelationExtractor } from './llm-based-relation-extractor.js';
 import { JevRelationJudge, RELATION_JEV_TIMEOUT_MS } from './jev-relation-judge.js';
 import { UnifiedEmbeddingService } from '../../embedding/index.js';
 import type { ICacheService } from '../../../shared/interfaces/cache.interface.js';
+import { type Outbound, type OutboundFilter, outboundRelationInput } from '../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { CacheKeyGenerator } from '../../../shared/utils/cache-key-generator.js';
 import { CONFIDENCE, LIMITS, CACHE } from '../../../shared/constants/relation-constants.js';
 import { RelationCache } from './relation-cache.js';
 import { runWithLlmUsageLogicalContext } from '../../../shared/services/llm-usage/llm-usage-logical-context.js';
 import { recordLlmUsageLogicalFinal } from '../../../shared/services/llm-usage/llm-usage-recorder.js';
+
+/** outbound 는 모델에 보내도 되는 기억만 고른다(outboundFilter(db)). 빠뜨리면 첨부 글이 나가서 필수다 (#1937) */
+export type RelationExtractOptions = ExtractOptions & { outbound: OutboundFilter };
 
 /**
  * 관계 추출 메인 서비스
@@ -62,22 +66,22 @@ export class RelationExtractor implements IRelationExtractor {
   async extractRelations(
     newMemory: MemoryItem,
     existingMemories: MemoryItem[],
-    options?: ExtractOptions
+    options: RelationExtractOptions
   ): Promise<RelationCandidate[]> {
     if (existingMemories.length === 0) {
       return [];
     }
 
-    const method = options?.method ?? 'hybrid';
-    const minConfidence = options?.minConfidence ?? CONFIDENCE.MIN_RULE_BASED;
-    const immediate = options?.immediate ?? false;
+    const method = options.method ?? 'hybrid';
+    const minConfidence = options.minConfidence ?? CONFIDENCE.MIN_RULE_BASED;
+    const immediate = options.immediate ?? false;
     const typesafeSeat = resolveRelationExtractionSeat({
       llmProvider: mementoConfig.llmProvider,
       relationExtractionOverride: mementoConfig.relationExtractionOverride,
     }).kind === 'typesafe';
 
     // 타입별 관계 유형 필터링
-    const applicableTypes = this.getApplicableRelationTypes(newMemory.type, options?.relationTypes);
+    const applicableTypes = this.getApplicableRelationTypes(newMemory.type, options.relationTypes);
 
     if (applicableTypes.length === 0) {
       return [];
@@ -98,7 +102,7 @@ export class RelationExtractor implements IRelationExtractor {
     const extractOptions: ExtractOptions = {
       ...options,
       relationTypes: applicableTypes,
-      candidateLimit: options?.candidateLimit ?? LIMITS.LLM_CANDIDATE_DEFAULT // MiniLM 필터링을 위한 기본값
+      candidateLimit: options.candidateLimit ?? LIMITS.LLM_CANDIDATE_DEFAULT // MiniLM 필터링을 위한 기본값
     };
 
     // 추출 방법에 따라 분기
@@ -106,8 +110,13 @@ export class RelationExtractor implements IRelationExtractor {
       return await this.ruleExtractor.extractRelations(newMemory, existingMemories, extractOptions);
     }
 
+    // 규칙 추출은 이 프로세스 안에서만 돌아 모든 기억을 보고, 모델은 첨부 글을 뺀 것만 본다 (#1937)
     if (method === 'llm') {
-      const jev = await this.jevArm(newMemory, existingMemories);
+      const input = outboundRelationInput(options.outbound, newMemory, existingMemories);
+      if (!input) {
+        return [];
+      }
+      const jev = await this.jevArm(input.source, input.existing);
       if (jev.seated) {
         return jev.ok ? jev.candidates : [];
       }
@@ -115,7 +124,7 @@ export class RelationExtractor implements IRelationExtractor {
       if (!(await this.llmExtractor.isAvailableAsync())) {
         throw new Error('LLM 서비스가 사용 불가능합니다. 규칙 기반 추출을 사용하거나 API 키를 설정해주세요.');
       }
-      return await this.llmExtractor.extractRelations(newMemory, existingMemories, extractOptions);
+      return await this.llmExtractor.extractRelations(input.source, input.existing, extractOptions);
     }
 
     // hybrid 방식: 규칙 기반 먼저 시도
@@ -148,7 +157,11 @@ export class RelationExtractor implements IRelationExtractor {
 
     // 규칙 기반 결과가 없거나 신뢰도가 낮으면 모델 폴백
     if (!hasAnyResults || !hasHighConfidenceResults) {
-      const jev = await this.jevArm(newMemory, existingMemories);
+      const input = outboundRelationInput(options.outbound, newMemory, existingMemories);
+      if (!input) {
+        return ruleCandidates;
+      }
+      const jev = await this.jevArm(input.source, input.existing);
       if (jev.seated) {
         if (jev.ok === false) {
           logger.info('Jev 관계 추출 실패, 규칙 기반 결과 반환', {
@@ -180,8 +193,8 @@ export class RelationExtractor implements IRelationExtractor {
       
       try {
         const llmCandidates = await this.llmExtractor.extractRelations(
-          newMemory,
-          existingMemories,
+          input.source,
+          input.existing,
           extractOptions
         );
 
@@ -219,8 +232,8 @@ export class RelationExtractor implements IRelationExtractor {
    * `seated: false` means the caller should keep the chat path.
    */
   private async jevArm(
-    source: MemoryItem,
-    existing: readonly MemoryItem[],
+    source: Outbound<MemoryItem>,
+    existing: ReadonlyArray<Outbound<MemoryItem>>,
   ): Promise<
     | { readonly seated: false }
     | { readonly seated: true; readonly ok: true; readonly candidates: RelationCandidate[] }
@@ -357,11 +370,11 @@ export class RelationExtractor implements IRelationExtractor {
   async extractRelationsBatch(
     newMemories: MemoryItem[],
     existingMemories: MemoryItem[],
-    options?: ExtractOptions & { batchSize?: number }
+    options: RelationExtractOptions & { batchSize?: number }
   ): Promise<Map<string, RelationCandidate[]>> {
     const results = new Map<string, RelationCandidate[]>();
     // 배치 크기를 옵션에서 가져오거나, 환경 변수에서 가져오거나, 기본값 사용
-    const batchSize = options?.batchSize ?? 
+    const batchSize = options.batchSize ?? 
       (process.env.RELATION_EXTRACT_BATCH_SIZE ? parseInt(process.env.RELATION_EXTRACT_BATCH_SIZE, 10) : LIMITS.BATCH_SIZE_DEFAULT);
     const batches: MemoryItem[][] = [];
 

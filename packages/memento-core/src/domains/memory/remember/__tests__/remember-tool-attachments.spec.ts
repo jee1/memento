@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import { getExposedTools } from '../../../../tools/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
+import { splitOutbound } from '../../../../shared/utils/attachment-egress.js';
 import { RememberTool } from '../remember-tool.js';
 import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attachment-errors.js';
 import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
@@ -47,7 +48,8 @@ function createDb(): Database.Database {
     triple_extraction_metadata TEXT DEFAULT NULL, version INTEGER NULL, version_series_id TEXT NULL, owner_id TEXT NULL,
     process_id TEXT NULL, session_id TEXT NULL, num_times INTEGER NOT NULL DEFAULT 1, last_mentioned_at TIMESTAMP,
     source_session_id TEXT, confidence REAL, project_id TEXT NULL, work_record TEXT, is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-    deleted_at TEXT, superseded_by TEXT)`);
+    deleted_at TEXT, superseded_by TEXT);
+    CREATE TABLE memory_forgetting_event (memory_id TEXT, action TEXT, metadata_json TEXT)`);
   return db;
 }
 
@@ -158,6 +160,17 @@ describe('remember attachments: 거절', () => {
     expect(result.error).toBe('attachment_conversion_empty');
   }, 60_000);
 
+  it.each(['replace', 'incremental', 'versioned'] as const)('첨부 기억을 근거로 만든 요약을 %s 로 고쳐도 근거가 남아 밖으로 보내지 않는다', async (update_mode) => {
+    const add = db.prepare(`INSERT INTO memory_item (id, type, content, privacy_scope, origin_source, created_at) VALUES (?, ?, ?, 'private', ?, datetime('now'))`);
+    add.run('photo', 'episodic', '설명', JSON.stringify({ attachments: [{ kind: 'image' }] }));
+    add.run('digest', 'semantic', '풀어 쓴 요약', JSON.stringify({ tool: 'sleep-consolidation', context: { source_episodic_ids: ['photo'] } }));
+
+    const { memory_id } = payload(await remember({ memory_id: 'digest', update_mode, content: '풀어 쓴 요약', tags: ['고침'] }));
+
+    expect(memory_id).toEqual(update_mode === 'versioned' ? expect.stringMatching(/^(?!digest$).+/) : 'digest');
+    expect(splitOutbound(db, [{ id: String(memory_id), content: '풀어 쓴 요약' }]).sendable).toEqual([]);
+  });
+
   it('모양 오류는 검증 오류이고 실패 기록에 경로와 설명이 가려진다', async () => {
     const tool = new RememberTool();
     const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure');
@@ -170,11 +183,42 @@ describe('remember attachments: 거절', () => {
       await expect(tool.handle({ type: 'semantic', content: 'x', attachments } as never, context)).rejects.toThrow();
     }
     for (const call of failure.mock.calls) expect((call[1] as { attachments: unknown }).attachments).toBe('[redacted]');
+    await expect(tool.handle({ type: 'semantic', content: 'x', task_goal: '사진 속 글을 옮김', attachments: 'not-an-array' } as never, context)).rejects.toThrow();
+    expect(JSON.stringify(failure.mock.calls.at(-1)![1])).not.toContain('사진 속 글을 옮김');
     await expect(tool.handle({ type: 'semantic', memory_id: 'm1', update_mode: 'replace', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'core', key: 'k', value: 'v', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'semantic', update_mode: 'incremental', content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
     await expect(tool.handle({ type: 'semantic', expected_version: 1, content: 'x', attachments: [{ path: 'a.png' }] } as never, context)).rejects.toThrow();
   });
+});
+
+describe('첨부 기억을 고치다 실패한 호출의 기록', () => {
+  it.each([
+    ['첨부 기억', { tool: 'remember', attachments: [{ kind: 'image' }] }, false],
+    ['고쳐 쓴 첨부 기억', { tool: 'remember', context: { from_attachment: true } }, false],
+    ['보통 기억', { tool: 'remember' }, true],
+  ])('%s: task_goal', async (_name, origin, kept) => {
+    db.prepare(`INSERT INTO memory_item (id, type, content, version, origin_source) VALUES ('mem_target', 'semantic', '옛 글', 2, ?)`).run(JSON.stringify(origin));
+    const tool = new RememberTool();
+    const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure').mockResolvedValue();
+    const call = { type: 'semantic', memory_id: 'mem_target', update_mode: 'replace', expected_version: 1, content: 'x', task_goal: '옮겨 적은 글' };
+    await expect(tool.handle(call as never, context)).rejects.toThrow();
+    expect(failure).toHaveBeenCalledOnce();
+    expect((failure.mock.calls[0]![1] as { task_goal?: string }).task_goal).toBe(kept ? '옮겨 적은 글' : undefined);
+  });
+});
+
+describe('이름으로 절차를 고치다 실패한 호출의 기록', () => {
+  it.each([['있는', { tool: 'remember', attachments: [{ kind: 'image' }] }, undefined], ['없는', { tool: 'remember' }, '옮겨 적은 글']])(
+    '첨부 기억이 %s 설치: task_goal', async (_name, origin, kept) => {
+      db.prepare(`INSERT INTO memory_item (id, type, content, origin_source) VALUES ('mem_target', 'procedural', '옛 글', ?)`).run(JSON.stringify(origin));
+      const tool = new RememberTool();
+      const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure').mockResolvedValue();
+      const call = { type: 'procedural', workflow_name: 'w', skill_name: 's', update_mode: 'replace', expected_version: 1, content: 'x', task_goal: '옮겨 적은 글' };
+      await expect(tool.handle(call as never, context)).rejects.toThrow();
+      expect((failure.mock.calls[0]![1] as { task_goal?: string }).task_goal).toBe(kept);
+    },
+  );
 });
 
 describe('remember attachments: 본문과 기록', () => {

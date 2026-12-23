@@ -3,9 +3,7 @@
  * recall 응답에는 이 경로를 쓰지 않는다.
  */
 
-import type { RelevanceGateOutcome } from '../../search/index.js';
-
-export type GateItemScore = { id: string; score: number | null };
+import type { GateItemScore, RelevanceGateOutcome } from '../../search/index.js';
 
 export type ItemFilterMeta = {
   applied: boolean;
@@ -30,7 +28,7 @@ export function shouldApplyItemFilter(
 
 /**
  * 점수 없는 항목(top-10 밖, null/NaN)과 임계 미만은 탈락.
- * score === threshold 는 남긴다.
+ * score === threshold 는 남긴다. 첨부 글이라 보내지 않고 로컬 점수로 남긴 항목(kept_unsent)도 남긴다 (#1937).
  */
 export function filterByGateItemScores<T extends { id: string }>(
   memories: T[],
@@ -38,7 +36,11 @@ export function filterByGateItemScores<T extends { id: string }>(
   threshold: number,
 ): { memories: T[]; scored: number; kept: number; dropped: number } {
   const scoreById = new Map<string, number>();
+  const keptUnsent = new Set<string>();
   for (const entry of gateItemScores ?? []) {
+    if (entry.kept_unsent) {
+      keptUnsent.add(entry.id);
+    }
     if (entry.score !== null && Number.isFinite(entry.score)) {
       scoreById.set(entry.id, entry.score);
     }
@@ -47,6 +49,10 @@ export function filterByGateItemScores<T extends { id: string }>(
   const keptMemories: T[] = [];
   let scored = 0;
   for (const memory of memories) {
+    if (keptUnsent.has(memory.id)) {
+      keptMemories.push(memory);
+      continue;
+    }
     const score = scoreById.get(memory.id);
     if (score === undefined) {
       continue;

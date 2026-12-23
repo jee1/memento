@@ -18,6 +18,7 @@ import ts from 'typescript';
  * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 73파일 (#2028).
  * 2026-12-17 db:residue 의 잔재 SQL 을 저장소 scripts 에서 core 로 옮겨(검사 범위 안으로 들어와) 74파일 (#2091).
  * 2026-12-23 받아쓰기 끝내기의 기억 쓰기를 그림 설명과 함께 쓰는 파일로 옮겨 74파일 그대로 (#1937).
+ * 2026-12-23 첨부 글을 밖의 모델로 보내지 않는 관문이 origin_source 를 읽고 요약에 표시를 적는 파일을 더해 75파일 (#1937).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -299,6 +300,10 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
     rationale: '기존 배치·reflexion 기억 접근; 후속 이관 대상',
   },
   {
+    path: 'packages/memento-core/src/shared/utils/attachment-egress.ts',
+    rationale: '보내기 직전에 첨부 표시와 요약의 근거 기억을 다시 읽음. 모든 도메인이 쓰는 관문이라 도메인 저장소에 둘 수 없음 (#1937)',
+  },
+  {
     path: 'packages/memento-core/src/shared/utils/legacy-nfd-rewrite.ts',
     rationale: '옛 NFD 행을 NFC 로 고쳐 쓰는 일을 마이그레이션 080 과 memory:import 가 함께 쓴다 (#2028)',
   },
@@ -325,7 +330,7 @@ const MEMORY_ITEM_SQL_ALLOWLIST: readonly AllowlistEntry[] = [
 ] as const;
 
 /** 허용 목록 증가 방지 가드 — 리뷰 없이 올리지 않는다 (#1531). */
-const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 74;
+const FROZEN_MEMORY_ITEM_SQL_FILE_COUNT = 75;
 
 /**
  * 문자열 리터럴 안의 `memory_item` 테이블 참조.

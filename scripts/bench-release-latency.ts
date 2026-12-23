@@ -99,7 +99,8 @@ async function main(): Promise<void> {
   const candidates = async (sample: Sample) => {
     const existing = await helpers.getExistingMemoriesForRelationExtraction(db, sample.id, 100, silentHost);
     const source = await helpers.getMemoryById(db, sample.id, silentHost);
-    const outcome = await extraction.extractForRemember(source, existing, core.mementoConfig);
+    // 앞 릴리스의 dist 에는 outboundFilter 가 없다
+    const outcome = await extraction.extractForRemember(source, existing, { ...core.mementoConfig, outbound: core.outboundFilter?.(db) });
     relationOutcomes[outcome.status] = (relationOutcomes[outcome.status] ?? 0) + 1;
   };
 

@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { plainOutbound } from '../../../test/helpers/outbound-test-kit.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RetryManager } from '../../utils/retry-manager.js';
 import { retryChatLlmCall } from '../chat-llm/chat-llm-retry.js';
@@ -146,7 +147,7 @@ describe('llm usage retry instrumentation (#1546)', () => {
       ollamaBaseUrl: 'http://ollama.test:11434',
     });
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [episodicRow('1', 'episode body')],
+      clusterEpisodes: plainOutbound([episodicRow('1', 'episode body')]),
     });
     expect(out.ok).toBe(false);
     const row = db.prepare(`SELECT outcome, usage_unknown FROM llm_usage_attempt`).get() as {
@@ -179,7 +180,7 @@ describe('llm usage retry instrumentation (#1546)', () => {
       ollamaBaseUrl: 'http://ollama.test:11434',
     });
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [episodicRow('1', 'episode body')],
+      clusterEpisodes: plainOutbound([episodicRow('1', 'episode body')]),
     });
     expect(out.ok).toBe(true);
 
@@ -214,7 +215,7 @@ describe('llm usage retry instrumentation (#1546)', () => {
       ollamaBaseUrl: 'http://ollama.test:11434',
     });
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [episodicRow('1', 'episode body')],
+      clusterEpisodes: plainOutbound([episodicRow('1', 'episode body')]),
     });
     expect(out.ok).toBe(false);
     if (!out.ok) {
@@ -250,7 +251,7 @@ describe('llm usage retry instrumentation (#1546)', () => {
       ollamaBaseUrl: 'http://ollama.test:11434',
     });
     const out = await svc.summarizeCluster({
-      clusterEpisodes: [episodicRow('1', 'episode body')],
+      clusterEpisodes: plainOutbound([episodicRow('1', 'episode body')]),
     });
     expect(out.ok).toBe(false);
 

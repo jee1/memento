@@ -5,6 +5,7 @@
 
 import { logger } from '../../../shared/utils/logger.js';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { attachmentTextMayLeave, holdsAttachmentLines } from '../../../shared/utils/attachment-egress.js';
 import {
   resolveBoundLlmProvider,
   resolveLlmModel,
@@ -64,6 +65,21 @@ const PROCEDURAL_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
 };
 
+/**
+ * 실패한 호출이 첨부를 넣거나 첨부 글을 옮겨 적은 것인가 (#1937). task_goal 과 오류 글은 그대로 모델로 가는데,
+ * 첨부를 넣은 호출의 task_goal 에는 머리 줄 없이 옮긴 글이 섞이기도 해서 그런 호출은 통째로 보내지 않는다.
+ */
+function carriesAttachmentText(notes: ReflectionNotes | Record<string, unknown>, event: FailureEvent | undefined): boolean {
+  if (attachmentTextMayLeave()) {
+    return false;
+  }
+  const params = event?.context?.params as Record<string, unknown> | undefined;
+  return (
+    params?.attachments != null ||
+    holdsAttachmentLines(JSON.stringify([notes, event?.original_task, event?.error_message, params]))
+  );
+}
+
 interface LlmProceduralExtractorOptions {
   /** 테스트용: 주입 시 실제 LLM 호출 없이 이 함수로 응답 대체 */
   completion?: (messages: Array<{ role: string; content: string }>) => Promise<string>;
@@ -93,6 +109,10 @@ export class LlmProceduralExtractor implements IProceduralMemoryExtractor {
     notes: ReflectionNotes | Record<string, unknown>,
     event?: FailureEvent
   ): Promise<ExtractedProceduralMemory | null> {
+    if (carriesAttachmentText(notes, event)) {
+      logger.info('Procedural LLM 추출 건너뜀 (첨부 글은 모델에 보내지 않음), fallback 사용');
+      return null;
+    }
     return runWithLlmUsageLogicalContext('procedural_extraction', null, async () => {
       const messages = this.buildMessages(notes, event);
       let provider: string | null = null;

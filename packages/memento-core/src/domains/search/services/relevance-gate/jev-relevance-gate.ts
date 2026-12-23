@@ -11,6 +11,7 @@ import {
   type SystemOneFailureReason,
   type SystemOneState,
 } from '../../../../shared/services/typesafe/system-one-client.js';
+import type { OutboundText } from '../../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../../shared/utils/logger.js';
 import { runWithLlmUsageLogicalContext } from '../../../../shared/services/llm-usage/llm-usage-logical-context.js';
 import { recordSystemOneUsageAttempt } from '../../../../shared/services/llm-usage/llm-usage-systemone-attempt.js';
@@ -38,7 +39,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
   /**
    * 절대 예외를 던지지 않는다. 실패는 Number.NaN 배열이다 (fail-open).
    */
-  async score(query: string, docs: string[]): Promise<number[]> {
+  async score(query: string, docs: OutboundText[]): Promise<number[]> {
     if (docs.length === 0) {
       return [];
     }
@@ -72,7 +73,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
     });
   }
 
-  private buildState(query: string, docs: string[], neutralizeFences: boolean): SystemOneState {
+  private buildState(query: string, docs: OutboundText[], neutralizeFences: boolean): SystemOneState {
     const state: Record<string, string> = { query };
     for (const [index, doc] of docs.entries()) {
       const text = neutralizeFences ? neutralizeCodeFences(doc) : doc;

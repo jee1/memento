@@ -19,6 +19,7 @@ import {
   recordLlmUsageLogicalFinal,
 } from '../../../shared/services/llm-usage/llm-usage-recorder.js';
 import { runWithLlmUsageLogicalContext } from '../../../shared/services/llm-usage/llm-usage-logical-context.js';
+import { type Outbound, outboundTextFrom, type OutboundText } from '../../../shared/utils/attachment-egress.js';
 import { OllamaChatLlmAdapter } from '../../personal-agent/index.js';
 import type { EpisodicCandidateRow } from '../repositories/consolidation-repository.js';
 
@@ -38,7 +39,7 @@ export type SummarizationLlmConfig = LlmModelConfigSlice &
   Pick<MementoConfig, 'ollamaBaseUrl'>;
 
 interface SummarizeClusterInput {
-  clusterEpisodes: EpisodicCandidateRow[];
+  clusterEpisodes: Array<Outbound<EpisodicCandidateRow>>;
 }
 
 const SYSTEM_PROMPT = 'You compress episodic traces into durable semantic knowledge.';
@@ -324,8 +325,8 @@ export class SummarizationService {
    * 기존 시맨틱 본문 + 신규 에피소딕 묶음을 하나의 시맨틱으로 재요약 (병합 경로)
    */
   async summarizeMergeForConsolidation(input: {
-    existingSemanticContent: string;
-    clusterEpisodes: EpisodicCandidateRow[];
+    existingSemanticContent: OutboundText;
+    clusterEpisodes: Array<Outbound<EpisodicCandidateRow>>;
   }): Promise<SummarizeClusterResult> {
     const { existingSemanticContent, clusterEpisodes } = input;
     if (clusterEpisodes.length === 0) {
@@ -335,12 +336,14 @@ export class SummarizationService {
       }
       return { ok: true, content: trimmed, method: 'llm' };
     }
-    const mergedEpisode: EpisodicCandidateRow = {
+    const mergedEpisode: Outbound<EpisodicCandidateRow> = {
       ...clusterEpisodes[0]!,
       id: 'merge-input',
-      content:
+      content: outboundTextFrom(
         `Existing consolidated knowledge:\n${existingSemanticContent}\n\n` +
-        `New episodic memories:\n${clusterEpisodes.map(e => `- (${e.id}) ${e.content}`).join('\n')}`
+        `New episodic memories:\n${clusterEpisodes.map(e => `- (${e.id}) ${e.content}`).join('\n')}`,
+        [{ content: existingSemanticContent }, ...clusterEpisodes]
+      )
     };
     return this.summarizeCluster({ clusterEpisodes: [mergedEpisode] });
   }

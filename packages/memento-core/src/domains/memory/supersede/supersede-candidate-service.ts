@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import type { ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { getLlmUsageLogicalContext, runWithLlmUsageLogicalContext } from '../../../shared/services/llm-usage/llm-usage-logical-context.js';
 import { recordLlmUsageLogicalFinal } from '../../../shared/services/llm-usage/llm-usage-recorder.js';
+import { attachmentTextMayLeave, type Outbound, splitOutbound } from '../../../shared/utils/attachment-egress.js';
 import { cosineSimilarity } from '../../../shared/utils/vector-math.js';
 import {
   findRecentSupersedeScopeMemories,
@@ -67,6 +68,8 @@ export interface SupersedeScanSummary {
   priorityCapped: number;
   /** #1939: 같은 입력으로 응답을 JUDGE_FAILURE_SKIP_AFTER 번 못 읽어 건너뛴 쌍 수. */
   skippedFailed: number;
+  /** 첨부 글이라 판정에 보내지 않은 쌍 수 (#1937). 쌍을 짓기 전에 뺀 기억은 세지 않는다. */
+  skippedWithheld: number;
   byVerdict: Record<SupersedeVerdict, number>;
 }
 
@@ -154,7 +157,9 @@ async function buildPairs(db: Database.Database, lookbackDays: number): Promise<
     mergeWordFloor: mementoConfig.rememberMergeWordFloor,
   };
   const minSimilarity = Math.min(MIN_COSINE, thresholds.dedupThreshold);
-  const recent = findRecentSupersedeScopeMemories(db, lookbackDays).sort((a, b) => b.createdJd - a.createdJd);
+  // 첨부 기억은 쌍을 짓기 전에 빼서 상위 자리를 차지하지 않게 한다. 보내기 직전에 judgeOne 이 다시 본다 (#1937)
+  const paired = (row: { holdsAttachment: boolean }): boolean => attachmentTextMayLeave() || !row.holdsAttachment;
+  const recent = findRecentSupersedeScopeMemories(db, lookbackDays).filter(paired).sort((a, b) => b.createdJd - a.createdJd);
   const tops = recent.map(() => [] as Array<{ old: PairMemory; similarity: number }>);
   const recentByGroup = new Map<string, number[]>();
   recent.forEach((next, index) => {
@@ -168,6 +173,9 @@ async function buildPairs(db: Database.Database, lookbackDays: number): Promise<
   });
 
   const { withoutEmbedding } = await forEachSupersedeScopeMemory(db, ({ embedding, ...old }) => {
+    if (!paired(old)) {
+      return;
+    }
     for (const index of recentByGroup.get(groupKey(old)) ?? []) {
       const next = recent[index]!;
       if (old.createdJd >= next.createdJd || !canSupersede(old, next)) {
@@ -234,6 +242,7 @@ export class SupersedeCandidateService {
       priorityJudged: 0,
       priorityCapped: 0,
       skippedFailed: 0,
+      skippedWithheld: 0,
       byVerdict: { confirmed: 0, partial: 0, pending: 0, compatible: 0 },
     };
 
@@ -268,7 +277,16 @@ export class SupersedeCandidateService {
     });
     const failedTooOften = (oldScoped: ScopedMemory, nextScoped: ScopedMemory): boolean =>
       this.repository.judgeFailureCount(failureKey(oldScoped, nextScoped)) >= JUDGE_FAILURE_SKIP_AFTER;
-    const judgeOne = (oldScoped: ScopedMemory, nextScoped: ScopedMemory, oldContentSha256: string, newContentSha256: string) =>
+    /** 둘 다 보내도 될 때만 쌍을 준다. 한쪽이라도 첨부 글이면 판정하지 않는다 (#1937) */
+    const sendablePair = (oldScoped: ScopedMemory, nextScoped: ScopedMemory): [Outbound<ScopedMemory>, Outbound<ScopedMemory>] | null => {
+      const [sendableOld, sendableNext] = splitOutbound(this.deps.db, [oldScoped, nextScoped]).sendable;
+      if (!sendableOld || !sendableNext) {
+        summary.skippedWithheld += 1;
+        return null;
+      }
+      return [sendableOld, sendableNext];
+    };
+    const judgeOne = (oldScoped: Outbound<ScopedMemory>, nextScoped: Outbound<ScopedMemory>, oldContentSha256: string, newContentSha256: string) =>
       runWithLlmUsageLogicalContext('supersede_judge', options.runId, async (): Promise<JudgeStep> => {
         const outcome = await judgeSupersedePair(port, model, oldScoped, nextScoped);
         const usage = { provider: port.provider, model };
@@ -366,6 +384,37 @@ export class SupersedeCandidateService {
       return true;
     };
 
+    // #1943, #1982: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
+    const rejudgeRequested = async (): Promise<void> => {
+      for (const row of listSupersedeRejudgeRequested(this.deps.db, SUPERSEDE_PROMPT_VERSION, options.autoApply)) {
+        if (attempts >= maxPairs) {
+          break;
+        }
+        const old = findSupersedeApplyMemory(this.deps.db, row.oldMemoryId);
+        const next = findSupersedeApplyMemory(this.deps.db, row.newMemoryId);
+        if (
+          !old || !next || old.isDeleted || next.isDeleted ||
+          sha256Hex(old.content) !== row.oldContentSha256 || sha256Hex(next.content) !== row.newContentSha256
+        ) {
+          this.repository.clearRejudgeRequest(row.id);
+          continue;
+        }
+        if (failedTooOften(old, next)) {
+          summary.skippedFailed += 1;
+          continue;
+        }
+        const sendable = sendablePair(old, next);
+        if (!sendable) {
+          continue;
+        }
+        attempts += 1;
+        summary.rejudged += 1;
+        if (!record(await judgeOne(...sendable, row.oldContentSha256, row.newContentSha256))) {
+          break;
+        }
+      }
+    };
+
     let nextId: string | null = null;
     let nextText: string | undefined;
     for (const { old, next, priority } of pairs) {
@@ -384,6 +433,10 @@ export class SupersedeCandidateService {
         summary[skip] += 1;
         continue;
       }
+      const sendable = sendablePair(toScoped(old, oldText), toScoped(next, nextText));
+      if (!sendable) {
+        continue;
+      }
       // 우선 쌍은 한 번 실행 상한의 절반까지만. 옛 판정 기록에서 우선 쌍의 확정 비율(3/27)이 나머지(92/895)와 비슷해 나머지 몫을 남긴다 (#1939)
       if (priority && priorityAttempts >= priorityBudget) {
         summary.priorityCapped += 1;
@@ -396,7 +449,7 @@ export class SupersedeCandidateService {
       if (priority) {
         priorityAttempts += 1;
       }
-      const step = await judgeOne(toScoped(old, oldText), toScoped(next, nextText), oldContentSha256, newContentSha256);
+      const step = await judgeOne(...sendable, oldContentSha256, newContentSha256);
       if (priority && step === 'judged') {
         summary.priorityJudged += 1;
       }
@@ -405,31 +458,8 @@ export class SupersedeCandidateService {
       }
     }
 
-    // #1943, #1982: 옛 판정기의 확정을 남은 예산 안에서 고친 판정기로 다시 판정한다. 본문이 바뀐 쌍은 위의 새 판정이 맡는다.
     if (summary.status === 'completed') {
-      for (const row of listSupersedeRejudgeRequested(this.deps.db, SUPERSEDE_PROMPT_VERSION, options.autoApply)) {
-        if (attempts >= maxPairs) {
-          break;
-        }
-        const old = findSupersedeApplyMemory(this.deps.db, row.oldMemoryId);
-        const next = findSupersedeApplyMemory(this.deps.db, row.newMemoryId);
-        if (
-          !old || !next || old.isDeleted || next.isDeleted ||
-          sha256Hex(old.content) !== row.oldContentSha256 || sha256Hex(next.content) !== row.newContentSha256
-        ) {
-          this.repository.clearRejudgeRequest(row.id);
-          continue;
-        }
-        if (failedTooOften(old, next)) {
-          summary.skippedFailed += 1;
-          continue;
-        }
-        attempts += 1;
-        summary.rejudged += 1;
-        if (!record(await judgeOne(old, next, row.oldContentSha256, row.newContentSha256))) {
-          break;
-        }
-      }
+      await rejudgeRequested();
     }
     if (!breakerTripped) {
       for (const key of repeatFailures) {

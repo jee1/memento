@@ -3,6 +3,7 @@ import type { MemoryItem } from '../../../shared/types/memory.types.js';
 import type { RelationCandidate } from '../../../shared/types/relation.js';
 import type { SystemOneFailureReason } from '../../../shared/services/typesafe/system-one-client.js';
 import { SystemOneClient } from '../../../shared/services/typesafe/system-one-client.js';
+import { type OutboundFilter, outboundRelationInput } from '../../../shared/utils/attachment-egress.js';
 import { LIMITS } from '../../../shared/constants/relation-constants.js';
 import {
   resolveRelationExtractionSeat,
@@ -18,6 +19,8 @@ import { recordLlmUsageLogicalFinal } from '../../../shared/services/llm-usage/l
 export type RememberRelationOutcome =
   | { readonly status: 'extracted'; readonly candidates: readonly RelationCandidate[] }
   | { readonly status: 'none' }
+  /** 첨부 글이라 모델에 보내지 않았다 (#1937) */
+  | { readonly status: 'withheld' }
   | { readonly status: 'unavailable' }
   | {
       readonly status: 'failed';
@@ -31,6 +34,7 @@ function hasTypesafeKey(apiKey: string | undefined): apiKey is string {
 async function extractWithChat(
   source: MemoryItem,
   existing: readonly MemoryItem[],
+  outbound: OutboundFilter,
 ): Promise<RememberRelationOutcome> {
   const llmExtractor = new LLMBasedRelationExtractor();
   if (!(await llmExtractor.isAvailableAsync())) {
@@ -46,6 +50,7 @@ async function extractWithChat(
         minConfidence: 0.5,
         candidateLimit: LIMITS.LLM_CANDIDATE_DEFAULT,
         immediate: true,
+        outbound,
       },
     );
     const allowedTargetIds = new Set(existing.map((m) => m.id).filter((id) => id !== source.id));
@@ -100,8 +105,13 @@ export async function extractForRemember(
     readonly relationExtractionOverride: RelationExtractionOverride;
     readonly typesafeApiKey: string | undefined;
     readonly typesafeModel: string;
+    readonly outbound: OutboundFilter;
   },
 ): Promise<RememberRelationOutcome> {
+  const input = outboundRelationInput(config.outbound, source, existing);
+  if (!input) {
+    return { status: 'withheld' };
+  }
   const seat = resolveRelationExtractionSeat(config);
   if (seat.kind === 'typesafe') {
     if (!hasTypesafeKey(config.typesafeApiKey)) {
@@ -110,7 +120,7 @@ export async function extractForRemember(
     const model = config.typesafeModel;
     return runWithLlmUsageLogicalContext('relation_extraction', null, async () => {
       const judge = getOrCreateJevJudge(config.typesafeApiKey!.trim(), model);
-      const judged = await judge.judge(source, existing);
+      const judged = await judge.judge(input.source, input.existing);
       if (judged.ok === false) {
         recordLlmUsageLogicalFinal({
           finalPath: 'deferred',
@@ -131,5 +141,5 @@ export async function extractForRemember(
       return { status: 'extracted', candidates: judged.candidates };
     });
   }
-  return extractWithChat(source, existing);
+  return extractWithChat(input.source, input.existing, config.outbound);
 }

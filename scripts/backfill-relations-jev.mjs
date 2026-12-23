@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import Database from 'better-sqlite3';
 import { LOCAL_EMBEDDING_MODEL } from '../packages/memento-core/dist/shared/config/embedding-models.js';
 import { mementoConfig } from '../packages/memento-core/dist/shared/config/index.js';
+import { outboundFilter } from '../packages/memento-core/dist/shared/utils/attachment-egress.js';
 import { extractForRemember } from '../packages/memento-core/dist/domains/relation/services/remember-relation-extraction.js';
 import { createRelationGraph } from '../packages/memento-core/dist/infrastructure/relation-graph-factory.js';
 
@@ -170,7 +171,7 @@ function toMemoryItem(row) {
 }
 
 const relationGraph = apply ? createRelationGraph(db) : null;
-const tally = { judged: 0, extracted: 0, relations: 0, none: 0, failed: 0, skipped: 0 };
+const tally = { judged: 0, extracted: 0, relations: 0, none: 0, withheld: 0, failed: 0, skipped: 0 };
 const failures = new Map();
 console.log(`[backfill-relations-jev] mode=${apply ? 'apply' : 'preview'} pending=${sources.length} limit=${limit}`);
 
@@ -188,6 +189,7 @@ for (const id of sources.slice(0, limit)) {
     relationExtractionOverride: mementoConfig.relationExtractionOverride,
     typesafeApiKey: mementoConfig.typesafeApiKey,
     typesafeModel: mementoConfig.typesafeModel,
+    outbound: outboundFilter(db),
   });
   tally.judged++;
 
@@ -195,6 +197,11 @@ for (const id of sources.slice(0, limit)) {
   if (outcome.status === 'failed') {
     tally.failed++;
     failures.set(outcome.reason, (failures.get(outcome.reason) ?? 0) + 1);
+    continue;
+  }
+  if (outcome.status === 'withheld') {
+    // 설정이나 첨부가 바뀌면 보낼 수 있으니 끝난 것으로 적지 않는다
+    tally.withheld++;
     continue;
   }
   if (outcome.status === 'none') {
