@@ -16,8 +16,8 @@ Attachments are off by default. Saving, finding, and injecting text works the sa
 
 - Images can be PNG, JPEG, or WebP. HEIC, the default photo format on iPhones, is not accepted, so convert it to JPEG.
 - Audio can be WAV, FLAC, OGG, MP3, or M4A.
-- PDFs whose pages are images, such as scans, need page text reading turned on separately (`MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES`).
-- A server running directly on Windows does not accept attachments yet.
+- PDFs whose pages are images, such as scans, need page text reading turned on separately. Set `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` to the maximum number of pages to read, from 1 to 12.
+- A server running directly on Windows does not accept attachments yet. Tools connected with a token bound to an agent or project cannot attach files either.
 
 ## Example: one cat photo
 
@@ -48,7 +48,7 @@ With every option, the saved description is in your own database. When an AI too
 
 ## First: turn attachments on
 
-All three options need this. So does audio.
+All three options need this. If you only use audio, you do not need the conversion packages in step 1.
 
 1. Install the conversion packages (about 178MB). The command is in the attachment section of [commands.md](../../agents/commands.md) (Korean).
 2. Create the inbox folder, `~/.memento/inbox`. Only files in this folder can be attached.
@@ -116,8 +116,10 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 | `false` (default) | Memories with attachments are not sent to the models above. Search still finds them, but they are left out of model-based relation linking, grouping, and replacement judging |
 | `true` | They are sent like any other memory |
 
-- **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs. If every model you use is on your computer, setting it to `true` does not send the text off your computer. If you later switch to an external provider, attachment text goes there too, so turn the setting off before you switch.
+- **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs.
+- **With `true`, text can leave your computer even if you chose a local model.** If Ollama cannot be reached, relation extraction and procedure extraction fall back to OpenAI or Gemini when a key for them is set. To keep the text on your computer, leave this at `false`, or turn it on only in an installation with no external provider keys at all. Turn it off before you add an external provider later.
 - Three paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`), the personal knowledge agent when it uses an external model, and AI tools that read the memory. The first two are not used by default.
+- Text without an attachment is not recognized. If an AI tool rewrites a photo description in its own words and saves it in another memory, that memory is sent like any other. Some summaries of agent session records are not recognized either.
 - The setting is about text. Photos are only handed to the command you set in option 2 or 3.
 
 ## What we have and have not tested
