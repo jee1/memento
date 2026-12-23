@@ -48,6 +48,7 @@ import {
   type AttachmentDescriptionHandle,
   type DescriptionBootOptions
 } from './domains/memory/attachment/attachment-description-boot.js';
+import { startAttachmentStore, type AttachmentStoreHandle } from './domains/memory/attachment/attachment-store-boot.js';
 
 export interface ServerServices {
   searchEngine: SearchEngine;
@@ -84,6 +85,8 @@ export interface ServerServices {
   attachmentTranscription?: AttachmentTranscriptionHandle | null;
   /** #1937 그림 설명 일꾼. 꺼졌거나 명령을 못 쓰면 없음 */
   attachmentDescription?: AttachmentDescriptionHandle | null;
+  /** #1937 복사본 정리. 메모리 DB 이거나 표가 없으면 없음 */
+  attachmentStore?: AttachmentStoreHandle | null;
 }
 
 export async function initializeServices(db: Database.Database): Promise<ServerServices> {
@@ -153,6 +156,12 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
     } catch (error) {
       logger.warn('그림 설명 일꾼 시작 실패', { code: (error as { code?: unknown })?.code });
     }
+    let attachmentStore: AttachmentStoreHandle | null = null;
+    try {
+      attachmentStore = await startAttachmentStore(db);
+    } catch (error) {
+      logger.warn('복사본 정리 시작 실패', { code: (error as { code?: unknown })?.code });
+    }
 
     return {
       searchEngine,
@@ -179,7 +188,8 @@ export async function initializeServices(db: Database.Database): Promise<ServerS
       runtimeDiagnosticsLogger,
       runtimeDiagnosticsSamplerCleanup,
       attachmentTranscription,
-      attachmentDescription
+      attachmentDescription,
+      attachmentStore
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -205,10 +215,11 @@ export async function shutdownServices(services: ServerServices | null | undefin
   const stops = await Promise.allSettled([
     services.attachmentTranscription?.stop(),
     services.attachmentDescription?.stop(),
+    services.attachmentStore?.stop(),
   ]);
   stops.forEach((stop, i) => {
     if (stop.status === 'rejected') {
-      logger.warn(`${i === 0 ? '받아쓰기' : '그림 설명'} 일꾼 중지 실패`, { code: (stop.reason as { code?: unknown })?.code });
+      logger.warn(`${['받아쓰기 일꾼', '그림 설명 일꾼', '복사본 정리'][i]} 중지 실패`, { code: (stop.reason as { code?: unknown })?.code });
     }
   });
 

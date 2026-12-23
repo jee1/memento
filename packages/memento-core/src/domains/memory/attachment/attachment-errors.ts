@@ -98,7 +98,7 @@ export class AttachmentError extends Error {
   }
 }
 
-/** 기동 검사 실패. 운영자가 읽는 기동 로그용이라 설정 이름과 경로를 담는다. */
+/** 받는 폴더와 복사본 보관 폴더의 기동 검사 실패. 운영자가 읽는 기동 로그용이라 설정 이름과 경로를 담는다. */
 export class AttachmentInboxUnsafeError extends Error {
   constructor(message: string) {
     super(message);

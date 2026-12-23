@@ -15,6 +15,7 @@ import { hardDeleteMemoryItem } from '../../forgetting/index.js';
 import { comparablePromotionContent } from '../../../shared/utils/promotion-content-normalize.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { withSecureDelete } from '../../../shared/utils/secure-delete-section.js';
+import { countStoredRowsOf, hasStoreTable } from '../attachment/attachment-store-rows.js';
 import { MemoryNotFoundError } from '../services/memory-neighbor-service.js';
 import { MemoryItemRepository, type MemoryItemEntity } from '../repositories/memory-item-repository.js';
 
@@ -118,7 +119,8 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
-    await this.cleanupAttachmentJobs(context);
+    await this.cleanupAttachments(context);
+    const copiesLeft = hasStoreTable(context.db) ? countStoredRowsOf(context.db, eradicated) : 0;
     const walCheckpoint = zero_fill ? this.checkpointWal(context) : 'skipped';
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
@@ -137,25 +139,27 @@ export class WipeMemoryTool extends BaseTool {
       audit_hash: auditHash,
       eradicated_ids: eradicated,
       wal_checkpoint: walCheckpoint,
-      message: `Successfully wiped ${eradicated.length} memories`,
+      ...(copiesLeft > 0 ? { attachment_copies_left: copiesLeft } : {}),
+      message: `Successfully wiped ${eradicated.length} memories${copiesLeft > 0 ? `. 첨부 복사본 ${copiesLeft}개는 아직 지우지 못했습니다. 10분마다 도는 정리가 다시 지웁니다. 계속 남으면 서버 로그의 attachment_store 경고를 보십시오` : ''}`,
     });
   }
 
   /**
-   * 지운 기억의 첨부 작업(받아쓰기, 그림 설명) 자식을 끝내고 사본, 작업 폴더, 취소 행을 지운다(spec 7절, 19.5, 21.3). 기능이 꺼진 설치에서도 돈다.
+   * 지운 기억의 첨부 작업(받아쓰기, 그림 설명) 자식을 끝내고 사본, 작업 폴더, 취소 행, 복사본을 지운다(spec 7절, 10.6, 19.5, 21.3). 기능이 꺼진 설치에서도 돈다.
    * 그 소리의 sha256 행은 영구 삭제 트리거가 secure_delete 구간 안에서 이미 지웠다. 바깥 트랜잭션 안이면 다음 정리에 맡긴다
    */
-  private async cleanupAttachmentJobs(context: ToolContext): Promise<void> {
+  private async cleanupAttachments(context: ToolContext): Promise<void> {
     if (context.db.inTransaction) return;
     const cleanups = [
       ['받아쓰기', async () => (await import('../attachment/attachment-transcription-cleanup.js')).runTranscriptionCleanup],
       ['그림 설명', async () => (await import('../attachment/attachment-description-kind.js')).runDescriptionCleanup],
+      ['복사본', async () => (await import('../attachment/attachment-store-purge.js')).runAttachmentPurge],
     ] as const;
     for (const [label, load] of cleanups) {
       try {
-        (await load())(context.db);
+        await (await load())(context.db);
       } catch (error) {
-        logger.warn(`wipe_memory 뒤 ${label} 정리 실패(다음 기동이나 일꾼 정리에서 다시 한다)`, { error: error instanceof Error ? error.name : 'unknown' });
+        logger.warn(`wipe_memory 뒤 ${label} 정리 실패(다음 기동이나 정리에서 다시 한다)`, { error: error instanceof Error ? error.name : 'unknown' });
       }
     }
   }
