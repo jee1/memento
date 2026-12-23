@@ -76,12 +76,25 @@ describe('첨부 위치 조회 상한 (#1937)', () => {
   it.each(['release', 'fail'] as const)('멈춘 확인이 돌아오면(%s) 다시 위치를 낸다', async (how) => {
     const stuck = hang();
     await lookup();
+    await sleep(20);
+    // 멈춤 상태에 들어갔다: 새 조회는 확인을 돌리지 않고 돌아온다
+    expect(await lookup()).toBeUndefined();
+    expect(probe.calls).toBe(1);
 
     stuck[how]();
     await sleep(10);
     probe.next = null;
 
     expect((await lookup())?.[0]?.state).toBe('present');
+  }, 5_000);
+
+  it('동시에 부른 조회 둘에서도 파일 확인은 하나만 돈다', async () => {
+    hang();
+
+    const results = await Promise.all([lookup(), lookup()]);
+
+    expect(results).toEqual([undefined, undefined]);
+    expect(probe.calls).toBe(1);
   }, 5_000);
 
   it('앞 조회가 밀렸을 뿐이면 멈춤으로 보지 않고 뒤 조회는 차례를 기다린다', async () => {

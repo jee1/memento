@@ -42,6 +42,7 @@ import type {
   IVectorSearchEngine,
 } from './hybrid-search-types.js';
 import type { GateItemScore, IRelevanceGatePort, RelevanceGateOutcome } from '../ports/relevance-gate-port.js';
+import { GATE_WINDOW } from '../ports/relevance-gate-port.js';
 import { judgeGateCandidates } from '../services/relevance-gate/judge-gate-candidates.js';
 import type { RepositoryProvider } from '../../../shared/ports/repository-provider.port.js';
 
@@ -66,9 +67,6 @@ export type {
   ITextSearchEngine,
   IVectorSearchEngine,
 } from './hybrid-search-types.js';
-
-/** 판정기가 채점하는 후보 수. 임계값을 이 조건(상위 10건)에서 맞췄다. */
-const GATE_WINDOW = 10;
 
 export class HybridSearchEngine {
   private readonly defaultVectorWeight = 0.6;

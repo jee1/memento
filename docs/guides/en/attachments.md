@@ -32,13 +32,13 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 
 In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
 
-If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server.
+If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server. This limit covers location lookups only. A `remember` call that attaches a file has no limit on opening it from the inbox folder, so it waits as long as the folder is stuck.
 
 ## Three ways to get a photo description
 
 | | 1. Your AI tool writes it | 2. A model on your computer | 3. An external service |
 |---|---|---|---|
-| What you need | An AI tool (MCP client) that can see images | A vision model, an OpenAI-compatible server (Ollama, llama.cpp, and so on), and enough memory for the model | An OpenAI-compatible API that accepts images, and a key |
+| What you need | An AI tool (MCP client) that can see images | A vision model, an OpenAI-compatible server (Ollama, llama.cpp, and so on), and more memory than the model file size | An OpenAI-compatible API that accepts images, and a key |
 | Where the photo goes | The AI tool's model provider | Stays on your computer | That service |
 | Where the description is written | The AI tool's model provider | On your computer | That service |
 | Cost | Part of your AI tool usage | No API fee | That service's price for each photo |
@@ -90,7 +90,8 @@ MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/absolute/path/scripts/describ
 - Descriptions are in Korean unless you pass `--lang en`.
 - A model needs much more memory than its file size. `qwen3-vl:4b` is a 3.3GB download but used up to 12.0GB in our test.
 - The script needs only Node.js. If you run Memento through `npx`, the package location can change, so copy this one file to a fixed folder.
-- Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model. If standard error says 「길이 제한」 (length limit), the model's reasoning used up the 700 output tokens. Add `--extra-body '{"max_tokens":2000}'` to the command to raise the limit. Settings that turn thinking off had no effect on `qwen3-vl:4b`.
+- If the model finishes its answer normally but the description stops in the middle of a sentence, it is saved only up to its last complete sentence. It is thrown away if too little is left. An answer that hit the output token limit is thrown away as a whole.
+- Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model. If standard error says 「길이 제한」 (length limit), the answer did not finish within the 700 output tokens. A model's reasoning text can use them all. Add `--extra-body '{"max_tokens":2000}'` to the command to raise the limit. In the `MEMENTO_IMAGE_DESCRIBE_COMMAND` array, write it as two items: `"--extra-body", "{\"max_tokens\":2000}"`. Settings that turn thinking off had no effect on `qwen3-vl:4b`.
 - Inside a docker container, `localhost` is the container itself. Use an address the container can reach.
 - If the model server is off, the memory is still created right away, and the description is filled in once the server is back (for up to 14 days).
 
@@ -117,7 +118,7 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 | Value | Meaning |
 |---|---|
 | `false` (default) | Memories with attachments are not sent to the models above. Search still finds them, but they are left out of model-based relation linking, grouping, replacement judging, and the personal knowledge agent's answers |
-| `true` | They are sent like any other memory |
+| `true` | They are sent like any other memory, except that the personal knowledge agent still does not get text read from the attachment |
 
 - **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs.
 - **With `true`, text can leave your computer even if you chose a local model.** If Ollama cannot be reached, relation extraction and procedure extraction fall back to OpenAI or Gemini when a key for them is set. To keep the text on your computer, leave this at `false`, or turn it on only in an installation with no external provider keys at all. Turn it off before you add an external provider later.
@@ -132,7 +133,7 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 |---|---|
 | A 30B-class vision model on a llama.cpp server, with the example command writing Korean | Tested. On 20 public photos without people, 19 had the right subject and all 20 were found in the top 10 by a worded search |
 | Ollama with `qwen3-vl:4b`, Korean | Tested. On the same 20 photos, 12 got a description, 8 had the right subject, and 10 had clean text. With `max_tokens` raised to 2000: 16, 14, and 13 |
-| Ollama with `qwen3-vl:4b`, English (`--lang en`) | Tested. All 20 got a description with the right subject. 15 had clean text; most of the others were cut off at the end |
+| Ollama with `qwen3-vl:4b`, English (`--lang en`) | Tested. All 20 got a description with the right subject. 15 had clean text; most of the others were cut off at the end. Changed after the test: an answer that ends normally is now saved up to its last complete sentence |
 | Other models and OpenAI-compatible servers | Not tested |
 | External services | Not tested |
 
