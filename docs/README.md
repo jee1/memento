@@ -42,6 +42,7 @@ Memento를 다른 앱이나 에이전트에 붙일 때는, **무엇을 호출할
 | 주제 | KO | EN |
 |------|----|----|
 | 멀티 에이전트 | [multi-agent-usage.md](guides/ko/multi-agent-usage.md) | [multi-agent-usage.md](guides/en/multi-agent-usage.md) |
+| 첨부와 그림 설명 | [attachments.md](guides/ko/attachments.md) | [attachments.md](guides/en/attachments.md) |
 | 관계 라벨링 | [relation-labeling-guide.md](guides/ko/relation-labeling-guide.md) | [relation-labeling-guide.md](guides/en/relation-labeling-guide.md) |
 | 앵커 연결 확인 | [how-to-check-anchor-connections.md](guides/ko/how-to-check-anchor-connections.md) | [how-to-check-anchor-connections.md](guides/en/how-to-check-anchor-connections.md) |
 | Recall 성능 튜닝 | [recall-performance-tuning.md](guides/ko/recall-performance-tuning.md) | [recall-performance-tuning.md](guides/en/recall-performance-tuning.md) |
