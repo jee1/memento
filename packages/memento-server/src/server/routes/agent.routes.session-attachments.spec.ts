@@ -169,6 +169,7 @@ describe('첨부 기억이 없는 설치의 평소 세션', () => {
     ctx.db.exec('DELETE FROM agent_observation; DELETE FROM agent_session');
     insert('mem_1766000000001_plain1234', { tool: 'remember' });
     expect(summaryMarked(RECALL, { query: '주전자' }, recalled('mem_1766000000001_plain1234', LONG))).toBe(false);
+    expect(ctx.db.prepare(`SELECT COUNT(*) AS n FROM memory_item WHERE source = 'agent_session_summary'`).get()).toEqual({ n: 2 });
   });
 });
 
