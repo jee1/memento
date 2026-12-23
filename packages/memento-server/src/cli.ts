@@ -325,6 +325,13 @@ async function main(): Promise<number> {
     await writeStderr('[deprecated] --env-file 옵션은 더 이상 사용되지 않습니다.\n');
   }
 
+  // 서브커맨드 앞의 옵션은 도구 인자에 들어가지 않으므로 조용히 버리지 않고 알린다.
+  const leading = stripGlobalArgvForAgentDetection(process.argv.slice(0, subIdx));
+  if (leading.length > 0) {
+    await writeStderr(`도구 옵션은 ${subcommand} 뒤에 적으세요.\n`);
+    return 1;
+  }
+
   const cmdArgv =
     subIdx !== undefined ? subcommandArgvFrom(process.argv, subIdx) : process.argv.slice(3);
   const toolParams = spec.build(cmdArgv);

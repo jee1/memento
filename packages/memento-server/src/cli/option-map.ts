@@ -41,69 +41,262 @@ export function parseArgvToParams(argv: string[]): Record<string, unknown> {
   return params;
 }
 
+export type OptionKind =
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | 'list'
+  | 'stringOrList'
+  | 'jsonArray'
+  | 'jsonObject';
+
+type ToolCommand = 'recall' | 'remember' | 'forget' | 'memory_injection';
+
+/** 커맨드별 허용 옵션. 키는 언더스코어 표기. 도구 inputSchema 에 칸이 늘면 여기도 늘린다(spec 이 검사). */
+export const TOOL_OPTIONS: Record<ToolCommand, Record<string, OptionKind>> = {
+  recall: {
+    query: 'string',
+    type: 'string',
+    key: 'string',
+    agent_id: 'string',
+    memory_types: 'list',
+    tags: 'list',
+    privacy_scope: 'list',
+    time_from: 'string',
+    time_to: 'string',
+    pinned: 'boolean',
+    importance_min: 'number',
+    importance_max: 'number',
+    has_reflection_notes: 'boolean',
+    workflow_name: 'string',
+    skill_name: 'string',
+    match_trigger_conditions: 'boolean',
+    context: 'jsonObject',
+    trigger_context: 'jsonObject',
+    return_format: 'string',
+    limit: 'number',
+    vector_weight: 'number',
+    text_weight: 'number',
+    enable_hybrid: 'boolean',
+    include_metadata: 'boolean',
+    include_score_breakdown: 'boolean',
+    provider_filter: 'list',
+    auto_set_anchor: 'boolean',
+    include_neighbors: 'boolean',
+    neighbors_limit: 'number',
+    neighbors_per_item: 'number',
+    neighbors_similarity_threshold: 'number',
+    version_filter: 'string',
+    version_series_id: 'string',
+    version_number: 'number',
+    include_version_chain: 'boolean',
+    include_superseded: 'boolean',
+    include_diff_with: 'string',
+    owner_id: 'stringOrList',
+    process_id: 'stringOrList',
+    session_id: 'stringOrList',
+    project_id: 'string',
+  },
+  remember: {
+    content: 'string',
+    content_file: 'string',
+    type: 'string',
+    record: 'jsonObject',
+    key: 'string',
+    value: 'string',
+    always_load: 'boolean',
+    immutable: 'boolean',
+    task_goal: 'string',
+    steps: 'string',
+    reflection_notes: 'string',
+    workflow_name: 'string',
+    skill_name: 'string',
+    trigger_conditions: 'string',
+    memory_id: 'string',
+    update_mode: 'string',
+    expected_version: 'number',
+    tags: 'list',
+    importance: 'number',
+    source: 'string',
+    privacy_scope: 'string',
+    owner_id: 'string',
+    process_id: 'string',
+    session_id: 'string',
+    project_id: 'string',
+    num_times: 'number',
+    last_mentioned_at: 'string',
+    source_session_id: 'string',
+    confidence: 'number',
+    attachments: 'jsonArray',
+  },
+  forget: {
+    id: 'string',
+    memory_id: 'string',
+    batch: 'list',
+    hard: 'boolean',
+    reason: 'string',
+    confirm: 'boolean',
+  },
+  memory_injection: {
+    query: 'string',
+    token_budget: 'number',
+    max_memories: 'number',
+    memory_types: 'list',
+    importance_threshold: 'number',
+    project_id: 'string',
+    owner_id: 'stringOrList',
+    include_project_brief: 'boolean',
+  },
+};
+
+const BOOLEAN_WORDS = new Map([['true', true], ['false', false]]);
+
+function isOptionToken(token: string): boolean {
+  return token.startsWith('--');
+}
+
+/**
+ * 커맨드 테이블 기반 엄격 파싱.
+ * 알 수 없는 옵션/인자, 중복, 타입 불일치는 즉시 throw — 조용히 유실되는 것을 막기 위함.
+ */
+function parseStrict(
+  argv: string[],
+  command: ToolCommand,
+): Record<string, unknown> {
+  const table = TOOL_OPTIONS[command];
+  const params: Record<string, unknown> = {};
+  let i = 0;
+  while (i < argv.length) {
+    const arg = argv[i];
+    if (arg === undefined) {
+      i += 1;
+      continue;
+    }
+    if (!isOptionToken(arg)) {
+      // 버리면 따옴표 없는 값이 잘려 저장된다. 원문은 에코하지 않는다.
+      throw new Error(
+        `알 수 없는 인자: 옵션 이름 없이 온 값이 있습니다 (${command}). 공백이 든 값은 따옴표로 감싸세요.`,
+      );
+    }
+    const eq = arg.indexOf('=');
+    const rawName = eq >= 0 ? arg.slice(2, eq) : arg.slice(2);
+    // 받아 두면 = 뒤의 값이 버려지고 다음 인자가 값이 된다. 값은 에코하지 않는다.
+    if (eq >= 0) {
+      throw new Error(`--${rawName}=값 꼴은 지원하지 않습니다. --${rawName} <값> 으로 쓰세요.`);
+    }
+    const name = rawName.replace(/-/g, '_');
+    if (!Object.hasOwn(table, name)) {
+      throw new Error(`알 수 없는 옵션: --${rawName} (${command})`);
+    }
+    if (Object.hasOwn(params, name)) {
+      throw new Error(`옵션 --${rawName} 를 두 번 주었습니다.`);
+    }
+    const kind = table[name];
+    let value: unknown;
+    let nextIndex: number;
+    if (kind === 'boolean') {
+      const next = argv[i + 1];
+      if (next === undefined || isOptionToken(next)) {
+        value = true;
+        nextIndex = i + 1;
+      } else {
+        const word = BOOLEAN_WORDS.get(next);
+        if (word === undefined) {
+          throw new Error(`옵션 --${rawName} 는 true 또는 false 입니다.`);
+        }
+        value = word;
+        nextIndex = i + 2;
+      }
+    } else {
+      const next = argv[i + 1];
+      if (next === undefined || isOptionToken(next)) {
+        throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
+      }
+      nextIndex = i + 2;
+      if (kind === 'string') {
+        // 쉼표/숫자 변환 금지: 원문 그대로 유지
+        value = next;
+      } else if (kind === 'number') {
+        const trimmed = next.trim();
+        if (!trimmed || !Number.isFinite(Number(trimmed))) {
+          throw new Error(`옵션 --${rawName} 는 숫자여야 합니다.`);
+        }
+        value = Number(trimmed);
+      } else if (kind === 'list') {
+        const items = next.split(',').map((s) => s.trim()).filter(Boolean);
+        if (items.length === 0) {
+          throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
+        }
+        value = items;
+      } else if (kind === 'stringOrList') {
+        const items = next.split(',').map((s) => s.trim()).filter(Boolean);
+        if (items.length === 0) {
+          throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
+        }
+        value = items.length === 1 ? items[0] : items;
+      } else {
+        // jsonArray / jsonObject: 파서 메시지를 숨기고 커맨드별 안내만 노출
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(next);
+        } catch {
+          parsed = undefined;
+        }
+        if (kind === 'jsonArray') {
+          if (!Array.isArray(parsed)) {
+            throw new Error(`옵션 --${rawName} 는 JSON 배열이어야 합니다.`);
+          }
+          value = parsed;
+        } else {
+          if (
+            typeof parsed !== 'object' ||
+            parsed === null ||
+            Array.isArray(parsed)
+          ) {
+            throw new Error(`옵션 --${rawName} 는 JSON 객체여야 합니다.`);
+          }
+          value = parsed;
+        }
+      }
+    }
+    params[name] = value;
+    i = nextIndex;
+  }
+  return params;
+}
+
 /** recall: query 필수, limit 등 선택. MCP inputSchema와 동일 키. */
 export function recallParams(argv: string[]): Record<string, unknown> {
-  const p = parseArgvToParams(argv);
-  const out: Record<string, unknown> = {};
-  if (typeof p.query === 'string') out.query = p.query;
-  if (typeof p.limit === 'number') out.limit = p.limit;
-  else out.limit = 10;
-  if (typeof p.type === 'string') out.type = p.type;
-  if (Array.isArray(p.memory_types)) out.memory_types = p.memory_types;
-  if (Array.isArray(p.tags)) out.tags = p.tags;
-  if (typeof p.time_from === 'string') out.time_from = p.time_from;
-  if (typeof p.time_to === 'string') out.time_to = p.time_to;
-  if (typeof p.pinned === 'boolean') out.pinned = p.pinned;
-  if (typeof p.importance_min === 'number') out.importance_min = p.importance_min;
-  if (typeof p.importance_max === 'number') out.importance_max = p.importance_max;
-  if (typeof p.vector_weight === 'number') out.vector_weight = p.vector_weight;
-  if (typeof p.text_weight === 'number') out.text_weight = p.text_weight;
-  if (typeof p.enable_hybrid === 'boolean') out.enable_hybrid = p.enable_hybrid;
-  if (typeof p.include_metadata === 'boolean') out.include_metadata = p.include_metadata;
-  if (typeof p.auto_set_anchor === 'boolean') out.auto_set_anchor = p.auto_set_anchor;
-  if (typeof p.include_neighbors === 'boolean') out.include_neighbors = p.include_neighbors;
-  if (typeof p.agent_id === 'string') out.agent_id = p.agent_id;
-  if (Array.isArray(p.privacy_scope)) out.privacy_scope = p.privacy_scope;
-  return out;
+  const p = parseStrict(argv, 'recall');
+  if (typeof p.limit !== 'number') p.limit = 10;
+  return p;
 }
 
-/** remember: content 필수, type, tags, importance, privacy_scope 등. */
+/** remember: content_file 은 CLI 전용이라 읽어서 content 로 바꾼다. */
 export function rememberParams(argv: string[]): Record<string, unknown> {
-  const p = parseArgvToParams(argv);
-  const out: Record<string, unknown> = {};
-  if (typeof p.content === 'string') out.content = p.content;
-  else if (typeof p.content_file === 'string' && p.content_file.trim()) {
-    out.content = readFileSync(String(p.content_file), 'utf8');
+  const p = parseStrict(argv, 'remember');
+  const contentFile = p.content_file;
+  delete p.content_file;
+  if (typeof p.content === 'string' && typeof contentFile === 'string') {
+    throw new Error('--content 와 --content-file 은 함께 쓸 수 없습니다.');
   }
-  if (typeof p.type === 'string') out.type = p.type;
-  if (Array.isArray(p.tags)) out.tags = p.tags;
-  if (typeof p.importance === 'number') out.importance = p.importance;
-  if (typeof p.privacy_scope === 'string') out.privacy_scope = p.privacy_scope;
-  if (typeof p.source === 'string') out.source = p.source;
-  return out;
+  if (typeof contentFile === 'string' && contentFile.trim()) {
+    p.content = readFileSync(contentFile, 'utf8');
+  }
+  return p;
 }
 
-/** forget: id 또는 batch 필수, hard, reason, confirm. 명세: --id와 --memory-id 둘 다 주어지면 --memory-id 우선. */
+/** forget: --memory-id가 있으면 --id보다 우선하며 id로 전송. */
 export function forgetParams(argv: string[]): Record<string, unknown> {
-  const p = parseArgvToParams(argv);
-  const out: Record<string, unknown> = {};
-  if (typeof p.id === 'string') out.id = p.id;
-  if (typeof p.memory_id === 'string') out.id = p.memory_id; // 우선: --memory-id가 있으면 덮어씀
-  if (Array.isArray(p.batch)) out.batch = p.batch;
-  if (typeof p.hard === 'boolean') out.hard = p.hard;
-  if (typeof p.reason === 'string') out.reason = p.reason;
-  if (typeof p.confirm === 'boolean') out.confirm = p.confirm;
-  return out;
+  const p = parseStrict(argv, 'forget');
+  if (typeof p.memory_id === 'string') {
+    p.id = p.memory_id;
+  }
+  delete p.memory_id;
+  return p;
 }
 
 /** memory_injection: query 필수, token_budget, max_memories, memory_types, importance_threshold. */
 export function memoryInjectionParams(argv: string[]): Record<string, unknown> {
-  const p = parseArgvToParams(argv);
-  const out: Record<string, unknown> = {};
-  if (typeof p.query === 'string') out.query = p.query;
-  if (typeof p.token_budget === 'number') out.token_budget = p.token_budget;
-  if (typeof p.max_memories === 'number') out.max_memories = p.max_memories;
-  if (Array.isArray(p.memory_types)) out.memory_types = p.memory_types;
-  if (typeof p.importance_threshold === 'number') out.importance_threshold = p.importance_threshold;
-  return out;
+  return parseStrict(argv, 'memory_injection');
 }

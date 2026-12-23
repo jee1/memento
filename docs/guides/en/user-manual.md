@@ -117,7 +117,7 @@ await client.remember({
 The CLI equivalent looks like this:
 
 ```bash
-memento remember "React Hook usage patterns" --type semantic --tags "react,hooks,programming"
+memento remember --content "React Hook usage patterns" --type semantic --tags "react,hooks,programming"
 ```
 
 For full CLI documentation, see the [Memento CLI for AI Guide](./memento-cli-for-ai.md).
@@ -138,16 +138,16 @@ Memories tagged `user-directive` (the owner's standing instructions) are never r
 
 ```bash
 # Working memory — short-lived context
-memento remember "Bug fix in progress: null check on auth middleware" --type working
+memento remember --content "Bug fix in progress: null check on auth middleware" --type working
 
 # Episodic memory — record an event
-memento remember "Decisions made in today's sprint planning" --type episodic --tags "meeting,decision"
+memento remember --content "Decisions made in today's sprint planning" --type episodic --tags "meeting,decision"
 
 # Semantic memory — accumulate knowledge
-memento remember "React Hook fundamentals and usage" --type semantic --tags "react,hooks"
+memento remember --content "React Hook fundamentals and usage" --type semantic --tags "react,hooks"
 
 # Procedural memory — document a process
-memento remember "Docker container deployment steps" --type procedural --tags "docker,deployment"
+memento remember --content "Docker container deployment steps" --type procedural --tags "docker,deployment"
 ```
 
 ## Searching Memories
@@ -272,7 +272,7 @@ Suggested tag categories:
 For multi-project setups, the simplest isolation strategy is a consistent project tag.
 
 ```bash
-memento remember "Project A architecture decision" --type episodic --tags "project-a,architecture,decision"
+memento remember --content "Project A architecture decision" --type episodic --tags "project-a,architecture,decision"
 memento recall --query "architecture" --type episodic --tags "project-a"
 ```
 

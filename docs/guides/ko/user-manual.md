@@ -117,7 +117,7 @@ await client.remember({
 CLI를 선호하는 경우에도 동일하게 저장할 수 있습니다.
 
 ```bash
-memento remember "React Hook 사용법" --type semantic --tags "react,hooks,programming"
+memento remember --content "React Hook 사용법" --type semantic --tags "react,hooks,programming"
 ```
 
 CLI 사용법 전반은 [Memento CLI for AI 가이드](./memento-cli-for-ai.md)를 참고하세요.
@@ -138,16 +138,16 @@ Memento는 저장 목적에 따라 네 가지 기억 타입을 구분합니다. 
 
 ```bash
 # 작업기억 — 짧은 컨텍스트 유지
-memento remember "현재 작업 중인 버그 수정 내용" --type working
+memento remember --content "현재 작업 중인 버그 수정 내용" --type working
 
 # 일화기억 — 경험 기록
-memento remember "오늘 회의에서 결정된 사항들" --type episodic --tags "meeting,decision"
+memento remember --content "오늘 회의에서 결정된 사항들" --type episodic --tags "meeting,decision"
 
 # 의미기억 — 지식 축적
-memento remember "React Hook의 기본 개념과 사용법" --type semantic --tags "react,hooks"
+memento remember --content "React Hook의 기본 개념과 사용법" --type semantic --tags "react,hooks"
 
 # 절차기억 — 절차 문서화
-memento remember "Docker 컨테이너 배포 절차" --type procedural --tags "docker,deployment"
+memento remember --content "Docker 컨테이너 배포 절차" --type procedural --tags "docker,deployment"
 ```
 
 ## 기억 검색하기
@@ -240,7 +240,7 @@ GEMINI_API_KEY=your_key_here
 중요한 기억이 TTL에 의해 자동 삭제되지 않도록 보호하려면 `pin` 도구를 사용합니다.
 
 ```bash
-memento remember "핵심 아키텍처 결정 사항" --type episodic --tags "architecture,important"
+memento remember --content "핵심 아키텍처 결정 사항" --type episodic --tags "architecture,important"
 # 반환된 memory_id로 고정
 # MCP 도구: pin(memoryId)
 ```
@@ -279,7 +279,7 @@ memento forget --id mem_xxxxx --hard --confirm true
 여러 프로젝트의 기억을 분리하려면 프로젝트별 태그를 일관되게 붙이는 것이 가장 간단한 방법입니다.
 
 ```bash
-memento remember "프로젝트 A 아키텍처 결정" --type episodic --tags "project-a,architecture,decision"
+memento remember --content "프로젝트 A 아키텍처 결정" --type episodic --tags "project-a,architecture,decision"
 memento recall --query "아키텍처" --type episodic --tags "project-a"
 ```
 
