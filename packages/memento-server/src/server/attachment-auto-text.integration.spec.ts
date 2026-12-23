@@ -164,9 +164,6 @@ const AUTO_PATHS: Record<string, () => Promise<string>> = {
   '표시가 있는 stdio recall': () => stdioRecall('some-bot', 'hook'),
   '표시가 있는 새 방식 stdio recall': () => stdioRecall('some-bot', 'hook', 'modern'),
   '표시가 없는 옛 memento-assistant': () => stdioRecall('memento-assistant'),
-  '개인 비서 묶음': async () => JSON.stringify(await new ToolContextKnowledgeContextAdapter(
-    { db: ctx!.db, services: ctx!.services } as unknown as ConstructorParameters<typeof ToolContextKnowledgeContextAdapter>[0],
-  ).buildContext({ userMessage: QUERY, tokenBudget: 4000, maxMemories: 5 } as Parameters<ToolContextKnowledgeContextAdapter['buildContext']>[0])),
 };
 
 const expectNoAttachmentText = (body: string) => {
@@ -182,9 +179,17 @@ describe.each(KIND_NAMES)('%s', (kind) => {
     expect(body).toContain(PLAIN);
     expect(body).toContain(`[${KINDS[kind].word} 있음, 거기서 읽은 글은 뺌] ${OWN}`);
     expect(body).toContain('[첨부에서 나온 글]');
-    // 개인 비서 묶음은 서버가 밖의 모델에 보내는 글이라 위치를 싣지 않는다
-    if (name === '개인 비서 묶음') expect(body).not.toContain('a.jpg');
-    else expect(body).toContain(HOST_PATH);
+    expect(body).toContain(HOST_PATH);
+  }, 60_000);
+
+  it('개인 비서 묶음: 서버가 모델에 보내는 글이라 첨부 기억이 통째로 빠진다', async () => {
+    const { promptText, itemCount } = await new ToolContextKnowledgeContextAdapter(
+      { db: ctx!.db, services: ctx!.services } as unknown as ConstructorParameters<typeof ToolContextKnowledgeContextAdapter>[0],
+    ).buildContext({ userMessage: QUERY, tokenBudget: 4000, maxMemories: 5 });
+    expectNoAttachmentText(promptText);
+    expect(promptText).toContain(PLAIN);
+    for (const gone of [OWN, '있음', '[첨부에서 나온 글]', 'a.jpg']) expect(promptText).not.toContain(gone);
+    expect(itemCount).toBe(1);
   }, 60_000);
 
   it('직접 찾은 recall 은 첨부 글을 그대로 준다', async () => {

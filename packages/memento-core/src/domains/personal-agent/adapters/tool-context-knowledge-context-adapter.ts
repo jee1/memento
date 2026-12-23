@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { outboundFilter } from '../../../shared/utils/attachment-egress.js';
 import type { ToolContext } from '../../../tools/types.js';
 import {
   buildKnowledgeContextBundle,
@@ -22,9 +23,10 @@ export class ToolContextKnowledgeContextAdapter implements IContextPort {
       throw new Error('하이브리드 검색 엔진이 사용할 수 없습니다');
     }
 
+    const db = this.toolContext.db as Database.Database;
     return buildKnowledgeContextBundle(
       {
-        db: this.toolContext.db as Database.Database,
+        db,
         hybridSearchEngine: this.toolContext.services.hybridSearchEngine,
         metaMemoryService: this.toolContext.services.metaMemoryService,
       },
@@ -35,6 +37,7 @@ export class ToolContextKnowledgeContextAdapter implements IContextPort {
         memoryTypes: normalizeMemoryTypesForHybridItemSearch(request.memoryTypes ?? undefined),
         projectId: request.projectId,
         ownerId: request.ownerId,
+        outbound: outboundFilter(db),
       },
     );
   }

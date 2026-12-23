@@ -4,6 +4,8 @@
 
 Full walkthrough (Korean): [personal-knowledge-agent-mvp.md (KO)](../ko/personal-knowledge-agent-mvp.md).
 
+Memories with attachments are not used in answers, even with a local model. The setting that allows them is in the [attachments guide](./attachments.md), under “Whether saved text is sent to other models”.
+
 ## Prerequisites
 
 From the repo root: `npm install` and `npm run build`.

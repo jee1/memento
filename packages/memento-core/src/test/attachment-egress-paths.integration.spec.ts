@@ -18,7 +18,11 @@ import { SummarizationService } from '../domains/consolidation/services/summariz
 import { MemoryEmbeddingService } from '../domains/embedding/services/memory-embedding-service.js';
 import { writeDescriptionResult } from '../domains/memory/attachment/attachment-description-result.js';
 import { type DescriptionJobRow, insertDescriptionJob } from '../domains/memory/attachment/attachment-description-job.js';
+import { buildKnowledgeContextBundle } from '../domains/memory/services/knowledge-context-bundle-builder.js';
+import { OllamaChatLlmAdapter } from '../domains/personal-agent/adapters/ollama-chat-llm-adapter.js';
 import { ToolContextKnowledgeContextAdapter } from '../domains/personal-agent/adapters/tool-context-knowledge-context-adapter.js';
+import type { ILLMPort } from '../domains/personal-agent/ports/llm-port.js';
+import type { IPersistencePort } from '../domains/personal-agent/ports/persistence-port.js';
 import { PersonalKnowledgeAgentService } from '../domains/personal-agent/services/personal-knowledge-agent-service.js';
 import { LlmProceduralExtractor } from '../domains/memory/procedural/procedural-llm-extractor.js';
 import { rollbackToVersion } from '../domains/memory/procedural/procedural-rollback-service.js';
@@ -633,22 +637,65 @@ describe('첨부 글을 옮긴 행', () => {
 });
 
 describe('개인 비서', () => {
-  it('서버가 모델에 보내는 묶음에는 첨부 표시만 있고 글과 파일 위치는 없다', async () => {
-    mementoConfig.attachmentInboxHostDir = '/home/me/inbox';
-    insert('photo', `회의실 주전자\n\n${blockOf('그림 설명')}`, { origin: { tool: 'remember', attachments: [{ kind: 'image', sha256: SHA, path: 'a.jpg', size_bytes: 10 }] } });
-    insert('plain', `회의실 주전자 ${PLAIN}`);
-    const context = { db, services: { hybridSearchEngine: HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider) } } as unknown as ToolContext;
-    const complete = vi.fn(async (messages: unknown) => {
+  const NOTE = '함께적은표식ZQN';
+  const REMOTE_LLM = (): ILLMPort => ({
+    complete: async (messages) => {
       sent.push(JSON.stringify(messages));
-      return { text: '답', model: 'm', provider: 'p' };
-    });
-    const service = new PersonalKnowledgeAgentService({ context: new ToolContextKnowledgeContextAdapter(context), llm: { complete } } as never);
+      return { content: '답', metadata: { provider: 'openai' } };
+    },
+  });
+  const OLLAMA = (): ILLMPort => new OllamaChatLlmAdapter({ baseUrl: 'http://127.0.0.1:11434', model: 'm' });
+  const toolContext = () => ({ db, services: { hybridSearchEngine: HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider) } }) as unknown as ToolContext;
+  const ask = (llm: ILLMPort, maxMemories = 5) =>
+    new PersonalKnowledgeAgentService({ context: new ToolContextKnowledgeContextAdapter(toolContext()), llm, persistence: {} as IPersistencePort })
+      .runOneTurn({ userMessage: '회의실 주전자', tokenBudget: 4000, maxMemories });
+  const insertPhoto = (id = 'photo') => insert(id, `회의실 주전자 ${NOTE} ${id}\n\n${blockOf('그림 설명')}`, {
+    origin: { tool: 'remember', attachments: [{ kind: 'image', sha256: SHA, path: 'a.jpg', size_bytes: 10 }] },
+  });
 
-    await service.runOneTurn({ userMessage: '회의실 주전자', tokenBudget: 4000, maxMemories: 5 } as never);
+  beforeEach(() => {
+    mementoConfig.attachmentInboxHostDir = '/home/me/inbox';
+    insert('plain', `회의실 주전자 ${PLAIN}`);
+  });
+
+  it.each([['원격 제공자', REMOTE_LLM], ['Ollama', OLLAMA]])('%s: 첨부 기억, 그것으로 만든 요약, 고쳐 쓴 첨부 기억은 함께 적은 글까지 가지 않는다', async (_name, llm) => {
+    insertPhoto();
+    insert('digest', `회의실 주전자 요약 ${NOTE}`, { origin: { tool: 'sleep-consolidation', context: { source_episodic_ids: ['photo'] } } });
+    insert('edited', `회의실 주전자 고침 ${NOTE}`, { origin: { tool: 'remember', context: { from_attachment: true } } });
+
+    const { knowledgeContext } = await ask(llm());
 
     expectOnlyPlainLeft();
+    expect(sent.join('\n')).not.toMatch(new RegExp(`${NOTE}|사진 있음|첨부에서 나온 글|a\\.jpg`));
+    expect(knowledgeContext.itemCount).toBe(1);
+  });
+
+  it('첨부 기억이 앞자리를 채워도 보통 기억으로 자리를 메운다', async () => {
+    for (let i = 0; i < 6; i++) insertPhoto(`photo${i}`);
+    const { knowledgeContext } = await ask(REMOTE_LLM(), 1);
+    expectOnlyPlainLeft();
+    expect(knowledgeContext.itemCount).toBe(1);
+  });
+
+  it('보내도록 켠 설치에는 첨부 표시와 함께 적은 글이 가고, 첨부에서 읽은 글과 파일 위치는 없다', async () => {
+    mementoConfig.attachmentTextEgress = true;
+    insertPhoto();
+    await ask(REMOTE_LLM());
+    expectOnlyPlainLeft();
     expect(sent.join('\n')).toContain('사진 있음');
+    expect(sent.join('\n')).toContain(NOTE);
     expect(sent.join('\n')).not.toMatch(/a\.jpg|\/home\/me\/inbox/);
+  });
+
+  it('첨부 기억이 없으면 거르지 않은 묶음과 글자까지 같다', async () => {
+    insert('plain2', `회의실 주전자 둘째 ${PLAIN}`, { daysAgo: 3 });
+    const request = { userMessage: '회의실 주전자', tokenBudget: 4000, maxMemories: 5 };
+    const { promptText, itemCount } = await buildKnowledgeContextBundle(
+      { db, hybridSearchEngine: HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider) },
+      { query: request.userMessage, tokenBudget: request.tokenBudget, maxMemories: request.maxMemories },
+    );
+    expect(itemCount).toBe(2);
+    expect((await new ToolContextKnowledgeContextAdapter(toolContext()).buildContext(request)).promptText).toBe(promptText);
   });
 });
 

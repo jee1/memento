@@ -15,6 +15,7 @@ import type {
   RelevanceGateOutcome,
 } from '../../search/index.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
+import type { OutboundFilter } from '../../../shared/utils/attachment-egress.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import {
@@ -47,6 +48,8 @@ export interface KnowledgeContextBundleParams {
    * 개인 지식 Agent 경로는 넘기지 않는다.
    */
   itemScoreMin?: number;
+  /** 묶음을 서버가 모델에 직접 보내는 경로(개인 지식 Agent)가 넘긴다. 보내지 않는 기억을 빼고 다음 순위로 채운다 (#1937) */
+  outbound?: OutboundFilter;
   /**
    * 서버 표시 줄을 만드는 로더. 검색 뒤 후보 id 로 한 번 비동기로 읽고, 남은 id 목록을 받아 줄을 돌려주는 동기 렌더러를 준다.
    * 줄은 저장 자료 경계 밖에 붙지만 응답 상한은 같아서, 본문과 합쳐 tokenBudget 을 넘지 않게 맞춘다.
@@ -81,6 +84,10 @@ function filterByOwner(memories: HybridSearchResult[], ownerId?: string | string
   }
   const ownerIds = Array.isArray(ownerId) ? ownerId : [ownerId];
   return memories.filter((m) => m.owner_id != null && ownerIds.includes(String(m.owner_id)));
+}
+
+function keepSendable(memories: HybridSearchResult[], outbound?: OutboundFilter): HybridSearchResult[] {
+  return outbound ? outbound(memories) : memories;
 }
 
 /** Adaptive overfetch hard cap (#811 FR-003 / R2): min(maxMemories×16, 100). */
@@ -147,6 +154,7 @@ export async function buildKnowledgeContextBundle(
     projectId,
     ownerId,
     itemScoreMin,
+    outbound,
   } = params;
 
   const finalMemoryTypes: MemoryType[] | undefined =
@@ -207,6 +215,8 @@ export async function buildKnowledgeContextBundle(
       candidates = candidates.filter((m) => m.project_id != null && m.project_id === projectId);
     }
     candidates = filterByOwner(candidates, ownerId);
+    // 중복 제거보다 먼저 뺀다. 나중이면 첨부 기억이 대표로 뽑힌 자리에서 보통 기억까지 사라진다
+    candidates = keepSendable(candidates, outbound);
 
     // #1137: 중복 제거를 루프 안에서 해야 사본이 걷힌 만큼 searchLimit이 확장돼 예산이 굶지 않는다.
     const { unique, excluded: excludedDuplicates } = dedupeByContent(candidates);

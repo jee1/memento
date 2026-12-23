@@ -6,6 +6,8 @@
 
 HTTP 서버를 이미 띄운 환경에서는 같은 Agent를 **run / persist-approved** API 두 단계로 호출할 수 있습니다. 이 경로는 서버의 `ToolContext`와 `remember`를 그대로 쓰므로, 승인된 후보가 **현재 서버 DB**에 들어갑니다.
 
+첨부가 붙은 기억은 로컬 모델로 돌려도 답에 쓰이지 않습니다. 켜는 설정은 [첨부 안내](./attachments.md)의 「저장된 글을 다른 모델에 보내는지」에 있습니다.
+
 ## 전제 조건
 
 저장소 루트에서 `npm install`과 `npm run build`를 완료한 상태여야 합니다.
