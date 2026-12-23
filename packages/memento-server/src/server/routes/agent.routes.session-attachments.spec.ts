@@ -102,6 +102,11 @@ it.each([
   ['중계 요청', { command: `relay '{"name":"brain__remember","arguments":${BODY}}'` }, {}, true],
   ['도우미 함수 호출', { command: `node -e 'rememberWith(client, { attachments: [{ path: "a.jpg" }] })'` }, {}, true],
   ['memento 명령줄 호출', { command: `memento remember --attachments='[{"path":"a.jpg"}]'` }, {}, true],
+  ['칸에 따로 넣은 호출', { command: `python3 - <<'PY'\nbody["attachments"] = [{"path": "a.jpg"}]\npost(B + "/tools/remember", json=body)\nPY` }, {}, true],
+  ['있는 본문에 덧붙인 호출', { command: `jq '.attachments += [{path:"a.jpg"}]' b.json | curl "$BASE/tools/remember" -d @-` }, {}, true],
+  ['칸과 값 사이에 줄을 바꾼 호출', { command: `curl "$BASE/tools/remember" -d '{"attachments":\n  [{"path":"a.jpg"}]}'` }, {}, true],
+  ['따옴표로 감싼 빈 첨부 호출', { command: `memento remember --attachments='[]'` }, {}, false],
+  ['빈 첨부 칸에서 줄을 바꾼 호출', { command: `curl "$BASE/tools/remember" -d '{"attachments": [\n ]}'` }, {}, false],
   ['첨부 없는 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x"}'` }, { stderr: 'connection refused' }, false],
   ['첨부 칸이 빈 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x","attachments": []}'` }, {}, false],
   ['remember 를 부르지 않은 첨부', { command: `curl -s "$BASE/mail/send" -d '${BODY}'` }, {}, false],
@@ -141,15 +146,15 @@ it.each([
 });
 
 describe('첨부 기억이 없는 설치의 평소 세션', () => {
-  const READ_RULES: Call = ['Read', { file_path: 'AGENTS.md' }, { content: '작업 뒤 episodic remember (project_id: x)\n| MP3 | derived/voice-attachments-1/a.mp3 |' }];
+  const READ_RULES: Call = ['Bash', { command: 'grep -n "remember(" AGENTS.md' }, { stdout: '작업 뒤 episodic remember (project_id: x)\n| MP3 | derived/voice-attachments-1/a.mp3 |' }];
 
   it.each<[string, Call[]]>([
     ['도구를 찾아 불러오고 이름에 attachments 가 든 폴더를 본 세션', [
       ['ToolSearch', { query: 'select:mcp__memento__remember' }, { matches: ['mcp__memento__remember'] }],
       ['Bash', { command: 'ls notes' }, { stdout: 'voice-attachments-2026\ninbox' }]]],
     ['규칙 문서를 읽은 세션', [READ_RULES]],
-    ['바뀐 파일 목록을 본 세션', [['Bash', { command: 'git diff --stat' }, { stdout: ' src/memory/remember/remember-tool-attachments.ts | 3 +' }]]],
-    ['메일 코드를 읽은 세션', [['Read', { file_path: 'a.ts' }, { content: 'remember (the user); const attachments = mail.parts;' }]]],
+    ['바뀐 파일 목록을 본 세션', [['Bash', { command: 'git diff --stat -- src/memory/remember/' }, { stdout: ' src/memory/remember/remember-tool-attachments.ts | 3 +' }]]],
+    ['메일 코드를 읽은 세션', [['Read', { file_path: 'src/remember/a.ts' }, { content: 'remember (the user); const attachments = mail.parts;' }]]],
     ['결과에만 호출과 첨부가 있는 세션', [['Read', { file_path: 'a.ts' }, { content: `client.remember(${BODY})` }]]],
     ['기억에서 remember( 를 찾고 첨부 칸이 든 코드를 읽은 세션', [
       [RECALL, { query: 'client.remember(' }, { items: [] }], ['Read', { file_path: 'a.ts' }, { content: BODY }]]],
