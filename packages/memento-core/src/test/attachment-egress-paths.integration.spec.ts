@@ -582,7 +582,7 @@ describe('첨부 글을 옮긴 행', () => {
     });
 
     it('도구 기록에 남지 않는 주입에서 위치를 받아 원본을 연 세션은 둘 다 보내지 않는다', () => {
-      mementoConfig.attachmentInboxHostDir = '/home/me/받는 "폴더"/';
+      mementoConfig.attachmentInboxHostDir = '/home/me//x/../받는 "폴더"/';
       const read = (file_path: string) => [{ input: { file_path }, output: { text: PLAIN_TEXT } }, { decision: PLAIN_TEXT }];
       const sendableAfter = (file_path: string) => {
         const { summary, promoted } = recordSession(read(file_path), 'Read');
@@ -594,6 +594,11 @@ describe('첨부 글을 옮긴 행', () => {
       expect(sendableAfter('/home/me/받는 "폴더"/a.jpg')).toBe(2);
       insert('photo', blockOf('그림 설명'), { origin: originOf('그림 설명') });
       expect(sendableAfter('/home/me/받는 "폴더"/a.jpg')).toBe(0);
+      // 확장자에 조사가 붙은 부탁, 드문 확장자, 긴 경로도 원본을 연 것이다
+      for (const opened of ['a.jpg를 읽고 설명해', 'a.m4b', 'a.jfif', `${'긴이름/'.repeat(100)}a.pdf`]) {
+        expect(sendableAfter(`/home/me/받는 "폴더"/${opened}`), opened).toBe(0);
+      }
+      expect(sendableAfter('/home/me/받는 "폴더"/ 에 영수증(receipt.pdf)을 둔다')).toBe(2);
       expect(sendableAfter('/home/me/받는 "폴더"-old/a.jpg')).toBe(2);
       expect(sendableAfter('/home/me/받는 "폴더"')).toBe(2);
       expect(sendableAfter('/home/me/받는 "폴더"/README.md')).toBe(2);

@@ -268,7 +268,7 @@ export class ContextInjector {
   }
 
   /**
-   * 기억 포맷팅. 위치 줄은 기억을 번호로 가리켜, 그때는 본문의 다음 줄을 들여 써 가짜 번호가 항목처럼 보이지 않게 한다
+   * 기억 포맷팅. 위치 줄은 기억을 번호로 가리켜, 그때는 본문과 태그의 다음 줄을 들여 써 가짜 번호가 항목처럼 보이지 않게 한다
    */
   private formatMemories(memories: MemoryItem[], hasLocations: boolean): string {
     return memories.map((memory, index) => {
@@ -280,8 +280,9 @@ export class ContextInjector {
       const memoryWithScore = memory as MemoryItem & { score?: number };
       const score = memoryWithScore.score ? ` (관련도: ${(memoryWithScore.score * 100).toFixed(1)}%)` : '';
 
-      const content = hasLocations ? memory.content.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, '\n   ') : memory.content;
-      return `${index + 1}. ${typeEmoji} ${content}${tags}${score}\n   ${importanceBar} ${memory.created_at}`;
+      const text = `${memory.content}${tags}`;
+      const body = hasLocations ? text.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, '\n   ') : text;
+      return `${index + 1}. ${typeEmoji} ${body}${score}\n   ${importanceBar} ${memory.created_at}`;
     }).join('\n\n');
   }
 

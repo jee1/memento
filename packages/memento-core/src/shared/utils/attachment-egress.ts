@@ -5,6 +5,7 @@
  * 전송 층과 절차 추출기는 아무 글이나 받는다. 모델을 부르는 파일은 `test/architecture/outbound-model-callers.spec.ts` 가 목록으로 지킨다.
  * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
  */
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
 import { MEMORY_ID_BODY } from '../validation/memory-id.js';
@@ -48,8 +49,11 @@ export function holdsLocationLine(text: string): boolean {
   return LOCATION_LINE.test(text);
 }
 
-/** 받는 폴더 뒤에 오는 첨부 파일 이름. JSON 글자열 안에서만 이어진다 */
-const FILE_IN_FOLDER = /^\/(?:\\["\\]|[^"\\]){1,300}?\.(?:jpe?g|png|gif|webp|bmp|tiff?|hei[cf]|pdf|m4a|mp3|mp4|wav|ogg|opus|flac|webm|aac)(?![\p{L}\p{N}_])/iu;
+/**
+ * 받는 폴더 뒤에 오는 첨부 파일 이름. JSON 글자열의 한 줄 안에서만 이어진다. 확장자 뒤에 한글 조사가 붙은 글(「a.jpg를 읽고」)도 센다.
+ * 첨부는 앞 바이트로 종류를 정해 확장자가 없거나 드문 파일도 받는데, 그런 이름은 알아보지 못한다
+ */
+const FILE_IN_FOLDER = /^\/(?!\s)(?:\\["\\]|[^"\\]){1,1000}?\.(?:jpe?g|jpe|jfif|png|gif|webp|bmp|tiff?|hei[cf]|avif|pdf|m4[abv]|mp[34]|mpga|mov|3gp|wav|og[ga]|opus|flac|webm|aac)(?![a-z0-9_])/i;
 
 /**
  * 도구 입력(JSON)이 받는 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
@@ -57,10 +61,10 @@ const FILE_IN_FOLDER = /^\/(?:\\["\\]|[^"\\]){1,300}?\.(?:jpe?g|png|gif|webp|bmp
  */
 export function opensInboxFile(inputJson: string): boolean {
   return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir].some((dir) => {
-    const folder = dir ? JSON.stringify(dir.replace(/\/+$/, '')).slice(1, -1) : '';
+    const folder = dir ? JSON.stringify(path.normalize(dir).replace(/\/+$/, '')).slice(1, -1) : '';
     if (!folder) return false;
     for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {
-      if (FILE_IN_FOLDER.test(inputJson.slice(at + folder.length, at + folder.length + 700))) return true;
+      if (FILE_IN_FOLDER.test(inputJson.slice(at + folder.length, at + folder.length + 2100))) return true;
     }
     return false;
   });

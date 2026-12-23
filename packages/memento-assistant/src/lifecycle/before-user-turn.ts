@@ -40,7 +40,7 @@ export async function beforeUserTurn(deps: Deps, input: BeforeUserTurnInput): Pr
     const notes = fenceServerNotes(result.items.flatMap((i, index) => attachmentNoteLines(index + 1, i.attachments)));
     // 본문 안 줄바꿈을 들여 써서 다음 줄이 새 항목처럼 보이지 않게 한다.
     const body = result.items
-      .map((i, index) => `- ${notes ? `${index + 1}번 기억: ` : ''}${i.content.replace(/\n/g, '\n  ')}`)
+      .map((i, index) => `- ${notes ? `${index + 1}번 기억: ` : ''}${i.content.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, '\n  ')}`)
       .join('\n');
     const systemContext = result.items.length === 0 ? '' : [fenceStoredMaterial(body), notes].filter(Boolean).join('\n\n');
     return {
