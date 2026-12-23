@@ -27,6 +27,7 @@ function createSchema(db: Database.Database): void {
       created_at TEXT,
           owner_id TEXT,
           source TEXT,
+          origin_source TEXT,
           project_id TEXT,
           is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
           deleted_at TEXT

@@ -340,11 +340,12 @@ interface AttachmentConverter {
 
 ### 8.1 관문
 
-`shared/utils/attachment-egress.ts` 한 곳이 가른다. 판정기는 `OutboundText` 타입만 받고 그 타입은 이 파일만 만들어, 새 판정기가 기억 본문을 그대로 넘기면 컴파일이 깨진다.
+`shared/utils/attachment-egress.ts` 한 곳이 가른다. 게이트, 관계, 군집, 요약, 대체 판정기의 입구는 `OutboundText` 타입만 받고 그 타입은 이 파일만 만든다. 전송 층(`ChatLlmPort`, `SystemOneClient`, 제공자 SDK)과 절차 추출기는 아무 글이나 받아, 모델을 부르는 파일의 목록을 시험(`outbound-model-callers.spec.ts`)으로 고정한다. 새 호출처가 생기면 그 시험이 실패한다.
 
-- `origin_source.attachments` 가 있거나 본문에 첨부 덩어리 줄(덩어리 머리, 그림 설명 머리, 원본 sha256)이 있으면 보내지 않는다. `versioned` 갱신은 표시를 새 행에 옮기지 않고, 요약이나 호출자가 덩어리를 옮겨 적기도 해서 둘 다 본다. DB 에 없는 id 도 보내지 않는다.
+- `origin_source.attachments` 가 있거나 본문에 첨부 덩어리 줄(덩어리 머리, 그림 설명 머리, 원본 sha256)이 있으면 보내지 않는다. 요약이나 호출자가 덩어리를 옮겨 적기도 해서 둘 다 본다. DB 에 없는 id 도 보내지 않는다.
 - 표시는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤 그림 설명이 채워지거나 첨부가 붙어도 막힌다.
 - 수면 통합이 만든 요약은 머리 줄 없이 풀어 쓴 글이라 근거 기억(`context.source_episodic_ids`)까지 본다. 근거 가운데 첨부 기억이 하나라도 있으면 요약도 보내지 않는다. `remember` 가 요약을 고쳐 쓰면 새 `origin_source` 에 근거를 이어 적는다. 첨부 기억을 영구 삭제할 때는 그 기억으로 만든 요약에 `context.from_attachment` 를 적어, 근거가 사라진 뒤에도 막는다. 이 규칙이 생기기 전에 근거가 영구 삭제된 요약은 알아보지 못한다.
+- 기억의 글을 다른 행에 옮기거나 고쳐 쓰면 새 `origin_source` 에 `context.from_attachment` 를 적는다. `remember` 의 `replace`, `incremental`, `versioned`, 절차를 옛 판으로 되돌리기, 세션 요약에서 뽑은 기억의 승격이 그렇다. 고치면서 덩어리 줄이 사라져도 막는다. 첨부 글을 모두 지우고 새로 쓴 판도 막히는데, 서버가 둘을 가를 수 없어 보내지 않는 쪽을 골랐다. 이 규칙이 생기기 전에 `versioned` 로 고쳤거나 되돌렸거나 승격한 행은 덩어리 줄이 남아 있을 때만 알아본다.
 - 에이전트 세션 요약은 도구 호출의 입력과 결과를 그대로 잇는다. `remember` 입력의 첨부 설명에는 머리 줄이 없어서, 본문에 `attachments` 칸이 보이는 세션 요약은 보내지 않는다. `remember` 가 고쳐 쓰면 `context.from_attachment` 로 잇는다.
 - 첨부를 넣은 `remember` 가 실패하면 실패 기록에서 `task_goal` 도 뺀다. Reflexion 이 그 글을 첨부 표시 없는 새 기억의 본문으로 쓰기 때문이다.
 - 머리 줄 없이 풀어 옮긴 글(호출자가 설명을 자기 말로 `content` 에 다시 적은 보통 기억)은 알아보지 못한다.

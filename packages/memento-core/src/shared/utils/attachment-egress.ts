@@ -1,7 +1,8 @@
 /**
  * 첨부에서 나온 글(그림 설명, 받아쓰기, 글자 인식, PDF 글)을 밖의 모델로 보내지 않는 관문 (#1937).
  *
- * 밖의 모델을 부르는 판정기는 `OutboundText` 만 받는다. 그 타입은 이 파일만 만들어서, 기억 본문을 그대로 넘기면 컴파일이 깨진다.
+ * 게이트, 관계, 군집, 요약, 대체 판정기는 `OutboundText` 만 받는다. 그 타입은 이 파일만 만들어서, 기억 본문을 그대로 넘기면 컴파일이 깨진다.
+ * 전송 층과 절차 추출기는 아무 글이나 받는다. 모델을 부르는 파일은 `test/architecture/outbound-model-callers.spec.ts` 가 목록으로 지킨다.
  * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
  */
 import type Database from 'better-sqlite3';
@@ -104,12 +105,16 @@ function readOrigins(db: Database.Database, ids: readonly string[]): Map<string,
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** 기억을 고쳐 쓰면 origin_source 가 새로 만들어진다. 첨부에서 왔다는 근거를 잇지 않으면 고친 기억이 관문을 지난다 */
+/**
+ * 기억의 글을 다른 행에 옮기거나 고쳐 쓸 때 새 origin_source 에 첨부에서 왔다는 근거를 잇는다. 잇지 않으면 새 글이 관문을 지난다.
+ * 덩어리 줄은 고쳐 쓰면서 사라지기도 해서 옛 행이 첨부 글을 든 것만으로 표시한다. next 에 첨부 칸이 그대로 있으면 그것으로 막히니 더하지 않는다
+ */
 export function inheritAttachmentSources(db: Database.Database, previousId: string, next: string): string {
   const previous = readOrigins(db, [previousId]).get(previousId);
   if (!previous) return next;
   const inherited = sourceEpisodicIds(previous.originSource);
-  const fromAttachment = contextOf(previous.originSource).from_attachment === true || isSessionSummaryWithAttachments(previous);
+  const fromAttachment = contextOf(previous.originSource).from_attachment === true
+    || (carriesAttachmentText(previous) && !marksAttachments(next));
   if (inherited.length === 0 && !fromAttachment) return next;
   return withContext(next, {
     ...(inherited.length > 0 ? { source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] } : {}),

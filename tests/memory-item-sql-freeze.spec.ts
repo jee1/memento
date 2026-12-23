@@ -18,7 +18,7 @@ import ts from 'typescript';
  * 2026-12-12 옛 NFD 행을 NFC 로 고쳐 쓰는 도우미(080 과 memory:import 공용)를 더해 73파일 (#2028).
  * 2026-12-17 db:residue 의 잔재 SQL 을 저장소 scripts 에서 core 로 옮겨(검사 범위 안으로 들어와) 74파일 (#2091).
  * 2026-12-23 받아쓰기 끝내기의 기억 쓰기를 그림 설명과 함께 쓰는 파일로 옮겨 74파일 그대로 (#1937).
- * 2026-12-23 첨부 글을 밖의 모델로 보내지 않는 관문이 origin_source 를 읽는 파일을 더해 75파일 (#1937).
+ * 2026-12-23 첨부 글을 밖의 모델로 보내지 않는 관문이 origin_source 를 읽고 요약에 표시를 적는 파일을 더해 75파일 (#1937).
  * 방식은 #749 `dependency-boundaries.spec.ts` 를 따른다.
  */
 const repoRoot = path.resolve(import.meta.dirname, '..');

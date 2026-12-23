@@ -2,6 +2,7 @@
  * 첨부에서 나온 글이 밖의 모델로 나가지 않는다 (#1937). 길마다 밖으로 나간 요청 전체를 받아 표식을 찾는다.
  * 표식은 첨부 글의 앞, 가운데, 뒤에 하나씩 둔다. 같은 요청에 보통 기억의 표식이 있는지도 함께 봐서, 호출이 없어서 통과하는 일을 막는다.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,8 @@ import { MemoryEmbeddingService } from '../domains/embedding/services/memory-emb
 import { writeDescriptionResult } from '../domains/memory/attachment/attachment-description-result.js';
 import { type DescriptionJobRow, insertDescriptionJob } from '../domains/memory/attachment/attachment-description-job.js';
 import { LlmProceduralExtractor } from '../domains/memory/procedural/procedural-llm-extractor.js';
+import { rollbackToVersion } from '../domains/memory/procedural/procedural-rollback-service.js';
+import { RememberTool } from '../domains/memory/remember/remember-tool.js';
 import { runRelationExtraction } from '../domains/memory/remember/remember-tool-augmentation.js';
 import { SupersedeCandidateService } from '../domains/memory/supersede/supersede-candidate-service.js';
 import { RelationExtractor } from '../domains/relation/services/relation-extractor.js';
@@ -23,6 +26,7 @@ import { HybridSearchFactory } from '../domains/search/factories/hybrid-search.f
 import { applyStoredSettingOverrides, setRuntimeSettingOverride } from '../domains/settings/setting-override-service.js';
 import { sqliteRepositoryProvider } from '../infrastructure/database/factories/sqlite-repository-provider.js';
 import { initializeDatabase } from '../infrastructure/database/sqlite/init.js';
+import { AgentIntegrationPromotionStore } from '../infrastructure/database/repositories/agent-integration-promotion-store.js';
 import { createRelationGraph } from '../infrastructure/relation-graph-factory.js';
 import { LOCAL_EMBEDDING_MODEL } from '../shared/config/embedding-models.js';
 import { mementoConfig } from '../shared/config/index.js';
@@ -30,6 +34,7 @@ import type { ChatLlmPort, ChatLlmRequest } from '../shared/services/chat-llm/ch
 import type { FailureEvent } from '../shared/types/failure-event.js';
 import type { MemoryItem } from '../shared/types/memory.types.js';
 import { outboundFilter } from '../shared/utils/attachment-egress.js';
+import type { ToolContext } from '../tools/types.js';
 import { encodeFloat32Embedding } from '../shared/utils/embedding-serialization.js';
 
 const MARKS = ['표식앞ZQA', '표식중ZQB', '표식뒤ZQC'] as const;
@@ -313,6 +318,29 @@ describe('군집 판정과 요약', () => {
     expect(db.prepare(`SELECT content FROM memory_item WHERE id = 'merge'`).pluck().get()).toContain(MARKS[0]);
   });
 
+  it('군집을 지은 뒤에 첨부가 붙은 군집은 요약하지 않고 다음 실행으로 넘긴다', async () => {
+    for (const id of ['a0', 'a1', 'a2']) insert(id, `첫 군집 ${id}`);
+    for (const id of ['b0', 'b1', 'b2']) insert(id, `둘째 군집 ${id}`, { vec: [0, 1] });
+    vi.stubEnv('CONSOLIDATION_MODE', 'summarize');
+    const summarization = new SummarizationService();
+    const asked: string[] = [];
+    vi.spyOn(summarization, 'summarizeCluster').mockImplementation(async (input) => {
+      const body = JSON.stringify(input);
+      asked.push(body);
+      const other = body.includes('첫 군집') ? 'b1' : 'a1';
+      db.prepare('UPDATE memory_item SET content = ?, origin_source = ? WHERE id = ?')
+        .run(blockOf('그림 설명'), JSON.stringify(originOf('그림 설명')), other);
+      return { ok: true, content: '회의실 요약', method: 'llm' } as never;
+    });
+    const service = new SleepConsolidationService(db, {
+      relationGraph: createRelationGraph(db), memoryEmbeddingService: embedding(), summarizationService: summarization,
+    });
+
+    expect(await service.run()).toMatchObject({ clustersFound: 2, semanticsCreated: 1, clustersSkipped: 1 });
+    expect(asked).toHaveLength(1);
+    expectNoAttachmentText(asked.join());
+  });
+
   it('가장 비슷한 시맨틱이 첨부 글이면 다음으로 비슷한 보통 시맨틱과 합친다', async () => {
     seedCluster();
     const digest = (sources: string[]) => ({ tool: 'sleep-consolidation', context: { source_episodic_ids: sources } });
@@ -374,6 +402,105 @@ describe('대체 판정', () => {
     expect(llm.asked).toHaveLength(1);
     expectOnlyPlainLeft(llm.asked);
     expect(result.skippedWithheld).toBeGreaterThan(0);
+  });
+
+  it('다시 판정하라고 표시한 쌍도 그 사이 첨부 기억이 됐으면 보내지 않는다', async () => {
+    insert('old', `회의실은 3층 ${MARKS[0]}`, { origin: originOf('그림 설명'), daysAgo: 10, type: 'semantic' });
+    insert('new', '회의실을 4층으로 옮겼다', { daysAgo: 1, type: 'semantic', vec: [0, 1] });
+    const sha = (id: string) => createHash('sha256').update(db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(id) as string).digest('hex');
+    db.prepare(
+      `INSERT INTO memory_supersede_candidate (id, old_memory_id, new_memory_id, privacy_scope, memory_type, verdict, rationale,
+         old_content_sha256, new_content_sha256, provider, model, prompt_version, input_hash, llm_logical_request_id, created_at, rejudge_requested_at)
+       VALUES ('c1', 'old', 'new', 'private', 'semantic', 'confirmed', 'r', ?, ?, 'p', 'm', 'v0', 'h', 'l', '2026-02-01', '2026-02-02')`,
+    ).run(sha('old'), sha('new'));
+    const llm = port();
+
+    expect(await scan(llm)).toMatchObject({ rejudged: 0, skippedWithheld: 1 });
+    expect(llm.asked).toEqual([]);
+  });
+});
+
+/** 옛 행의 글이 새 행이나 고친 본문으로 옮겨지는 길. 옮긴 글에는 덩어리 줄이 없다 */
+describe('첨부 글을 옮긴 행', () => {
+  const PLAIN_TEXT = `회의실 주전자 ${ATTACHMENT_TEXT}`;
+  const origins = {
+    '첨부 표시': { origin: originOf('그림 설명'), content: blockOf('그림 설명') },
+    '덩어리 줄': { origin: { tool: 'remember' }, content: blockOf('그림 설명') },
+    '이어 적은 표시': { origin: { tool: 'remember', context: { from_attachment: true } }, content: PLAIN_TEXT },
+  };
+  const rewrite = async (type: string, update_mode: string) => {
+    const result = await new RememberTool().handle(
+      { type, content: PLAIN_TEXT, memory_id: 'moved', update_mode }, { db, services: {} } as unknown as ToolContext,
+    );
+    return (JSON.parse((result.content[0] as { text: string }).text) as { memory_id: string }).memory_id;
+  };
+  /** 옮긴 행을 게이트와 다음 기억의 관계 판정에 태운다 */
+  const expectWithheldEverywhere = async (id: string) => {
+    expect(db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(id)).toContain(MARKS[1]);
+    insert('plain', `회의실 주전자 ${PLAIN}`);
+    override('LLM_PROVIDER_RELATION_EXTRACTION', 'typesafe');
+    const engine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
+    wireSettingRuntimeReapply(engine, db);
+    override('SEARCH_REJECTION_GATE', 'typesafe');
+    await engine.search(db, { query: '회의실 주전자', limit: 10 });
+    expectOnlyPlainLeft();
+    sent.length = 0;
+    insert('later', '새 회의실 이야기', { daysAgo: 0 });
+    const quiet = { logInfo: vi.fn(), logWarning: vi.fn(), logError: vi.fn() };
+    await runRelationExtraction({ dbRef: db, savedMemoryId: 'later' } as never, { services: { relationGraph: createRelationGraph(db) } as never }, quiet as never);
+    expectOnlyPlainLeft();
+  };
+
+  describe.each(Object.entries(origins))('%s', (_name, row) => {
+    it.each(['episodic', 'semantic', 'procedural'].flatMap((type) => ['replace', 'incremental', 'versioned'].map((mode) => [type, mode] as const)))(
+      'remember 로 고친 %s (%s)', async (type, mode) => {
+        insert('moved', row.content, { origin: row.origin, type });
+        await expectWithheldEverywhere(await rewrite(type, mode));
+      },
+    );
+
+    it('versioned 를 거듭해도 이어진다', async () => {
+      insert('moved', row.content, { origin: row.origin });
+      const once = await rewrite('episodic', 'versioned');
+      db.prepare(`DELETE FROM memory_item WHERE id = 'moved'`).run();
+      db.prepare(`UPDATE memory_item SET id = 'moved' WHERE id = ?`).run(once);
+      await expectWithheldEverywhere(await rewrite('episodic', 'versioned'));
+    });
+
+    it('절차를 옛 판으로 되돌린 새 행', async () => {
+      insert('target', PLAIN_TEXT, { origin: row === origins['덩어리 줄'] ? originOf('그림 설명') : row.origin, type: 'procedural' });
+      db.prepare(`UPDATE memory_item SET version = 1, version_series_id = 'target' WHERE id = 'target'`).run();
+      await expectWithheldEverywhere(rollbackToVersion(db, 'target', 'target'));
+    });
+  });
+
+  it('보통 기억을 고치거나 되돌리면 그대로 보낸다', async () => {
+    const plain = `회의실 주전자 ${PLAIN}`;
+    insert('moved', plain, { type: 'procedural' });
+    const result = await new RememberTool().handle(
+      { type: 'procedural', content: plain, memory_id: 'moved', update_mode: 'versioned' }, { db, services: {} } as unknown as ToolContext,
+    );
+    const { memory_id } = JSON.parse((result.content[0] as { text: string }).text) as { memory_id: string };
+    const ids = [memory_id, rollbackToVersion(db, memory_id, 'moved')];
+    expect(outboundFilter(db)(ids.map((id) => ({ id, content: plain }))).map((m) => m.id)).toEqual(ids);
+  });
+
+  it.each([
+    ['첨부 칸이 든 세션 요약', `{"attachments":[{"path":"a.jpg","description":"${MARKS[0]}"}]}`, true],
+    ['보통 세션 요약', '보통 요약', false],
+  ])('%s 에서 승격한 기억', async (_name, summary, withheld) => {
+    insert('summary', summary, { origin: { tool: 'agent-session-summary' } });
+    db.pragma('foreign_keys = OFF');
+    db.prepare(
+      `INSERT INTO agent_memory_promotion_candidate (id, session_id, summary_memory_id, category, target_type, content, confidence,
+         evidence_observation_ids_json, fingerprint, status, created_at, updated_at)
+       VALUES ('c1', 's1', 'summary', 'decision', 'semantic', ?, 0.9, '[]', 'f1', 'pending', '2026-02-01', '2026-02-01')`,
+    ).run(PLAIN_TEXT);
+    const session = { id: 's1', ownerId: null, processId: null, projectId: null } as never;
+    new AgentIntegrationPromotionStore(db, () => session, (run) => run()).approve('c1', 'promoted', new Date().toISOString());
+
+    expect(outboundFilter(db)([{ id: 'promoted', content: PLAIN_TEXT }])).toHaveLength(withheld ? 0 : 1);
+    if (withheld) await expectWithheldEverywhere('promoted');
   });
 });
 

@@ -136,6 +136,7 @@ export function hardDeleteMemoryItem(
     options.force || options.includeLive ? '' : ' AND COALESCE(is_deleted, 0) = 1',
     options.force ? '' : ' AND COALESCE(pinned, 0) = 0',
   ].join('');
+  // 읽고 나서 쓰는 트랜잭션이라 쓰기 잠금을 먼저 잡는다. 읽은 뒤에 다른 연결이 커밋하면 기다리지 않고 바로 실패한다
   return db.transaction(() => {
     const target = db.prepare(`SELECT 1 FROM memory_item WHERE id = ?${guards}${scope.sql}`).get(memoryId, ...scope.params);
     if (!target) return false;
@@ -151,7 +152,7 @@ export function hardDeleteMemoryItem(
       metadata_json: event.metadata ? JSON.stringify(event.metadata) : null,
     });
     return true;
-  })();
+  }).immediate();
 }
 
 const CONTENT_PREVIEW_CHARS = 200;

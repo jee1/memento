@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { CreateAgentMemoryPromotionCandidateInput } from '../../../domains/agent-integration/repositories/agent-integration-repository.js';
 import type {
@@ -128,11 +129,12 @@ export class AgentIntegrationPromotionStore {
           toNfc(candidate.content),
           candidate.confidence,
           JSON.stringify(['agent-memory', 'promotion', candidate.category]),
-          JSON.stringify({
+          // 후보 본문은 세션 요약과 같은 기록에서 나온 글이다
+          inheritAttachmentSources(this.db, candidate.summaryMemoryId, JSON.stringify({
             tool: 'agent-memory-promotion',
             caller: 'review',
             timestamp: now,
-          }),
+          })),
           session.ownerId,
           session.processId,
           session.id,

@@ -5,6 +5,7 @@
 
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import type Database from 'better-sqlite3';
+import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { getNextVersionNumber } from './procedural-versioning.js';
 
@@ -66,8 +67,8 @@ export function rollbackToVersion(
     `INSERT INTO memory_item (
       id, type, content, importance, privacy_scope, tags,
       task_goal, steps, reflection_notes, workflow_name, skill_name, trigger_conditions,
-      version, version_series_id, created_at, owner_id, project_id)
-     VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      version, version_series_id, created_at, owner_id, project_id, origin_source)
+     VALUES (?, 'procedural', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       newId,
       target.content,
@@ -84,7 +85,8 @@ export function rollbackToVersion(
       seriesId,
       new Date().toISOString(),
       target.owner_id,
-      target.project_id
+      target.project_id,
+      inheritAttachmentSources(db, target.id, JSON.stringify({ tool: 'procedural_rollback' }))
     ]
   );
 
