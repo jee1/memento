@@ -8,13 +8,14 @@ export interface AttachmentStoreHandle {
 }
 
 /**
- * DB 를 연 뒤 프로세스마다 한 번(#1937 단계 3, spec 10.6). 보관을 켰거나 켠 적이 있는 DB 에서만 정리를 돌린다.
+ * DB 를 연 뒤 프로세스마다 한 번(#1937 단계 3, spec 10.6). 정리할 것이 있는지는 차례마다 본다:
+ * 보관을 끈 서버가 떠 있는 동안 같은 DB 를 연 다른 프로세스가 복사본을 저장하기도 한다.
  * 배치 스케줄러에 넣지 않는다: 그것은 설정으로 꺼지고, 끈 설치에서도 복사본은 지워져야 한다.
  * 첫 정리를 기다리지 않는다. 정리 모듈(fs)은 여기서 동적으로만 불러온다
  */
 export async function startAttachmentStore(db: Database.Database, everyMs = PURGE_EVERY_MS): Promise<AttachmentStoreHandle | null> {
-  const { activeStoreRoot, runAttachmentPurge } = await import('./attachment-store-purge.js');
-  if (!activeStoreRoot(db)) return null;
+  const { possibleStoreRoot, runAttachmentPurge } = await import('./attachment-store-purge.js');
+  if (!possibleStoreRoot(db)) return null;
   const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
   const turn = (first: boolean): void => {

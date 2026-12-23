@@ -121,7 +121,7 @@ export function readStoreMark(dir: string, dbName: string): StoreMarkState {
 /** 폴더 fsync 를 받지 않는 파일 시스템의 답. EIO 같은 디스크 오류는 저장을 되돌려야 해서 넣지 않는다 */
 const NO_DIR_FSYNC = new Set(['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
 
-/** 이름 바꾸기를 디스크에 내린다 */
+/** 이름 바꾸기와 지우기를 디스크에 내린다 */
 function syncDir(dir: string): void {
   const fd = openSync(dir, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
   try {
@@ -289,16 +289,24 @@ export function undoStagedCopy(db: Database.Database, staged: StagedCopy): void 
   unlinkOwned(staged.createdPath);
 }
 
-/** 없으면 지운 것으로 본다. 폴더가 링크이거나 남의 것이거나 지우지 못했으면 false */
+/**
+ * 없으면 지운 것으로 본다. 폴더가 링크이거나 남의 것이거나, 지우지 못했거나 디스크에 내리지 못했으면 false.
+ * 내리기 전에 행을 지우면 정전 뒤 파일만 되살아나 행 없는 파일로 남는다. 이미 없는 파일도 앞 차례가 내리지 못한 것일 수 있어 내린다
+ */
 function unlinkOwned(target: string): boolean {
   const dir = path.dirname(target);
   if (!pathExists(dir)) return true;
   if (!narrowOwnedDir(dir)) return false;
   try {
     unlinkSync(target);
-    return true;
   } catch (error) {
-    return errnoOf(error) === 'ENOENT';
+    if (errnoOf(error) !== 'ENOENT') return false;
+  }
+  try {
+    syncDir(dir);
+    return true;
+  } catch {
+    return false;
   }
 }
 

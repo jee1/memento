@@ -28,9 +28,20 @@ afterEach(async () => {
 });
 
 describe.skipIf(process.platform === 'win32')('startAttachmentStore', () => {
-  it('보관을 켠 적이 없으면 아무것도 돌리지 않는다', async () => {
-    expect(await startAttachmentStore(db)).toBeNull();
+  it('보관을 켠 적이 없으면 정리가 돌아도 폴더를 만들지 않는다', async () => {
+    handle = await startAttachmentStore(db, 5);
+    await new Promise((r) => setTimeout(r, 50));
     expect(existsSync(path.join(sb.base, 'data', 'attachments'))).toBe(false);
+  });
+
+  it('켠 적이 없는 채 뜬 서버도, 그 뒤 다른 프로세스가 저장한 복사본을 기억이 지워지면 지운다', async () => {
+    handle = await startAttachmentStore(db, 20);
+    await new Promise((r) => setTimeout(r, 50));
+    const other = await openFileDb(db.name);
+    const { memoryId, file } = await saveCopy(other, '1');
+    other.close();
+    forget(db, memoryId);
+    await waitFor(() => !existsSync(file));
   });
 
   it('꺼진 설치도 행이 남았으면 기동 때와 주기마다 지우고, 멈춘 뒤에는 지우지 않는다', async () => {

@@ -1,11 +1,12 @@
 /** 보관 폴더가 디스크에 내리는 순서 (#1937 spec 10.3, 10.5). fs 호출 사이에 끼어들어야 해서 node:fs 를 감싼다. */
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import type * as NodeFs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveStoreRoot } from '../attachment-store.js';
-import { filesUnder, rows, saveCopy } from './store-test-kit.js';
+import { runAttachmentPurge } from '../attachment-store-purge.js';
+import { filesUnder, forget, rows, saveCopy } from './store-test-kit.js';
 import { createSandbox, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
 
@@ -58,5 +59,18 @@ describe.skipIf(process.platform !== 'linux')('복사본과 표지를 디스크�
     await expect(saveCopy(db, 'other')).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
     expect(rows(db)).toHaveLength(1);
     expect(filesUnder(root).filter((f) => !f.endsWith('.memento-store'))).toEqual([path.relative(root, file)]);
+  });
+
+  it('지운 파일을 디스크에 내리지 못하면 행을 남기고, 다음 정리가 다시 내린 뒤 행을 지운다', async () => {
+    const { file, memoryId } = await saveCopy(db, 'photo');
+    forget(db, memoryId);
+    hooks.dirFsyncError = 'EIO';
+    expect(await runAttachmentPurge(db)).toBe('undeletable');
+    expect([existsSync(file), rows(db).length]).toEqual([false, 1]);
+    hooks.dirFsyncError = undefined;
+    hooks.calls.length = 0;
+    expect(await runAttachmentPurge(db)).toBe('clean');
+    expect(rows(db)).toEqual([]);
+    expect(hooks.calls).toContain(`fsync ${path.dirname(file)}`);
   });
 });

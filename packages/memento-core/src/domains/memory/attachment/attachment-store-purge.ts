@@ -40,9 +40,14 @@ function isStoringEnabled(): boolean {
  * 표지가 있으면 켰던 설치라, 끄기 전에 복사하다 죽어 남은 임시 파일을 정리가 지운다
  */
 export function activeStoreRoot(db: Database.Database): string | null {
-  const root = resolveStoreRoot(db.name);
-  if (!root || !hasStoreTable(db)) return null;
+  const root = possibleStoreRoot(db);
+  if (!root) return null;
   return isStoringEnabled() || storedFolders(db).length > 0 || stateOf(db, root, storeFolderFor(db, root)) === 'match' ? root : null;
+}
+
+/** 이 DB 가 복사본을 가질 수 있는 자리. 메모리 DB 이거나 표가 없으면 null */
+export function possibleStoreRoot(db: Database.Database): string | null {
+  return hasStoreTable(db) ? resolveStoreRoot(db.name) : null;
 }
 
 function stateOf(db: Database.Database, root: string, folder: string) {
@@ -104,7 +109,7 @@ export async function runAttachmentPurge(db: Database.Database, opts: { now?: nu
     const files = dead.filter((d) => d.store_folder === folder);
     const dir = storeDirFor(root, folder);
     if (!dir || readStoreMark(dir, db.name) !== 'match') {
-      const mark = dir ? `표지(${folder}/.memento-store)에 다음 값을 적으십시오: ${markValueFor(dir, db.name)}` : '행의 폴더 이름을 확인하십시오.';
+      const mark = dir ? `하위 폴더가 없으면 0700 으로 만들고 표지(${folder}/.memento-store)에 다음 값을 적으십시오: ${markValueFor(dir, db.name)}` : '행의 폴더 이름을 확인하십시오.';
       warnDaily(folder, 'mark', now, `복사본 보관 폴더의 표지가 없거나 이 DB 의 것이 아니어서 복사본을 지우지 않습니다. 보관 디스크가 연결됐는지, 옛 파일이 그 폴더에 있는지 확인한 뒤 ${mark} (지우지 못한 파일 ${files.length}개). 이 DB 가 다른 DB 를 파일째 복사한 것이면 적지 마십시오. 원래 DB 의 복사본이 지워집니다.`);
       outcome = 'mark';
       continue;
