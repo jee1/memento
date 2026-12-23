@@ -32,7 +32,7 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 
 In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
 
-If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds and returns the memory without the file location. The location comes back once the folder responds again.
+If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server.
 
 ## Three ways to get a photo description
 
