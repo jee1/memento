@@ -72,21 +72,24 @@ docker 는 이미지를 다시 빌드하고 메모리 상한도 올려야 합니
 
 ## 방법 2: 내 PC 의 모델
 
-그림 읽는 모델을 띄우고, Memento 꾸러미의 `scripts/describe-image-client.mjs` 가 그 주소를 부르게 합니다. Ollama 라면 다음과 같습니다. **이 조합은 아직 시험하지 않았습니다.**
+그림 읽는 모델을 띄우고, Memento 꾸러미의 `scripts/describe-image-client.mjs` 가 그 주소를 부르게 합니다. Ollama 라면 다음과 같습니다. `my-vision-model` 자리에 고른 모델의 이름을 적습니다.
+
+**한국어 설명에는 4B 급 작은 모델을 권하지 않습니다.** `qwen3-vl:4b` 로 시험하니 사진 20장 가운데 대상을 맞힌 것이 8장이었습니다([시험 결과](#시험한-것과-시험하지-않은-것)). 큰 모델을 돌릴 메모리가 없으면 1번 방법을 씁니다.
 
 ```bash
-ollama pull qwen3-vl:4b    # 약 3.3GB
-node /절대/경로/scripts/describe-image-client.mjs http://localhost:11434/v1/chat/completions qwen3-vl:4b ~/Pictures/test.jpg; echo "끝 코드 $?"
+ollama pull my-vision-model
+node /절대/경로/scripts/describe-image-client.mjs http://localhost:11434/v1/chat/completions my-vision-model ~/Pictures/test.jpg; echo "끝 코드 $?"
 ```
 
 설명이 나오고 끝 코드가 0 이면 서버 환경 변수에 넣고 다시 띄웁니다. 첫 칸은 `node` 의 절대 경로입니다(`which node`).
 
 ```bash
-MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/절대/경로/scripts/describe-image-client.mjs", "http://localhost:11434/v1/chat/completions", "qwen3-vl:4b"]
+MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/절대/경로/scripts/describe-image-client.mjs", "http://localhost:11434/v1/chat/completions", "my-vision-model"]
 ```
 
+- 메모리는 모델 파일 크기보다 훨씬 많이 듭니다. 내려받는 크기가 3.3GB 인 `qwen3-vl:4b` 도 시험에서 최대 12.0GB 를 썼습니다.
 - 스크립트는 Node.js 만 있으면 돕니다. `npx` 로 쓰는 설치는 꾸러미 위치가 바뀌기도 하니 파일 하나를 고정된 폴더에 복사해 씁니다.
-- 끝 코드 65 는 모델이 쓴 글이 깨끗하지 않아 버렸다는 뜻입니다. 되풀이되면 모델을 바꾸거나, 생각 과정을 내는 모델이면 생각을 끕니다(`--extra-body`).
+- 끝 코드 65 는 모델이 쓴 글이 깨끗하지 않아 버렸다는 뜻입니다. 되풀이되면 모델을 바꿉니다. 표준 오류가 「길이 제한」 이면 생각 과정이 출력 700 토큰을 다 쓴 경우입니다. 이때는 명령에 `--extra-body '{"max_tokens":2000}'` 를 더해 늘립니다. `qwen3-vl:4b` 는 생각을 끄는 설정이 듣지 않았습니다.
 - docker 컨테이너 안의 `localhost` 는 컨테이너 자신입니다. 컨테이너에서 닿는 주소를 적습니다.
 - 모델 서버가 꺼져 있어도 기억은 바로 생기고, 켜지면 설명을 채웁니다(14일까지).
 
@@ -118,7 +121,7 @@ Memento 는 설정에 따라 관계 추출, 기억 묶기와 요약, 오래된 �
 - **내 PC 에서 도는 모델(`LLM_PROVIDER=ollama`)에도 보내지 않습니다.** 이 설정은 모델이 어디에서 도는지 구별하지 않습니다.
 - **`true` 로 켜면 내 PC 의 모델을 골랐어도 글이 밖으로 나가기도 합니다.** Ollama 에 닿지 않으면 관계 추출과 절차 추출이 키가 있는 OpenAI 나 Gemini 로 넘어갑니다. 글을 PC 안에 두려면 `false` 로 두거나, 외부 제공자 키가 하나도 없는 설치에서만 켭니다. 나중에 외부 제공자를 더할 때는 먼저 끕니다.
 - 이 설정이 막지 않는 길이 셋 있습니다. 원격 임베딩(`EMBEDDING_PROVIDER` 가 `openai` 나 `gemini`), 외부 모델을 쓰는 개인 지식 Agent, 기억을 읽은 AI 도구입니다. 앞의 둘은 기본으로 쓰지 않습니다.
-- 첨부가 붙지 않은 글은 알아보지 못합니다. AI 도구가 사진 설명을 자기 말로 옮겨 다른 기억에 저장하면 보통 기억처럼 보냅니다. 에이전트 세션 기록의 요약도 일부는 알아보지 못합니다.
+- 첨부의 글을 자기 말로 풀어 옮긴 기억은 알아보지 못합니다. AI 도구가 사진 설명을 그렇게 다른 기억에 저장하면 보통 기억처럼 보냅니다. 에이전트 세션 기록의 요약도 일부는 알아보지 못합니다.
 - 이 설정은 글에 관한 것입니다. 사진은 방법 2, 3 에서 정한 명령에만 넘깁니다.
 
 ## 시험한 것과 시험하지 않은 것
@@ -126,9 +129,11 @@ Memento 는 설정에 따라 관계 추출, 기억 묶기와 요약, 오래된 �
 | 조합 | 상태 |
 |---|---|
 | 그림 읽는 30B 급 모델을 llama.cpp 서버로 띄우고 예시 명령으로 한국어 설명 받기 | 시험함. 사람 없는 공개 사진 20장에서 대상을 맞힌 것 19장, 말로 찾아 10위 안에 든 것 20장 |
-| Ollama, 그 밖의 OpenAI 호환 서버 | 시험하지 않음 |
-| 8B 이하 작은 모델 | 시험하지 않음. 큰 모델보다 설명이 부정확하기도 합니다 |
+| Ollama 와 `qwen3-vl:4b`, 한국어 | 시험함. 같은 사진 20장 가운데 설명이 나온 것 12장, 대상이 맞은 것 8장, 글이 깨끗한 것 10장. `max_tokens` 를 2000 으로 늘리면 16장, 14장, 13장 |
+| Ollama 와 `qwen3-vl:4b`, 영어(`--lang en`) | 시험함. 20장 모두 설명이 나오고 대상도 모두 맞음. 글이 깨끗한 것은 15장이고, 나머지는 대부분 문장이 끝에서 잘림 |
+| 그 밖의 모델과 OpenAI 호환 서버 | 시험하지 않음 |
 | 외부 서비스 | 시험하지 않음 |
-| 영어 설명(`--lang en`) | 품질을 재지 않음 |
+
+우리가 정한 합격선은 20장 가운데 대상 16장, 깨끗한 글 18장입니다. `qwen3-vl:4b` 는 영어에서 대상만 넘었고, 한국어에서는 둘 다 넘지 못했습니다. 판정은 사람이 아니라 AI 모델이 사진과 글을 대조해 했습니다. Ollama 시험은 2026-12-23, Ollama 0.40.25 로 했고, 스크립트와 모델은 서로 다른 기기에서 돌렸습니다. `max_tokens` 2000 의 결과는 모델 하나가, 나머지는 둘이 따로 판정했습니다.
 
 모델은 장소나 제품 이름을 지어내기도 합니다. 정확한 이름은 `content` 나 `description` 에 직접 적습니다.

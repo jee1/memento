@@ -72,10 +72,10 @@ The description command from options 2 and 3 is not called for an image that alr
 
 ## Option 2: a model on your computer
 
-Run a vision model and point `scripts/describe-image-client.mjs`, included in the Memento package, at its address. With Ollama it looks like this. **We have not tested this combination yet.**
+Run a vision model and point `scripts/describe-image-client.mjs`, included in the Memento package, at its address. With Ollama it looks like this. **In our test this small model named the right subject in all 20 photos in English, but only 15 texts were clean, below our passing line of 18. We do not recommend it for Korean.** See [the results](#what-we-have-and-have-not-tested) below.
 
 ```bash
-ollama pull qwen3-vl:4b    # about 3.3GB
+ollama pull qwen3-vl:4b    # 3.3GB download
 node /absolute/path/scripts/describe-image-client.mjs http://localhost:11434/v1/chat/completions qwen3-vl:4b --lang en ~/Pictures/test.jpg; echo "exit code $?"
 ```
 
@@ -86,8 +86,9 @@ MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/absolute/path/scripts/describ
 ```
 
 - Descriptions are in Korean unless you pass `--lang en`.
+- A model needs much more memory than its file size. `qwen3-vl:4b` is a 3.3GB download but used up to 12.0GB in our test.
 - The script needs only Node.js. If you run Memento through `npx`, the package location can change, so copy this one file to a fixed folder.
-- Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model, or turn thinking off for a model that prints its reasoning (`--extra-body`).
+- Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model. If standard error says 「길이 제한」 (length limit), the model's reasoning used up the 700 output tokens. Add `--extra-body '{"max_tokens":2000}'` to the command to raise the limit. Settings that turn thinking off had no effect on `qwen3-vl:4b`.
 - Inside a docker container, `localhost` is the container itself. Use an address the container can reach.
 - If the model server is off, the memory is still created right away, and the description is filled in once the server is back (for up to 14 days).
 
@@ -119,7 +120,7 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 - **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs.
 - **With `true`, text can leave your computer even if you chose a local model.** If Ollama cannot be reached, relation extraction and procedure extraction fall back to OpenAI or Gemini when a key for them is set. To keep the text on your computer, leave this at `false`, or turn it on only in an installation with no external provider keys at all. Turn it off before you add an external provider later.
 - Three paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`), the personal knowledge agent when it uses an external model, and AI tools that read the memory. The first two are not used by default.
-- Text without an attachment is not recognized. If an AI tool rewrites a photo description in its own words and saves it in another memory, that memory is sent like any other. Some summaries of agent session records are not recognized either.
+- A memory that restates attachment text in other words is not recognized. If an AI tool saves a photo description that way in another memory, that memory is sent like any other. Some summaries of agent session records are not recognized either.
 - The setting is about text. Photos are only handed to the command you set in option 2 or 3.
 
 ## What we have and have not tested
@@ -127,9 +128,11 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 | Combination | Status |
 |---|---|
 | A 30B-class vision model on a llama.cpp server, with the example command writing Korean | Tested. On 20 public photos without people, 19 had the right subject and all 20 were found in the top 10 by a worded search |
-| Ollama and other OpenAI-compatible servers | Not tested |
-| Small models, 8B and below | Not tested. Descriptions can be less accurate than with a large model |
+| Ollama with `qwen3-vl:4b`, Korean | Tested. On the same 20 photos, 12 got a description, 8 had the right subject, and 10 had clean text. With `max_tokens` raised to 2000: 16, 14, and 13 |
+| Ollama with `qwen3-vl:4b`, English (`--lang en`) | Tested. All 20 got a description with the right subject. 15 had clean text; most of the others were cut off at the end |
+| Other models and OpenAI-compatible servers | Not tested |
 | External services | Not tested |
-| English descriptions (`--lang en`) | Quality not measured |
+
+Our passing line is 16 of 20 for the subject and 18 of 20 for clean text. `qwen3-vl:4b` passed only the subject line in English, and neither line in Korean. The judging was done by AI models comparing the photo and the text, not by people. The Ollama test was run on 2026-12-23 with Ollama 0.40.25, with the script and the model on different machines. The `max_tokens` 2000 result was judged by one model, the others by two models separately.
 
 Models sometimes make up place and product names. Write exact names yourself in `content` or `description`.
