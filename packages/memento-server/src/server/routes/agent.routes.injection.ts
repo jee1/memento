@@ -114,7 +114,7 @@ export function buildInjectionDetails(
           };
         }),
       ];
-      // token_used 는 고른 항목의 estimate 합이라, 거른 항목의 몫은 빼고 돌려준다.
+      // token_used 는 고른 항목의 estimate 합(첨부 위치를 실었으면 그 몫까지)이라, 거른 항목의 몫은 빼고 돌려준다.
       const hidden = picked.filter((item) => !selected.includes(item));
       const hiddenTokens = hidden.reduce<number>((sum, item) => sum + (safeNumber(safeRecord(item).token_estimate) ?? 0), 0);
       const recordedTokens = safeNumber(completed.token_used);

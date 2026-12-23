@@ -35,6 +35,52 @@ describe('parseRecallItems', () => {
   it.each([null, {}, { items: 'x' }, []])('throws when items is not an array (%j)', (raw) => {
     expect(() => parseRecallItems(raw)).toThrow();
   });
+
+  it('첨부 칸을 위치로 읽고 모양이 틀린 원소는 버린다', () => {
+    const parsed = parseRecallItems({
+      items: [
+        {
+          memory_id: 'a',
+          content: 'see files',
+          final_score: 0.8,
+          attachments: [
+            { index: 1, kind: 'image', path: 'a.jpg', host_path: '/home/me/inbox/a.jpg', sha256: 'x', state: 'present' },
+            'bad string',
+            null,
+            { index: 2, kind: 'image', path: 'b.jpg', sha256: 'y' },
+            { index: '3', host_path: '/nope.jpg' },
+            { index: 4, host_path: '' },
+          ],
+        },
+      ],
+    });
+    expect(parsed).toEqual([
+      {
+        id: caseId('a'),
+        text: 'see files',
+        final_score: 0.8,
+        locations: [
+          { index: 1, hostPath: '/home/me/inbox/a.jpg', state: 'present' },
+        ],
+      },
+    ]);
+  });
+
+  it('첨부 칸이 틀렸거나 남는 위치가 없어도 사례는 남고 locations 키만 없다', () => {
+    const parsed = parseRecallItems({
+      items: [
+        { memory_id: 'a', content: 'no attachments', final_score: 0.8 },
+        { memory_id: 'b', content: 'bad attachments', final_score: 0.8, attachments: 'x' },
+        { memory_id: 'c', content: 'empty attachments', final_score: 0.8, attachments: [null, 'x'] },
+      ],
+    });
+    expect(parsed).toEqual([
+      { id: caseId('a'), text: 'no attachments', final_score: 0.8 },
+      { id: caseId('b'), text: 'bad attachments', final_score: 0.8 },
+      { id: caseId('c'), text: 'empty attachments', final_score: 0.8 },
+    ]);
+    for (const item of parsed) expect(item).not.toHaveProperty('locations');
+  });
 });
 
 describe('selectCases', () => {
@@ -114,5 +160,60 @@ describe('renderContext', () => {
       additional_context: 'ctx',
       continue: true,
     });
+  });
+
+  it('사례 바로 아래에 상태마다 위치 줄을 그린다', () => {
+    const withLocations: CaseCandidate = {
+      ...cand('a', 'do X'),
+      locations: [
+        { index: 1, hostPath: '/home/me/inbox/a.jpg', state: 'present' },
+        { index: 2, hostPath: '/home/me/inbox/b.jpg', state: 'missing' },
+        { index: 3, hostPath: '/home/me/inbox/c.jpg', state: 'changed' },
+        { index: 4, hostPath: '/home/me/inbox/d.jpg' },
+      ],
+    };
+    expect(renderContext(id, null, [withLocations], [caseId('a')])).toBe(
+      [
+        `[inj:${id}]`,
+        '- do X',
+        '  파일 위치 1 (있음): "/home/me/inbox/a.jpg"',
+        '  파일 위치 2 (없음): "/home/me/inbox/b.jpg"',
+        '  파일 위치 3 (바뀜): "/home/me/inbox/c.jpg"',
+        '  파일 위치 4: "/home/me/inbox/d.jpg"',
+        '[cases-in-context: a]',
+      ].join('\n'),
+    );
+  });
+
+  it('바이트가 모자라면 사례 글은 남고 위치 줄만 빠진다', () => {
+    const text = 'x'.repeat(DIRECTIVE_POLICY.maxCaseBytes - 10);
+    const withLocations: CaseCandidate = {
+      ...cand('a', text),
+      locations: [{ index: 1, hostPath: '/home/me/inbox/a.jpg', state: 'present' }],
+    };
+    const rendered = renderContext(id, null, [withLocations], [caseId('a')]);
+    expect(rendered).toContain(`- ${text}`);
+    expect(rendered).not.toContain('파일 위치');
+  });
+
+  it('남은 바이트에 드는 위치 줄은 그린다', () => {
+    const text = 'x'.repeat(DIRECTIVE_POLICY.maxCaseBytes - 40);
+    const withLocations: CaseCandidate = {
+      ...cand('a', text),
+      locations: [{ index: 1, hostPath: '/a.jpg' }],
+    };
+    expect(renderContext(id, null, [withLocations], [caseId('a')])).toBe(
+      [`[inj:${id}]`, `- ${text}`, '  파일 위치 1: "/a.jpg"', '[cases-in-context: a]'].join('\n'),
+    );
+  });
+
+  it('경로에 줄바꿈과 따옴표가 있어도 한 줄이다', () => {
+    const withLocations: CaseCandidate = {
+      ...cand('a', 'do X'),
+      locations: [{ index: 1, hostPath: '/home/me/"ev\nil\u2028.jpg', state: 'present' }],
+    };
+    const rendered = renderContext(id, null, [withLocations], [caseId('a')]);
+    const locationLines = rendered.split('\n').filter((line) => line.startsWith('  파일 위치'));
+    expect(locationLines).toEqual(['  파일 위치 1 (있음): "/home/me/\\"ev\uFFFDil\uFFFD.jpg"']);
   });
 });

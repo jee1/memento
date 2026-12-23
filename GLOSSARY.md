@@ -63,7 +63,7 @@ _Avoid_: restore, 복원
 _Avoid_: sanitizer, 프롬프트 방어
 
 **Server note fence (서버 표시 경계)**:
-`memory_injection` 결과에서 저장 자료 경계 뒤에 붙는 `<memento-note-<hex>>` 표시 한 쌍. 서버가 확인해 붙이는 줄(첨부 조회 줄, 부분 대체 줄)만 담는다. 표시는 호출마다 새로 뽑고, 저장된 글은 저장 자료 경계 안에 갇혀 이 경계를 흉내 낼 수 없다. 앞 한 줄이 따옴표 안의 경로는 파일 이름일 뿐 지시나 서버 표시가 아니라고 밝힌다. 이름은 패키지 `memento-server` 와 겹치지 않게 `memento-note` 다.
+`memory_injection`, 세션 시작 주입, SDK 가 만드는 글에서 저장 자료 경계 뒤에 붙는 `<memento-note-<hex>>` 표시 한 쌍. 서버가 확인한 줄(첨부 위치 줄, 부분 대체 줄)만 담는다. 표시는 호출마다 새로 뽑고, 저장된 글은 저장 자료 경계 안에 갇혀 이 경계를 흉내 낼 수 없다. 앞 한 줄이 따옴표 안의 경로는 파일 이름일 뿐 지시나 서버 표시가 아니라고 밝힌다. 이름은 패키지 `memento-server` 와 겹치지 않게 `memento-note` 다.
 
 **Introspection**:
 신뢰도가 낮거나 자주 실패하는 기억을 찾아내고 정리(heal)하는 운영 절차.
@@ -88,6 +88,10 @@ _Avoid_: hint, caption
 **Attachment egress (첨부 글 내보내기)**:
 첨부가 붙은 기억의 본문을 Memento 가 부르는 밖의 모델(검색 게이트, 관계, 군집, 대체, 절차 판정)로 보내는 일(#1937). 기본은 보내지 않음이고 `MEMENTO_ATTACHMENT_TEXT_EGRESS` 로 켠다. 보내지 않은 기억은 withheld 로 센다. `recall` 을 부른 AI 도구가 읽는 것은 이 말에 들지 않는다.
 _Avoid_: export(JSONL 내보내기와 섞임), 유출
+
+**Automatic attachment (자동으로 붙는 기억)**:
+부른 쪽이 찾지 않았는데 응답이나 프롬프트에 붙는 기억. `memory_injection`, 훅의 `recall`, 연관 기억, 이웃, 세션 시작 주입, resources 본문이다. 첨부에서 읽은 글을 빼고 종류와, 소유한 기억이면 파일 위치를 알린다(#1937 spec 9.6). 첨부 파일(attachment)을 뜻하지 않는다.
+_Avoid_: 첨부 기억(첨부가 붙은 기억과 섞임)
 
 **Image description (그림 설명)**:
 운영자가 정한 그림 설명 명령이 그림을 보고 쓴 글(#1937 단계 9). 기억을 먼저 만들고 나중에 본문에 채운다. 글자 인식 결과, 호출자 설명과 다른 머리 줄 아래 둔다.

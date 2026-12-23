@@ -5,6 +5,7 @@ import {
   injId,
   type CaseCandidate,
   type CaseId,
+  type CaseLocation,
   type InjId,
 } from './types.js';
 
@@ -24,6 +25,13 @@ export const DIRECTIVE_POLICY = {
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
+/** `attachments` 원소 하나의 위치. 모양이 틀리면 비운다 */
+function parseLocation(raw: unknown): CaseLocation[] {
+  const { index, host_path: hostPath, state } = (raw ?? {}) as Record<string, unknown>;
+  if (typeof index !== 'number' || !Number.isInteger(index) || typeof hostPath !== 'string' || hostPath === '') return [];
+  return [state === 'present' || state === 'missing' || state === 'changed' ? { index, hostPath, state } : { index, hostPath }];
+}
+
 export function codePointLength(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
@@ -40,11 +48,13 @@ export function parseRecallItems(raw: unknown): CaseCandidate[] {
   if (!Array.isArray(items)) throw new Error('recall result has no items array');
   const out: CaseCandidate[] = [];
   for (const item of items as unknown[]) {
-    const { memory_id: id, content, final_score } = (item ?? {}) as Record<string, unknown>;
+    const { memory_id: id, content, final_score, attachments } = (item ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || typeof content !== 'string') continue;
     if (typeof final_score !== 'number' || !Number.isFinite(final_score)) continue;
     const text = oneLine(content);
-    if (id && text) out.push({ id: caseId(id), text, final_score });
+    if (!id || !text) continue;
+    const locations = Array.isArray(attachments) ? attachments.flatMap(parseLocation) : [];
+    out.push({ id: caseId(id), text, final_score, ...(locations.length > 0 ? { locations } : {}) });
   }
   return out;
 }
@@ -83,16 +93,38 @@ export function makeInjId(session: string, nowMs: number, prompt: string): InjId
   return injId(`${session.slice(0, 8)}-${nowMs}-${sha1Hex(prompt).slice(0, 6)}`);
 }
 
+const LOCATION_STATE_WORD: Record<NonNullable<CaseLocation['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
+
+/** 사례 본문은 한 줄로 접혀 있어(oneLine) 줄 앞을 띄운 이 모양을 흉내 내지 못한다 */
+function renderLocationLine({ index, hostPath, state }: CaseLocation): string {
+  const path = JSON.stringify(hostPath.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '\uFFFD'));
+  return `  파일 위치 ${index}${state ? ` (${LOCATION_STATE_WORD[state]})` : ''}: ${path}`;
+}
+
 export function renderContext(
   id: InjId,
   pinned: string | null,
   chosen: readonly CaseCandidate[],
   inContextAfter: readonly CaseId[],
 ): string {
+  // 사례 글이 먼저다. 위치 줄은 사례가 쓰고 남은 바이트 안에서만 붙인다
+  let remaining = DIRECTIVE_POLICY.maxCaseBytes;
+  for (const c of chosen) remaining -= Buffer.byteLength(c.text, 'utf8');
+  const lines: string[] = [];
+  for (const c of chosen) {
+    lines.push(`- ${c.text}`);
+    for (const location of c.locations ?? []) {
+      const line = renderLocationLine(location);
+      const size = Buffer.byteLength(line, 'utf8');
+      if (size > remaining) continue;
+      remaining -= size;
+      lines.push(line);
+    }
+  }
   return [
     `[inj:${id}]`,
     ...(pinned ? [pinned] : []),
-    ...chosen.map((c) => `- ${c.text}`),
+    ...lines,
     `[cases-in-context: ${inContextAfter.join(', ')}]`,
   ].join('\n');
 }

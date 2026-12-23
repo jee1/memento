@@ -54,10 +54,18 @@ export interface DirectiveRunInput {
   readonly prompt: string;
 }
 
+/** recall 항목의 첨부 파일 위치. `state` 는 없기도 한다. */
+export interface CaseLocation {
+  readonly index: number;
+  readonly hostPath: string;
+  readonly state?: 'present' | 'missing' | 'changed';
+}
+
 export interface CaseCandidate {
   readonly id: CaseId;
   readonly text: string;
   readonly final_score: number;
+  readonly locations?: readonly CaseLocation[];
 }
 
 export interface LoggedCase {

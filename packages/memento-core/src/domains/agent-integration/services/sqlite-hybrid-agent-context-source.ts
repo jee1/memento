@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { HybridSearchEngine } from '../../search/index.js';
+import { attachmentFreeContents } from '../../memory/index.js';
 import type { MemoryType, PrivacyScope } from '../../../shared/types/memory.types.js';
 import type { MemorySearchFilters } from '../../../shared/types/search.types.js';
 import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
@@ -51,6 +52,7 @@ export class SqliteHybridAgentContextSource implements AgentContextRecallSource 
     }
 
     const rows = this.loadMemoryRows([...bestHits.keys()]);
+    const hidden = attachmentFreeContents(this.db, rows);
     const items = rows
       .map((row): AgentContextCandidate | null => {
         const type = asMemoryType(row.type);
@@ -60,7 +62,8 @@ export class SqliteHybridAgentContextSource implements AgentContextRecallSource 
         }
         return {
           id: row.id,
-          content: row.content,
+          content: hidden.get(row.id) ?? row.content,
+          ...(hidden.has(row.id) ? { attachmentTextHidden: true as const } : {}),
           type,
           relevance: bestHits.get(row.id) ?? 0,
           importance: row.importance,

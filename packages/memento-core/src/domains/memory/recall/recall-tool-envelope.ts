@@ -15,6 +15,7 @@ import type { MetaMemoryService } from '../introspection/meta-memory-service.js'
 import { getAppliedRecallFilters } from './recall-tool-filters.js';
 import { handleAutoSetAnchor, type AnchorSetResult, type RecallAnchorContext } from './recall-tool-anchor-rotation.js';
 import type { RecallToolHost } from './recall-tool-host.js';
+import { hideAutoLoadedAttachmentText } from './recall-tool-attachments.js';
 import { handleIncludeNeighbors, type RecallNeighborsContext } from './recall-tool-neighbors-fetch.js';
 import {
   buildQueryEmbeddingMetadataFields,
@@ -280,7 +281,7 @@ export async function finalizeMemoryItemRecallEnvelope(
   }
   attachPartialSupersedeNotes(host, context.db, processedResults);
   const resultObj: Record<string, unknown> = {
-    items: processedResults,
+    items: await hideAutoLoadedAttachmentText(context, processedResults),
     total_count: hasExplicitScopeFilter(filters)
       ? processedResults.length
       : (searchResult?.total_count || processedResults.length),

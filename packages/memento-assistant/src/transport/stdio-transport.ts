@@ -43,13 +43,14 @@ export class StdioTransport implements Transport {
     return this.connecting;
   }
 
-  async recall(query: string, filters?: RecallParams['filters'], limit?: number): Promise<RecallResult> {
+  async recall(query: string, filters?: RecallParams['filters'], limit?: number, automatic = false): Promise<RecallResult> {
     if (!this.connected) await this.connect();
     const { type, ...restFilters } = filters ?? {};
     const memory_types = type?.length ? type : [...DEFAULT_RECALL_MEMORY_TYPES];
     const r = await this.client!.callTool({
       name: 'recall',
       arguments: { query, ...restFilters, memory_types, limit },
+      _meta: { 'memento/caller': automatic ? 'hook' : 'model' },
     });
     return parseToolJson<RecallResult>(r) ?? { items: [] };
   }

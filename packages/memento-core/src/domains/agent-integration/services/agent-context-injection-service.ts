@@ -117,7 +117,7 @@ export class AgentContextInjectionService {
     let bundle: AgentContextInjectionBundle;
     try {
       const result = await withTimeout(
-        this.options.recallService.buildContext(toRecallRequest(request, query)),
+        this.options.recallService.buildContext(toRecallRequest(request, query, this.timeoutMs)),
         this.timeoutMs,
       );
       bundle = {
@@ -232,6 +232,7 @@ export function summarizeAgentInjectionTelemetry(
 function toRecallRequest(
   request: AgentContextInjectionRequest,
   query: string,
+  timeoutMs: number,
 ): AgentContextRecallRequest {
   return {
     query,
@@ -239,6 +240,7 @@ function toRecallRequest(
     tokenBudget: request.tokenBudget,
     maxItems: request.maxItems,
     callerScope: request.callerScope,
+    timeoutMs,
   };
 }
 

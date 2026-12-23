@@ -7,9 +7,11 @@ import { TOOL_ACCESS } from '../../../tools/tool-access.js';
 import {
   anyAttachmentMemory,
   holdsAttachmentLines,
+  holdsLocationLine,
   markFromAttachment,
   namesAttachmentField,
   namesAttachmentMemory,
+  opensInboxFile,
 } from '../../../shared/utils/attachment-egress.js';
 
 interface ToolRecord {
@@ -86,12 +88,12 @@ function wasEmptied(payloadJson: string): boolean {
 function recordsHoldAttachmentText(db: Database.Database, records: readonly ToolRecord[]): boolean {
   const texts = records.map((record) => record.payloadJson);
   const memoryTools = records.filter((record) => isMemoryTool(record.toolName));
-  return texts.some(holdsAttachmentLines)
+  return texts.some((text) => holdsAttachmentLines(text) || holdsLocationLine(text))
     || memoryTools.some((record) => namesAttachmentField(record.payloadJson))
     || putsAttachmentByCommand(records)
     || namesAttachmentMemory(db, texts)
-    // 무엇을 읽었는지 지워졌다. 첨부 기억이 있는 설치면 그것을 읽었다고 본다
-    || (memoryTools.some((record) => wasEmptied(record.payloadJson)) && anyAttachmentMemory(db));
+    // 무엇을 읽었는지 지워졌거나 받는 폴더의 파일을 열었다. 첨부 기억이 있는 설치면 첨부를 읽었다고 본다
+    || ((memoryTools.some((record) => wasEmptied(record.payloadJson)) || records.some((record) => opensInboxFile(inputOf(record.payloadJson)))) && anyAttachmentMemory(db));
 }
 
 export function sessionRecordOrigin(db: Database.Database, sessionId: string, origin: Record<string, unknown>): string {

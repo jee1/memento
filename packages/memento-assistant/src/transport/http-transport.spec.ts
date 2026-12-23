@@ -75,4 +75,13 @@ describe('HttpTransport', () => {
       memory_types: ['semantic'],
     });
   });
+
+  it('marks only an automatic recall', async () => {
+    const { MementoClient } = await import('@jee1/memento-client');
+    const MockClient = MementoClient as any;
+    MockClient.mockClear();
+    const t = new HttpTransport({ baseUrl: 'http://localhost:9001', token: 'tok' });
+    await t.recall('q', undefined, 5, true);
+    expect(MockClient.mock.results[0].value.recall.mock.calls[0][3]).toMatchObject({ automatic: true });
+  });
 });

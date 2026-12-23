@@ -252,6 +252,19 @@ export function lastBlockIndex(body: string): number {
   return max;
 }
 
+/**
+ * 첫 첨부 덩어리 앞의 글(함께 적은 본문). 첨부마다 「원본 sha256」 줄이 그 뒤에 있을 때만 준다.
+ * 하나라도 없으면 본문을 고쳐 쓴 기억이라 덩어리 글이 앞에 섞였는지 알 수 없어 null
+ */
+export function textBeforeBlocks(body: string, sha256s: readonly string[]): string | null {
+  const lines = body.split('\n');
+  const head = lines.findIndex((line) => BLOCK_HEAD.test(line));
+  if (head < 0 || sha256s.length === 0) return null;
+  const blockLines = new Set(lines.slice(head));
+  if (!sha256s.every((sha256) => blockLines.has(HEADS.sha256.render(sha256)))) return null;
+  return lines.slice(0, head).join('\n').trim();
+}
+
 /** 서버가 쓴 그림 설명의 첫 줄. 다른 글 속 흉내 줄은 「> 」 로 막혀 걸리지 않는다 */
 const DESCRIPTION_LINE = /^그림 설명[:(]/;
 const IMAGE_SHA_LINE = /^원본 sha256: [0-9a-f]{64}$/;

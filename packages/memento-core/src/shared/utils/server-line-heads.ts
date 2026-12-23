@@ -1,5 +1,6 @@
 /** 그대로 둬도 되는 기억 id 모양. 가져오기(JSONL)는 id 를 검사하지 않아 이 모양이 아니면 JSON 따옴표 안에 둔다 */
 const PLAIN_MEMORY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+const shownMemoryId = (id: string): string => (PLAIN_MEMORY_ID.test(id) ? id : JSON.stringify(id));
 
 /** 서버 표시 경계의 두 줄(첨부 조회, 부분 대체)이 같이 쓰는 막는 모양 */
 const SERVER_NOTE_GUARD = /^[\p{P}\p{S}]*\p{Nd}+번기억(?:첨부\p{Nd}+|은일부값이바뀜)/u;
@@ -60,9 +61,15 @@ export const SERVER_LINE_HEADS = {
       `${position}번 기억 첨부 ${index}${stateWord ? ` (${stateWord})` : ''}: ${JSON.stringify(hostPath)}`,
     guard: SERVER_NOTE_GUARD,
   },
+  /** 번호가 없는 글(브리프, 연관 기억)의 첨부 위치. 기억을 id 로 가리킨다 */
+  memoryAttachment: {
+    render: (memoryId: string, index: number, hostPath: string, stateWord?: string) =>
+      `기억 ${shownMemoryId(memoryId)} 첨부 ${index}${stateWord ? ` (${stateWord})` : ''}: ${JSON.stringify(hostPath)}`,
+    guard: /^[\p{P}\p{S}]*기억(?:[A-Za-z0-9_.:-]{1,128}|".{0,512}?")첨부\p{Nd}/u,
+  },
   partialSupersedeItem: {
     render: (position: number, memoryId: string) =>
-      `${position}번 기억은 일부 값이 바뀜: ${PLAIN_MEMORY_ID.test(memoryId) ? memoryId : JSON.stringify(memoryId)}`,
+      `${position}번 기억은 일부 값이 바뀜: ${shownMemoryId(memoryId)}`,
     guard: SERVER_NOTE_GUARD,
   },
 } as const;

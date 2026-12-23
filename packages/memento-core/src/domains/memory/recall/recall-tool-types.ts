@@ -34,8 +34,10 @@ export interface NeighborMemoryItem {
   id: string;
   content: string;
   similarity: number;
+  /** #1937: 첨부 원본의 위치. 결과 항목의 `attachments` 와 같은 조건으로 실린다 */
+  attachments?: RecallAttachment[];
   /** MCP 응답 확장 시 타입 안정성을 위해 unknown으로 제한 */
-  [key: string]: string | number | undefined;
+  [key: string]: string | number | RecallAttachment[] | undefined;
 }
 
 /**

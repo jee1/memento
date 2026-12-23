@@ -44,7 +44,7 @@ In every case, Memento does not keep the original photo. It stays in the inbox f
 
 Start with option 1. You do not have to run a model, and if your AI tool has already seen the image, the photo goes nowhere new. Choose option 2 if you add many photos without an AI tool, or if you do not want photos to leave your computer.
 
-With every option, the saved description is in your own database. When an AI tool later reads that memory, the description text goes to that tool's model provider. This is also true for option 2.
+With every option, the saved description is in your own database. When an AI tool later finds that memory with `recall`, the description text goes to that tool's model provider. This is also true for option 2. Memories that are added to a conversation without a search (`memory_injection`, hooks, session start) carry only a photo marker, the text you wrote alongside it, and the file location, not the description. If you edited the memory with `memory_id`, your own text is left out too; `recall` still returns it.
 
 ## First: turn attachments on
 
@@ -119,7 +119,8 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 
 - **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs.
 - **With `true`, text can leave your computer even if you chose a local model.** If Ollama cannot be reached, relation extraction and procedure extraction fall back to OpenAI or Gemini when a key for them is set. To keep the text on your computer, leave this at `false`, or turn it on only in an installation with no external provider keys at all. Turn it off before you add an external provider later.
-- Three paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`), the personal knowledge agent when it uses an external model, and AI tools that read the memory. The first two are not used by default.
+- Two paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`) and AI tools that look up and read the memory. Remote embeddings are not used by default.
+- The personal knowledge agent does not send text read from attachments to an external model, whatever this setting is. The attachment marker (such as “[사진 있음…]”, photo attached) and the text you wrote alongside it are sent. For an edited attachment memory, only the marker is sent.
 - A memory that restates attachment text in other words is not recognized. If an AI tool saves a photo description that way in another memory, that memory is sent like any other. Some summaries of agent session records are not recognized either.
 - The setting is about text. Photos are only handed to the command you set in option 2 or 3.
 

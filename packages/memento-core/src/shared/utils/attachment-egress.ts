@@ -5,6 +5,7 @@
  * 전송 층과 절차 추출기는 아무 글이나 받는다. 모델을 부르는 파일은 `test/architecture/outbound-model-callers.spec.ts` 가 목록으로 지킨다.
  * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
  */
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
 import { MEMORY_ID_BODY } from '../validation/memory-id.js';
@@ -35,6 +36,38 @@ const MEMORY_IDS = new RegExp(MEMORY_ID_BODY, 'g');
 
 export function holdsAttachmentLines(text: string): boolean {
   return ATTACHMENT_LINES.some((line) => line.test(text));
+}
+
+/**
+ * 서버 표시 경계의 위치 줄(SERVER_LINE_HEADS 의 injectionAttachment, memoryAttachment). `memory_injection` 결과에는 기억 id 가 없어
+ * 도구 기록에 이 줄이 있으면 첨부 기억을 읽은 것으로 본다. 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다.
+ * 가져온 id 는 따옴표 안에 있고 공백이 들기도 한다
+ */
+const LOCATION_LINE = /기억 (?:\S{1,200} |\\{0,8}"[^\n]{1,600}?" )?첨부 \p{Nd}+(?: \([^)\n]{1,40}\))?: \\{0,8}"/u;
+
+export function holdsLocationLine(text: string): boolean {
+  return LOCATION_LINE.test(text);
+}
+
+/**
+ * 받는 폴더 뒤에 오는 첨부 파일 이름. JSON 글자열의 한 줄 안에서만 이어진다. 확장자 뒤에 한글 조사가 붙은 글(「a.jpg를 읽고」)도 센다.
+ * 첨부는 앞 바이트로 종류를 정해 확장자가 없거나 드문 파일도 받는데, 그런 이름은 알아보지 못한다
+ */
+const FILE_IN_FOLDER = /^\/(?!\s)(?:\\["\\]|[^"\\]){1,1000}?\.(?:jpe?g|jpe|jfif|png|gif|webp|bmp|tiff?|hei[cf]|avif|pdf|m4[abv]|mp[34]|mpga|mov|3gp|wav|og[ga]|opus|flac|webm|aac)(?![a-z0-9_])/i;
+
+/**
+ * 도구 입력(JSON)이 받는 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
+ * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다
+ */
+export function opensInboxFile(inputJson: string): boolean {
+  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir].some((dir) => {
+    const folder = dir ? JSON.stringify(path.normalize(dir).replace(/\/+$/, '')).slice(1, -1) : '';
+    if (!folder) return false;
+    for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {
+      if (FILE_IN_FOLDER.test(inputJson.slice(at + folder.length, at + folder.length + 2100))) return true;
+    }
+    return false;
+  });
 }
 
 /** 첨부 칸이 있거나, 읽을 수 없는데 그 낱말이 보이면 첨부 기억으로 본다 */
@@ -92,7 +125,7 @@ export function namesAttachmentField(text: string): boolean {
  * 저장할 때 도구 기록을 보고 from_attachment 를 적은 요약은 그 답을 따른다. 이 검사는 그 전에 만든 요약을 위한 것이다
  */
 function isSessionSummaryWithAttachments(row: OriginRow): boolean {
-  return namesAttachmentField(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary'
+  return (namesAttachmentField(row.content) || holdsLocationLine(row.content)) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary'
     && contextOf(row.originSource).from_attachment !== false;
 }
 
@@ -158,14 +191,14 @@ export function markFromAttachment(originSource: string, fromAttachment = true):
 
 /**
  * 기억의 글을 다른 행에 옮기거나 고쳐 쓸 때 새 origin_source 에 첨부에서 왔다는 근거를 잇는다. 잇지 않으면 새 글이 관문을 지난다.
- * 덩어리 줄은 고쳐 쓰면서 사라지기도 해서 옛 행이 첨부 글을 든 것만으로 표시한다. next 에 첨부 칸이 그대로 있으면 그것으로 막히니 더하지 않는다
+ * 덩어리 줄은 고쳐 쓰면서 사라지기도 해서 옛 행이 첨부 글을 든 것만으로 표시한다. next 에 첨부 칸이 그대로 있어도 표시한다.
+ * 고친 본문에는 첨부 글이 덩어리 밖에 섞이기도 해서, 자동 주입이 덩어리만 빼면 새기 때문이다(spec 9.6)
  */
 export function inheritAttachmentSources(db: Database.Database, previousId: string, next: string): string {
   const previous = readOrigins(db, [previousId]).get(previousId);
   if (!previous) return next;
   const inherited = sourceEpisodicIds(previous.originSource);
-  const fromAttachment = contextOf(previous.originSource).from_attachment === true
-    || (carriesAttachmentText(previous) && !marksAttachments(next));
+  const fromAttachment = contextOf(previous.originSource).from_attachment === true || carriesAttachmentText(previous);
   if (inherited.length === 0 && !fromAttachment) return next;
   return withContext(next, {
     ...(inherited.length > 0 ? { source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] } : {}),
@@ -188,6 +221,33 @@ export function markSummariesOfAttachment(db: Database.Database, memoryId: strin
   }
 }
 
+export interface AttachmentTrace {
+  originSource: string | null;
+  /** 첨부 글이 이 기억에 붙은 덩어리에만 있다. false 면 본문 어디에 섞였는지 알 수 없다 */
+  blocksOnly: boolean;
+}
+
+/**
+ * 첨부에서 나온 글이 든 기억을 id 별로 찾는다. 설정과 무관하다. 요약은 근거 기억 가운데 첨부 기억이 있으면 든 것으로 본다.
+ * DB 에 없는 id 는 첨부 기억이었는지 알 수 없어 든 것으로 본다.
+ */
+export function traceAttachmentText(
+  db: Database.Database,
+  memories: ReadonlyArray<{ id: string; content: string }>,
+): Map<string, AttachmentTrace> {
+  const origins = readOrigins(db, memories.map((memory) => memory.id));
+  const attachmentIds = attachmentMemoryIds(db, origins);
+  const traces = new Map<string, AttachmentTrace>();
+  for (const { id, content } of memories) {
+    const originSource = origins.get(id)?.originSource ?? null;
+    if (origins.has(id) && !attachmentIds.has(id) && !holdsAttachmentLines(content)) continue;
+    // 다른 기억에서 옮겨 온 글이 섞였으면 덩어리만 빼서는 모자란다
+    const moved = contextOf(originSource).from_attachment === true || sourceEpisodicIds(originSource).length > 0;
+    traces.set(id, { originSource, blocksOnly: !moved && marksAttachments(originSource) });
+  }
+  return traces;
+}
+
 export function attachmentTextMayLeave(): boolean {
   return mementoConfig.attachmentTextEgress;
 }
@@ -206,14 +266,10 @@ export function splitOutbound<T extends { id: string; content: string }>(
     split.sendable = memories as unknown as Array<Outbound<T>>;
     return split;
   }
-  const origins = readOrigins(db, memories.map((memory) => memory.id));
-  const attachmentIds = attachmentMemoryIds(db, origins);
+  const traces = traceAttachmentText(db, memories);
   for (const memory of memories) {
-    if (!origins.has(memory.id) || attachmentIds.has(memory.id) || holdsAttachmentLines(memory.content)) {
-      split.withheld.push(memory);
-    } else {
-      split.sendable.push(memory as Outbound<T>);
-    }
+    if (traces.has(memory.id)) split.withheld.push(memory);
+    else split.sendable.push(memory as Outbound<T>);
   }
   return split;
 }

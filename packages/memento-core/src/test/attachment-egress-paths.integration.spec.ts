@@ -18,6 +18,8 @@ import { SummarizationService } from '../domains/consolidation/services/summariz
 import { MemoryEmbeddingService } from '../domains/embedding/services/memory-embedding-service.js';
 import { writeDescriptionResult } from '../domains/memory/attachment/attachment-description-result.js';
 import { type DescriptionJobRow, insertDescriptionJob } from '../domains/memory/attachment/attachment-description-job.js';
+import { ToolContextKnowledgeContextAdapter } from '../domains/personal-agent/adapters/tool-context-knowledge-context-adapter.js';
+import { PersonalKnowledgeAgentService } from '../domains/personal-agent/services/personal-knowledge-agent-service.js';
 import { LlmProceduralExtractor } from '../domains/memory/procedural/procedural-llm-extractor.js';
 import { rollbackToVersion } from '../domains/memory/procedural/procedural-rollback-service.js';
 import { RememberTool } from '../domains/memory/remember/remember-tool.js';
@@ -568,6 +570,43 @@ describe('첨부 글을 옮긴 행', () => {
       expect(sendableOf([summary, promoted])).toEqual([]);
     });
 
+    it.each([
+      ['번호로 가리킨 줄', '1번 기억 첨부 1 (있음, 설명 쓰는 중): "/home/me/inbox/a.jpg"'],
+      ['id 로 가리킨 줄', '기억 mem_x 첨부 2: "/home/me/inbox/a.jpg"'],
+      ['공백이 든 가져온 id 로 가리킨 줄', '기억 "old brief 1" 첨부 1 (있음): "/home/me/inbox/a.jpg"'],
+    ])('memory_injection 결과에 첨부 위치(%s)만 있어도 둘 다 보내지 않는다', (_name, line) => {
+      const { summary, promoted } = recordSession(
+        [{ output: { text: JSON.stringify({ message: `저장된 자료\n${line}` }) } }, { decision: PLAIN_TEXT }], 'mcp__memento__memory_injection',
+      );
+      expect(sendableOf([summary, promoted])).toEqual([]);
+    });
+
+    it('도구 기록에 남지 않는 주입에서 위치를 받아 원본을 연 세션은 둘 다 보내지 않는다', () => {
+      mementoConfig.attachmentInboxHostDir = '/home/me//x/../받는 "폴더"/';
+      const read = (file_path: string) => [{ input: { file_path }, output: { text: PLAIN_TEXT } }, { decision: PLAIN_TEXT }];
+      const sendableAfter = (file_path: string) => {
+        const { summary, promoted } = recordSession(read(file_path), 'Read');
+        const count = sendableOf([summary, promoted]).length;
+        db.exec(`DELETE FROM agent_memory_promotion_candidate; DELETE FROM agent_observation; DELETE FROM agent_session; DELETE FROM memory_item WHERE id <> 'photo'`);
+        return count;
+      };
+      // 첨부 기억이 없는 설치는 그 폴더의 파일을 읽어도 그대로다
+      expect(sendableAfter('/home/me/받는 "폴더"/a.jpg')).toBe(2);
+      insert('photo', blockOf('그림 설명'), { origin: originOf('그림 설명') });
+      expect(sendableAfter('/home/me/받는 "폴더"/a.jpg')).toBe(0);
+      // 확장자에 조사가 붙은 부탁, 드문 확장자, 긴 경로도 원본을 연 것이다
+      for (const opened of ['a.jpg를 읽고 설명해', 'a.m4b', 'a.jfif', `${'긴이름/'.repeat(100)}a.pdf`]) {
+        expect(sendableAfter(`/home/me/받는 "폴더"/${opened}`), opened).toBe(0);
+      }
+      expect(sendableAfter('/home/me/받는 "폴더"/ 에 영수증(receipt.pdf)을 둔다')).toBe(2);
+      expect(sendableAfter('/home/me/받는 "폴더"-old/a.jpg')).toBe(2);
+      expect(sendableAfter('/home/me/받는 "폴더"')).toBe(2);
+      expect(sendableAfter('/home/me/받는 "폴더"/README.md')).toBe(2);
+      // 결과에만 나온 경로는 파일을 연 것이 아니다
+      const listed = recordSession([{ input: { command: 'ls' }, output: { text: '/home/me/받는 "폴더"/a.jpg' } }, { decision: PLAIN_TEXT }], 'Bash');
+      expect(sendableOf([listed.summary, listed.promoted])).toHaveLength(2);
+    });
+
     it('기억 도구가 아닌 도구가 읽은 첨부 덩어리가 요약에서 잘려도 둘 다 보내지 않는다', () => {
       const { summary, promoted } = recordSession(
         [{ output: '가'.repeat(8000) }, { output: { text: blockOf('그림 설명') } }, { decision: PLAIN_TEXT }], 'Read',
@@ -590,6 +629,26 @@ describe('첨부 글을 옮긴 행', () => {
       const { summary, promoted } = recordSession([{ output: { memory_id: 'mem_read', content: PLAIN } }, { decision: PLAIN }]);
       expect(sendableOf([summary, promoted])).toEqual([summary, promoted]);
     });
+  });
+});
+
+describe('개인 비서', () => {
+  it('서버가 모델에 보내는 묶음에는 첨부 표시만 있고 글과 파일 위치는 없다', async () => {
+    mementoConfig.attachmentInboxHostDir = '/home/me/inbox';
+    insert('photo', `회의실 주전자\n\n${blockOf('그림 설명')}`, { origin: { tool: 'remember', attachments: [{ kind: 'image', sha256: SHA, path: 'a.jpg', size_bytes: 10 }] } });
+    insert('plain', `회의실 주전자 ${PLAIN}`);
+    const context = { db, services: { hybridSearchEngine: HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider) } } as unknown as ToolContext;
+    const complete = vi.fn(async (messages: unknown) => {
+      sent.push(JSON.stringify(messages));
+      return { text: '답', model: 'm', provider: 'p' };
+    });
+    const service = new PersonalKnowledgeAgentService({ context: new ToolContextKnowledgeContextAdapter(context), llm: { complete } } as never);
+
+    await service.runOneTurn({ userMessage: '회의실 주전자', tokenBudget: 4000, maxMemories: 5 } as never);
+
+    expectOnlyPlainLeft();
+    expect(sent.join('\n')).toContain('사진 있음');
+    expect(sent.join('\n')).not.toMatch(/a\.jpg|\/home\/me\/inbox/);
   });
 });
 

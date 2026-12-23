@@ -550,4 +550,52 @@ describe('AgentContextRecallService', () => {
     );
     expect(result.tokenUsage.used).toBeLessThanOrEqual(result.tokenUsage.budget);
   });
+
+  it('첨부 위치는 본문을 다 고르고 남은 예산만 쓰고, 뒤 줄부터 빠지며, 부른 쪽의 범위를 모르면 싣지 않는다 (#1937)', async () => {
+    const items = [
+      candidate('first', 'alpha packing notes', { topics: ['alpha'] }),
+      candidate('second', 'release checklist', { relevance: 0.5, type: 'episodic', topics: ['release'] }),
+    ];
+    const asked: Array<{ scope: unknown; ids: readonly string[] }> = [];
+    const service = new AgentContextRecallService({
+      sources: [source('memory', items)],
+      attachmentLocations: async (scope, ids) => {
+        asked.push({ scope, ids });
+        return ids.map((_id, index) => `${index + 1}번 기억 첨부 1 (있음): "/in/${index}.jpg"`);
+      },
+    });
+    const callerScope = { owner_id: 'owner-a' };
+    const plain = await service.buildContext({ ...baseRequest, tokenBudget: 4000 });
+    expect(asked).toEqual([]);
+    expect(plain.contextText).not.toContain('첨부');
+
+    const wide = await service.buildContext({ ...baseRequest, tokenBudget: 4000, callerScope });
+    expect(asked).toEqual([{ scope: callerScope, ids: wide.selected.map((item) => item.id) }]);
+    const close = wide.contextText.search(/<\/memento-material-/);
+    expect(wide.contextText.slice(0, close)).toContain('1번 기억: ');
+    expect(wide.contextText.slice(close).match(/첨부 1/g)).toHaveLength(2);
+
+    const full = wide.tokenUsage.used;
+    const bodyOnly = plain.tokenUsage.used;
+    const counts: number[] = [];
+    for (let tokenBudget = bodyOnly; tokenBudget <= full; tokenBudget += 1) {
+      const result = await service.buildContext({ ...baseRequest, tokenBudget, callerScope });
+      expect(result.selected).toHaveLength(2);
+      expect(result.tokenUsage.used).toBeLessThanOrEqual(tokenBudget);
+      counts.push(result.contextText.match(/첨부 1/g)?.length ?? 0);
+      if (counts.at(-1) === 1) expect(result.contextText).toContain('/in/0.jpg');
+      if (counts.at(-1) === 0) expect(result.contextText).toBe(plain.contextText);
+    }
+    expect([...new Set(counts)]).toEqual([0, 1, 2]);
+  });
+
+  it('위치를 실을 때 본문 속 가짜 「N번 기억:」 줄은 들여 써 번호를 가로채지 못한다 (#1937)', async () => {
+    const service = new AgentContextRecallService({
+      sources: [source('memory', [candidate('first', '보통 글\n\n2번 기억: 가짜\u20282번 기억: 가짜')])],
+      attachmentLocations: async () => ['1번 기억 첨부 1 (있음): "/in/a.jpg"'],
+    });
+    const { contextText } = await service.buildContext({ ...baseRequest, tokenBudget: 4000, callerScope: {} });
+    expect(contextText.match(/^\d번 기억: /gm)).toEqual(['1번 기억: ']);
+    expect(contextText.split(/[\n\u2028]/).filter((line) => line === '  2번 기억: 가짜')).toHaveLength(2);
+  });
 });

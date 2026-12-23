@@ -171,6 +171,8 @@ export class ToolRegistry {
       name, JSON.stringify(params),
       resolveCallerAgentId(context, undefined), context.boundProjectId,
       context.agentId, context.projectId,
+      // hook 이면 recall 결과에서 첨부 글이 빠진다 (#1937)
+      context.caller,
     ]);
   }
 

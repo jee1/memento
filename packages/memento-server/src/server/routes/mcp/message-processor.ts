@@ -8,6 +8,9 @@ import {
   MemoryNeighborService,
   getVectorSearchEngine,
   callerMemoryScope,
+  hideAttachmentText,
+  attachmentReaderOf,
+  withAttachmentLocations,
   type CallerMemoryScope
 } from '@memento/core';
 import {
@@ -57,6 +60,8 @@ type MemoryResourceData = {
   created_at: string;
   last_accessed: string | null;
   pinned: boolean;
+  /** 첨부 원본의 위치(#1937 9.6). 소유한 기억에만 */
+  attachments?: unknown[];
   neighbors?: unknown[];
   neighbors_count?: number;
   neighbors_query_time?: number;
@@ -432,17 +437,20 @@ async function readMemoryResource(
     return createJsonRpcError(requestId, -32602, 'Invalid params', `Memory not found: ${memoryId}`);
   }
 
+  // 읽기 스코프는 handleResources 가 먼저 확인했다
+  const [located] = await withAttachmentLocations(attachmentReaderOf(db, scope), hideAttachmentText(db, [memory]), (row) => row.id);
   const memoryData: MemoryResourceData = {
     id: memory.id,
     type: memory.type,
-    content: memory.content,
+    content: located!.content,
     importance: memory.importance,
     privacy_scope: memory.privacy_scope,
     tags: memory.tags ? JSON.parse(memory.tags) : [],
     source: memory.source,
     created_at: memory.created_at,
     last_accessed: memory.last_accessed,
-    pinned: memory.pinned === 1
+    pinned: memory.pinned === 1,
+    ...(located!.attachments ? { attachments: located!.attachments } : {})
   };
 
   if (query.get('include_neighbors') === 'true') {
@@ -476,7 +484,8 @@ async function attachMemoryNeighbors(
       similarity_threshold: 0.8,
       scope
     });
-    memoryData.neighbors = neighborsResult.neighbors;
+    const neighbors = hideAttachmentText(db, neighborsResult.neighbors);
+    memoryData.neighbors = await withAttachmentLocations(attachmentReaderOf(db, scope), neighbors, (row) => row.id);
     memoryData.neighbors_count = neighborsResult.total_count;
     memoryData.neighbors_query_time = neighborsResult.query_time;
   } catch (error) {

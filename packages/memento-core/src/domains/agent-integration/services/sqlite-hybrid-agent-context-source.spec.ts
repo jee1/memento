@@ -26,7 +26,8 @@ describe('SqliteHybridAgentContextSource', () => {
         created_at TEXT NOT NULL,
         tags TEXT,
         is_deleted INTEGER DEFAULT 0,
-        superseded_by TEXT
+        superseded_by TEXT,
+        origin_source TEXT
       );
       INSERT INTO memory_item (id, type, content, importance, privacy_scope, owner_id,
         project_id, process_id, session_id, confidence, created_at, tags) VALUES

@@ -30,6 +30,7 @@ import {
 } from '@memento/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type Database from 'better-sqlite3';
+import { searchCallerOf } from './utils/search-caller.js';
 import { ToolDispatchError, mapToolExecutionErrorToJsonRpc } from './utils/mcp-tool-call-error.js';
 import { OWNER_FILTER_TOOLS } from './owner-filter-tools.js';
 import { countToolCall, defaultConnectionForTransport, type UsageConnection } from './usage-recording.js';
@@ -52,7 +53,7 @@ export type ToolAuditContext = {
   /** API 토큰에 묶인 project. 헤더로 주장한 projectId 와 달리 인자로 바꿀 수 없다 (#1094). */
   boundProjectId?: string | null;
   projectId?: string | null;
-  /** 검색 호출 주체 표시(X-Memento-Caller). 검색 telemetry 에만 쓰인다 (#1910). */
+  /** 검색 호출 주체 표시(X-Memento-Caller). 검색 telemetry 에 남고(#1910), hook 이면 recall 이 첨부 글을 뺀다(#1937). */
   caller?: SearchCaller;
   scopes?: readonly ApiScope[];
   /**
@@ -340,6 +341,8 @@ export function createToolDispatcher(options: {
       assertToolAuditCoverage(db, name, args, auditContext);
       executionStarted = true;
       assertToolScope(name, auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId);
+      // 묶인 토큰이 더한 owner, project 인자가 섞이지 않게 보낸 그대로를 본다
+      const caller = searchCallerOf(name, rawArgs, auditContext);
       const context = createToolContext({
         db,
         services,
@@ -347,7 +350,7 @@ export function createToolDispatcher(options: {
         ...(auditContext.boundAgentId ? { boundAgentId: auditContext.boundAgentId } : {}),
         ...(auditContext.boundProjectId ? { boundProjectId: auditContext.boundProjectId } : {}),
         ...(auditContext.projectId ? { projectId: auditContext.projectId } : {}),
-        ...(auditContext.caller ? { caller: auditContext.caller } : {}),
+        ...(caller ? { caller } : {}),
         canReadMemories: scopesPermitRead(auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId),
       });
       const result = await (options.execute ?? executeTool)(name, args, context);

@@ -3,6 +3,8 @@
  * Memento MCP Server와 통신하기 위한 클라이언트 라이브러리 타입들
  */
 
+import type { AttachmentLocation } from './attachment-notes.js';
+
 // ============================================================================
 // 기본 타입들
 // ============================================================================
@@ -48,6 +50,8 @@ export interface MemoryItem {
   metadata?: Record<string, unknown>;
   /** recall 결과에서 이 기억의 일부 값을 바꾼 새 기억(부분 대체, #1943). 없으면 키도 없다. */
   partially_superseded_by?: { memory_id: string; note: string }[];
+  /** 첨부 원본의 위치. 본문을 읽을 수 있고 그 기억을 소유한 호출자에게만 온다 */
+  attachments?: AttachmentLocation[];
 }
 
 export interface CreateMemoryParams {
@@ -124,6 +128,8 @@ export interface RecallCallOptions {
   vector_weight?: number;
   /** 하이브리드 검색 가중치 (0–1). 서버 `recall` 도구 `text_weight`와 동일 */
   text_weight?: number;
+  /** 모델이 고르지 않은 자동 검색이면 true. 서버가 첨부에서 읽은 글을 빼고 준다 */
+  automatic?: boolean;
 }
 
 export interface SearchResult {
@@ -159,6 +165,8 @@ export interface HybridSearchParams {
   /** recall과 동일 — score_breakdown을 쓰려면 include_metadata·include_score_breakdown 필요 */
   include_metadata?: boolean;
   include_score_breakdown?: boolean;
+  /** 모델이 고르지 않은 자동 검색이면 true. 서버가 첨부에서 읽은 글을 빼고 준다 */
+  automatic?: boolean;
 }
 
 export interface HybridSearchResult {
@@ -184,6 +192,8 @@ export interface HybridSearchItem {
   score: number; // MemorySearchResult와 호환성을 위해 추가
   recall_reason: string;
   score_breakdown?: unknown;
+  /** 첨부 원본의 위치. 본문을 읽을 수 있고 그 기억을 소유한 호출자에게만 온다 */
+  attachments?: AttachmentLocation[];
 }
 
 // ============================================================================

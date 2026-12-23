@@ -107,9 +107,19 @@ describe('StdioTransport', () => {
     expect(instance.callTool).toHaveBeenCalledWith({
       name: 'recall',
       arguments: { query: 'q', memory_types: ['working', 'episodic', 'semantic'], limit: 5 },
+      _meta: { 'memento/caller': 'model' },
     });
     const args = instance.callTool.mock.calls[0][0].arguments;
     expect(args).not.toHaveProperty('type');
+  });
+
+  it('marks an automatic recall', async () => {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const MockClient = Client as any;
+    MockClient.mockClear();
+    const t = new StdioTransport({ command: 'npx', args: [] });
+    await t.recall('q', undefined, 5, true);
+    expect(MockClient.mock.results[0].value.callTool.mock.calls[0][0]._meta).toEqual({ 'memento/caller': 'hook' });
   });
 
   it('recall with type filter sends memory_types and no type key', async () => {
@@ -123,6 +133,7 @@ describe('StdioTransport', () => {
     expect(instance.callTool).toHaveBeenCalledWith({
       name: 'recall',
       arguments: { query: 'q', memory_types: ['semantic'], limit: 5 },
+      _meta: { 'memento/caller': 'model' },
     });
     const args = instance.callTool.mock.calls[0][0].arguments;
     expect(args).not.toHaveProperty('type');

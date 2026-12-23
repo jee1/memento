@@ -106,10 +106,10 @@ describe('첨부에서 온 근거 잇기 (#1937)', () => {
     expect(sendable('from-photo', 'from-plain')).toEqual(['from-plain']);
   });
 
-  it('새 origin 에 첨부 칸이 그대로 있으면 표시를 더하지 않는다', () => {
+  it('새 origin 에 첨부 칸이 그대로 있어도 고쳐 쓴 기억이라고 표시한다', () => {
     add('photo', { attachments: [{ kind: 'image' }] });
     const kept = '{"tool":"remember","attachments":[{"kind":"image"}]}';
-    expect(inheritAttachmentSources(db, 'photo', kept)).toBe(kept);
+    expect(JSON.parse(inheritAttachmentSources(db, 'photo', kept))).toEqual({ ...JSON.parse(kept), context: { from_attachment: true } });
     expect(JSON.parse(inheritAttachmentSources(db, 'photo', '{"tool":"remember"}'))).toEqual({ tool: 'remember', context: { from_attachment: true } });
   });
 });

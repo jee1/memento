@@ -5,14 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import { SERVER_LINE_GUARDS, SERVER_LINE_HEADS } from '../../../../shared/utils/server-line-heads.js';
 import { partialSupersedeLines } from '../../supersede/supersede-partial-notes.js';
-import { renderServerNotes } from '../../tools/memory-injection-server-notes.js';
+import { attachmentLocationLines } from '../../tools/attachment-locations.js';
 import { buildAttachmentBlocks, buildAudioBlock, renderTranscribedLines, renderTranscriptionFailure } from '../attachment-body.js';
 import { hasUnsafePathChar, visibleForm } from '../attachment-path-chars.js';
-import { formatAttachmentLines } from '../attachment-read-view.js';
 
 const CONTENT = 'ZZCONTENTZZ';
 const guarded = (line: string) => SERVER_LINE_GUARDS.some((guard) => guard.test(visibleForm(line)));
-const serverLines = (text: string) => text.split('\n').filter((line) => line.trim() && !line.includes(CONTENT) && !/^(<\/?memento-note-|아래 memento-note )/.test(line));
+const serverLines = (text: string) => text.split('\n').filter((line) => line.trim() && !line.includes(CONTENT));
 const item = (over: Record<string, unknown>) => ({
   kind: 'image' as const, sha256: 'a'.repeat(64), sizeBytes: 1, relPath: 'x.png', converter: 'ocr:tesseract.js-7.0.0/kor+eng', text: '', ...over,
 });
@@ -24,6 +23,7 @@ describe('서버 줄 머리 표', () => {
       SERVER_LINE_HEADS.ocrText.render('ocr:x'), SERVER_LINE_HEADS.pdfText.render('pdf-text:y'), SERVER_LINE_HEADS.sha256.render('b'.repeat(64)),
       SERVER_LINE_HEADS.truncated.render(), SERVER_LINE_HEADS.emptyPages.render(3), SERVER_LINE_HEADS.ocrPages.render(3, 3),
       SERVER_LINE_HEADS.injectionAttachment.render(3, 2, '/h/a.png', '있음'),
+      SERVER_LINE_HEADS.memoryAttachment.render('mem_1', 2, '/h/a.png', '있음'),
       SERVER_LINE_HEADS.partialSupersedeItem.render(4, 'mem_1'), SERVER_LINE_HEADS.transcriptionPending.render(),
       SERVER_LINE_HEADS.descriptionPending.render(), SERVER_LINE_HEADS.descriptionFailed.render('attachment_description_unclean'),
       SERVER_LINE_HEADS.descriptionText.render('describe.sh#0123456789ab'),
@@ -40,20 +40,19 @@ describe('서버 줄 머리 표', () => {
       item({ kind: 'pdf', converter: 'pdf-text:pdfjs-6.5.438', text: CONTENT, emptyPages: 2 }),
       item({ text: `${CONTENT} long` }),
     ], 70);
-    const views = new Map([['m1', [
+    const views = [
       { index: 1, kind: 'image' as const, path: 'a.png', host_path: '/h/a.png', sha256: 'c'.repeat(64), state: 'present' as const },
       { index: 2, kind: 'pdf' as const, path: 'b.pdf', host_path: '/h/b.pdf', sha256: 'd'.repeat(64) },
-    ]]]);
+    ];
     const partial = new Map([['m1', [{ memory_id: 'mem_2', note: '' }]]]);
-    const injection = formatAttachmentLines(1, views.get('m1')!).join('\n');
+    const injection = [1, 'mem_1', '가져온 id'].flatMap((memory) => attachmentLocationLines(memory, views)).join('\n');
     const partialText = partialSupersedeLines(['m1'], partial).join('\n');
-    const block = renderServerNotes(['m1'], views, formatAttachmentLines, partial);
     const audio = [
       buildAudioBlock(2, { sha256: 'e'.repeat(64), description: CONTENT }),
       renderTranscribedLines('stt:python#0123456789ab', `${CONTENT} ${'y'.repeat(40)}`, 20),
       renderTranscriptionFailure('attachment_conversion_empty'),
     ].join('\n');
-    for (const text of [body, injection, partialText, block, audio]) {
+    for (const text of [body, injection, partialText, audio]) {
       const lines = serverLines(text);
       expect(lines.length).toBeGreaterThan(0);
       expect(lines.filter((line) => !guarded(line))).toEqual([]);

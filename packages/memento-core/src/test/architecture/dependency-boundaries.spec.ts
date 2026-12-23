@@ -35,6 +35,7 @@ const DOMAIN_DEPENDENCY_ORDER = [
   'memory', 'forgetting', 'telemetry', 'search', 'relation', 'embedding', 'settings',
 ] as const;
 const DOMAIN_DIRECTION_ALLOWLIST: readonly AllowlistEntry[] = [
+  { path: 'agent-integration→memory', rationale: '자동 주입 본문에서 첨부 글을 뺌 (#1937)' },
   { path: 'agent-integration→search', rationale: '주입 후보 검색' },
   { path: 'anchor→embedding', rationale: '앵커 검색·관계 탐색·관측' },
   { path: 'anchor→monitoring', rationale: '앵커 검색·관계 탐색·관측' },
@@ -57,7 +58,7 @@ const DOMAIN_DIRECTION_ALLOWLIST: readonly AllowlistEntry[] = [
   { path: 'search→relation', rationale: '검색 임베딩·관계 확장' },
   { path: 'telemetry→search', rationale: '검색 품질 집계' },
 ];
-const FROZEN_DOMAIN_DIRECTION_ALLOWLIST_SIZE = 21;
+const FROZEN_DOMAIN_DIRECTION_ALLOWLIST_SIZE = 22;
 
 /**
  * Frozen cross-domain internal imports (#1610 step 1).

@@ -1,0 +1,96 @@
+/**
+ * 기억에 붙은 첨부 파일의 위치 (#1937 spec 9.2, 9.3). 위치를 내는 길은 모두 이 파일을 지난다.
+ * 본문을 읽을 수 있고 소유한 기억만 보기를 만든다. 위치는 본문에 섞지 않고 따로 낸 칸이나 서버 표시 줄로만 나간다.
+ */
+import type Database from 'better-sqlite3';
+import { filterCallerReadableOwnedIds } from '../../../tools/caller-scope.js';
+import type { ToolContext } from '../../../tools/types.js';
+import { logger } from '../../../shared/utils/logger.js';
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { selectAttachmentOriginSources } from '../repositories/memory-item-repository.js';
+import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
+import type { DescriptionStatus, RecallAttachment } from '../attachment/attachment-read-view.js';
+import type { TranscriptionStatus } from '../attachment/attachment-transcription-job.js';
+
+const STATE_WORD: Record<NonNullable<RecallAttachment['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
+const TRANSCRIPTION_WORD: Record<TranscriptionStatus, string> = {
+  queued: '받아쓰기 대기',
+  running: '받아쓰는 중',
+  done: '받아쓰기 끝',
+  failed: '받아쓰기 실패',
+  cancelled: '받아쓰기 취소',
+};
+/** 끝난 설명은 본문에 있어 주입 줄에 적지 않는다 */
+const DESCRIPTION_WORD: Partial<Record<DescriptionStatus, string>> = {
+  queued: '설명 쓰는 중',
+  running: '설명 쓰는 중',
+  failed: '설명 실패',
+};
+
+/** 묶임 칸이 없으면 운영자로 보아 위치를 모두 준다. 빠뜨려도 컴파일되니, 받은 ToolContext 를 그대로 넘기거나 attachmentReaderOf 로 만든다 */
+export type AttachmentReader = Pick<ToolContext, 'db' | 'boundAgentId' | 'boundProjectId' | 'canReadMemories'>;
+
+export async function attachmentViewsForMemoryIds(
+  reader: AttachmentReader,
+  ids: readonly string[],
+): Promise<Map<string, RecallAttachment[]>> {
+  try {
+    const rows = selectAttachmentOriginSources(reader.db, ids);
+    // 첨부 기록이 든 기억이 없으면 조회 보기 모듈(가드, fs)을 불러오지 않는다
+    if (rows.length === 0) return new Map();
+    const { attachmentViewsForOrigins } = await import('../attachment/attachment-read-view.js');
+    const owned = filterCallerReadableOwnedIds(reader, rows.map((row) => row.id));
+    return await attachmentViewsForOrigins(
+      rows.map((row) => ({ id: row.id, originSource: row.originSource })),
+      owned,
+      reader.db,
+    );
+  } catch (error) {
+    // 덤이라 실패해도 응답을 막지 않는다
+    logger.warn('첨부 위치를 조회하지 못했다', { error: error instanceof Error ? error.message : String(error) });
+    return new Map();
+  }
+}
+
+/** 도구 밖 경로(`/api/v1/agent`, MCP 자원)의 부른 쪽. 읽기 스코프는 그 경로가 먼저 확인한다 */
+export function attachmentReaderOf(db: Database.Database, scope: CallerMemoryScope): AttachmentReader {
+  return { db, boundAgentId: scope.owner_id, boundProjectId: scope.project_id };
+}
+
+/** 위치를 볼 수 있는 첨부 기억에만 `attachments` 칸을 더한다 */
+export async function withAttachmentLocations<T extends object>(
+  reader: AttachmentReader,
+  items: readonly T[],
+  idOf: (item: T) => string,
+): Promise<Array<T & { attachments?: RecallAttachment[] }>> {
+  const views = await attachmentViewsForMemoryIds(reader, items.map(idOf));
+  return items.map((item) => {
+    const attachments = views.get(idOf(item));
+    return attachments ? { ...item, attachments } : item;
+  });
+}
+
+/**
+ * 서버 표시 경계의 위치 줄. 가리키는 기억은 주입 본문의 번호로, 번호가 없는 글(브리프, 연관 기억)은 id 로 적는다.
+ * 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다
+ */
+export function attachmentLocationLines(memory: number | string, views: readonly RecallAttachment[] = []): string[] {
+  return views.map((v) => {
+    const words = [
+      v.state && STATE_WORD[v.state],
+      v.transcription && TRANSCRIPTION_WORD[v.transcription.state],
+      v.described && DESCRIPTION_WORD[v.described.state],
+    ].filter(Boolean).join(', ') || undefined;
+    return typeof memory === 'number'
+      ? SERVER_LINE_HEADS.injectionAttachment.render(memory, v.index, v.host_path, words)
+      : SERVER_LINE_HEADS.memoryAttachment.render(memory, v.index, v.host_path, words);
+  });
+}
+
+/** 에이전트 세션 주입이 쓰는 위치 줄. scope 는 토큰에 묶인 범위다 */
+export function agentAttachmentLocations(db: Database.Database): (scope: CallerMemoryScope, ids: readonly string[]) => Promise<string[]> {
+  return async (scope, ids) => {
+    const views = await attachmentViewsForMemoryIds(attachmentReaderOf(db, scope), ids);
+    return ids.flatMap((id, index) => attachmentLocationLines(index + 1, views.get(id)));
+  };
+}

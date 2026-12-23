@@ -31,7 +31,7 @@ MEMENTO_ATTACHMENTS_ENABLED=true
 MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 ```
 
-서버를 다시 띄운 뒤 `remember` 에 소리를 붙이면 응답의 첨부 항목이 `transcription: 'queued'` 다. 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 `memory_injection` 첨부 줄에 보인다.
+서버를 다시 띄운 뒤 `remember` 에 소리를 붙이면 응답의 첨부 항목이 `transcription: 'queued'` 다. 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 `memory_injection` 첨부 줄에 보인다. 받아쓴 글은 `recall` 로 직접 찾을 때만 나오고, 자동으로 붙는 기억에는 「소리 있음」과 함께 적은 본문만 나온다.
 
 가벼운 대안은 명령 배열 끝에 `"--light"` 를 더한다(large-v3-turbo, 모델은 `WhisperModel('large-v3-turbo', ...)` 로 미리 받는다).
 
@@ -138,6 +138,6 @@ Whisper 는 말이 끝난 뒤 조용한 끝에 녹음에 없는 줄(「한글자
 ## 개인정보
 
 - Memento 는 소리 바이트를 밖으로 보내지 않는다. 명령이 바이트를 어디로 보내는지(이 PC 의 모델이나 클라우드)는 운영자가 고른 명령에 달렸다. 이 예시는 이 PC 에서만 돈다.
-- 받아쓴 글이 든 기억은 검색 게이트, 관계 추출, 군집 판정과 요약, 대체 판정, 절차 추출의 모델로 보내지 않는다(그림 글과 같다). 보내려면 `MEMENTO_ATTACHMENT_TEXT_EGRESS=true` 로 켠다. 원격 임베딩을 고르거나 개인 지식 Agent 를 켠 설치에서는 본문이 그 제공자로 간다.
+- 받아쓴 글이 든 기억은 검색 게이트, 관계 추출, 군집 판정과 요약, 대체 판정, 절차 추출의 모델로 보내지 않는다(그림 글과 같다). 보내려면 `MEMENTO_ATTACHMENT_TEXT_EGRESS=true` 로 켠다. 원격 임베딩을 고른 설치에서는 본문이 그 제공자로 간다. 개인 지식 Agent 에는 이 글을 빼고 첨부 표시와 함께 적은 본문만 보낸다. `memory_id` 로 고친 첨부 기억은 표시만 보낸다.
 - 이 예시에는 화자 분리가 없고, Memento 는 화자 분리 인자를 넘기지 않는다. 운영자가 자기 명령에 화자 분리를 넣는 일은 막지 못한다. 녹음 속 사람이 말한 이름은 받아쓴 글에 그대로 남는다.
 - 받아쓴 글과 사본 경로는 서버 로그와 `job_run` 에 남지 않는다. `job_run` 에는 `attachment_transcription` 으로 성공 여부, 걸린 시간, 소리 초, 실패 코드만 남는다.

@@ -22,12 +22,17 @@ export async function recall(
 ): Promise<SearchResult> {
   client.ensureConnected();
 
-  const response = await client.httpClient.post('/tools/recall', {
+  const { automatic, ...bodyOptions } = recallOptions ?? {};
+  const body = {
     query,
     filters,
     limit,
-    ...recallOptions,
-  });
+    ...bodyOptions,
+  };
+
+  const response = automatic === true
+    ? await client.httpClient.post('/tools/recall', body, { headers: { 'X-Memento-Caller': 'hook' } })
+    : await client.httpClient.post('/tools/recall', body);
 
   const result = response.data.result;
 
@@ -61,6 +66,9 @@ export async function hybridSearch(
   }
   if (params.textWeight !== undefined) {
     recallExtras.text_weight = params.textWeight;
+  }
+  if (params.automatic === true) {
+    recallExtras.automatic = true;
   }
   const searchResult = await recall(client, params.query, params.filters, params.limit, recallExtras);
 

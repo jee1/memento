@@ -120,7 +120,7 @@ describe('attachment fs boundary (#1937)', () => {
     expect(findWatchedUsage("const b = process.binding('fs');")[0]?.module).toBe('process.binding');
   });
 
-  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 열하나(오류 문구, 금지 글자, 기동 진입, 본문, 받아쓰기와 그림 설명의 작업 행과 기동, 작업 중인 기억 고르기, 복사본의 행과 기동)뿐이다(나머지는 지연 불러오기)', async () => {
+  it('기능이 꺼진 설치가 불러오는 첨부 모듈은 fs 없는 열둘(오류 문구, 금지 글자, 기동 진입, 본문, 자동으로 붙는 본문, 받아쓰기와 그림 설명의 작업 행과 기동, 작업 중인 기억 고르기, 복사본의 행과 기동)뿐이다(나머지는 지연 불러오기)', async () => {
     const srcRoot = path.resolve(attachmentDir, '..', '..', '..');
     // 정적으로 불러도 되는 것은 fs 와 자식 프로세스를 쓰지 않는 순수 모듈뿐이다(쓰기 트랜잭션 안의 합치기가 이벤트 루프를 넘기지 않게 본문 모듈도 여기)
     const STATIC_OK = new Set([
@@ -128,6 +128,7 @@ describe('attachment fs boundary (#1937)', () => {
       'attachment-path-chars.js',
       'attachment-boot.js',
       'attachment-body.js',
+      'attachment-auto-text.js',
       'attachment-transcription-job.js',
       'attachment-transcription-boot.js',
       'attachment-transcription-scope.js',
@@ -171,6 +172,7 @@ describe('attachment fs boundary (#1937)', () => {
       'attachment-errors.ts',
       'attachment-path-chars.ts',
       'attachment-body.ts',
+      'attachment-auto-text.ts',
       'attachment-transcription-job.ts',
       'attachment-transcription-boot.ts',
       'attachment-description-job.ts',

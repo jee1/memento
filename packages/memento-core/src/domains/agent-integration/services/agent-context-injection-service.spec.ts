@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentContextRecallResult } from './agent-context-recall-service.js';
+import { AgentContextRecallService, type AgentContextRecallResult } from './agent-context-recall-service.js';
 import {
   AgentContextInjectionService,
   summarizeAgentInjectionTelemetry,
@@ -115,6 +115,51 @@ describe('AgentContextInjectionService', () => {
       selected: [],
       failureReason: null,
     });
+  });
+
+  it.each([
+    { timeoutMs: 1_250 },
+    { timeoutMs: 200 },
+  ])('첨부 위치 조회가 끝나지 않아도 제한 시간 $timeoutMs ms 안에 본문을 돌려준다 (#1937)', async ({ timeoutMs }) => {
+    const recallService = new AgentContextRecallService({
+      sources: [{
+        name: 'memory',
+        recall: async () => ({
+          items: [{
+            id: 'memory-1',
+            content: 'alpha packing notes',
+            type: 'procedural' as const,
+            relevance: 0.9,
+            importance: 0.8,
+            createdAt: '2026-06-06T00:00:00.000Z',
+            provenanceConfidence: 1,
+            privacyScope: 'private' as const,
+            ownerId: 'owner-1',
+            projectId: 'project-1',
+            processId: 'issue-466',
+            sessionId: 'previous-session',
+            topics: ['agent-memory'],
+          }],
+        }),
+      }],
+      attachmentLocations: () => new Promise<string[]>(() => undefined),
+    });
+    const service = new AgentContextInjectionService({
+      recallService,
+      timeoutMs,
+    });
+
+    const bundle = await service.build({
+      trigger: 'session_start',
+      query: 'current task',
+      scope: { ownerId: 'owner-1', projectId: 'project-1' },
+      tokenBudget: 200,
+      callerScope: {},
+    });
+
+    expect(bundle.failureReason).toBeNull();
+    expect(bundle.contextText).toBe('alpha packing notes');
+    expect(bundle.selected).toHaveLength(1);
   });
 
   it('returns a degraded bundle on timeout without blocking agent operation', async () => {

@@ -20,6 +20,7 @@
 
 import { MementoClient } from './memento-client.js';
 import { fenceStoredMaterial } from './stored-material-fence.js';
+import { attachmentNoteLines, fenceServerNotes } from './attachment-notes.js';
 import type {
   ContextInjectionResult,
   SearchResult,
@@ -85,7 +86,8 @@ export class ContextInjector {
     const context = this.generateContext(
       query,
       compressedMemories,
-      contextType
+      contextType,
+      tokenBudget
     );
 
     const searchTime = Date.now() - startTime;
@@ -139,7 +141,8 @@ export class ContextInjector {
       filters,
       limit: options.maxResults,
       vectorWeight: 0.7, // 의미적 유사도에 더 가중치
-      textWeight: 0.3
+      textWeight: 0.3,
+      automatic: true
     });
     
     // HybridSearchResult를 SearchResult로 변환
@@ -224,17 +227,31 @@ export class ContextInjector {
   private generateContext(
     query: string,
     memories: MemoryItem[],
-    contextType: string
+    contextType: string,
+    tokenBudget: number
   ): string {
     if (memories.length === 0) {
       return this.generateEmptyContext(query, contextType);
     }
 
     const contextHeader = this.getContextHeader(contextType);
-    const memorySections = this.formatMemories(memories);
     const contextFooter = this.getContextFooter(query, memories.length);
 
-    return `${contextHeader}\n\n${fenceStoredMaterial(memorySections)}\n\n${contextFooter}`;
+    const bodyTokens = memories.reduce((sum, memory) => sum + this.estimateTokenCount(memory.content), 0);
+    const notes = this.locationNotes(memories, tokenBudget - bodyTokens);
+    const memorySections = this.formatMemories(memories, notes !== '');
+
+    return [contextHeader, fenceStoredMaterial(memorySections), notes, contextFooter].filter(Boolean).join('\n\n');
+  }
+
+  /** 첨부 위치(#1937). 본문이 쓰고 남은 토큰 안에서만 싣고, 넘치면 뒤 줄부터 뺀다. 번호는 formatMemories 의 번호와 같다 */
+  private locationNotes(memories: MemoryItem[], remainingTokens: number): string {
+    const lines = memories.flatMap((memory, index) => attachmentNoteLines(index + 1, memory.attachments));
+    for (let count = lines.length; count > 0; count -= 1) {
+      const notes = fenceServerNotes(lines.slice(0, count));
+      if (this.estimateTokenCount(notes) <= remainingTokens) return notes;
+    }
+    return '';
   }
 
   /**
@@ -251,9 +268,9 @@ export class ContextInjector {
   }
 
   /**
-   * 기억 포맷팅
+   * 기억 포맷팅. 위치 줄은 기억을 번호로 가리켜, 그때는 본문과 태그의 다음 줄을 들여 써 가짜 번호가 항목처럼 보이지 않게 한다
    */
-  private formatMemories(memories: MemoryItem[]): string {
+  private formatMemories(memories: MemoryItem[], hasLocations: boolean): string {
     return memories.map((memory, index) => {
       const typeEmoji = this.getTypeEmoji(memory.type);
       const importanceBar = this.getImportanceBar(memory.importance);
@@ -263,7 +280,9 @@ export class ContextInjector {
       const memoryWithScore = memory as MemoryItem & { score?: number };
       const score = memoryWithScore.score ? ` (관련도: ${(memoryWithScore.score * 100).toFixed(1)}%)` : '';
 
-      return `${index + 1}. ${typeEmoji} ${memory.content}${tags}${score}\n   ${importanceBar} ${memory.created_at}`;
+      const text = `${memory.content}${tags}`;
+      const body = hasLocations ? text.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, '\n   ') : text;
+      return `${index + 1}. ${typeEmoji} ${body}${score}\n   ${importanceBar} ${memory.created_at}`;
     }).join('\n\n');
   }
 
@@ -389,14 +408,14 @@ export class ContextInjector {
   ): Promise<ContextInjectionResult> {
     const searchResult = await this.client.recall(query, {
       project_id: projectId
-    }, 10);
+    }, 10, { automatic: true });
 
     const compressedMemories = await this.compressMemories(
       searchResult.items as MemoryItem[],
       tokenBudget
     );
 
-    const context = this.generateContext(query, compressedMemories, 'task');
+    const context = this.generateContext(query, compressedMemories, 'task', tokenBudget);
 
     return {
       role: 'system',
