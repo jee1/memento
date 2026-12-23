@@ -61,6 +61,9 @@ export interface GateItemScore {
   kept_unsent?: true;
 }
 
+/** 판정기가 채점하는 후보 수. 임계값을 이 조건(상위 10건)에서 맞췄다. */
+export const GATE_WINDOW = 10;
+
 /** shared/config 단일 출처. 도메인 소비자는 이 re-export를 써도 된다. */
 export { DEFAULT_RELEVANCE_GATE_THRESHOLD } from '../../../shared/config/constants.js';
 

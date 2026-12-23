@@ -700,6 +700,26 @@ describe('개인 비서', () => {
     expect(knowledgeContext.itemCount).toBe(2);
   });
 
+  it('게이트가 10건을 다 묻고 기각하면 첨부 기억을 뺐어도 검색을 넓히지 않는다', async () => {
+    db.prepare(`DELETE FROM memory_item WHERE id = 'plain'`).run();
+    for (let i = 0; i < 2; i++) insertPhoto(`photo${i}`);
+    for (let i = 0; i < 20; i++) insert(`unrelated${i}`, `회의실 주전자 ${UNRELATED} ${i}`, { daysAgo: 2 });
+    db.prepare(`UPDATE memory_item SET project_id = 'p'`).run();
+    const engine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
+    const score = vi.fn(async (_query: string, docs: readonly string[]) => docs.map(() => 0.1));
+    engine.setRejectionGate({ score } as IRelevanceGatePort);
+    const search = vi.spyOn(engine, 'search');
+
+    await buildKnowledgeContextBundle(
+      { db, hybridSearchEngine: engine },
+      { query: '회의실 주전자', projectId: 'p', maxMemories: 5, outbound: outboundFilter(db) },
+    );
+
+    expect(search.mock.calls.map(([, query]) => query.limit)).toEqual([30]);
+    expect(score.mock.calls.map(([, docs]) => docs.length)).toEqual([10]);
+    expect((await search.mock.results[0]!.value).rejection_gate).toMatchObject({ judge_verdict: 'rejected', withheld: 2 });
+  });
+
   it('보내도록 켠 설치에는 첨부 표시와 함께 적은 글이 가고, 첨부에서 읽은 글과 파일 위치는 없다', async () => {
     mementoConfig.attachmentTextEgress = true;
     insertPhoto();

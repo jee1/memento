@@ -22,6 +22,7 @@ import {
   buildItemFilterMeta,
   type ItemFilterMeta,
 } from './injection-item-filter.js';
+import { GATE_WINDOW } from '../../search/ports/relevance-gate-port.js';
 
 import { renderSummary, summarizeWithinBudget, type ServerNoteLines } from './knowledge-context-bundle-text.js';
 
@@ -112,10 +113,15 @@ function keepSendable(
  * 보내지 않는 기억을 뺐으면 절대 상한까지 한 번에 넓힌다. 두 배씩 넓히면 그때마다 게이트를 부른다.
  * 게이트가 보통 기억을 하나도 통과시키지 못해 결과를 줄였으면 limit 보다 적게 와도 후보가 바닥난 것이 아니다.
  * 앞자리의 첨부 기억 때문에 덜 물었기 때문이고, 넓힌 목록에서는 아래 순위의 보통 기억으로 채워 묻는다 (#1937)
+ * 게이트가 GATE_WINDOW 건을 다 묻고 기각했으면 첨부 기억 때문이 아니므로 넓히지 않는다
  */
 function nextSearchLimit(page: SearchPage, searchLimit: number, hardCap: number, withheld: boolean): number | null {
   const cap = withheld ? SEARCH_LIMIT_ABSOLUTE_CAP : hardCap;
-  const cutByGate = withheld && ['not_asked', 'rejected'].includes(page.rejection_gate?.judge_verdict ?? '');
+  const askedCount = (page.gate_item_scores?.length ?? 0) - (page.rejection_gate?.withheld ?? 0);
+  const cutByGate =
+    withheld &&
+    ['not_asked', 'rejected'].includes(page.rejection_gate?.judge_verdict ?? '') &&
+    askedCount < GATE_WINDOW;
   // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
   const exhausted = page.items.length < searchLimit && !cutByGate;
   if (searchLimit >= cap || exhausted) return null;
