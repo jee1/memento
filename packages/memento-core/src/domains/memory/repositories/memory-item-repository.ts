@@ -419,25 +419,24 @@ export function findMemoriesWithToken(
   >;
 }
 
-/** 복사본 행 가운데 기억이 없거나 지워진 것의 sha256. 대체된 기억은 살아 있는 기억이다 (#1937 spec 10.6) */
-export function findDeadAttachmentShas(db: Database.Database): string[] {
-  const rows = db
+/** 복사본 행 가운데 기억이 없거나 지워진 것의 하위 폴더와 sha256. 대체된 기억은 살아 있는 기억이다 (#1937 spec 10.6) */
+export function findDeadAttachmentFiles(db: Database.Database): Array<{ store_folder: string; sha256: string }> {
+  return db
     .prepare(
-      `SELECT DISTINCT a.sha256 FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id
+      `SELECT DISTINCT a.store_folder, a.sha256 FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id
        WHERE m.id IS NULL OR COALESCE(m.is_deleted, 0) = 1`,
     )
-    .all() as Array<{ sha256: string }>;
-  return rows.map((r) => r.sha256);
+    .all() as Array<{ store_folder: string; sha256: string }>;
 }
 
 /** 그 파일을 쓰는 복사본 행 모두와 기억이 살아 있는지 */
-export function attachmentRowsBySha(db: Database.Database, sha256: string): Array<{ id: string; media_type: string; alive: boolean }> {
+export function attachmentRowsOfFile(db: Database.Database, storeFolder: string, sha256: string): Array<{ id: string; media_type: string; alive: boolean }> {
   const rows = db
     .prepare(
       `SELECT a.id, a.media_type, (m.id IS NOT NULL AND COALESCE(m.is_deleted, 0) = 0) AS alive
-       FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id WHERE a.sha256 = ?`,
+       FROM memory_attachment a LEFT JOIN memory_item m ON m.id = a.memory_id WHERE a.sha256 = ? AND a.store_folder = ?`,
     )
-    .all(sha256) as Array<{ id: string; media_type: string; alive: number }>;
+    .all(sha256, storeFolder) as Array<{ id: string; media_type: string; alive: number }>;
   return rows.map((r) => ({ ...r, alive: r.alive === 1 }));
 }
 

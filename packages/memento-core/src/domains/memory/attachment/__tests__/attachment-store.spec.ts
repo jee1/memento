@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestMemory } from '../../../../test/helpers/test-database.js';
 import { openStoreStage, openStoredCopy, placeStagedCopy, readStoreMark, resolveStoreRoot, storedPathFor, undoStagedCopy } from '../attachment-store.js';
 import { runAttachmentPurge } from '../attachment-store-purge.js';
-import { filesUnder, fingerprint, forget, modeOf, place, PNG, rows, saveCopy, shaOf, stage } from './store-test-kit.js';
+import { dirOf, filesUnder, fingerprint, forget, modeOf, place, PNG, rows, saveCopy, shaOf, stage } from './store-test-kit.js';
 import { createSandbox, put, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
 
@@ -28,7 +28,10 @@ afterEach(() => {
   sb.cleanup();
 });
 
-const mark = () => path.join(root, '.memento-store');
+const dir = () => dirOf(db, root);
+const mark = () => path.join(dir(), '.memento-store');
+/** 보관 폴더에서 본, 이 DB 하위 폴더 안의 이름 */
+const own = (...names: string[]) => names.map((n) => path.join(path.basename(dir()), n));
 const undo = (staged: Parameters<typeof undoStagedCopy>[1]) => db.transaction(() => undoStagedCopy(db, staged)).immediate();
 
 describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
@@ -42,12 +45,13 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
 
   it('umask 와 상관없이 폴더는 0700, 파일과 표지는 0600 이고 이름은 sha256 이다', async () => {
     const { file, sha256 } = await saveCopy(db, 'photo');
-    expect(file).toBe(path.join(root, sha256.slice(0, 2), `${sha256}.png`));
+    expect(path.basename(dir())).toMatch(/^[0-9a-f]{32}$/);
+    expect(file).toBe(path.join(dir(), sha256.slice(0, 2), `${sha256}.png`));
     expect(sha256).toBe(shaOf('photo'));
     expect(readFileSync(file, 'utf8')).toBe('photo');
-    expect([root, path.join(root, 'tmp'), path.dirname(file)].map(modeOf)).toEqual([0o700, 0o700, 0o700]);
+    expect([root, path.join(root, 'tmp'), dir(), path.dirname(file)].map(modeOf)).toEqual([0o700, 0o700, 0o700, 0o700]);
     expect([file, mark()].map(modeOf)).toEqual([0o600, 0o600]);
-    expect(filesUnder(root)).toEqual(['.memento-store', path.relative(root, file)].sort());
+    expect(filesUnder(root)).toEqual([...own('.memento-store'), path.relative(root, file)].sort());
     expect(rows(db)).toMatchObject([{ role: 'full', sha256, source_sha256: sha256, media_type: PNG, size_bytes: 5 }]);
   });
 
@@ -110,9 +114,9 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
         place(db, staged, createTestMemory(db, { content: '되돌릴 기억' }));
         throw new Error('rollback');
       }).immediate()).toThrow('rollback');
-      expect(existsSync(storedPathFor(root, staged.sha256, PNG)!)).toBe(true);
+      expect(existsSync(storedPathFor(dir(), staged.sha256, PNG)!)).toBe(true);
       undo(staged);
-      expect(filesUnder(root)).toEqual(['.memento-store']);
+      expect(filesUnder(root)).toEqual(own('.memento-store'));
     });
 
     it('BUSY 로 처음부터 다시 돌아도 행이 들어가고, 끝내 실패하면 첫 시도가 만든 파일을 지운다', async () => {
@@ -124,14 +128,14 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       expect(attempt(true)).toThrow();
       expect(attempt(true)).toThrow();
       undo(staged);
-      expect(filesUnder(root)).toEqual(['.memento-store']);
+      expect(filesUnder(root)).toEqual(own('.memento-store'));
 
       const again = await stage(root, 'retry');
       expect(() => db.transaction(() => { place(db, again, 'm1'); throw new Error('SQLITE_BUSY'); }).immediate()).toThrow();
       db.transaction(() => place(db, again, createTestMemory(db, { content: '둘째 시도' }))).immediate();
       undo(again);
       expect(rows(db)).toHaveLength(1);
-      expect(existsSync(storedPathFor(root, again.sha256, PNG)!)).toBe(true);
+      expect(existsSync(storedPathFor(dir(), again.sha256, PNG)!)).toBe(true);
     });
 
     it('전부터 있던 행 없는 파일은 덮었어도 남긴다', async () => {
@@ -149,24 +153,25 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       if (value === null) rmSync(mark());
       else writeFileSync(mark(), value);
       undo(staged);
-      expect(existsSync(storedPathFor(root, staged.sha256, PNG)!)).toBe(true);
+      expect(existsSync(storedPathFor(dir(), staged.sha256, PNG)!)).toBe(true);
     });
   });
 
   describe('표지', () => {
-    it('첫 저장이 보관 폴더에서 본 DB 의 상대 경로 한 줄을 적는다', async () => {
+    it('첫 저장이 하위 폴더에서 본 DB 의 상대 경로 한 줄을 적는다', async () => {
       await saveCopy(db, 'x');
-      expect(readFileSync(mark(), 'utf8')).toBe('../memory.db\n');
-      expect(readStoreMark(root, db.name)).toBe('match');
+      expect(readFileSync(mark(), 'utf8')).toBe('../../memory.db\n');
+      expect(readStoreMark(dir(), db.name)).toBe('match');
     });
 
     it('표지는 첫 복사본보다 먼저 생기고, 그 사이에 서버가 죽어도 다음 저장과 정리가 된다', async () => {
       const staged = await stage(root, 'first');
-      const shard = path.dirname(storedPathFor(root, staged.sha256, PNG)!);
+      const shard = path.dirname(storedPathFor(dir(), staged.sha256, PNG)!);
       // 표지를 만든 다음 단계(두 글자 폴더 만들기)에서 멈춘다. 되돌리기도 부르지 않아 죽은 때와 같다
+      mkdirSync(dir(), { mode: 0o700 });
       symlinkSync(sb.outside, shard);
       expect(() => db.transaction(() => place(db, staged, 'm1')).immediate()).toThrow();
-      expect(readStoreMark(root, db.name)).toBe('match');
+      expect(readStoreMark(dir(), db.name)).toBe('match');
       expect([filesUnder(sb.outside), rows(db)]).toEqual([[], []]);
       rmSync(shard);
 
@@ -181,9 +186,9 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
 
     it('표지를 쓰다 죽어 임시 파일과 빈 두 글자 폴더만 남았으면 다음 저장이 표지를 만든다', async () => {
       await stage(root, 'left behind');
-      mkdirSync(path.join(root, 'ab'), { mode: 0o700 });
+      mkdirSync(path.join(dir(), 'ab'), { recursive: true, mode: 0o700 });
       await saveCopy(db, 'x');
-      expect(readStoreMark(root, db.name)).toBe('match');
+      expect(readStoreMark(dir(), db.name)).toBe('match');
     });
 
     it('첫 복사본을 놓고 커밋 전에 죽었어도 표지가 맞아 다음 저장과 정리가 된다', async () => {
@@ -195,24 +200,6 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       expect(existsSync(file)).toBe(false);
     });
 
-    it('제자리에 복사본 파일이 하나라도 있거나 두 글자 폴더를 읽지 못하면 표지를 만들지 않고 저장은 된다', async () => {
-      await saveCopy(db, 'x');
-      rmSync(mark());
-      const other = await openFileDb(path.join(sb.base, 'data', 'other.db'));
-      expect(existsSync((await saveCopy(other, 'y', { root })).file)).toBe(true);
-      expect(existsSync(mark())).toBe(false);
-      other.close();
-
-      const blocked = path.join(sb.outside, 'blocked');
-      mkdirSync(blocked, { mode: 0o700 });
-      writeFileSync(path.join(blocked, 'zz'), '');
-      writeFileSync(path.join(blocked, 'ff'), 'not a folder');
-      const empty = await openFileDb(path.join(sb.base, 'data', 'empty.db'));
-      expect(existsSync((await saveCopy(empty, 'y', { root: blocked })).file)).toBe(true);
-      expect(existsSync(path.join(blocked, '.memento-store'))).toBe(false);
-      empty.close();
-    });
-
     it('행이 있는데 표지가 없으면 만들지 않고, 저장은 된다', async () => {
       await saveCopy(db, 'x');
       rmSync(mark());
@@ -221,27 +208,27 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       expect(existsSync(second.file)).toBe(true);
     });
 
-    it('행이 0개인 DB 의 저장이 다른 값의 표지를 덮지 않는다', async () => {
-      await saveCopy(db, 'x');
-      const other = await openFileDb(path.join(sb.base, 'data', 'copy.db'));
-      await saveCopy(other, 'y', { root });
-      expect(readFileSync(mark(), 'utf8')).toBe('../memory.db\n');
-      expect(readStoreMark(root, other.name)).toBe('mismatch');
-      other.close();
+    it('하위 폴더에 다른 값의 표지가 있으면 덮지 않고, 저장은 된다', async () => {
+      mkdirSync(dir(), { recursive: true, mode: 0o700 });
+      chmodSync(root, 0o700);
+      writeFileSync(mark(), '../../other.db\n');
+      expect(existsSync((await saveCopy(db, 'y')).file)).toBe(true);
+      expect(readFileSync(mark(), 'utf8')).toBe('../../other.db\n');
+      expect(readStoreMark(dir(), db.name)).toBe('mismatch');
     });
 
     it('줄 끝이 달라도 읽고, 링크이거나 폴더이거나 다른 값이면 어긋난 것이다', async () => {
       await saveCopy(db, 'x');
-      writeFileSync(mark(), '../memory.db');
-      expect(readStoreMark(root, db.name)).toBe('match');
-      writeFileSync(mark(), '../memory.db\r\n');
-      expect(readStoreMark(root, db.name)).toBe('match');
+      writeFileSync(mark(), '../../memory.db');
+      expect(readStoreMark(dir(), db.name)).toBe('match');
+      writeFileSync(mark(), '../../memory.db\r\n');
+      expect(readStoreMark(dir(), db.name)).toBe('match');
       renameSync(mark(), path.join(sb.outside, 'mark'));
       symlinkSync(path.join(sb.outside, 'mark'), mark());
-      expect(readStoreMark(root, db.name)).toBe('mismatch');
+      expect(readStoreMark(dir(), db.name)).toBe('mismatch');
       rmSync(mark());
       mkdirSync(mark());
-      expect(readStoreMark(root, db.name)).toBe('mismatch');
+      expect(readStoreMark(dir(), db.name)).toBe('mismatch');
     });
   });
 
@@ -259,7 +246,8 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       put(path.join(sb.inbox, `${staged.sha256}.png`), 'original');
       chmodSync(sb.inbox, 0o700);
       const before = fingerprint(sb.inbox);
-      symlinkSync(sb.inbox, path.join(root, staged.sha256.slice(0, 2)));
+      mkdirSync(dir(), { mode: 0o700 });
+      symlinkSync(sb.inbox, path.join(dir(), staged.sha256.slice(0, 2)));
       expect(() => db.transaction(() => place(db, staged, 'm1')).immediate()).toThrow();
       expect(rows(db)).toEqual([]);
       expect(fingerprint(sb.inbox)).toEqual(before);
@@ -269,9 +257,9 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       const original = put(path.join(sb.inbox, 'a.png'), 'not the same bytes');
       for (const link of [symlinkSync, linkSync]) {
         const bytes = `photo ${link.name}`;
-        const target = storedPathFor(root, shaOf(bytes), PNG)!;
+        const target = storedPathFor(dir(), shaOf(bytes), PNG)!;
         mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-        chmodSync(root, 0o700);
+        for (const d of [root, dir()]) chmodSync(d, 0o700);
         link(original, target);
         const before = fingerprint(sb.inbox);
         await saveCopy(db, bytes);
@@ -298,6 +286,7 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
       expect(await openStoredCopy(root, { ...row, size_bytes: 3 })).toBeNull();
       expect(await openStoredCopy(root, { ...row, sha256: '../../memory.db' })).toBeNull();
       expect(await openStoredCopy(root, { ...row, media_type: 'text/html' })).toBeNull();
+      expect(await openStoredCopy(root, { ...row, store_folder: `../attachments/${row.store_folder}` })).toBeNull();
       copyFileSync(file, path.join(sb.outside, 'same'));
       rmSync(file);
       expect(await openStoredCopy(root, row)).toBeNull();
@@ -310,6 +299,6 @@ describe.skipIf(process.platform === 'win32')('복사본 보관 폴더', () => {
   it('놓기에 넘긴 종류가 아니라 서버 표의 확장자를 쓴다', async () => {
     const staged = await stage(root, 'sound');
     db.transaction(() => placeStagedCopy(db, staged, { memory_id: 'm1', role: 'full', source_sha256: staged.sha256, media_type: 'audio/mpeg', created_at: 'now' })).immediate();
-    expect(filesUnder(root)).toContain(path.join(staged.sha256.slice(0, 2), `${staged.sha256}.mp3`));
+    expect(filesUnder(root)).toContain(own(staged.sha256.slice(0, 2))[0] + `/${staged.sha256}.mp3`);
   });
 });

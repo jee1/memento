@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { createTestMemory } from '../../../../test/helpers/test-database.js';
-import { openStoreStage, placeStagedCopy, resolveStoreRoot, storedPathFor, undoStagedCopy, type StagedCopy } from '../attachment-store.js';
+import { openStoreStage, placeStagedCopy, resolveStoreRoot, storeDirFor, storedPathFor, storeFolderFor, undoStagedCopy, type StagedCopy } from '../attachment-store.js';
 import type { StoredCopyRow } from '../attachment-store-rows.js';
 
 export const PNG = 'image/png';
@@ -21,6 +21,9 @@ export function place(db: Database.Database, staged: StagedCopy, memoryId: strin
   placeStagedCopy(db, staged, { memory_id: memoryId, role: 'full', source_sha256: staged.sha256, media_type: mediaType, created_at: '2026-12-23T00:00:00.000Z' });
 }
 
+/** 이 DB 의 저장이 쓰는 하위 폴더 */
+export const dirOf = (db: Database.Database, root = resolveStoreRoot(db.name)!) => storeDirFor(root, storeFolderFor(db, root))!;
+
 /** remember 가 할 일의 보관 몫: 임시 파일, 쓰기 트랜잭션 안의 기억과 행, 끝나면 되돌리기 */
 export async function saveCopy(db: Database.Database, bytes: Buffer | string, opts: { memoryId?: string; mediaType?: string; type?: 'working' | 'episodic'; root?: string } = {}) {
   const root = opts.root ?? resolveStoreRoot(db.name)!;
@@ -34,7 +37,8 @@ export async function saveCopy(db: Database.Database, bytes: Buffer | string, op
   } finally {
     db.transaction(() => undoStagedCopy(db, staged)).immediate();
   }
-  return { memoryId, file: storedPathFor(root, staged.sha256, opts.mediaType ?? PNG)!, sha256: staged.sha256, root };
+  const dir = dirOf(db, root);
+  return { memoryId, file: storedPathFor(dir, staged.sha256, opts.mediaType ?? PNG)!, sha256: staged.sha256, root, dir };
 }
 
 export function forget(db: Database.Database, memoryId: string): void {

@@ -9,7 +9,7 @@ import { hardDeleteMemoryItem, softDeleteMemoryItem, undeleteMemoryItem } from '
 import { ForgettingPolicyService } from '../../../forgetting/services/forgetting-policy-service.js';
 import { IntrospectionHealingService } from '../../introspection/introspection-healing-service.js';
 import { runAttachmentPurge } from '../attachment-store-purge.js';
-import { filesUnder, fingerprint, forget, place, rows, saveCopy, stage } from './store-test-kit.js';
+import { dirOf, filesUnder, fingerprint, forget, place, rows, saveCopy, stage } from './store-test-kit.js';
 import { createSandbox, put, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
 
@@ -41,7 +41,7 @@ afterEach(() => {
 
 const event = { reason: 'test', policy: 'test' };
 const save = (name: 'a.png' | 'sub/b.png' = 'a.png', opts: Parameters<typeof saveCopy>[2] = {}) => saveCopy(db, readFileSync(path.join(sb.inbox, name)), opts);
-const mark = (root: string) => path.join(root, '.memento-store');
+const mark = (dir: string) => path.join(dir, '.memento-store');
 const warned = () => warn.mock.calls.map(([message, meta]: any[]) => `${meta?.code}: ${message}`);
 
 describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
@@ -224,11 +224,12 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
     });
 
     it('보관 폴더가 받는 폴더로 가는 링크여도 원본을 지우지 않는다', async () => {
-      const { memoryId, sha256, root } = await save();
+      const { memoryId, sha256, root, dir } = await save();
       forget(db, memoryId);
       // 원본을 복사본과 같은 이름으로 둔 최악의 모양
-      const twin = put(path.join(sb.inbox, sha256.slice(0, 2), `${sha256}.png`), 'photo');
-      writeFileSync(path.join(sb.inbox, '.memento-store'), path.relative(sb.inbox, db.name));
+      const lure = path.join(sb.inbox, path.basename(dir));
+      const twin = put(path.join(lure, sha256.slice(0, 2), `${sha256}.png`), 'photo');
+      writeFileSync(mark(lure), path.relative(lure, db.name));
       renameSync(root, path.join(sb.outside, 'moved'));
       symlinkSync(sb.inbox, root);
       originals = fingerprint(sb.inbox);
@@ -264,69 +265,134 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
     });
 
     it('경고는 하루 한 번이고 표지에 적을 값과 지우지 못한 수가 든다', async () => {
-      const { memoryId, root } = await save();
+      const { memoryId, dir } = await save();
       forget(db, memoryId);
-      rmSync(mark(root));
+      rmSync(mark(dir));
       const now = Date.now();
       await runAttachmentPurge(db, { now });
       await runAttachmentPurge(db, { now: now + 10 * 60_000 });
       expect(warned()).toHaveLength(1);
-      expect(warned()[0]).toContain('../memory.db');
+      expect(warned()[0]).toContain(`${path.basename(dir)}/.memento-store)에 다음 값을 적으십시오: ../../memory.db `);
       expect(warned()[0]).toContain('1개');
       await runAttachmentPurge(db, { now: now + 25 * 60 * 60_000 });
       expect(warned()).toHaveLength(2);
     });
 
-    it('같은 폴더의 사본 DB 에서 기억을 지우고 정리해도 본 DB 의 복사본이 남는다', async () => {
-      const { memoryId, file } = await save();
+    it.each([
+      ['따로 만든 DB', () => undefined],
+      ['파일째 복사한 DB', (from: string, to: string) => copyFileSync(from, to)],
+    ])('같은 폴더의 %s 와 같은 파일을 저장하면 어느 쪽이 먼저 지우고 정리해도 다른 쪽의 산 복사본이 남는다', async (_label, make) => {
+      await save('sub/b.png');
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const second = path.join(sb.base, 'data', 'second.db');
+      make(db.name, second);
+      const other = await openFileDb(second);
+      for (const [mine, theirs] of [[db, other], [other, db]] as const) {
+        const alive = await saveCopy(theirs, 'photo');
+        const gone = await saveCopy(mine, 'photo');
+        forget(mine, gone.memoryId);
+        await runAttachmentPurge(mine);
+        expect(existsSync(alive.file)).toBe(true);
+        forget(theirs, alive.memoryId);
+        await runAttachmentPurge(theirs);
+        expect(existsSync(alive.file)).toBe(false);
+      }
+      other.close();
+    });
+
+    it('파일째 복사한 DB 에서 물려받은 기억을 지우고 정리해도 원래 DB 의 복사본이 남는다. 원래 DB 가 지우면 사본의 물려받은 행만 남는다', async () => {
+      const { memoryId, file, dir } = await save();
       db.pragma('wal_checkpoint(TRUNCATE)');
       copyFileSync(db.name, path.join(sb.base, 'data', 'copy.db'));
       const copy = await openFileDb(path.join(sb.base, 'data', 'copy.db'));
+      // 사본이 같은 기억에 같은 파일을 다시 저장하면 제 하위 폴더에 따로 둔다
+      const own = await saveCopy(copy, 'photo', { memoryId });
+      expect(own.dir).not.toBe(dir);
+      expect(rows(copy).map((r) => r.store_folder)).toEqual([dir, own.dir].map((d) => path.basename(d)));
+      forget(db, memoryId);
+      expect(await runAttachmentPurge(db)).toBe('clean');
+      expect([existsSync(file), existsSync(own.file)]).toEqual([false, true]);
+      await save();
       forget(copy, memoryId);
       expect(await runAttachmentPurge(copy)).toBe('mark');
+      expect([existsSync(file), existsSync(own.file)]).toEqual([true, false]);
+      expect(rows(copy).map((r) => r.store_folder)).toEqual([path.basename(dir)]);
       copy.close();
-      expect(existsSync(file)).toBe(true);
     });
 
-    it('표지가 없어진 폴더에 다른 DB 의 복사본이 있으면 행 0개 DB 의 저장은 되고, 표지를 만들지 않아 지우기만 멈춘다', async () => {
-      const { file, root } = await save();
-      rmSync(mark(root));
-      const fresh = await openFileDb(path.join(sb.base, 'data', 'fresh.db'));
-      const same = await saveCopy(fresh, 'photo', { root });
-      const own = await saveCopy(fresh, 'own', { root });
-      expect(existsSync(mark(root))).toBe(false);
-      for (const { memoryId } of [same, own]) forget(fresh, memoryId);
-      expect(await runAttachmentPurge(fresh)).toBe('mark');
-      expect([file, own.file].map((f) => existsSync(f))).toEqual([true, true]);
-      expect(rows(fresh)).toHaveLength(2);
-      expect(warned()[0]).toContain('../fresh.db');
-      expect(warned()[0]).toContain('2개');
-      fresh.close();
+    it('컨테이너 둘처럼 경로가 같은 다른 DB 가 보관 폴더 하나를 함께 써도 서로의 복사본을 지우지 않는다', async () => {
+      const shared = path.join(sb.base, 'shared');
+      mementoConfig.attachmentStoreDir = shared;
+      const theirs = await save();
+      const name = db.name;
+      db.close();
+      renameSync(path.dirname(name), path.join(sb.base, 'other-container'));
+      mkdirSync(path.dirname(name));
+      db = await openFileDb(name);
+      const mine = await save();
+      expect(readFileSync(mark(mine.dir), 'utf8')).toBe(readFileSync(mark(theirs.dir), 'utf8'));
+      forget(db, mine.memoryId);
+      expect(await runAttachmentPurge(db)).toBe('clean');
+      expect([existsSync(mine.file), existsSync(theirs.file)]).toEqual([false, true]);
+    });
+
+    it('DB 이름을 바꾸면 옛 복사본의 지우기만 멈추고, 새 저장은 새 하위 폴더에서 지워진다', async () => {
+      const { memoryId, file } = await save();
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const name = db.name;
+      db.close();
+      renameSync(name, path.join(sb.base, 'data', 'renamed.db'));
+      db = await openFileDb(path.join(sb.base, 'data', 'renamed.db'));
+      const next = await save();
+      for (const id of [memoryId, next.memoryId]) forget(db, id);
+      expect(await runAttachmentPurge(db)).toBe('mark');
+      expect([existsSync(file), existsSync(next.file)]).toEqual([true, false]);
+      expect(rows(db).map((r) => r.memory_id)).toEqual([memoryId]);
+    });
+
+    it('하위 폴더가 받는 폴더로 가는 링크이거나 행의 하위 폴더 이름이 이상하면 지우지 않고 알린다', async () => {
+      const { memoryId, sha256, dir } = await save();
+      forget(db, memoryId);
+      const twin = put(path.join(sb.inbox, sha256.slice(0, 2), `${sha256}.png`), 'photo');
+      writeFileSync(mark(sb.inbox), '../../memory.db');
+      renameSync(dir, path.join(sb.outside, 'moved'));
+      symlinkSync(sb.inbox, dir);
+      originals = fingerprint(sb.inbox);
+      expect(await runAttachmentPurge(db)).toBe('unsafe_dir');
+      db.prepare("UPDATE memory_attachment SET store_folder = '../../inbox'").run();
+      expect(await runAttachmentPurge(db)).toBe('mark');
+      expect([existsSync(twin), rows(db).length]).toEqual([true, 1]);
     });
 
     it('DB 폴더를 통째로 옮기면 그대로 돈다', async () => {
-      const { memoryId } = await save();
+      const { memoryId, dir } = await save();
+      const folder = path.basename(dir);
       forget(db, memoryId);
       db.close();
       renameSync(path.join(sb.base, 'data'), path.join(sb.base, 'moved'));
       db = await openFileDb(path.join(sb.base, 'moved', 'memory.db'));
       expect(await runAttachmentPurge(db)).toBe('clean');
-      expect(filesUnder(path.join(sb.base, 'moved', 'attachments'))).toEqual(['.memento-store']);
+      expect(filesUnder(path.join(sb.base, 'moved', 'attachments'))).toEqual([path.join(folder, '.memento-store')]);
     });
 
-    it('보관 폴더만 옮기면 멈추고, 경고가 알려 준 값을 적으면 이어서 지운다', async () => {
-      const { memoryId, root } = await save();
+    it('보관 폴더만 옮기면 옛 복사본의 지우기만 멈추고, 경고가 알려 준 값을 적으면 이어서 지운다', async () => {
+      const { memoryId, root, dir } = await save();
       forget(db, memoryId);
       const moved = path.join(sb.outside, 'deep', 'copies');
       mkdirSync(path.dirname(moved));
       renameSync(root, moved);
       mementoConfig.attachmentStoreDir = moved;
+      const after = await save('sub/b.png');
+      forget(db, after.memoryId);
       expect(await runAttachmentPurge(db)).toBe('mark');
-      expect(filesUnder(moved)).toHaveLength(2);
+      expect(existsSync(after.file)).toBe(false);
+      expect(rows(db).map((r) => r.memory_id)).toEqual([memoryId]);
+      const old = path.join(moved, path.basename(dir));
+      expect(filesUnder(old)).toHaveLength(2);
       const value = /적으십시오: (\S+)/.exec(warned()[0]!)![1]!;
-      writeFileSync(mark(moved), `${value}\n`);
+      writeFileSync(mark(old), `${value}\n`);
       expect(await runAttachmentPurge(db)).toBe('clean');
-      expect(filesUnder(moved)).toEqual(['.memento-store']);
+      expect(filesUnder(old)).toEqual(['.memento-store']);
     });
 
     it('첫 저장 전 백업으로 DB 를 되돌려도 다음 저장과 정리가 된다', async () => {
@@ -345,18 +411,20 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
       expect(existsSync(next.file)).toBe(false);
       expect(existsSync(lost.file)).toBe(true);
       await runAttachmentPurge(db, { reportRowless: true });
-      expect(warned()).toEqual([expect.stringMatching(/attachment_store_rowless.*1개/)]);
+      expect(warned()).toEqual([expect.stringMatching(new RegExp(`attachment_store_rowless.*${path.basename(lost.dir)} .*1개`))]);
     });
   });
 
-  it('tmp 는 이 서버가 지은 이름의 1시간 지난 파일만, 표지와 상관없이 지운다', async () => {
-    const { root } = await save();
-    rmSync(mark(root));
+  it('tmp 는 DB 들이 함께 쓴다. 서버가 지은 이름의 1시간 지난 파일만, 표지와 어느 DB 의 것인지와 상관없이 지운다', async () => {
+    const { root, dir } = await save();
+    rmSync(mark(dir));
     const old = (await stage(root, 'old')).stagePath;
     const fresh = (await stage(root, 'fresh')).stagePath;
     const foreign = put(path.join(root, 'tmp', 'notes.txt'), 'x');
     for (const file of [old, foreign]) utimesSync(file, new Date(Date.now() - 61 * 60_000), new Date(Date.now() - 61 * 60_000));
-    await runAttachmentPurge(db);
+    const other = await openFileDb(path.join(sb.base, 'data', 'second.db'));
+    await runAttachmentPurge(other);
+    other.close();
     expect([old, fresh, foreign].map((f) => existsSync(f))).toEqual([false, true, true]);
   });
 });

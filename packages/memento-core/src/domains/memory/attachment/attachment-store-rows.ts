@@ -17,6 +17,8 @@ export interface StoredCopyRow {
   source_sha256: string;
   /** 복사본의 sha256. 파일 이름이다 */
   sha256: string;
+  /** 파일이 든 하위 폴더의 이름(spec 10.3) */
+  store_folder: string;
   media_type: string;
   size_bytes: number;
   created_at: string;
@@ -26,30 +28,36 @@ export function hasStoreTable(db: Database.Database): boolean {
   return db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_attachment'`).get() !== undefined;
 }
 
-export function countStoredRows(db: Database.Database): number {
-  return (db.prepare('SELECT COUNT(*) AS n FROM memory_attachment').get() as { n: number }).n;
+/** 이 DB 의 무작위 값. 마이그레이션 082 와 schema.sql 이 넣고 바꾸지 않는다. DB 파일을 복사하면 같다 */
+export function storeIdOf(db: Database.Database): string {
+  return (db.prepare('SELECT id FROM attachment_store_id').get() as { id: string }).id;
 }
 
-/** 같은 바이트의 행이 이미 있으면 그 행의 종류. 판별 표가 바뀌어도 같은 바이트가 두 이름으로 남지 않게 한다(spec 10.3) */
-export function storedMediaTypeOf(db: Database.Database, sha256: string): string | null {
-  const row = db.prepare('SELECT media_type FROM memory_attachment WHERE sha256 = ? ORDER BY rowid LIMIT 1').get(sha256) as
+/** 행이 가리키는 하위 폴더. DB 의 이름이나 자리, 보관 폴더를 바꾼 적이 없으면 하나다 */
+export function storedFolders(db: Database.Database): string[] {
+  return (db.prepare('SELECT DISTINCT store_folder FROM memory_attachment').all() as Array<{ store_folder: string }>).map((r) => r.store_folder);
+}
+
+/** 그 하위 폴더에 같은 바이트의 행이 이미 있으면 그 행의 종류. 판별 표가 바뀌어도 같은 바이트가 두 이름으로 남지 않게 한다(spec 10.3) */
+export function storedMediaTypeOf(db: Database.Database, storeFolder: string, sha256: string): string | null {
+  const row = db.prepare('SELECT media_type FROM memory_attachment WHERE sha256 = ? AND store_folder = ? ORDER BY rowid LIMIT 1').get(sha256, storeFolder) as
     | { media_type: string }
     | undefined;
   return row?.media_type ?? null;
 }
 
-export function storedShas(db: Database.Database): Set<string> {
-  const rows = db.prepare('SELECT DISTINCT sha256 FROM memory_attachment').all() as Array<{ sha256: string }>;
+export function storedShas(db: Database.Database, storeFolder: string): Set<string> {
+  const rows = db.prepare('SELECT DISTINCT sha256 FROM memory_attachment WHERE store_folder = ?').all(storeFolder) as Array<{ sha256: string }>;
   return new Set(rows.map((r) => r.sha256));
 }
 
-/** 같은 기억에 같은 원본이 이미 있으면 그대로 둔다. 쪽이 갈라지며 옮겨진 옛 칸도 0 으로 쓰게 secure_delete 구간 안에서 넣는다 */
+/** 같은 기억에 같은 원본이 같은 하위 폴더에 이미 있으면 그대로 둔다. 쪽이 갈라지며 옮겨진 옛 칸도 0 으로 쓰게 secure_delete 구간 안에서 넣는다 */
 export function insertStoredRow(db: Database.Database, row: StoredCopyRow): void {
   withSecureDelete(db, () =>
     db
       .prepare(
-        `INSERT INTO memory_attachment (id, memory_id, role, source_sha256, sha256, media_type, size_bytes, created_at)
-         VALUES (@id, @memory_id, @role, @source_sha256, @sha256, @media_type, @size_bytes, @created_at)
+        `INSERT INTO memory_attachment (id, memory_id, role, source_sha256, sha256, store_folder, media_type, size_bytes, created_at)
+         VALUES (@id, @memory_id, @role, @source_sha256, @sha256, @store_folder, @media_type, @size_bytes, @created_at)
          ON CONFLICT DO NOTHING`,
       )
       .run(row),

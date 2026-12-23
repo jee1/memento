@@ -280,7 +280,7 @@ docker compose up -d memento-mcp-server
 | `MEMENTO_STT_TIME_FACTOR` | `3` | 받아쓰기 시간 상한 배수. 상한은 소리 길이 × 배수 + 120초, 1~20 으로 자른다. 넘으면 명령 묶음을 끝내고 `attachment_conversion_timeout` |
 | `MEMENTO_IMAGE_DESCRIBE_COMMAND` | 없음 | 그림 설명 명령(#1937 단계 9). 모양은 `MEMENTO_STT_COMMAND` 와 같다. 줄인 그림 사본 경로를 맨 끝 인자로 받아 설명 글을 표준 출력에 쓴다. 그림은 이 명령에만 넘기고 실패해도 다른 제공자로 넘기지 않는다. 없거나 틀리면 설명을 쓰지 않는다 |
 | `MEMENTO_ATTACHMENT_STORE_MAX_BYTES` | `0` | 복사본을 만드는 파일 크기 상한(#1937 단계 3). 0 은 보관하지 않음, 켜면 1MiB~1GiB 로 자르고 밖이면 `[CONFIG WARN]`. 권하는 값은 `209715200`(200MB). 넘는 파일은 복사본 없이 저장한다. 아직 `remember` 가 복사본을 만들지 않는다(다음 PR 에서 연결). |
-| `MEMENTO_ATTACHMENT_STORE_DIR` | DB 파일 옆 `attachments/` | 복사본 보관 폴더. DB 마다 따로 둔다. 받는 폴더나 DB 폴더의 `tmp`, `backups`, `logs`, `quarantine` 을 품거나 그 안에 두면, 또는 정적 경로 안에 두면 기동이 멈춘다. 표지와 경고는 [운영 문서](../operations/ko/attachment-store.md) |
+| `MEMENTO_ATTACHMENT_STORE_DIR` | DB 파일 옆 `attachments/` | 복사본 보관 폴더. 그 아래에 DB 마다 하위 폴더가 생긴다. 받는 폴더나 DB 폴더의 `tmp`, `backups`, `logs`, `quarantine` 을 품거나 그 안에 두면, 또는 정적 경로 안에 두면 기동이 멈춘다. 표지와 경고는 [운영 문서](../operations/ko/attachment-store.md) |
 
 소리(WAV, FLAC, OGG, MP3, M4A)는 받아쓰기 명령이 있고 받아쓰기 일꾼이 떠 있을 때만 받는다. 기동 때 명령 첫 칸이 일반 파일이 아니거나 실행 권한이 없으면 `[CONFIG WARN]` 을 내고 일꾼을 띄우지 않아 `attachment_type_unsupported` 다. 명령 예시와 설치는 [docs/examples/stt/README.md](../examples/stt/README.md). docker 설치는 같은 문서 「docker」 절의 받아쓰기 사이드카(`docker-compose.stt.example.yml`)를 함께 띄운다. 길이가 머리에 없는 파일(조각 MP4, 표본 수 0 인 FLAC)도 받지 않는다. 길이 표 없는 MP3 는 첫 프레임 비트율로 길이를 어림해 가변 비트율이면 틀리기도 한다. `remember` 는 기억을 바로 만들고 본문에 「받아쓰기: 받아쓰는 중」 줄을 둔다. 받아쓴 글은 몇 분 뒤 그 자리에 들어가고, 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 주입 첨부 줄에 보인다. 같은 owner, 프로젝트의 같은 소리를 다시 보내면 새 기억 없이 그 기억 id 와 `deduplicated` 를 돌려준다. 받아쓰기를 기다리는 동안 원본 바이트 사본이 `<DB 폴더>/tmp/stt-spool/` 에 있다(대기열 10개, 최대 약 2GB).
 

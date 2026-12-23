@@ -1,12 +1,12 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 복사본 보관 폴더만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 /**
  * 복사본 보관 폴더 (#1937 단계 3, spec 10.3, 10.5). 받는 폴더의 원본은 이 모듈이 열지도 지우지도 않는다.
- * 만지는 이름은 넷뿐이다: `<sha256 앞 두 글자>/<sha256>.<확장자>`, `tmp/<uuid>.part`, 표지 `.memento-store`, 그 폴더들.
+ * 보관 폴더(root) 아래에 DB 마다 하위 폴더(dir)를 둔다. 파일을 지우는 자리를 두 DB 가 함께 쓰지 않는다.
+ * 만지는 이름은 넷뿐이다: `<하위 폴더>/<sha256 앞 두 글자>/<sha256>.<확장자>`, `<하위 폴더>/.memento-store`(표지), `tmp/<uuid>.part`, 그 폴더들.
  * 이름 바꾸기, 되돌리기, 지우기, 표지 쓰기는 동기이고 쓰기 트랜잭션 안에서만 한다. 보관과 정리의 경쟁을 DB 쓰기 잠금 하나로 막는다.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, constants as fsConstants, fstatSync, fsyncSync, linkSync, lstatSync, opendirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import type { Dir } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +15,7 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
 import { ensureOwnedDir, narrowOwnedDir } from './attachment-owned-dir.js';
-import { countStoredRows, insertStoredRow, storedMediaTypeOf, type StoredCopyRow } from './attachment-store-rows.js';
+import { insertStoredRow, storedFolders, storedMediaTypeOf, storeIdOf, type StoredCopyRow } from './attachment-store-rows.js';
 
 const MARK_NAME = '.memento-store';
 const STAGE_DIR = 'tmp';
@@ -24,6 +24,7 @@ const MARK_MAX_BYTES = 8192;
 const SYNC_EVERY_BYTES = 64 * 1024 * 1024;
 const STAGE_NAME = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const STORE_FOLDER = /^[0-9a-f]{32}$/;
 const SHARD_NAME = /^[0-9a-f]{2}$/;
 const CREATE_NEW = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW;
 const READ_PLAIN = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
@@ -65,23 +66,40 @@ export function resolveStoreRoot(dbName: string, configured: string | undefined 
   return configured ? path.resolve(configured) : path.join(path.dirname(realPathOf(path.resolve(dbName))), 'attachments');
 }
 
-/** 행의 값으로 만드는 유일한 파일 경로. sha256 모양이 아니거나 모르는 종류면 null */
-export function storedPathFor(root: string, sha256: string, mediaType: string): string | null {
-  const ext = EXTENSION_OF.get(mediaType);
-  return ext && SHA256.test(sha256) ? path.join(root, sha256.slice(0, 2), `${sha256}.${ext}`) : null;
+function dbPathFrom(root: string, dbName: string): string {
+  return path.relative(realPathOf(root), realPathOf(path.resolve(dbName)));
 }
 
-/** 표지에 적는 값: 보관 폴더에서 본 DB 파일의 상대 경로. DB 폴더를 통째로 옮겨도 같다 */
-export function markValueFor(root: string, dbName: string): string {
-  return path.relative(realPathOf(root), realPathOf(path.resolve(dbName)));
+/**
+ * 이 DB 의 저장이 쓰는 하위 폴더 이름. DB 안의 무작위 값과, 보관 폴더에서 본 DB 파일의 상대 경로로 정한다(spec 10.3).
+ * 무작위 값은 경로가 같은 다른 DB(컨테이너 둘)를, 상대 경로는 무작위 값이 같은 DB(파일째 복사한 것)를 가른다. DB 폴더를 통째로 옮기면 그대로다
+ */
+export function storeFolderFor(db: Database.Database, root: string): string {
+  return createHash('sha256').update(`${storeIdOf(db)}\n${dbPathFrom(root, db.name)}`).digest('hex').slice(0, 32);
+}
+
+/** 하위 폴더의 경로. 이 모듈이 지은 이름이 아니면(손으로 고친 행) null */
+export function storeDirFor(root: string, folder: string): string | null {
+  return STORE_FOLDER.test(folder) ? path.join(root, folder) : null;
+}
+
+/** 행의 값으로 만드는 유일한 파일 경로. sha256 모양이 아니거나 모르는 종류면 null */
+export function storedPathFor(dir: string, sha256: string, mediaType: string): string | null {
+  const ext = EXTENSION_OF.get(mediaType);
+  return ext && SHA256.test(sha256) ? path.join(dir, sha256.slice(0, 2), `${sha256}.${ext}`) : null;
+}
+
+/** 표지에 적는 값: 표지가 든 하위 폴더에서 본 DB 파일의 상대 경로. DB 폴더를 통째로 옮겨도 같다 */
+export function markValueFor(dir: string, dbName: string): string {
+  return path.join('..', dbPathFrom(path.dirname(dir), dbName));
 }
 
 export type StoreMarkState = 'match' | 'missing' | 'mismatch';
 
-export function readStoreMark(root: string, dbName: string): StoreMarkState {
+export function readStoreMark(dir: string, dbName: string): StoreMarkState {
   let fd: number;
   try {
-    fd = openSync(path.join(root, MARK_NAME), READ_PLAIN);
+    fd = openSync(path.join(dir, MARK_NAME), READ_PLAIN);
   } catch (error) {
     return errnoOf(error) === 'ENOENT' ? 'missing' : 'mismatch';
   }
@@ -89,52 +107,9 @@ export function readStoreMark(root: string, dbName: string): StoreMarkState {
     if (!fstatSync(fd).isFile()) return 'mismatch';
     const buffer = Buffer.alloc(MARK_MAX_BYTES);
     const text = buffer.toString('utf8', 0, readSync(fd, buffer, 0, MARK_MAX_BYTES, 0));
-    return text.replace(/\r?\n$/, '') === markValueFor(root, dbName) ? 'match' : 'mismatch';
+    return text.replace(/\r?\n$/, '') === markValueFor(dir, dbName) ? 'match' : 'mismatch';
   } catch {
     return 'mismatch';
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function isStoredName(dir: string, name: string): boolean {
-  const sha256 = name.split('.')[0]!;
-  return SHA256.test(sha256) && sha256.startsWith(dir);
-}
-
-/** 제자리에 복사본 파일이 하나라도 있는지. 찾으면 바로 끝낸다. 읽지 못한 두 글자 폴더는 있는 것으로 본다 */
-function hasPlacedFile(root: string): boolean {
-  for (const name of readdirSync(root)) {
-    if (!SHARD_NAME.test(name)) continue;
-    let dir: Dir;
-    try {
-      dir = opendirSync(path.join(root, name));
-    } catch {
-      return true;
-    }
-    try {
-      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        if (isStoredName(name, entry.name)) return true;
-      }
-    } finally {
-      dir.closeSync();
-    }
-  }
-  return false;
-}
-
-/** keepExisting 은 하드 링크를 못 쓰는 마운트에서 표지를 바로 만들 때 쓴다. 이미 있으면 그대로 둔다 */
-function writeNewFile(target: string, text: string, opts: { keepExisting?: boolean } = {}): void {
-  let fd: number;
-  try {
-    fd = openSync(target, CREATE_NEW, FILE_MODE);
-  } catch (error) {
-    if (opts.keepExisting && errnoOf(error) === 'EEXIST') return;
-    throw error;
-  }
-  try {
-    writeSync(fd, text);
-    fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
@@ -153,25 +128,26 @@ function syncDir(dir: string): void {
 }
 
 /**
- * 이 DB 의 첫 저장만 표지를 만든다. 다른 값은 덮지 않는다(spec 10.3).
- * 행이 있는데 표지가 없으면 보관 디스크가 빠진 자리일 수 있고, 복사본 파일이 있는데 표지가 없으면 다른 DB 의 것일 수 있어 만들지 않는다.
+ * 하위 폴더의 첫 저장만 표지를 만든다. 다른 값은 덮지 않는다(spec 10.3).
+ * 이 하위 폴더의 행이 있는데 표지가 없으면 보관 디스크가 빠진 자리일 수 있어 만들지 않는다.
  * 첫 복사본보다 먼저 만들고 디스크에 내린다. 복사본만 남고 표지가 없으면 제 폴더에서도 지우기가 멈춘다
  */
-function claimStoreMark(db: Database.Database, root: string): void {
-  if (countStoredRows(db) > 0 || readStoreMark(root, db.name) !== 'missing' || hasPlacedFile(root)) return;
-  const mark = path.join(root, MARK_NAME);
+function claimStoreMark(db: Database.Database, root: string, dir: string): void {
+  if (readStoreMark(dir, db.name) !== 'missing' || storedFolders(db).includes(path.basename(dir))) return;
   const staged = path.join(root, STAGE_DIR, `${randomUUID()}.part`);
-  const line = `${markValueFor(root, db.name)}\n`;
-  writeNewFile(staged, line);
   try {
-    // 이름 바꾸기는 그 사이 다른 DB 가 만든 표지를 덮는다(쓰기 잠금은 DB 마다 따로다). 링크는 있으면 실패한다
-    linkSync(staged, mark);
-  } catch (error) {
-    if (errnoOf(error) !== 'EEXIST') writeNewFile(mark, line, { keepExisting: true });
+    const fd = openSync(staged, CREATE_NEW, FILE_MODE);
+    try {
+      writeSync(fd, `${markValueFor(dir, db.name)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(staged, path.join(dir, MARK_NAME));
   } finally {
     removeStagePath(staged);
   }
-  syncDir(root);
+  syncDir(dir);
 }
 
 /** 다 쓴 임시 파일. 커밋까지 쥐고 있다가 placeStagedCopy 로 제자리에 놓고, 어디서 끝나든 undoStagedCopy 로 놓는다 */
@@ -259,36 +235,41 @@ function isPlainFile(target: string): boolean {
  * 임시 파일을 제자리로 옮기고 행을 넣는다. 기억을 쓰는 IMMEDIATE 트랜잭션 안에서 부른다.
  * 같은 파일이 이미 있어도 덮는다: 이름이 sha256 이라 내용이 같고, 디스크에서 깨진 파일은 이때 고쳐진다
  */
-export function placeStagedCopy(db: Database.Database, staged: StagedCopy, row: Omit<StoredCopyRow, 'id' | 'sha256' | 'size_bytes'>): void {
+export function placeStagedCopy(db: Database.Database, staged: StagedCopy, row: Omit<StoredCopyRow, 'id' | 'sha256' | 'store_folder' | 'size_bytes'>): void {
   if (!db.inTransaction) throw new Error('placeStagedCopy must run inside the write transaction');
-  const mediaType = storedMediaTypeOf(db, staged.sha256) ?? row.media_type;
-  const target = storedPathFor(staged.root, staged.sha256, mediaType);
-  if (!target || !narrowOwnedDir(staged.root)) throw new AttachmentError('attachment_conversion_failed');
+  if (!narrowOwnedDir(staged.root)) throw new AttachmentError('attachment_conversion_failed');
+  const folder = storeFolderFor(db, staged.root);
+  const dir = path.join(staged.root, folder);
+  const mediaType = storedMediaTypeOf(db, folder, staged.sha256) ?? row.media_type;
+  const target = storedPathFor(dir, staged.sha256, mediaType);
+  if (!target) throw new AttachmentError('attachment_conversion_failed');
   try {
-    claimStoreMark(db, staged.root);
+    ensureOwnedDir(dir, toStoreError);
+    claimStoreMark(db, staged.root, dir);
     const shard = path.dirname(target);
     ensureOwnedDir(shard, toStoreError);
     const existed = isPlainFile(target);
     if (!(existed && !isPlainFile(staged.stagePath))) renameSync(staged.stagePath, target);
     if (!existed) staged.createdPath = target;
     // 보관 폴더가 DB 와 다른 디스크면 행만 남고 파일이 사라지기도 한다. 행을 커밋하기 전에 이름을 내린다
-    syncDir(shard);
-    syncDir(staged.root);
+    for (const parent of [shard, dir, staged.root]) syncDir(parent);
   } catch (error) {
     throw toStoreError(error);
   }
-  insertStoredRow(db, { ...row, id: randomUUID(), sha256: staged.sha256, media_type: mediaType, size_bytes: staged.sizeBytes });
+  insertStoredRow(db, { ...row, id: randomUUID(), sha256: staged.sha256, store_folder: folder, media_type: mediaType, size_bytes: staged.sizeBytes });
 }
 
 /**
- * 어디서 끝나든 부른다. 임시 파일을 지우고, 이 호출이 새로 만든 제자리 파일은 그 sha256 의 행이 없을 때만 지운다.
+ * 어디서 끝나든 부른다. 임시 파일을 지우고, 이 호출이 새로 만든 제자리 파일은 그 하위 폴더에 그 sha256 의 행이 없을 때만 지운다.
  * 표지가 없거나 다르면 남긴다. 새 쓰기 트랜잭션 안에서 부른다. 커밋된 뒤에 불러도 행이 있어 파일이 남는다
  */
 export function undoStagedCopy(db: Database.Database, staged: StagedCopy): void {
   if (!db.inTransaction) throw new Error('undoStagedCopy must run inside a write transaction');
   removeStagePath(staged.stagePath);
-  if (!staged.createdPath || storedMediaTypeOf(db, staged.sha256) !== null) return;
-  if (!narrowOwnedDir(staged.root) || readStoreMark(staged.root, db.name) !== 'match') return;
+  if (!staged.createdPath) return;
+  const dir = path.dirname(path.dirname(staged.createdPath));
+  if (storedMediaTypeOf(db, path.basename(dir), staged.sha256) !== null) return;
+  if (!narrowOwnedDir(staged.root) || !narrowOwnedDir(dir) || readStoreMark(dir, db.name) !== 'match') return;
   unlinkOwned(staged.createdPath);
 }
 
@@ -309,18 +290,19 @@ function unlinkOwned(target: string): boolean {
   }
 }
 
-/** 정리가 쓰는 지우기. 뿌리와 표지는 부르는 쪽이 같은 트랜잭션에서 확인한다. 모르는 종류면 파일 이름을 몰라 false */
-export function removeStoredFile(root: string, sha256: string, mediaType: string): boolean {
+/** 정리가 쓰는 지우기. 보관 폴더, 하위 폴더, 표지는 부르는 쪽이 같은 트랜잭션에서 확인한다. 모르는 종류면 파일 이름을 몰라 false */
+export function removeStoredFile(dir: string, sha256: string, mediaType: string): boolean {
   // 이 모양이 아닌 이름으로는 만든 파일이 없다(손으로 고친 행)
   if (!SHA256.test(sha256)) return true;
-  const target = storedPathFor(root, sha256, mediaType);
+  const target = storedPathFor(dir, sha256, mediaType);
   return target !== null && unlinkOwned(target);
 }
 
 /** 복사본을 읽기로 연다. 링크, 크기가 행과 다른 파일, 없는 파일은 null */
-export async function openStoredCopy(root: string, row: Pick<StoredCopyRow, 'sha256' | 'media_type' | 'size_bytes'>): Promise<FileHandle | null> {
-  const target = storedPathFor(root, row.sha256, row.media_type);
-  if (!target || !narrowOwnedDir(root) || !narrowOwnedDir(path.dirname(target))) return null;
+export async function openStoredCopy(root: string, row: Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>): Promise<FileHandle | null> {
+  const dir = storeDirFor(root, row.store_folder);
+  const target = dir && storedPathFor(dir, row.sha256, row.media_type);
+  if (!target || ![root, dir, path.dirname(target)].every(narrowOwnedDir)) return null;
   let handle: FileHandle;
   try {
     handle = await open(target, READ_PLAIN);
@@ -349,13 +331,14 @@ export function sweepStaleStages(root: string, olderThanMs: number): void {
   }
 }
 
-/** 제자리에 있는 복사본 파일의 sha256. 파일을 열지 않는다 */
-export function listStoredFileShas(root: string): string[] {
+/** 하위 폴더에 있는 복사본 파일의 sha256. 파일을 열지 않는다 */
+export function listStoredFileShas(dir: string): string[] {
   const shas: string[] = [];
-  for (const dir of readdirSync(root)) {
-    if (!SHARD_NAME.test(dir) || !narrowOwnedDir(path.join(root, dir))) continue;
-    for (const name of readdirSync(path.join(root, dir))) {
-      if (isStoredName(dir, name)) shas.push(name.split('.')[0]!);
+  for (const shard of readdirSync(dir)) {
+    if (!SHARD_NAME.test(shard) || !narrowOwnedDir(path.join(dir, shard))) continue;
+    for (const name of readdirSync(path.join(dir, shard))) {
+      const sha256 = name.split('.')[0]!;
+      if (SHA256.test(sha256) && sha256.startsWith(shard)) shas.push(sha256);
     }
   }
   return shas;

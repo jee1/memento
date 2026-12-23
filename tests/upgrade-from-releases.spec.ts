@@ -27,6 +27,7 @@ import { diffSchemas, diffSeedRows, readSchemaShape, readSeedRows, seededTables,
  *   옛 행을 고치려면 새 마이그레이션이 필요하다(따로 정한다).
  * - rejection_gate_baseline 행 2개: 마이그레이션 066 이 기존 DB 에만 운영 측정 기준값을 넣는다(066 머리 주석). 새 DB 는 그 측정이
  *   없어 빈 표로 시작하는 것이 설계다.
+ * - attachment_store_id 행: DB 마다 다른 무작위 값이다(#1937). 같으면 두 DB 의 첨부 복사본 폴더를 가르지 못한다.
  */
 const MEMORY_ITEM_CREATED_AT: SchemaDifference = { change: 'differs', object: 'column', name: 'memory_item.created_at' };
 // diffSeedRows 의 출력 순서(localeCompare)로 적는다.
@@ -50,11 +51,12 @@ const REJECTION_GATE_BASELINE_SEEDED_BY_066: SchemaDifference[] = [1, 2].map((id
   object: 'row' as const,
   name: `rejection_gate_baseline/${id}`,
 }));
+const ATTACHMENT_STORE_ID: SchemaDifference = { change: 'differs', object: 'row', name: 'attachment_store_id/1' };
 const ALLOWED_DIFFERENCES: Record<string, SchemaDifference[]> = {
-  '1.23.0': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066],
-  '1.29.0': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
-  '1.30.0-c': [MEMORY_ITEM_CREATED_AT, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
-  '2.3.10': [...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
+  '1.23.0': [MEMORY_ITEM_CREATED_AT, ATTACHMENT_STORE_ID, ...REJECTION_GATE_BASELINE_SEEDED_BY_066],
+  '1.29.0': [MEMORY_ITEM_CREATED_AT, ATTACHMENT_STORE_ID, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
+  '1.30.0-c': [MEMORY_ITEM_CREATED_AT, ATTACHMENT_STORE_ID, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
+  '2.3.10': [ATTACHMENT_STORE_ID, ...REJECTION_GATE_BASELINE_SEEDED_BY_066, ...REGISTRY_SEEDED_BEFORE_038],
 };
 
 const FIXTURES = join(import.meta.dirname, 'fixtures/upgrade-db');

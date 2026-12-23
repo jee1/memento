@@ -62,8 +62,8 @@ describe.skipIf(process.platform === 'win32')('wipe_memory removes attachment co
   });
 
   it('표지가 없으면 기억은 지우고 복사본을 지우지 못했다고 답한다', async () => {
-    const { memoryId, file, root } = await saveCopy(db, 'photo');
-    rmSync(path.join(root, '.memento-store'));
+    const { memoryId, file, dir } = await saveCopy(db, 'photo');
+    rmSync(path.join(dir, '.memento-store'));
     const payload = await wipe(memoryId);
     expect(payload).toMatchObject({ success: true, purged_count: 1, attachment_copies_left: 1 });
     expect(payload.message).toContain('첨부 복사본 1개는 아직 지우지 못했습니다');

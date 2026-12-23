@@ -606,16 +606,22 @@ BEGIN
 END;
 
 -- 첨부 복사본 (migration 082, Issue #1937)
+CREATE TABLE IF NOT EXISTS attachment_store_id (
+  one INTEGER PRIMARY KEY CHECK (one = 1),
+  id  TEXT NOT NULL
+);
+INSERT OR IGNORE INTO attachment_store_id (one, id) VALUES (1, lower(hex(randomblob(16))));
 CREATE TABLE IF NOT EXISTS memory_attachment (
   id            TEXT PRIMARY KEY,
   memory_id     TEXT NOT NULL,
   role          TEXT NOT NULL,
   source_sha256 TEXT NOT NULL,
   sha256        TEXT NOT NULL,
+  store_folder  TEXT NOT NULL,
   media_type    TEXT NOT NULL,
   size_bytes    INTEGER NOT NULL,
   created_at    TEXT NOT NULL,
-  UNIQUE (memory_id, source_sha256, role)
+  UNIQUE (memory_id, source_sha256, role, store_folder)
 );
 CREATE INDEX IF NOT EXISTS idx_memory_attachment_sha ON memory_attachment (sha256);
 
