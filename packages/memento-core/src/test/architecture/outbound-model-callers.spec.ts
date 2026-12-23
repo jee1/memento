@@ -26,7 +26,7 @@ const CALLERS: Readonly<Record<string, string>> = {
   'domains/consolidation/services/sleep-consolidation-service.ts': 'Outbound 군집에서 나온 요약만 다시 보낸다',
   'domains/memory/procedural/procedural-llm-extractor.ts': '실패 기록에 첨부 글이 있으면 모델을 부르지 않는다',
   'domains/memory/supersede/supersede-judge.ts': 'Outbound 를 받는다',
-  'domains/personal-agent/services/personal-knowledge-agent-service.ts': '문맥 묶음을 outboundFilter 로 거른다',
+  'domains/personal-agent/services/personal-knowledge-agent-service.ts': '묶음은 ToolContextKnowledgeContextAdapter 가 outboundFilter 로 거른다',
   'domains/relation/services/jev-relation-judge.ts': 'Outbound 를 받는다',
   'domains/relation/services/llm-based-relation-extractor.ts': 'Outbound 를 받는다',
   'domains/search/services/relevance-gate/jev-relevance-gate.ts': 'OutboundText 를 받는다',

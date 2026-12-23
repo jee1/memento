@@ -86,16 +86,38 @@ function filterByOwner(memories: HybridSearchResult[], ownerId?: string | string
   return memories.filter((m) => m.owner_id != null && ownerIds.includes(String(m.owner_id)));
 }
 
-function keepSendable(memories: HybridSearchResult[], outbound?: OutboundFilter): HybridSearchResult[] {
-  return outbound ? outbound(memories) : memories;
-}
-
 /** Adaptive overfetch hard cap (#811 FR-003 / R2): min(maxMemories×16, 100). */
 const SEARCH_LIMIT_MULTIPLIER_CAP = 16;
 const SEARCH_LIMIT_ABSOLUTE_CAP = 100;
 
 function searchLimitHardCap(maxMemories: number): number {
   return Math.min(maxMemories * SEARCH_LIMIT_MULTIPLIER_CAP, SEARCH_LIMIT_ABSOLUTE_CAP);
+}
+
+type SearchPage = Awaited<ReturnType<HybridSearchEngine['search']>>;
+
+/** withheld: 이 검색에서 보내지 않는 기억을 뺐다. 게이트가 먼저 뺀 것도 센다 */
+function keepSendable(
+  memories: HybridSearchResult[],
+  page: SearchPage,
+  outbound: OutboundFilter | undefined,
+): { kept: HybridSearchResult[]; withheld: boolean } {
+  if (!outbound) return { kept: memories, withheld: false };
+  const kept = outbound(memories);
+  return { kept, withheld: kept.length < memories.length || (page.rejection_gate?.withheld ?? 0) > 0 };
+}
+
+/**
+ * 다음 검색의 limit. 더 넓힐 까닭이 없으면 null.
+ * 보내지 않는 기억을 뺐으면 maxMemories 배수 상한 대신 절대 상한까지 넓힌다. 게이트가 물어볼 기억이 없어 결과를 줄였으면
+ * limit 보다 적게 와도 후보가 바닥난 것이 아니다 (#1937)
+ */
+function nextSearchLimit(page: SearchPage, searchLimit: number, hardCap: number, withheld: boolean): number | null {
+  const cap = withheld ? SEARCH_LIMIT_ABSOLUTE_CAP : hardCap;
+  const notAsked = withheld && page.rejection_gate?.judge_verdict === 'not_asked';
+  // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
+  const exhausted = page.items.length < searchLimit && !notAsked;
+  return searchLimit >= cap || exhausted ? null : Math.min(searchLimit * 2, cap);
 }
 
 /** 중복 판정 키 길이. 500자로 잘린 사본과 원문 행이 같은 그룹이 되도록 프리픽스를 쓴다. */
@@ -216,26 +238,15 @@ export async function buildKnowledgeContextBundle(
     }
     candidates = filterByOwner(candidates, ownerId);
     // 중복 제거보다 먼저 뺀다. 나중이면 첨부 기억이 대표로 뽑힌 자리에서 보통 기억까지 사라진다
-    candidates = keepSendable(candidates, outbound);
+    const { kept, withheld } = keepSendable(candidates, searchResult, outbound);
 
     // #1137: 중복 제거를 루프 안에서 해야 사본이 걷힌 만큼 searchLimit이 확장돼 예산이 굶지 않는다.
-    const { unique, excluded: excludedDuplicates } = dedupeByContent(candidates);
+    const { unique, excluded: excludedDuplicates } = dedupeByContent(kept);
     memories = unique;
     excludedDuplicateEarly = excludedDuplicates;
 
-    if (memories.length >= maxMemories) {
-      break;
-    }
-    if (searchLimit >= hardCap) {
-      break;
-    }
-    // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
-    if (searchResult.items.length < searchLimit) {
-      break;
-    }
-
-    const nextLimit = Math.min(searchLimit * 2, hardCap);
-    if (nextLimit <= searchLimit) {
+    const nextLimit = memories.length >= maxMemories ? null : nextSearchLimit(searchResult, searchLimit, hardCap, withheld);
+    if (nextLimit === null) {
       break;
     }
     searchLimit = nextLimit;

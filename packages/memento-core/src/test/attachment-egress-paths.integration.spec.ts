@@ -645,9 +645,10 @@ describe('개인 비서', () => {
     },
   });
   const OLLAMA = (): ILLMPort => new OllamaChatLlmAdapter({ baseUrl: 'http://127.0.0.1:11434', model: 'm' });
-  const toolContext = () => ({ db, services: { hybridSearchEngine: HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider) } }) as unknown as ToolContext;
-  const ask = (llm: ILLMPort, maxMemories = 5) =>
-    new PersonalKnowledgeAgentService({ context: new ToolContextKnowledgeContextAdapter(toolContext()), llm, persistence: {} as IPersistencePort })
+  const toolContext = (hybridSearchEngine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider)) =>
+    ({ db, services: { hybridSearchEngine } }) as unknown as ToolContext;
+  const ask = (llm: ILLMPort, maxMemories = 5, engine?: HybridSearchEngine) =>
+    new PersonalKnowledgeAgentService({ context: new ToolContextKnowledgeContextAdapter(toolContext(engine)), llm, persistence: {} as IPersistencePort })
       .runOneTurn({ userMessage: '회의실 주전자', tokenBudget: 4000, maxMemories });
   const insertPhoto = (id = 'photo') => insert(id, `회의실 주전자 ${NOTE} ${id}\n\n${blockOf('그림 설명')}`, {
     origin: { tool: 'remember', attachments: [{ kind: 'image', sha256: SHA, path: 'a.jpg', size_bytes: 10 }] },
@@ -670,9 +671,25 @@ describe('개인 비서', () => {
     expect(knowledgeContext.itemCount).toBe(1);
   });
 
-  it('첨부 기억이 앞자리를 채워도 보통 기억으로 자리를 메운다', async () => {
-    for (let i = 0; i < 6; i++) insertPhoto(`photo${i}`);
+  it('첨부 기억이 배수 상한보다 많이 앞자리를 채워도 보통 기억으로 자리를 메운다', async () => {
+    for (let i = 0; i < 20; i++) insertPhoto(`photo${i}`);
     const { knowledgeContext } = await ask(REMOTE_LLM(), 1);
+    expectOnlyPlainLeft();
+    expect(knowledgeContext.itemCount).toBe(1);
+  });
+
+  it('게이트를 켠 설치에서 첨부 기억이 앞자리를 채워 물어볼 것이 없어도 보통 기억으로 자리를 메운다', async () => {
+    db.prepare(`DELETE FROM memory_item WHERE id = 'plain'`).run();
+    insert('plain', `회의실 ${PLAIN}`, { daysAgo: 300, vec: [0.6, 0.8] });
+    for (let i = 0; i < 12; i++) insertPhoto(`photo${i}`);
+    const engine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
+    wireSettingRuntimeReapply(engine, db);
+    override('SEARCH_REJECTION_GATE', 'typesafe');
+    const first = await engine.search(db, { query: '회의실 주전자', limit: 10 });
+    expect(first.rejection_gate).toMatchObject({ judge_verdict: 'not_asked' });
+
+    const { knowledgeContext } = await ask(REMOTE_LLM(), 5, engine);
+
     expectOnlyPlainLeft();
     expect(knowledgeContext.itemCount).toBe(1);
   });
