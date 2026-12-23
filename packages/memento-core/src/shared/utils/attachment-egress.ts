@@ -7,6 +7,7 @@
  */
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
+import { MEMORY_ID_BODY } from '../validation/memory-id.js';
 
 declare const outboundBrand: unique symbol;
 
@@ -28,6 +29,9 @@ const ATTACHMENT_LINES = [
   /그림 설명\(모델이 씀,/u,
   /원본 sha256: [0-9a-f]{64}/u,
 ];
+
+// eslint-disable-next-line security/detect-non-literal-regexp -- 코드에 적힌 상수다
+const MEMORY_IDS = new RegExp(MEMORY_ID_BODY, 'g');
 
 export function holdsAttachmentLines(text: string): boolean {
   return ATTACHMENT_LINES.some((line) => line.test(text));
@@ -82,8 +86,12 @@ function withContext(originSource: string, added: OriginContext): string {
  * 에이전트 세션 요약은 도구 호출의 입력과 결과를 그대로 이어 붙인다. `remember` 입력의 첨부 설명에는 머리 줄이 없어 첨부 칸 이름으로 찾는다.
  * 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다
  */
+function namesAttachmentField(text: string): boolean {
+  return /attachments\\{0,8}"\s{0,8}:/.test(text);
+}
+
 function isSessionSummaryWithAttachments(row: OriginRow): boolean {
-  return /attachments\\{0,8}"\s{0,8}:/.test(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary';
+  return namesAttachmentField(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary';
 }
 
 function carriesAttachmentText(row: OriginRow): boolean {
@@ -103,6 +111,34 @@ function readOrigins(db: Database.Database, ids: readonly string[]): Map<string,
     .prepare('SELECT id, origin_source AS originSource, content FROM memory_item WHERE id IN (SELECT value FROM json_each(?))')
     .all(JSON.stringify(ids)) as OriginRow[];
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** 첨부에서 나온 글을 든 기억의 id. 요약은 근거 기억까지 본다. 켜고 끄는 설정과 무관하고, DB 에 없는 id 는 넣지 않는다 */
+function attachmentMemoryIds(db: Database.Database, origins: ReadonlyMap<string, OriginRow>): Set<string> {
+  const sourceIds = new Map([...origins.values()].map((row) => [row.id, sourceEpisodicIds(row.originSource)]));
+  const sources = readOrigins(db, [...new Set([...sourceIds.values()].flat())]);
+  const holds = (row: OriginRow | undefined): boolean => row !== undefined && carriesAttachmentText(row);
+  return new Set([...origins.values()]
+    .filter((row) => holds(row) || sourceIds.get(row.id)?.some((id) => holds(sources.get(id))))
+    .map((row) => row.id));
+}
+
+export function memoryCarriesAttachmentText(db: Database.Database, id: string): boolean {
+  return attachmentMemoryIds(db, readOrigins(db, [id])).size > 0;
+}
+
+/**
+ * 에이전트 세션의 도구 호출 기록에 첨부 글이 들었는가. 첨부 칸이나 덩어리 줄이 있거나, 기록에 id 가 나온 기억이 첨부 글을 들었으면 그렇다.
+ * 요약과 승격한 기억에는 그 글이 표시 없이 옮겨진다. 요약은 길면 잘리니 자르기 전 기록을 넘긴다
+ */
+export function recordsCarryAttachmentText(db: Database.Database, records: readonly string[]): boolean {
+  if (records.some((text) => namesAttachmentField(text) || holdsAttachmentLines(text))) return true;
+  const ids = new Set(records.flatMap((text) => text.match(MEMORY_IDS) ?? []));
+  return attachmentMemoryIds(db, readOrigins(db, [...ids])).size > 0;
+}
+
+export function markFromAttachment(originSource: string): string {
+  return withContext(originSource, { from_attachment: true });
 }
 
 /**
@@ -132,7 +168,7 @@ export function markSummariesOfAttachment(db: Database.Database, memoryId: strin
   const update = db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?');
   for (const summary of summaries) {
     if (sourceEpisodicIds(summary.originSource).includes(memoryId)) {
-      update.run(withContext(summary.originSource, { from_attachment: true }), summary.id);
+      update.run(markFromAttachment(summary.originSource), summary.id);
     }
   }
 }
@@ -156,18 +192,9 @@ export function splitOutbound<T extends { id: string; content: string }>(
     return split;
   }
   const origins = readOrigins(db, memories.map((memory) => memory.id));
-  const sourceIds = new Map([...origins.values()].map((row) => [row.id, sourceEpisodicIds(row.originSource)]));
-  const sources = readOrigins(db, [...new Set([...sourceIds.values()].flat())]);
-  const fromAttachment = (id: string): boolean => {
-    const source = sources.get(id);
-    return source !== undefined && carriesAttachmentText(source);
-  };
+  const attachmentIds = attachmentMemoryIds(db, origins);
   for (const memory of memories) {
-    const origin = origins.get(memory.id);
-    if (
-      origin === undefined || carriesAttachmentText(origin) || holdsAttachmentLines(memory.content) ||
-      sourceIds.get(memory.id)?.some(fromAttachment)
-    ) {
+    if (!origins.has(memory.id) || attachmentIds.has(memory.id) || holdsAttachmentLines(memory.content)) {
       split.withheld.push(memory);
     } else {
       split.sendable.push(memory as Outbound<T>);

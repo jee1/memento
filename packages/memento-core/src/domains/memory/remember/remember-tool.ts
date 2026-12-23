@@ -13,6 +13,7 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
 import { validateSource } from '../../../shared/validation/source-uri.js';
+import { memoryCarriesAttachmentText } from '../../../shared/utils/attachment-egress.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolDefinition, ToolResult } from '../../../tools/types.js';
@@ -82,13 +83,23 @@ const DESCRIBE_SCHEMA_PATCH = {
 
 /**
  * 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4).
- * task_goal 은 Reflexion 이 새 기억의 본문으로 쓴다. 첨부 글이 옮겨 적혔어도 그 기억에는 첨부 표시가 없어 함께 뺀다 (#1937)
+ * task_goal 은 Reflexion 이 새 기억의 본문으로 쓴다. 첨부 글이 옮겨 적혔어도 그 기억에는 첨부 표시가 없어 함께 뺀다 (#1937).
+ * 첨부 기억을 고치는 호출에는 attachments 칸이 없어 고치려던 기억을 본다
  */
-function redactAttachments<T>(params: T): T {
-  if (params && typeof params === 'object' && 'attachments' in (params as object)) {
-    return { ...(params as object), attachments: '[redacted]', task_goal: undefined } as T;
+function redactAttachments<T>(params: T, db: ToolContext['db']): T {
+  if (!params || typeof params !== 'object') return params;
+  if ('attachments' in params) return { ...params, attachments: '[redacted]', task_goal: undefined };
+  const target = 'memory_id' in params ? params.memory_id : undefined;
+  return typeof target === 'string' && mayCarryAttachmentText(db, target) ? { ...params, task_goal: undefined } : params;
+}
+
+/** 기억을 읽지 못하면 첨부 기억으로 본다 */
+function mayCarryAttachmentText(db: ToolContext['db'], id: string): boolean {
+  try {
+    return memoryCarriesAttachmentText(db, id);
+  } catch {
+    return true;
   }
-  return params;
 }
 
 /** 같은 소리 응답의 unsaved: 호출자가 보낸 인자 이름(type 밖). 스키마 기본값이 붙기 전의 값으로 센다 */
@@ -465,7 +476,7 @@ export class RememberTool extends BaseTool {
       const executionTime = Date.now() - startTime;
       await this.handleFailure(
         error instanceof Error ? error : new Error(String(error)),
-        redactAttachments(params),
+        redactAttachments(params, context.db),
         context,
         executionTime
       );

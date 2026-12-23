@@ -9,6 +9,9 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { wireSettingRuntimeReapply, unwireSettingRuntimeReapply } from '../bootstrap/setting-runtime-apply-wiring.js';
+import { AgentMemoryPromotionService } from '../domains/agent-integration/services/agent-memory-promotion-service.js';
+import { AgentSessionSummaryService } from '../domains/agent-integration/services/agent-session-summary-service.js';
+import type { PersistedAgentEventInput } from '../domains/agent-integration/types.js';
 import { createClusterJudge } from '../domains/consolidation/services/cluster-judge.js';
 import { SleepConsolidationService } from '../domains/consolidation/services/sleep-consolidation-service.js';
 import { SummarizationService } from '../domains/consolidation/services/summarization-service.js';
@@ -27,6 +30,7 @@ import { applyStoredSettingOverrides, setRuntimeSettingOverride } from '../domai
 import { sqliteRepositoryProvider } from '../infrastructure/database/factories/sqlite-repository-provider.js';
 import { initializeDatabase } from '../infrastructure/database/sqlite/init.js';
 import { AgentIntegrationPromotionStore } from '../infrastructure/database/repositories/agent-integration-promotion-store.js';
+import { SqliteAgentIntegrationRepository } from '../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
 import { createRelationGraph } from '../infrastructure/relation-graph-factory.js';
 import { LOCAL_EMBEDDING_MODEL } from '../shared/config/embedding-models.js';
 import { mementoConfig } from '../shared/config/index.js';
@@ -501,6 +505,60 @@ describe('첨부 글을 옮긴 행', () => {
 
     expect(outboundFilter(db)([{ id: 'promoted', content: PLAIN_TEXT }])).toHaveLength(withheld ? 0 : 1);
     if (withheld) await expectWithheldEverywhere('promoted');
+  });
+
+  describe('도구 기록에서 만든 세션 요약과 승격한 기억', () => {
+    const start: PersistedAgentEventInput = {
+      contractVersion: 1, eventId: 'e0', eventType: 'SESSION_START', occurredAt: '2026-06-07T00:00:00.000Z', adapterName: 'codex',
+      adapterVersion: '1.0.0', sessionId: 's1', sequenceNo: 0, scope: {}, payloadJson: '{}', payloadSha256: 'a'.repeat(64),
+      redactionMetadataJson: '{}', captureStatus: 'ACCEPTED',
+    };
+    /** 도구 기록 순서대로 세션을 만들어 요약하고, 결정 하나를 승격한다 */
+    const recordSession = (payloads: ReadonlyArray<Record<string, unknown>>) => {
+      const repository = new SqliteAgentIntegrationRepository(db);
+      repository.createSession(start, start.occurredAt);
+      payloads.forEach((payload, index) => repository.createObservation({
+        ...start, id: `o${index + 1}`, eventId: `e${index + 1}`, eventType: 'TOOL_RESULT', sequenceNo: index + 1, toolName: 'mcp__memento__recall',
+        outcome: 'success', payloadJson: JSON.stringify(payload), payloadSha256: String(index).repeat(64), lateArrival: false,
+        receivedAt: start.occurredAt, expiresAt: null,
+      }));
+      repository.updateSession('s1', { status: 'COMPLETED', endedAt: start.occurredAt }, start.occurredAt);
+      const summary = new AgentSessionSummaryService(repository).summarize('s1').memoryId!;
+      const promotion = new AgentMemoryPromotionService(repository);
+      promotion.extractCandidates('s1');
+      return { summary, promoted: promotion.approveCandidate(promotion.listCandidates()[0]!.id).memoryId! };
+    };
+    const sendableOf = (ids: string[]) => outboundFilter(db)(ids.map((id) => ({ id, content: '' }))).map((m) => m.id);
+
+    it('첨부를 넣은 호출이 요약에서 잘린 뒤쪽에 있어도 둘 다 보내지 않는다', async () => {
+      const { summary, promoted } = recordSession([
+        { output: '가'.repeat(8000) },
+        { input: { attachments: [{ path: 'a.jpg', description: ATTACHMENT_TEXT }] } },
+        { decision: PLAIN_TEXT },
+      ]);
+      expect(db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(summary)).not.toContain('a.jpg');
+      expect(sendableOf([summary, promoted])).toEqual([]);
+      await expectWithheldEverywhere(promoted);
+    });
+
+    it.each([
+      ['첨부 기억', { origin: originOf('그림 설명') }],
+      ['첨부 기억으로 만든 요약', { origin: { tool: 'sleep-consolidation', context: { source_episodic_ids: ['photo'] } } }],
+      ['고쳐 쓴 첨부 기억', { origin: { tool: 'remember', context: { from_attachment: true } } }],
+    ])('%s 을 찾아 읽은 세션은 둘 다 보내지 않는다', (_name, opts) => {
+      insert('photo', blockOf('그림 설명'), { origin: originOf('그림 설명') });
+      insert('mem_read', PLAIN_TEXT, opts);
+      const { summary, promoted } = recordSession([
+        { output: { text: JSON.stringify({ items: [{ memory_id: 'mem_read', content: PLAIN_TEXT }] }) } }, { decision: PLAIN_TEXT },
+      ]);
+      expect(sendableOf([summary, promoted])).toEqual([]);
+    });
+
+    it('보통 기억을 읽은 세션은 둘 다 그대로 보낸다', () => {
+      insert('mem_read', PLAIN);
+      const { summary, promoted } = recordSession([{ output: { memory_id: 'mem_read', content: PLAIN } }, { decision: PLAIN }]);
+      expect(sendableOf([summary, promoted])).toEqual([summary, promoted]);
+    });
   });
 });
 
