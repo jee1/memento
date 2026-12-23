@@ -127,6 +127,19 @@ describe('CLI remember --attachments (#2150)', () => {
     expect(found).toContain('"attachments"');
     expect(found).toContain('a.png');
 
+    // record 만 있어도 remember 는 유효하다 (도구 스키마와 동일)
+    await cli(
+      'remember',
+      '--type', 'episodic',
+      '--record', '{"decision":"d","rationale":"r","rejected":"x","failed":"","next_blocker":"n"}',
+    );
+    // 첨부 파일이 없으면 서버가 success:false 를 내보내고 CLI 는 exit 1 로 알린다
+    await expect(
+      cli('remember', '--content', 'c', '--type', 'episodic', '--attachments', '[{"path":"missing.png","description":"d"}]'),
+    ).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('"success":false') });
+    // core/vault recall 은 --query 없이도 유효하다
+    expect(await cli('recall', '--type', 'core', '--key', 'nothing')).not.toContain('requires --query');
+
     await expect(cli('remember', '--content', 'dropped option memo', '--type', 'episodic', '--nope', 'x'))
       .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('--nope') });
     await expect(cli('--tags', 'a', 'remember', '--content', 'leading option memo', '--type', 'episodic'))

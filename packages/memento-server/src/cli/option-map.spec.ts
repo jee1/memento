@@ -107,6 +107,16 @@ describe('option-map strict parsing', () => {
     );
   });
 
+  it('does not echo a long non-ASCII token after -- in the unknown-option error', () => {
+    const secret = '비밀기억본문'.repeat(20);
+    expect(() => recallParams([`--${secret}`, 'x'])).toThrow(
+      '알 수 없는 옵션이 있습니다 (recall).',
+    );
+    expect(() => recallParams([`--${secret}=값`])).toThrow(
+      '알 수 없는 옵션이 있습니다 (recall).',
+    );
+  });
+
   it.each([
     ['remember', new RememberTool()],
     ['recall', new RecallTool()],

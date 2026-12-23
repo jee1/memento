@@ -155,15 +155,63 @@ function isOptionToken(token: string): boolean {
   return token.startsWith('--');
 }
 
+/** 값 하나를 옵션 종류대로 해석한다. boolean 만 next 가 없을 수 있다. */
+function parseValue(kind: Exclude<OptionKind, 'boolean'>, rawName: string, next: string): unknown {
+  // 쉼표/숫자 변환 금지: 원문 그대로 유지
+  if (kind === 'string') return next;
+  if (kind === 'number') {
+    const trimmed = next.trim();
+    if (!trimmed || !Number.isFinite(Number(trimmed))) {
+      throw new Error(`옵션 --${rawName} 는 숫자여야 합니다.`);
+    }
+    return Number(trimmed);
+  }
+  if (kind === 'list' || kind === 'stringOrList') {
+    const items = next.split(',').map((s) => s.trim()).filter(Boolean);
+    if (items.length === 0) {
+      throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
+    }
+    return kind === 'stringOrList' && items.length === 1 ? items[0] : items;
+  }
+  // JSON 파서 메시지에는 값이 섞이므로 버린다
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(next);
+  } catch {
+    parsed = undefined;
+  }
+  if (kind === 'jsonArray') {
+    if (!Array.isArray(parsed)) throw new Error(`옵션 --${rawName} 는 JSON 배열이어야 합니다.`);
+  } else if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`옵션 --${rawName} 는 JSON 객체여야 합니다.`);
+  }
+  return parsed;
+}
+
+/** 옵션 토큰에서 이름을 꺼낸다. 표에 없는 이름과 --name=값 꼴은 throw. */
+function readOptionName(arg: string, command: ToolCommand): { rawName: string; name: string } {
+  const eq = arg.indexOf('=');
+  const rawName = eq >= 0 ? arg.slice(2, eq) : arg.slice(2);
+  // 옵션 이름 꼴이 아니면 기억 본문일 수 있어 에코하지 않는다
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(rawName)) {
+    throw new Error(`알 수 없는 옵션이 있습니다 (${command}).`);
+  }
+  // 받아 두면 = 뒤의 값이 버려지고 다음 인자가 값이 된다
+  if (eq >= 0) {
+    throw new Error(`--${rawName}=값 꼴은 지원하지 않습니다. --${rawName} <값> 으로 쓰세요.`);
+  }
+  const name = rawName.replace(/-/g, '_');
+  if (!Object.hasOwn(TOOL_OPTIONS[command], name)) {
+    throw new Error(`알 수 없는 옵션: --${rawName} (${command})`);
+  }
+  return { rawName, name };
+}
+
 /**
  * 커맨드 테이블 기반 엄격 파싱.
  * 알 수 없는 옵션/인자, 중복, 타입 불일치는 즉시 throw — 조용히 유실되는 것을 막기 위함.
  */
-function parseStrict(
-  argv: string[],
-  command: ToolCommand,
-): Record<string, unknown> {
-  const table = TOOL_OPTIONS[command];
+function parseStrict(argv: string[], command: ToolCommand): Record<string, unknown> {
   const params: Record<string, unknown> = {};
   let i = 0;
   while (i < argv.length) {
@@ -178,89 +226,26 @@ function parseStrict(
         `알 수 없는 인자: 옵션 이름 없이 온 값이 있습니다 (${command}). 공백이 든 값은 따옴표로 감싸세요.`,
       );
     }
-    const eq = arg.indexOf('=');
-    const rawName = eq >= 0 ? arg.slice(2, eq) : arg.slice(2);
-    // 받아 두면 = 뒤의 값이 버려지고 다음 인자가 값이 된다. 값은 에코하지 않는다.
-    if (eq >= 0) {
-      throw new Error(`--${rawName}=값 꼴은 지원하지 않습니다. --${rawName} <값> 으로 쓰세요.`);
-    }
-    const name = rawName.replace(/-/g, '_');
-    if (!Object.hasOwn(table, name)) {
-      throw new Error(`알 수 없는 옵션: --${rawName} (${command})`);
-    }
+    const { rawName, name } = readOptionName(arg, command);
     if (Object.hasOwn(params, name)) {
       throw new Error(`옵션 --${rawName} 를 두 번 주었습니다.`);
     }
-    const kind = table[name];
-    let value: unknown;
-    let nextIndex: number;
+    const kind = TOOL_OPTIONS[command][name] as OptionKind;
+    const next = argv[i + 1];
+    const hasValue = next !== undefined && !isOptionToken(next);
     if (kind === 'boolean') {
-      const next = argv[i + 1];
-      if (next === undefined || isOptionToken(next)) {
-        value = true;
-        nextIndex = i + 1;
-      } else {
-        const word = BOOLEAN_WORDS.get(next);
-        if (word === undefined) {
-          throw new Error(`옵션 --${rawName} 는 true 또는 false 입니다.`);
-        }
-        value = word;
-        nextIndex = i + 2;
+      const word = hasValue ? BOOLEAN_WORDS.get(next) : true;
+      if (word === undefined) {
+        throw new Error(`옵션 --${rawName} 는 true 또는 false 입니다.`);
       }
+      params[name] = word;
     } else {
-      const next = argv[i + 1];
-      if (next === undefined || isOptionToken(next)) {
+      if (!hasValue) {
         throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
       }
-      nextIndex = i + 2;
-      if (kind === 'string') {
-        // 쉼표/숫자 변환 금지: 원문 그대로 유지
-        value = next;
-      } else if (kind === 'number') {
-        const trimmed = next.trim();
-        if (!trimmed || !Number.isFinite(Number(trimmed))) {
-          throw new Error(`옵션 --${rawName} 는 숫자여야 합니다.`);
-        }
-        value = Number(trimmed);
-      } else if (kind === 'list') {
-        const items = next.split(',').map((s) => s.trim()).filter(Boolean);
-        if (items.length === 0) {
-          throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
-        }
-        value = items;
-      } else if (kind === 'stringOrList') {
-        const items = next.split(',').map((s) => s.trim()).filter(Boolean);
-        if (items.length === 0) {
-          throw new Error(`옵션 --${rawName} 에는 값이 필요합니다.`);
-        }
-        value = items.length === 1 ? items[0] : items;
-      } else {
-        // jsonArray / jsonObject: 파서 메시지를 숨기고 커맨드별 안내만 노출
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(next);
-        } catch {
-          parsed = undefined;
-        }
-        if (kind === 'jsonArray') {
-          if (!Array.isArray(parsed)) {
-            throw new Error(`옵션 --${rawName} 는 JSON 배열이어야 합니다.`);
-          }
-          value = parsed;
-        } else {
-          if (
-            typeof parsed !== 'object' ||
-            parsed === null ||
-            Array.isArray(parsed)
-          ) {
-            throw new Error(`옵션 --${rawName} 는 JSON 객체여야 합니다.`);
-          }
-          value = parsed;
-        }
-      }
+      params[name] = parseValue(kind, rawName, next);
     }
-    params[name] = value;
-    i = nextIndex;
+    i += hasValue ? 2 : 1;
   }
   return params;
 }

@@ -105,7 +105,8 @@ export async function callToolViaHttp(
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify(params),
-    signal: AbortSignal.timeout(30_000),
+    // 첨부 업로드는 서버가 330초까지 허용하므로 클라이언트 timeout 도 함께 늘린다
+    signal: AbortSignal.timeout(params.attachments !== undefined ? 340_000 : 30_000),
   });
 
   const rejected = res.status === 401 || res.status === 403 ? res.status : undefined;
