@@ -1,5 +1,6 @@
 /** 에이전트 세션에 붙이는 글(context_text)의 첨부 위치 (#1937 spec 9.6) */
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { logger } from '../../../shared/utils/logger.js';
 import { fenceServerNotes, fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
 
 /**
@@ -22,6 +23,28 @@ export function appendAttachmentLocations(
     if (locationTokens <= remaining) return { contextText, locationTokens };
   }
   return { contextText: plain, locationTokens: 0 };
+}
+
+const LOOKUP_LIMIT_MS = 500;
+
+/** 위치는 덤이라 받는 폴더가 느려도 본문이 나가야 한다. 남은 시간의 절반(500ms 까지)만 기다리고 넘으면 위치 없이 간다 */
+export async function locationsInTime(lookup: Promise<string[]>, remainingMs: number): Promise<string[]> {
+  const limitMs = Math.max(0, Math.min(LOOKUP_LIMIT_MS, remainingMs / 2));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      lookup,
+      new Promise<string[]>((resolve) => {
+        timer = setTimeout(() => {
+          logger.warn('첨부 위치 조회가 늦어 위치 없이 주입한다', { limitMs });
+          resolve([]);
+        }, limitMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const LINE_BREAK = /\r\n?|[\n\u2028\u2029\u0085]/g;
