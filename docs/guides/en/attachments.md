@@ -1,0 +1,133 @@
+# Using attachments and image descriptions
+
+**Memento does not include a feature that analyzes what is in a photo or an audio file. You choose a program or model and connect it.** Memento hands the file to that program, saves the text it gets back in the memory, and lets you search by that text. There is no way to connect video analysis yet.
+
+Attachments are off by default. Saving, finding, and injecting text works the same without them, and you do not need any special hardware.
+
+## What each type needs
+
+| Type | What you set up | If you do not |
+|---|---|---|
+| Text | Nothing | Does not apply. Saving and searching work right after installation |
+| Text in images, text in PDFs | Attachments turned on and the conversion packages (about 178MB). The text is read on your computer | You cannot attach the file. You can still save the text by typing it in |
+| What a photo shows | The above, plus an AI tool or model to write a description (three ways below) | Only text in the photo is read. A photo with no text and no description is rejected and no memory is created |
+| Audio | Attachments turned on and a transcription program ([example and setup, Korean](../../examples/stt/README.md)) | The audio file is rejected and no memory is created |
+| Video | Not supported yet | The video file is rejected, even with a transcription program connected |
+
+- Images can be PNG, JPEG, or WebP. HEIC, the default photo format on iPhones, is not accepted, so convert it to JPEG.
+- Audio can be WAV, FLAC, OGG, MP3, or M4A.
+- PDFs whose pages are images, such as scans, need page text reading turned on separately (`MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES`).
+- A server running directly on Windows does not accept attachments yet.
+
+## Example: one cat photo
+
+Say you want to find `cat.jpg`, a photo with no text in it, by searching for "cat sleeping by the window". The result depends on your setup.
+
+| Setup | When you attach the photo | When you search "cat sleeping by the window" |
+|---|---|---|
+| Nothing turned on | You get an error that attachments are off, and no memory is created | Not found. If your AI tool saved what it saw as plain text in `content`, that text is found |
+| Attachments only | Rejected because there is no text to read, and no memory is created. If a pattern is misread as text, the photo may be saved with meaningless text | Not found |
+| Attachments on, AI tool writes a description | The description and file location are saved right away | Found |
+| Attachments on, description command connected | The memory is created right away with a "description pending" line in Korean (「그림 설명: 쓰는 중」). The description is filled in when the model finishes | Found once the description is filled in |
+
+In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
+
+## Three ways to get a photo description
+
+| | 1. Your AI tool writes it | 2. A model on your computer | 3. An external service |
+|---|---|---|---|
+| What you need | An AI tool (MCP client) that can see images | A vision model, an OpenAI-compatible server (Ollama, llama.cpp, and so on), and enough memory for the model | An OpenAI-compatible API that accepts images, and a key |
+| Where the photo goes | The AI tool's model provider | Stays on your computer | That service |
+| Where the description is written | The AI tool's model provider | On your computer | That service |
+| Cost | Part of your AI tool usage | No API fee | That service's price for each photo |
+| Extra setup | None | Description command | Description command and a key file |
+
+Start with option 1. You do not have to run a model, and if your AI tool has already seen the image, the photo goes nowhere new. Choose option 2 if you add many photos without an AI tool, or if you do not want photos to leave your computer.
+
+With every option, the saved description is in your own database. When an AI tool later reads that memory, the description text goes to that tool's model provider. This is also true for option 2.
+
+## First: turn attachments on
+
+All three options need this. So does audio.
+
+1. Install the conversion packages (about 178MB). The command is in the attachment section of [commands.md](../../agents/commands.md) (Korean).
+2. Create the inbox folder, `~/.memento/inbox`. Only files in this folder can be attached.
+3. Set `MEMENTO_ATTACHMENTS_ENABLED=true` in the server environment and restart.
+
+With docker you also have to rebuild the image and raise the memory limit. See the same document.
+
+## Option 1: your AI tool writes the description
+
+Put the photo in the inbox folder and ask your AI tool to look at it and remember it with a description. The tool calls `remember` like this:
+
+```json
+{
+  "type": "episodic",
+  "content": "Photo of our cat",
+  "attachments": [{ "path": "cat.jpg", "description": "A striped cat curled up asleep on a cushion by a sunny window" }]
+}
+```
+
+The description command from options 2 and 3 is not called for an image that already has a description.
+
+## Option 2: a model on your computer
+
+Run a vision model and point `scripts/describe-image-client.mjs`, included in the Memento package, at its address. With Ollama it looks like this. **We have not tested this combination yet.**
+
+```bash
+ollama pull qwen3-vl:4b    # about 3.3GB
+node /absolute/path/scripts/describe-image-client.mjs http://localhost:11434/v1/chat/completions qwen3-vl:4b --lang en ~/Pictures/test.jpg; echo "exit code $?"
+```
+
+If you get a description and exit code 0, add the command to the server environment and restart. The first item is the absolute path of `node` (`which node`).
+
+```bash
+MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/absolute/path/scripts/describe-image-client.mjs", "http://localhost:11434/v1/chat/completions", "qwen3-vl:4b", "--lang", "en"]
+```
+
+- Descriptions are in Korean unless you pass `--lang en`.
+- The script needs only Node.js. If you run Memento through `npx`, the package location can change, so copy this one file to a fixed folder.
+- Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model, or turn thinking off for a model that prints its reasoning (`--extra-body`).
+- Inside a docker container, `localhost` is the container itself. Use an address the container can reach.
+- If the model server is off, the memory is still created right away, and the description is filled in once the server is back (for up to 14 days).
+
+## Option 3: an external service
+
+Use the service's address and model name, and pass the API key as a one-line file. Do not write the key in the command. **We have not tested any external service yet either.**
+
+```bash
+MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/absolute/path/scripts/describe-image-client.mjs", "https://api.example.com/v1/chat/completions", "vision-model", "--lang", "en", "--key-file", "/absolute/path/key.txt"]
+```
+
+- Every image attached without a description goes to that service. It is a copy with the long side reduced to 1,280px and metadata such as the photo's location removed.
+- The script sends `max_tokens` and `temperature`. A model that rejects them cannot be used. Run the command by hand on one photo first.
+- To estimate the cost per photo, add the service's image input price and up to 700 output tokens. If the text is not clean, the command runs up to 3 times.
+
+Arguments, states, and retry rules are in the [description command example](../../examples/describe/README.md) (Korean).
+
+## Whether saved text is sent to other models
+
+Depending on your settings, Memento uses models for relation extraction, grouping and summarizing memories, judging replaced values, procedure extraction, and the search gate. Text from attachments is often private, so **by default, memories with attachments are not sent to these models.**
+
+`MEMENTO_ATTACHMENT_TEXT_EGRESS` controls this.
+
+| Value | Meaning |
+|---|---|
+| `false` (default) | Memories with attachments are not sent to the models above. Search still finds them, but they are left out of model-based relation linking, grouping, and replacement judging |
+| `true` | They are sent like any other memory |
+
+- **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs. If every model you use is on your computer, setting it to `true` does not send the text off your computer. If you later switch to an external provider, attachment text goes there too, so turn the setting off before you switch.
+- Three paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`), the personal knowledge agent when it uses an external model, and AI tools that read the memory. The first two are not used by default.
+- The setting is about text. Photos are only handed to the command you set in option 2 or 3.
+
+## What we have and have not tested
+
+| Combination | Status |
+|---|---|
+| A 30B-class vision model on a llama.cpp server, with the example command writing Korean | Tested. On 20 public photos without people, 19 had the right subject and all 20 were found in the top 10 by a worded search |
+| Ollama and other OpenAI-compatible servers | Not tested |
+| Small models, 8B and below | Not tested. Descriptions can be less accurate than with a large model |
+| External services | Not tested |
+| English descriptions (`--lang en`) | Quality not measured |
+
+Models sometimes make up place and product names. Write exact names yourself in `content` or `description`.

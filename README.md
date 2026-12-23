@@ -135,6 +135,7 @@ const results = await client.callTool({
 - **절차 버전**: `procedural_diff` / `procedural_rollback`
 - **Case 지침 주입**: Claude Code / Codex / Cursor 프롬프트마다 관련 지침만 고정 예산으로 주입. 서버 `case` 기억 또는 마크다운 폴더 (`MEMENTO_DIRECTIVES_CASES_DIR`) ([가이드](docs/guides/ko/case-directive-injection.md))
 - **사용법 스킬**: MCP Skills 확장을 지원하는 클라이언트에 언제 기억을 읽고 쓰는지 알려 주는 스킬 `memento-usage` 를 내보냅니다 ([가이드](docs/guides/ko/mcp-server-instructions.md))
+- **첨부와 그림 설명(기본 꺼짐)**: 그림, PDF, 소리를 기억에 붙입니다. 사진과 음성의 내용 분석은 들어 있지 않아 프로그램을 연결해 씁니다. 준비할 것과 사진이 가는 곳은 [가이드](docs/guides/ko/attachments.md)에 있습니다
 - **그래프·대시보드**: HTTP 서버 기동 후 전체 관리 흐름은 `/dashboard`에서 여는 편이 가장 안전하며, 로그인 직후 첫 화면은 「상태」 세 구역입니다. `/graph`를 직접 열어도 동일한 `/auth/session` 기반 재인증 패널로 세션을 시작하거나 복구할 수 있습니다. 메모리 그래프는 시뮬레이션 중 두 번(tick 100, 시뮬 end) 자동 맞춤과 「전체 보기」로 노드 bbox 를 화면에 넣고, 낮은 배율에서는 라벨을 숨깁니다.
 
 망각 TTL·임베딩·보안 등 설정값은 README에 숫자를 두지 않습니다. [env.example](env.example)가 기준입니다.
