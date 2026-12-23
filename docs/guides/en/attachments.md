@@ -90,7 +90,7 @@ MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/bin/node", "/absolute/path/scripts/describ
 - Descriptions are in Korean unless you pass `--lang en`.
 - A model needs much more memory than its file size. `qwen3-vl:4b` is a 3.3GB download but used up to 12.0GB in our test.
 - The script needs only Node.js. If you run Memento through `npx`, the package location can change, so copy this one file to a fixed folder.
-- A description that stops in the middle of a sentence is saved only up to its last complete sentence. It is thrown away if too little is left.
+- If the model finishes its answer normally but the description stops in the middle of a sentence, it is saved only up to its last complete sentence. It is thrown away if too little is left. An answer that hit the output token limit is thrown away as a whole.
 - Exit code 65 means the model's text was not clean and was thrown away. If it keeps happening, try another model. If standard error says 「길이 제한」 (length limit), the answer did not finish within the 700 output tokens. A model's reasoning text can use them all. Add `--extra-body '{"max_tokens":2000}'` to the command to raise the limit. In the `MEMENTO_IMAGE_DESCRIBE_COMMAND` array, write it as two items: `"--extra-body", "{\"max_tokens\":2000}"`. Settings that turn thinking off had no effect on `qwen3-vl:4b`.
 - Inside a docker container, `localhost` is the container itself. Use an address the container can reach.
 - If the model server is off, the memory is still created right away, and the description is filled in once the server is back (for up to 14 days).
@@ -133,7 +133,7 @@ Depending on your settings, Memento uses models for relation extraction, groupin
 |---|---|
 | A 30B-class vision model on a llama.cpp server, with the example command writing Korean | Tested. On 20 public photos without people, 19 had the right subject and all 20 were found in the top 10 by a worded search |
 | Ollama with `qwen3-vl:4b`, Korean | Tested. On the same 20 photos, 12 got a description, 8 had the right subject, and 10 had clean text. With `max_tokens` raised to 2000: 16, 14, and 13 |
-| Ollama with `qwen3-vl:4b`, English (`--lang en`) | Tested. All 20 got a description with the right subject. 15 had clean text; most of the others were cut off at the end. Changed after the test: only complete sentences are saved now |
+| Ollama with `qwen3-vl:4b`, English (`--lang en`) | Tested. All 20 got a description with the right subject. 15 had clean text; most of the others were cut off at the end. Changed after the test: an answer that ends normally is now saved up to its last complete sentence |
 | Other models and OpenAI-compatible servers | Not tested |
 | External services | Not tested |
 

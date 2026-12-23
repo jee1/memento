@@ -14,6 +14,7 @@ import type {
   GateItemScore,
   RelevanceGateOutcome,
 } from '../../search/index.js';
+import { GATE_WINDOW } from '../../search/index.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
 import type { OutboundFilter } from '../../../shared/utils/attachment-egress.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
@@ -22,7 +23,6 @@ import {
   buildItemFilterMeta,
   type ItemFilterMeta,
 } from './injection-item-filter.js';
-import { GATE_WINDOW } from '../../search/ports/relevance-gate-port.js';
 
 import { renderSummary, summarizeWithinBudget, type ServerNoteLines } from './knowledge-context-bundle-text.js';
 

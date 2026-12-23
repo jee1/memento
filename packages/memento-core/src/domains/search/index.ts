@@ -31,7 +31,7 @@ export type {
 export { HybridSearchFactory } from './factories/hybrid-search.factory.js';
 export type { CreateDefaultHybridEngineOptions } from './factories/hybrid-search.factory.js';
 
-export { REJECTION_GATE_DECIDED_VERDICTS } from './ports/relevance-gate-port.js';
+export { GATE_WINDOW, REJECTION_GATE_DECIDED_VERDICTS } from './ports/relevance-gate-port.js';
 export type {
   GateItemScore,
   IRelevanceGatePort,
