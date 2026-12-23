@@ -27,9 +27,25 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** `attachments` 원소 하나의 위치. 모양이 틀리면 비운다 */
 function parseLocation(raw: unknown): CaseLocation[] {
-  const { index, host_path: hostPath, state } = (raw ?? {}) as Record<string, unknown>;
+  const { index, host_path: hostPath, state, transcription, described } = (raw ?? {}) as Record<string, unknown>;
   if (typeof index !== 'number' || !Number.isInteger(index) || typeof hostPath !== 'string' || hostPath === '') return [];
-  return [state === 'present' || state === 'missing' || state === 'changed' ? { index, hostPath, state } : { index, hostPath }];
+  const transcriptionState = typeof transcription === 'object' && transcription !== null
+    ? (transcription as Record<string, unknown>).state
+    : undefined;
+  const describedState = typeof described === 'object' && described !== null
+    ? (described as Record<string, unknown>).state
+    : undefined;
+  return [{
+    index,
+    hostPath,
+    ...(state === 'present' || state === 'missing' || state === 'changed' ? { state } : {}),
+    ...(transcriptionState === 'queued' || transcriptionState === 'running' || transcriptionState === 'done' || transcriptionState === 'failed' || transcriptionState === 'cancelled'
+      ? { transcription: transcriptionState }
+      : {}),
+    ...(describedState === 'queued' || describedState === 'running' || describedState === 'failed'
+      ? { described: describedState }
+      : {}),
+  }];
 }
 
 export function codePointLength(text: string): number {
@@ -94,6 +110,19 @@ export function makeInjId(session: string, nowMs: number, prompt: string): InjId
 }
 
 const LOCATION_STATE_WORD: Record<NonNullable<CaseLocation['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
+const LOCATION_TRANSCRIPTION_WORD: Record<NonNullable<CaseLocation['transcription']>, string> = {
+  queued: '받아쓰기 대기',
+  running: '받아쓰는 중',
+  done: '받아쓰기 끝',
+  failed: '받아쓰기 실패',
+  cancelled: '받아쓰기 취소',
+};
+/** 끝난 설명은 본문에 있어 주입 줄에 적지 않는다 */
+const LOCATION_DESCRIPTION_WORD: Partial<Record<NonNullable<CaseLocation['described']>, string>> = {
+  queued: '설명 쓰는 중',
+  running: '설명 쓰는 중',
+  failed: '설명 실패',
+};
 
 const quoted = (text: string): string => JSON.stringify(text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '\uFFFD'));
 
@@ -102,9 +131,14 @@ const quoted = (text: string): string => JSON.stringify(text.replace(/[\p{Cc}\p{
  * 같은 글을 내는지는 tests/hook-attachment-location-parity.spec.ts 가 본다 (#1937).
  * 사례 본문은 한 줄로 접혀 있어(oneLine) 줄 앞을 띄운 이 모양을 흉내 내지 못한다
  */
-function renderLocationLine(id: CaseId, { index, hostPath, state }: CaseLocation): string {
+function renderLocationLine(id: CaseId, { index, hostPath, state, transcription, described }: CaseLocation): string {
   const shownId = /^[A-Za-z0-9_.:-]{1,128}$/.test(id) ? id : quoted(id);
-  return `  기억 ${shownId} 첨부 ${index}${state ? ` (${LOCATION_STATE_WORD[state]})` : ''}: ${quoted(hostPath)}`;
+  const words = [
+    state && LOCATION_STATE_WORD[state],
+    transcription && LOCATION_TRANSCRIPTION_WORD[transcription],
+    described && LOCATION_DESCRIPTION_WORD[described],
+  ].filter(Boolean).join(', ');
+  return `  기억 ${shownId} 첨부 ${index}${words ? ` (${words})` : ''}: ${quoted(hostPath)}`;
 }
 
 export function renderContext(

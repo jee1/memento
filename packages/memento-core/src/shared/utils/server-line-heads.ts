@@ -1,6 +1,7 @@
 /** 그대로 둬도 되는 기억 id 모양. 가져오기(JSONL)는 id 를 검사하지 않아 이 모양이 아니면 JSON 따옴표 안에 둔다 */
 const PLAIN_MEMORY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
-const shownMemoryId = (id: string): string => (PLAIN_MEMORY_ID.test(id) ? id : JSON.stringify(id));
+// JSON.stringify 는 U+007F~U+009F, U+2028, U+2029 를 그대로 둔다. 훅과 같아야 한다.
+const shownMemoryId = (id: string): string => (PLAIN_MEMORY_ID.test(id) ? id : JSON.stringify(id.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '\uFFFD')));
 
 /** 서버 표시 경계의 두 줄(첨부 조회, 부분 대체)이 같이 쓰는 막는 모양 */
 const SERVER_NOTE_GUARD = /^[\p{P}\p{S}]*\p{Nd}+번기억(?:첨부\p{Nd}+|은일부값이바뀜)/u;
