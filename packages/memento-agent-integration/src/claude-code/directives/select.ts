@@ -95,10 +95,16 @@ export function makeInjId(session: string, nowMs: number, prompt: string): InjId
 
 const LOCATION_STATE_WORD: Record<NonNullable<CaseLocation['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
 
-/** 사례 본문은 한 줄로 접혀 있어(oneLine) 줄 앞을 띄운 이 모양을 흉내 내지 못한다 */
-function renderLocationLine({ index, hostPath, state }: CaseLocation): string {
-  const path = JSON.stringify(hostPath.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '\uFFFD'));
-  return `  파일 위치 ${index}${state ? ` (${LOCATION_STATE_WORD[state]})` : ''}: ${path}`;
+const quoted = (text: string): string => JSON.stringify(text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '\uFFFD'));
+
+/**
+ * core 의 SERVER_LINE_HEADS.memoryAttachment 를 옮긴 사본. 세션 기록에 옮겨 적힌 이 줄을 core 가 같은 모양으로 알아본다.
+ * 같은 글을 내는지는 tests/hook-attachment-location-parity.spec.ts 가 본다 (#1937).
+ * 사례 본문은 한 줄로 접혀 있어(oneLine) 줄 앞을 띄운 이 모양을 흉내 내지 못한다
+ */
+function renderLocationLine(id: CaseId, { index, hostPath, state }: CaseLocation): string {
+  const shownId = /^[A-Za-z0-9_.:-]{1,128}$/.test(id) ? id : quoted(id);
+  return `  기억 ${shownId} 첨부 ${index}${state ? ` (${LOCATION_STATE_WORD[state]})` : ''}: ${quoted(hostPath)}`;
 }
 
 export function renderContext(
@@ -114,7 +120,7 @@ export function renderContext(
   for (const c of chosen) {
     lines.push(`- ${c.text}`);
     for (const location of c.locations ?? []) {
-      const line = renderLocationLine(location);
+      const line = renderLocationLine(c.id, location);
       const size = Buffer.byteLength(line, 'utf8');
       if (size > remaining) continue;
       remaining -= size;

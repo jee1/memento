@@ -26,13 +26,13 @@ const CALLERS: Readonly<Record<string, string>> = {
   'domains/consolidation/services/sleep-consolidation-service.ts': 'Outbound 군집에서 나온 요약만 다시 보낸다',
   'domains/memory/procedural/procedural-llm-extractor.ts': '실패 기록에 첨부 글이 있으면 모델을 부르지 않는다',
   'domains/memory/supersede/supersede-judge.ts': 'Outbound 를 받는다',
+  'domains/personal-agent/services/personal-knowledge-agent-service.ts': '묶음은 ToolContextKnowledgeContextAdapter 가 outboundFilter 로 거른다',
   'domains/relation/services/jev-relation-judge.ts': 'Outbound 를 받는다',
   'domains/relation/services/llm-based-relation-extractor.ts': 'Outbound 를 받는다',
   'domains/search/services/relevance-gate/jev-relevance-gate.ts': 'OutboundText 를 받는다',
   // 아직 첨부 글이 가는 길 (spec 8 표)
   'domains/embedding/services/gemini-embedding-service.ts': '원격 임베딩을 고른 설치',
   'domains/embedding/services/openai-embedding-service.ts': '원격 임베딩을 고른 설치',
-  'domains/personal-agent/services/personal-knowledge-agent-service.ts': '개인 지식 Agent 를 켠 설치',
   // 모델에 글을 보내지 않는다
   'domains/memory/attachment/attachment-job-worker.ts': '작업 끝내기',
   'shared/services/chat-llm/ollama-chat-llm-support.ts': '모델 목록 확인',

@@ -176,10 +176,10 @@ describe('renderContext', () => {
       [
         `[inj:${id}]`,
         '- do X',
-        '  파일 위치 1 (있음): "/home/me/inbox/a.jpg"',
-        '  파일 위치 2 (없음): "/home/me/inbox/b.jpg"',
-        '  파일 위치 3 (바뀜): "/home/me/inbox/c.jpg"',
-        '  파일 위치 4: "/home/me/inbox/d.jpg"',
+        '  기억 a 첨부 1 (있음): "/home/me/inbox/a.jpg"',
+        '  기억 a 첨부 2 (없음): "/home/me/inbox/b.jpg"',
+        '  기억 a 첨부 3 (바뀜): "/home/me/inbox/c.jpg"',
+        '  기억 a 첨부 4: "/home/me/inbox/d.jpg"',
         '[cases-in-context: a]',
       ].join('\n'),
     );
@@ -193,7 +193,7 @@ describe('renderContext', () => {
     };
     const rendered = renderContext(id, null, [withLocations], [caseId('a')]);
     expect(rendered).toContain(`- ${text}`);
-    expect(rendered).not.toContain('파일 위치');
+    expect(rendered).not.toContain('첨부');
   });
 
   it('남은 바이트에 드는 위치 줄은 그린다', () => {
@@ -203,7 +203,7 @@ describe('renderContext', () => {
       locations: [{ index: 1, hostPath: '/a.jpg' }],
     };
     expect(renderContext(id, null, [withLocations], [caseId('a')])).toBe(
-      [`[inj:${id}]`, `- ${text}`, '  파일 위치 1: "/a.jpg"', '[cases-in-context: a]'].join('\n'),
+      [`[inj:${id}]`, `- ${text}`, '  기억 a 첨부 1: "/a.jpg"', '[cases-in-context: a]'].join('\n'),
     );
   });
 
@@ -213,7 +213,7 @@ describe('renderContext', () => {
       locations: [{ index: 1, hostPath: '/home/me/"ev\nil\u2028.jpg', state: 'present' }],
     };
     const rendered = renderContext(id, null, [withLocations], [caseId('a')]);
-    const locationLines = rendered.split('\n').filter((line) => line.startsWith('  파일 위치'));
-    expect(locationLines).toEqual(['  파일 위치 1 (있음): "/home/me/\\"ev\uFFFDil\uFFFD.jpg"']);
+    const locationLines = rendered.split('\n').filter((line) => line.startsWith('  기억 a 첨부'));
+    expect(locationLines).toEqual(['  기억 a 첨부 1 (있음): "/home/me/\\"ev\uFFFDil\uFFFD.jpg"']);
   });
 });

@@ -108,19 +108,19 @@ Arguments, states, and retry rules are in the [description command example](../.
 
 ## Whether saved text is sent to other models
 
-Depending on your settings, Memento uses models for relation extraction, grouping and summarizing memories, judging replaced values, procedure extraction, and the search gate. Text from attachments is often private, so **by default, memories with attachments are not sent to these models.**
+Depending on your settings, Memento uses models for relation extraction, grouping and summarizing memories, judging replaced values, procedure extraction, the search gate, and the personal knowledge agent's answers. Text from attachments is often private, so **by default, memories with attachments are not sent to these models.**
 
 `MEMENTO_ATTACHMENT_TEXT_EGRESS` controls this.
 
 | Value | Meaning |
 |---|---|
-| `false` (default) | Memories with attachments are not sent to the models above. Search still finds them, but they are left out of model-based relation linking, grouping, and replacement judging |
+| `false` (default) | Memories with attachments are not sent to the models above. Search still finds them, but they are left out of model-based relation linking, grouping, replacement judging, and the personal knowledge agent's answers |
 | `true` | They are sent like any other memory |
 
 - **They are not sent to a model on your own computer (`LLM_PROVIDER=ollama`) either.** The setting does not distinguish where a model runs.
 - **With `true`, text can leave your computer even if you chose a local model.** If Ollama cannot be reached, relation extraction and procedure extraction fall back to OpenAI or Gemini when a key for them is set. To keep the text on your computer, leave this at `false`, or turn it on only in an installation with no external provider keys at all. Turn it off before you add an external provider later.
 - Two paths are not blocked by this setting: remote embeddings (`EMBEDDING_PROVIDER` set to `openai` or `gemini`) and AI tools that look up and read the memory. Remote embeddings are not used by default.
-- The personal knowledge agent does not send text read from attachments to an external model, whatever this setting is. The attachment marker (such as “[사진 있음…]”, photo attached) and the text you wrote alongside it are sent. For an edited attachment memory, only the marker is sent.
+- The personal knowledge agent does not use memories with attachments in its answers, even when it runs on a local model. The text you wrote alongside the attachment is left out too, and the next best memory without an attachment takes the place. With `true`, the attachment marker (such as “[사진 있음…]”, photo attached) and the text you wrote alongside it are used (only the marker for an edited attachment memory), but text read from the attachment is still not sent.
 - A memory that restates attachment text in other words is not recognized. If an AI tool saves a photo description that way in another memory, that memory is sent like any other. Some summaries of agent session records are not recognized either.
 - The setting is about text. Photos are only handed to the command you set in option 2 or 3.
 

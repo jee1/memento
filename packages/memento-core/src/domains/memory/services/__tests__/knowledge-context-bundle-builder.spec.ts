@@ -5,6 +5,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { setupTestDatabase, cleanupTestDatabase } from '../../../../test/helpers/test-database.js';
+import { plainOutbound } from '../../../../test/helpers/outbound-test-kit.js';
+import type { OutboundFilter } from '../../../../shared/utils/attachment-egress.js';
 import { createHybridSearchEngine } from '../../../search/algorithms/hybrid-search-engine.js';
 import type { HybridSearchEngine, HybridSearchResult } from '../../../search/algorithms/hybrid-search-engine.js';
 import { ErrorLoggingService } from '../../../monitoring/services/error-logging-service.js';
@@ -239,6 +241,7 @@ describe('ToolContextKnowledgeContextAdapter', () => {
       stubSearchHit({ id: 'hi', content: '개인지식 고점수', finalScore: 0.9 }),
       stubSearchHit({ id: 'lo', content: '개인지식 저점수', finalScore: 0.8 }),
     ];
+    for (const hit of ranked) db.prepare('INSERT INTO memory_item (id, type, content) VALUES (?, ?, ?)').run(hit.id, hit.type, hit.content);
     const search = vi.fn(async () => ({
       items: ranked,
       total_count: ranked.length,
@@ -305,6 +308,22 @@ describe('buildKnowledgeContextBundle content 중복 제거 (#1137)', () => {
     expect(bundle.itemCount).toBe(2);
     expect(bundle.promptText).toContain('dedupe 별개 기억');
     expect(bundle.promptText.split(duplicateBody).length - 1).toBe(1);
+  });
+
+  it('보내지 않는 기억은 중복 대표를 고르기 전에 빠져, 앞이 같은 보통 기억이 남는다 (#1937)', async () => {
+    const head = `앞이 같은 본문 ${'가'.repeat(300)}`;
+    const hits = [
+      stubSearchHit({ id: 'withheld', content: `${head} 하나`, finalScore: 0.9 }),
+      stubSearchHit({ id: 'plain', content: `${head} 둘`, finalScore: 0.8 }),
+    ];
+    const outbound: OutboundFilter = (memories) => plainOutbound(memories.filter(({ id }) => id !== 'withheld'));
+
+    const bundle = await buildKnowledgeContextBundle(
+      { db, hybridSearchEngine: stubEngine(hits) },
+      { query: '앞이 같은', maxMemories: 5, tokenBudget: 4000, outbound },
+    );
+
+    expect(bundle.memoryIds).toEqual(['plain']);
   });
 
   it('500자로 잘린 사본과 원문 행을 같은 중복으로 본다', async () => {

@@ -15,6 +15,7 @@ import type {
   RelevanceGateOutcome,
 } from '../../search/index.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
+import type { OutboundFilter } from '../../../shared/utils/attachment-egress.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import {
@@ -47,6 +48,8 @@ export interface KnowledgeContextBundleParams {
    * 개인 지식 Agent 경로는 넘기지 않는다.
    */
   itemScoreMin?: number;
+  /** 묶음을 서버가 모델에 직접 보내는 경로(개인 지식 Agent)가 넘긴다. 보내지 않는 기억을 빼고 다음 순위로 채운다 (#1937) */
+  outbound?: OutboundFilter;
   /**
    * 서버 표시 줄을 만드는 로더. 검색 뒤 후보 id 로 한 번 비동기로 읽고, 남은 id 목록을 받아 줄을 돌려주는 동기 렌더러를 준다.
    * 줄은 저장 자료 경계 밖에 붙지만 응답 상한은 같아서, 본문과 합쳐 tokenBudget 을 넘지 않게 맞춘다.
@@ -89,6 +92,34 @@ const SEARCH_LIMIT_ABSOLUTE_CAP = 100;
 
 function searchLimitHardCap(maxMemories: number): number {
   return Math.min(maxMemories * SEARCH_LIMIT_MULTIPLIER_CAP, SEARCH_LIMIT_ABSOLUTE_CAP);
+}
+
+type SearchPage = Awaited<ReturnType<HybridSearchEngine['search']>>;
+
+/** withheld: 이 검색에서 보내지 않는 기억을 뺐다. 게이트가 먼저 뺀 것도 센다 */
+function keepSendable(
+  memories: HybridSearchResult[],
+  page: SearchPage,
+  outbound: OutboundFilter | undefined,
+): { kept: HybridSearchResult[]; withheld: boolean } {
+  if (!outbound) return { kept: memories, withheld: false };
+  const kept = outbound(memories);
+  return { kept, withheld: kept.length < memories.length || (page.rejection_gate?.withheld ?? 0) > 0 };
+}
+
+/**
+ * 다음 검색의 limit. 더 넓힐 까닭이 없으면 null.
+ * 보내지 않는 기억을 뺐으면 절대 상한까지 한 번에 넓힌다. 두 배씩 넓히면 그때마다 게이트를 부른다.
+ * 게이트가 보통 기억을 하나도 통과시키지 못해 결과를 줄였으면 limit 보다 적게 와도 후보가 바닥난 것이 아니다.
+ * 앞자리의 첨부 기억 때문에 덜 물었기 때문이고, 넓힌 목록에서는 아래 순위의 보통 기억으로 채워 묻는다 (#1937)
+ */
+function nextSearchLimit(page: SearchPage, searchLimit: number, hardCap: number, withheld: boolean): number | null {
+  const cap = withheld ? SEARCH_LIMIT_ABSOLUTE_CAP : hardCap;
+  const cutByGate = withheld && ['not_asked', 'rejected'].includes(page.rejection_gate?.judge_verdict ?? '');
+  // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
+  const exhausted = page.items.length < searchLimit && !cutByGate;
+  if (searchLimit >= cap || exhausted) return null;
+  return withheld ? cap : Math.min(searchLimit * 2, cap);
 }
 
 /** 중복 판정 키 길이. 500자로 잘린 사본과 원문 행이 같은 그룹이 되도록 프리픽스를 쓴다. */
@@ -147,6 +178,7 @@ export async function buildKnowledgeContextBundle(
     projectId,
     ownerId,
     itemScoreMin,
+    outbound,
   } = params;
 
   const finalMemoryTypes: MemoryType[] | undefined =
@@ -207,25 +239,16 @@ export async function buildKnowledgeContextBundle(
       candidates = candidates.filter((m) => m.project_id != null && m.project_id === projectId);
     }
     candidates = filterByOwner(candidates, ownerId);
+    // 중복 제거보다 먼저 뺀다. 나중이면 첨부 기억이 대표로 뽑힌 자리에서 보통 기억까지 사라진다
+    const { kept, withheld } = keepSendable(candidates, searchResult, outbound);
 
     // #1137: 중복 제거를 루프 안에서 해야 사본이 걷힌 만큼 searchLimit이 확장돼 예산이 굶지 않는다.
-    const { unique, excluded: excludedDuplicates } = dedupeByContent(candidates);
+    const { unique, excluded: excludedDuplicates } = dedupeByContent(kept);
     memories = unique;
     excludedDuplicateEarly = excludedDuplicates;
 
-    if (memories.length >= maxMemories) {
-      break;
-    }
-    if (searchLimit >= hardCap) {
-      break;
-    }
-    // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
-    if (searchResult.items.length < searchLimit) {
-      break;
-    }
-
-    const nextLimit = Math.min(searchLimit * 2, hardCap);
-    if (nextLimit <= searchLimit) {
+    const nextLimit = memories.length >= maxMemories ? null : nextSearchLimit(searchResult, searchLimit, hardCap, withheld);
+    if (nextLimit === null) {
       break;
     }
     searchLimit = nextLimit;
