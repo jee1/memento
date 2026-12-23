@@ -51,6 +51,18 @@ describe('judgeGateCandidates', () => {
     expect(judged).toMatchObject({ outcome, judgeVerdict: 'not_asked', withheld: 1, verdict: { topScore: null } });
   });
 
+  it('앞자리를 첨부가 차지하면 아래 순위의 보통 기억으로 채워 묻고, 첨부는 앞자리 것만 남긴다', async () => {
+    const items = [
+      candidate('p1', { attachment: true }), candidate('p2', { attachment: true }), candidate('n1'), candidate('p3', { attachment: true }), candidate('n2'), candidate('n3'),
+    ];
+    const pass = await judgeGateCandidates(gate(0.9), db, 'q', items, 2);
+    expect(pass).toMatchObject({ judgeVerdict: 'passed', withheld: 2 });
+    expect(pass.candidates.map((item) => item.id)).toEqual(['p1', 'p2', 'n1', 'n2']);
+    expect(pass.scores).toEqual([Number.NaN, Number.NaN, 0.9, Number.NaN]);
+    const reject = await judgeGateCandidates(gate(0.01, 0.01), db, 'q', items, 2);
+    expect([...reject.keptUnsentIds]).toEqual(['p1', 'p2']);
+  });
+
   it.each([
     ['낱말이 안 겹쳐도 뜻이 가깝다', { text: 0, vector: UNSENT_KEEP_MIN_VECTOR }, true],
     ['뜻이 덜 가깝고 낱말도 안 겹친다', { text: 0, vector: UNSENT_KEEP_MIN_VECTOR - 0.01 }, false],

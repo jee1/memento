@@ -207,6 +207,19 @@ describe('첨부 기억을 고치다 실패한 호출의 기록', () => {
   });
 });
 
+describe('이름으로 절차를 고치다 실패한 호출의 기록', () => {
+  it.each([['있는', { tool: 'remember', attachments: [{ kind: 'image' }] }, undefined], ['없는', { tool: 'remember' }, '옮겨 적은 글']])(
+    '첨부 기억이 %s 설치: task_goal', async (_name, origin, kept) => {
+      db.prepare(`INSERT INTO memory_item (id, type, content, origin_source) VALUES ('mem_target', 'procedural', '옛 글', ?)`).run(JSON.stringify(origin));
+      const tool = new RememberTool();
+      const failure = vi.spyOn(tool as unknown as { handleFailure: (...args: unknown[]) => Promise<void> }, 'handleFailure').mockResolvedValue();
+      const call = { type: 'procedural', workflow_name: 'w', skill_name: 's', update_mode: 'replace', expected_version: 1, content: 'x', task_goal: '옮겨 적은 글' };
+      await expect(tool.handle(call as never, context)).rejects.toThrow();
+      expect((failure.mock.calls[0]![1] as { task_goal?: string }).task_goal).toBe(kept);
+    },
+  );
+});
+
 describe('remember attachments: 본문과 기록', () => {
   it('호출자 설명과 글자 인식을 다른 머리 줄 아래 두고, 파일 이름과 경로는 본문에 없다', async () => {
     writeFileSync(path.join(inbox, 'kim-cheolsu-passport.png'), await textImage('INVOICE 1937'));

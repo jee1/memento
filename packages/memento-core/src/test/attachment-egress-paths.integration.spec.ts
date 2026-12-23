@@ -408,6 +408,19 @@ describe('대체 판정', () => {
     expect(result.skippedWithheld).toBeGreaterThan(0);
   });
 
+  it('첨부 글이 옮겨진 기억이 가장 비슷해도 보통 기억의 쌍을 판정한다', async () => {
+    for (const id of ['m1', 'm2', 'm3']) {
+      insert(id, ATTACHMENT_TEXT, { origin: { tool: 'remember', context: { from_attachment: true } }, daysAgo: 10, type: 'semantic' });
+    }
+    insert('plain-old', `회의실은 3층 ${PLAIN}`, { daysAgo: 10, type: 'semantic', vec: [0.95, 0.3] });
+    insert('new', '회의실을 4층으로 옮겼다', { daysAgo: 1, type: 'semantic' });
+    const llm = port();
+
+    await scan(llm);
+    expect(llm.asked).toHaveLength(1);
+    expectOnlyPlainLeft(llm.asked);
+  });
+
   it('다시 판정하라고 표시한 쌍도 그 사이 첨부 기억이 됐으면 보내지 않는다', async () => {
     insert('old', `회의실은 3층 ${MARKS[0]}`, { origin: originOf('그림 설명'), daysAgo: 10, type: 'semantic' });
     insert('new', '회의실을 4층으로 옮겼다', { daysAgo: 1, type: 'semantic', vec: [0, 1] });

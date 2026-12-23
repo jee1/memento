@@ -13,7 +13,7 @@ import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
 import { validateSource } from '../../../shared/validation/source-uri.js';
-import { memoryCarriesAttachmentText } from '../../../shared/utils/attachment-egress.js';
+import { anyAttachmentMemory, memoryCarriesAttachmentText } from '../../../shared/utils/attachment-egress.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolDefinition, ToolResult } from '../../../tools/types.js';
@@ -89,14 +89,14 @@ const DESCRIBE_SCHEMA_PATCH = {
 function redactAttachments<T>(params: T, db: ToolContext['db']): T {
   if (!params || typeof params !== 'object') return params;
   if ('attachments' in params) return { ...params, attachments: '[redacted]', task_goal: undefined };
-  const target = 'memory_id' in params ? params.memory_id : undefined;
-  return typeof target === 'string' && mayCarryAttachmentText(db, target) ? { ...params, task_goal: undefined } : params;
+  return mayRewriteAttachmentMemory(params, db) ? { ...params, task_goal: undefined } : params;
 }
 
-/** 기억을 읽지 못하면 첨부 기억으로 본다 */
-function mayCarryAttachmentText(db: ToolContext['db'], id: string): boolean {
+/** 절차는 이름으로도 고칠 대상을 찾는다. 그때는 어느 기억인지 모르므로 첨부 기억이 있는 설치면 그렇다고 본다. DB 를 읽지 못해도 그렇다 */
+function mayRewriteAttachmentMemory(params: object, db: ToolContext['db']): boolean {
   try {
-    return memoryCarriesAttachmentText(db, id);
+    if ('memory_id' in params && typeof params.memory_id === 'string') return memoryCarriesAttachmentText(db, params.memory_id);
+    return 'update_mode' in params && 'workflow_name' in params && anyAttachmentMemory(db);
   } catch {
     return true;
   }

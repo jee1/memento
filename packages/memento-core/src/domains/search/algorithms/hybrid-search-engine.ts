@@ -231,10 +231,10 @@ export class HybridSearchEngine {
       // finalResults 를 재할당하므로 아래 logData·finalIds·return 이 모두 자동으로 따라간다.
       if (this.rejectionGate && finalResults.length > 0) {
         // 임계값은 top-10 안의 최고 점수로 교정한다. 후보를 더 넣으면 최고 점수가
-        // 올라가기만 해서 기각이 느슨해진다. 측정한 조건 그대로 상위 10건만 본다.
-        const gateCandidates = finalResults.slice(0, GATE_WINDOW);
+        // 올라가기만 해서 기각이 느슨해진다. 측정한 조건 그대로 10건만 묻는다.
         const gateStart = process.hrtime.bigint();
-        const judged = await judgeGateCandidates(this.rejectionGate, db, query.query, gateCandidates);
+        const judged = await judgeGateCandidates(this.rejectionGate, db, query.query, finalResults, GATE_WINDOW);
+        const gateCandidates = judged.candidates;
         gateMs = Number(process.hrtime.bigint() - gateStart) / 1_000_000;
         const { verdict } = judged;
         // #922 어떤 후보가 몇 점을 받았는지 세 경로 모두에 남긴다. 본문은 넣지 않는다 —

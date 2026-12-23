@@ -200,8 +200,11 @@ for (const id of sources.slice(0, limit)) {
     continue;
   }
   if (outcome.status === 'withheld') {
+    // 설정이나 첨부가 바뀌면 보낼 수 있으니 끝난 것으로 적지 않는다
     tally.withheld++;
-  } else if (outcome.status === 'none') {
+    continue;
+  }
+  if (outcome.status === 'none') {
     tally.none++;
   } else {
     tally.extracted++;

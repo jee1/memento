@@ -11,7 +11,7 @@
 import type Database from 'better-sqlite3';
 import { resolveSoftDeleteGracePeriodDays } from '../../../shared/config/index.js';
 import { supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
-import { markSummariesOfAttachment } from '../../../shared/utils/attachment-egress.js';
+import { markSummariesOfAttachment, memoryCarriesAttachmentText } from '../../../shared/utils/attachment-egress.js';
 import { ForgettingEventRepository } from './forgetting-event-repository.js';
 
 /** 삭제 전이가 남기는 망각 이벤트 (memory_forgetting_event) */
@@ -140,8 +140,11 @@ export function hardDeleteMemoryItem(
   return db.transaction(() => {
     const target = db.prepare(`SELECT 1 FROM memory_item WHERE id = ?${guards}${scope.sql}`).get(memoryId, ...scope.params);
     if (!target) return false;
+    const fromAttachment = memoryCarriesAttachmentText(db, memoryId);
     markSummariesOfAttachment(db, memoryId);
     db.prepare('DELETE FROM memory_item WHERE id = ?').run(memoryId);
+    // 이 기억을 읽은 세션의 요약이 나중에 저장되면 삭제 기록으로 첨부 기억이었음을 안다 (#1937)
+    const metadata = fromAttachment ? { ...event.metadata, from_attachment: true } : event.metadata;
     forgettingEvents.insert(db, {
       memory_id: memoryId,
       action: 'hard',
@@ -149,7 +152,7 @@ export function hardDeleteMemoryItem(
       policy: event.policy,
       forget_score: event.forgetScore ?? null,
       ttl_days: event.ttlDays ?? null,
-      metadata_json: event.metadata ? JSON.stringify(event.metadata) : null,
+      metadata_json: metadata ? JSON.stringify(metadata) : null,
     });
     return true;
   }).immediate();

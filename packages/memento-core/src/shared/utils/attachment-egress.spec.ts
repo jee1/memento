@@ -87,7 +87,7 @@ describe('첨부에서 온 근거 잇기 (#1937)', () => {
   });
 
   it('세션 요약은 고쳐서 도구 이름이 바뀌어도 첨부에서 왔다는 표시가 남는다', () => {
-    add('session', { tool: 'agent-session-summary' }, '{"attachments": []}');
+    add('session', { tool: 'agent-session-summary' }, '{"attachments": [{"path": "a.jpg"}]}');
     const once = inheritAttachmentSources(db, 'session', '{"tool":"remember"}');
     add('edited', JSON.parse(once));
     add('again', JSON.parse(inheritAttachmentSources(db, 'edited', '{"tool":"remember"}')));
@@ -128,10 +128,11 @@ describe('에이전트 세션 요약 (#1937)', () => {
         add('nested', 'agent-session-summary', JSON.stringify({ output: JSON.stringify({ text: input }) })),
         add('clean', 'agent-session-summary', '{"input":{"content":"보통"}}'),
         add('spoken', 'remember', input),
+        add('empty', 'agent-session-summary', '{"attachments": [ ], "next": {"attachments":null}}'),
       ]);
 
       expect(split.withheld.map((m) => m.id)).toEqual(['input', 'nested']);
-      expect(split.sendable.map((m) => m.id)).toEqual(['clean', 'spoken']);
+      expect(split.sendable.map((m) => m.id)).toEqual(['clean', 'spoken', 'empty']);
     } finally {
       db.close();
     }

@@ -40,7 +40,7 @@ Sensitive path는 `.env*`, `~/.ssh/*`, AWS/GCP/Azure credential stores, `.npmrc`
 | PRE_COMPACT | budget/summary prefix | summary tail |
 | STOP | outcome/summary prefix | error detail, summary tail |
 
-축소 후 32KiB 초과면 `DROPPED/PAYLOAD_TOO_LARGE`다.
+`TOOL_RESULT` 의 글 `output` 은 축소할 때 지운다. 축소 후 32KiB 초과면 `DROPPED/PAYLOAD_TOO_LARGE`다.
 
 ## Queue Priority
 

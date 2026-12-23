@@ -241,6 +241,19 @@ describe('deterministic size and batch policy', () => {
     }
   });
 
+  it('empties an oversized text output but keeps the record of the call', () => {
+    const event = eventFixture('TOOL_RESULT', {
+      payload: { tool_name: 'mcp__memento__recall', outcome: 'success', input: { query: 'q' }, output: 'o'.repeat(40_000) },
+    });
+
+    const result = applySizePolicy(event);
+
+    expect(result.action).toBe('REDUCED');
+    if (result.action === 'REDUCED') {
+      expect(result.event.payload).toEqual({ tool_name: 'mcp__memento__recall', outcome: 'success' });
+    }
+  });
+
   it('drops an irreducibly oversized event', () => {
     const event = eventFixture('TOOL_RESULT', {
       payload: {

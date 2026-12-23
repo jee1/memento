@@ -5,7 +5,7 @@
 
 import type Database from 'better-sqlite3';
 import { callerMemoryScopeSql, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
-import { marksAttachments } from '../../../shared/utils/attachment-egress.js';
+import { attachmentMemoriesAmong } from '../../../shared/utils/attachment-egress.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
@@ -125,7 +125,7 @@ export interface SupersedeScopeMemoryRow {
   embedding: number[];
   embeddingModel: string | null;
   origin: MemoryOrigin;
-  /** 첨부 표시나 첨부 덩어리 줄이 있다. 판정에 보내지 않을 기억을 쌍을 짓기 전에 뺀다 (#1937) */
+  /** 첨부 글을 들었다(관문과 같은 판정). 판정에 보내지 않을 기억을 쌍을 짓기 전에 뺀다 (#1937) */
   holdsAttachment: boolean;
 }
 
@@ -569,8 +569,7 @@ const SUPERSEDE_SCOPE_SQL = `SELECT
          julianday(mi.created_at) AS createdJd,
          me.embedding AS embedding,
          me.model AS embeddingModel,
-         mi.origin_source AS originSource,
-         instr(mi.content, '원본은 받는 폴더에]') > 0 AS hasAttachmentLine
+         mi.origin_source AS originSource
        FROM memory_item mi
        LEFT JOIN memory_embedding me
          ON me.memory_id = mi.id
@@ -587,13 +586,12 @@ const SUPERSEDE_SCOPE_SQL = `SELECT
 type SupersedeScopeSqlRow = Omit<SupersedeScopeMemoryRow, 'embedding' | 'origin' | 'holdsAttachment'> & {
   embedding: Buffer | null;
   originSource: string | null;
-  hasAttachmentLine: number;
 };
 
-function toSupersedeScopeRow({ originSource, hasAttachmentLine, ...row }: SupersedeScopeSqlRow): SupersedeScopeMemoryRow | null {
+function toSupersedeScopeRow({ originSource, ...row }: SupersedeScopeSqlRow, attachmentIds: ReadonlySet<string>): SupersedeScopeMemoryRow | null {
   const embedding = embeddingColumnToNumbers(row.embedding);
   return embedding
-    ? { ...row, embedding, origin: parseMemoryOrigin(originSource), holdsAttachment: hasAttachmentLine !== 0 || marksAttachments(originSource) }
+    ? { ...row, embedding, origin: parseMemoryOrigin(originSource), holdsAttachment: attachmentIds.has(row.id) }
     : null;
 }
 
@@ -605,7 +603,8 @@ export function findRecentSupersedeScopeMemories(
   const rows = db
     .prepare(`${SUPERSEDE_SCOPE_SQL} AND julianday(mi.created_at) >= julianday('now') - ?`)
     .all(lookbackDays) as SupersedeScopeSqlRow[];
-  return rows.flatMap((row) => toSupersedeScopeRow(row) ?? []);
+  const attachmentIds = attachmentMemoriesAmong(db, rows.map((row) => row.id));
+  return rows.flatMap((row) => toSupersedeScopeRow(row, attachmentIds) ?? []);
 }
 
 /** #1957: 한 번에 읽는 행 수. 7일 창 2,391쌍에서 한 번에 막히는 시간이 수십 ms(28~45ms)가 되도록 묶음 사이에 이벤트 루프를 내준다. */
@@ -625,8 +624,9 @@ export async function forEachSupersedeScopeMemory(
   let after = '';
   for (;;) {
     const raws = page.all(after, chunkSize) as SupersedeScopeSqlRow[];
+    const attachmentIds = attachmentMemoriesAmong(db, raws.map((raw) => raw.id));
     for (const raw of raws) {
-      const row = toSupersedeScopeRow(raw);
+      const row = toSupersedeScopeRow(raw, attachmentIds);
       if (row) {
         visit(row);
       } else {

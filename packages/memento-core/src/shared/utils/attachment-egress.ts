@@ -61,7 +61,7 @@ function parsedOrigin(originSource: string | null | undefined): { tool?: unknown
 interface OriginContext {
   /** 수면 통합이 만든 시맨틱의 근거 기억. 요약은 머리 줄 없이 풀어 쓴 글이라 근거를 봐야 첨부에서 왔는지 안다 */
   source_episodic_ids?: unknown;
-  /** 첨부 글이 옮겨졌는데 그것을 알려 주던 근거 기억이나 도구 이름이 사라진 기억 */
+  /** true: 첨부 글이 옮겨졌는데 그것을 알려 주던 근거 기억이나 도구 이름이 사라진 기억. false: 도구 기록을 보고 첨부 글이 없다고 정한 세션 요약 */
   from_attachment?: unknown;
 }
 
@@ -82,16 +82,18 @@ function withContext(originSource: string, added: OriginContext): string {
   return JSON.stringify({ ...parsed, context: { ...context, ...added } });
 }
 
-/**
- * 에이전트 세션 요약은 도구 호출의 입력과 결과를 그대로 이어 붙인다. `remember` 입력의 첨부 설명에는 머리 줄이 없어 첨부 칸 이름으로 찾는다.
- * 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다
- */
-function namesAttachmentField(text: string): boolean {
-  return /attachments\\{0,8}"\s{0,8}:/.test(text);
+/** 비지 않은 첨부 칸이 글에 있는가. 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다 */
+export function namesAttachmentField(text: string): boolean {
+  return /attachments\\{0,8}"\s{0,8}:(?!\s{0,8}(?:null|\[\s{0,8}\]))/.test(text);
 }
 
+/**
+ * 에이전트 세션 요약은 도구 호출의 입력과 결과를 그대로 이어 붙인다. `remember` 입력의 첨부 설명에는 머리 줄이 없어 첨부 칸 이름으로 찾는다.
+ * 저장할 때 도구 기록을 보고 from_attachment 를 적은 요약은 그 답을 따른다. 이 검사는 그 전에 만든 요약을 위한 것이다
+ */
 function isSessionSummaryWithAttachments(row: OriginRow): boolean {
-  return namesAttachmentField(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary';
+  return namesAttachmentField(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary'
+    && contextOf(row.originSource).from_attachment !== false;
 }
 
 function carriesAttachmentText(row: OriginRow): boolean {
@@ -123,22 +125,34 @@ function attachmentMemoryIds(db: Database.Database, origins: ReadonlyMap<string,
     .map((row) => row.id));
 }
 
+/** 물어본 기억 가운데 첨부 글을 든 것 */
+export function attachmentMemoriesAmong(db: Database.Database, ids: readonly string[]): Set<string> {
+  return attachmentMemoryIds(db, readOrigins(db, ids));
+}
+
 export function memoryCarriesAttachmentText(db: Database.Database, id: string): boolean {
-  return attachmentMemoryIds(db, readOrigins(db, [id])).size > 0;
+  return attachmentMemoriesAmong(db, [id]).size > 0;
 }
 
-/**
- * 에이전트 세션의 도구 호출 기록에 첨부 글이 들었는가. 첨부 칸이나 덩어리 줄이 있거나, 기록에 id 가 나온 기억이 첨부 글을 들었으면 그렇다.
- * 요약과 승격한 기억에는 그 글이 표시 없이 옮겨진다. 요약은 길면 잘리니 자르기 전 기록을 넘긴다
- */
-export function recordsCarryAttachmentText(db: Database.Database, records: readonly string[]): boolean {
-  if (records.some((text) => namesAttachmentField(text) || holdsAttachmentLines(text))) return true;
-  const ids = new Set(records.flatMap((text) => text.match(MEMORY_IDS) ?? []));
-  return attachmentMemoryIds(db, readOrigins(db, [...ids])).size > 0;
+/** 글에 id 가 나온 기억 가운데 첨부 글을 들었거나, 영구 삭제되기 전에 들었던 것이 있는가 */
+export function namesAttachmentMemory(db: Database.Database, texts: readonly string[]): boolean {
+  const ids = [...new Set(texts.flatMap((text) => text.match(MEMORY_IDS) ?? []))];
+  if (ids.length === 0) return false;
+  return attachmentMemoriesAmong(db, ids).size > 0 || db
+    .prepare(`SELECT 1 FROM memory_forgetting_event WHERE action = 'hard' AND memory_id IN (SELECT value FROM json_each(?))
+      AND instr(metadata_json, '"from_attachment":true') > 0 LIMIT 1`)
+    .get(JSON.stringify(ids)) !== undefined;
 }
 
-export function markFromAttachment(originSource: string): string {
-  return withContext(originSource, { from_attachment: true });
+/** 첨부 글을 든 기억이 하나라도 있는가. 읽은 기억의 내용을 모를 때, 첨부를 쓰지 않는 설치까지 막지 않으려고 본다 */
+export function anyAttachmentMemory(db: Database.Database): boolean {
+  return db
+    .prepare(`SELECT 1 FROM memory_item WHERE instr(origin_source, '"attachments"') > 0 OR instr(origin_source, '"from_attachment":true') > 0 LIMIT 1`)
+    .get() !== undefined;
+}
+
+export function markFromAttachment(originSource: string, fromAttachment = true): string {
+  return withContext(originSource, { from_attachment: fromAttachment });
 }
 
 /**

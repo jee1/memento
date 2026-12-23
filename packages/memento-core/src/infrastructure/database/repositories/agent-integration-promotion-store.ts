@@ -1,12 +1,13 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
-import { inheritAttachmentSources, markFromAttachment, recordsCarryAttachmentText } from '../../../shared/utils/attachment-egress.js';
+import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { CreateAgentMemoryPromotionCandidateInput } from '../../../domains/agent-integration/repositories/agent-integration-repository.js';
 import type {
   AgentMemoryPromotionCandidate,
   AgentSession,
 } from '../../../domains/agent-integration/types.js';
+import { sessionRecordOrigin } from './agent-session-record-origin.js';
 import {
   mapPromotionCandidate,
   comparablePromotionContent,
@@ -130,7 +131,7 @@ export class AgentIntegrationPromotionStore {
           candidate.confidence,
           JSON.stringify(['agent-memory', 'promotion', candidate.category]),
           // 후보 본문은 세션 요약과 같은 기록에서 나온 글이다. 기록이 정리된 뒤에는 요약에 적힌 표시로 안다
-          inheritAttachmentSources(this.db, candidate.summaryMemoryId, this.sessionOrigin(session.id, {
+          inheritAttachmentSources(this.db, candidate.summaryMemoryId, sessionRecordOrigin(this.db, session.id, {
             tool: 'agent-memory-promotion',
             caller: 'review',
             timestamp: now,
@@ -195,16 +196,6 @@ export class AgentIntegrationPromotionStore {
     });
   }
 
-  /** 세션 기록에 첨부 글이 있으면 그 기록에서 만든 기억에 첨부에서 왔다고 적는다 (#1937) */
-  private sessionOrigin(sessionId: string, origin: Record<string, unknown>): string {
-    const records = this.db
-      .prepare('SELECT payload_json FROM agent_observation WHERE session_id = ? AND payload_json IS NOT NULL')
-      .pluck()
-      .all(sessionId) as string[];
-    const text = JSON.stringify(origin);
-    return recordsCarryAttachmentText(this.db, records) ? markFromAttachment(text) : text;
-  }
-
   persistSessionSummary(input: {
     memoryId: string;
     session: AgentSession;
@@ -231,7 +222,7 @@ export class AgentIntegrationPromotionStore {
         input.memoryId,
         toNfc(input.content),
         JSON.stringify(['agent-session', 'summary', current.adapterName]),
-        this.sessionOrigin(current.id, {
+        sessionRecordOrigin(this.db, current.id, {
           tool: 'agent-session-summary',
           caller: 'agent-integration',
           timestamp: input.createdAt,

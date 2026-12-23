@@ -36,7 +36,9 @@ function staysUnsent({ textScore, vectorScore }: GateCandidate): boolean {
     || (!vectorScore && textScore >= UNSENT_KEEP_MIN_TEXT);
 }
 
-export interface JudgedGateCandidates {
+export interface JudgedGateCandidates<T extends GateCandidate = GateCandidate> {
+  /** 판정한 후보. 앞 windowSize 건과, 그 안의 첨부 기억만큼 더 채운 보낼 수 있는 후보다 */
+  candidates: T[];
   /** candidates 와 순서가 같다. 보내지 않은 후보는 NaN */
   scores: number[];
   /** 보낸 후보만의 판정 */
@@ -50,18 +52,27 @@ export interface JudgedGateCandidates {
   keptUnsentIds: ReadonlySet<string>;
 }
 
-export async function judgeGateCandidates(
+/**
+ * ranked 의 앞 windowSize 건을 판정한다. 그 안에 첨부 기억이 있으면 아래 순위의 보낼 수 있는 후보로 채워 묻는 수를 맞춘다.
+ * 첨부 기억이 앞자리를 다 차지했다고 묻지도 않고 기각하지 않게 한다. 남길 첨부 기억은 앞 windowSize 건에서만 고른다
+ */
+export async function judgeGateCandidates<T extends GateCandidate>(
   gate: IRelevanceGatePort,
   db: Database.Database,
   query: string,
-  candidates: readonly GateCandidate[],
-): Promise<JudgedGateCandidates> {
-  const docs = candidates.map((item) => ({ id: item.id, content: item.content ?? '' }));
-  const { sendable, withheld } = splitOutbound(db, docs);
+  ranked: readonly T[],
+  windowSize = ranked.length,
+): Promise<JudgedGateCandidates<T>> {
+  const split = splitOutbound(db, ranked.map((item) => ({ id: item.id, content: item.content ?? '' })));
+  const inWindow = new Set(ranked.slice(0, windowSize).map((item) => item.id));
+  const sendable = split.sendable.slice(0, windowSize);
+  const withheld = split.withheld.filter((doc) => inWindow.has(doc.id));
+  const sentIds = new Set(sendable.map((doc) => doc.id));
   const sentScores = sendable.length > 0 ? await gate.score(query, sendable.map((doc) => doc.content)) : [];
   const scoreById = new Map(sendable.map((doc, index) => [doc.id, sentScores[index] ?? Number.NaN]));
 
   const withheldIds = new Set(withheld.map((doc) => doc.id));
+  const candidates = ranked.filter((item) => sentIds.has(item.id) || withheldIds.has(item.id));
   const keptUnsentIds = new Set(
     candidates
       .filter((item) => withheldIds.has(item.id) && staysUnsent(item))
@@ -76,6 +87,7 @@ export async function judgeGateCandidates(
   const verdict = sendable.length > 0 ? judged : { ...judged, rejected: true };
 
   return {
+    candidates,
     scores: candidates.map((item) => scoreById.get(item.id) ?? Number.NaN),
     verdict,
     outcome: verdict.rejected && keptUnsentIds.size > 0 ? 'passed' : outcomeOf(verdict),
