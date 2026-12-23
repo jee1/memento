@@ -38,6 +38,8 @@ export { MementoClient } from './memento-client.js';
 export { MemoryManager } from './memory-manager.js';
 export { ContextInjector } from './context-injector.js';
 export { fenceStoredMaterial } from './stored-material-fence.js';
+export { attachmentNoteLines, fenceServerNotes } from './attachment-notes.js';
+export type { AttachmentLocation } from './attachment-notes.js';
 
 // 에러 클래스들
 export {

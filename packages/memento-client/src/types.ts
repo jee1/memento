@@ -3,6 +3,8 @@
  * Memento MCP Server와 통신하기 위한 클라이언트 라이브러리 타입들
  */
 
+import type { AttachmentLocation } from './attachment-notes.js';
+
 // ============================================================================
 // 기본 타입들
 // ============================================================================
@@ -48,6 +50,8 @@ export interface MemoryItem {
   metadata?: Record<string, unknown>;
   /** recall 결과에서 이 기억의 일부 값을 바꾼 새 기억(부분 대체, #1943). 없으면 키도 없다. */
   partially_superseded_by?: { memory_id: string; note: string }[];
+  /** 첨부 원본의 위치. 본문을 읽을 수 있고 그 기억을 소유한 호출자에게만 온다 */
+  attachments?: AttachmentLocation[];
 }
 
 export interface CreateMemoryParams {
@@ -188,6 +192,8 @@ export interface HybridSearchItem {
   score: number; // MemorySearchResult와 호환성을 위해 추가
   recall_reason: string;
   score_breakdown?: unknown;
+  /** 첨부 원본의 위치. 본문을 읽을 수 있고 그 기억을 소유한 호출자에게만 온다 */
+  attachments?: AttachmentLocation[];
 }
 
 // ============================================================================

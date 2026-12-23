@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fenceServerNotes as coreNotes,
   fenceStoredMaterial as coreFence,
   withFixedMaterialTag as fixedTag,
 } from '../packages/memento-core/src/shared/utils/stored-material-fence.js';
+import { SERVER_LINE_HEADS } from '../packages/memento-core/src/shared/utils/server-line-heads.js';
+import { attachmentNoteLines, fenceServerNotes as clientNotes } from '../packages/memento-client/src/attachment-notes.js';
 import { fenceStoredMaterial as clientFence } from '../packages/memento-client/src/stored-material-fence.js';
 
 /**
@@ -32,5 +35,16 @@ describe('저장 자료 경계 사본 일치 (core, memento-client)', () => {
       expect(a).toBeDefined();
       expect(a).not.toBe(b);
     }
+  });
+
+  it('첨부 위치 줄과 서버 표시 경계도 같은 글을 낸다 (#1937)', () => {
+    const noteTag = (text: string) => text.replace(/memento-note-[0-9a-f]{16}/g, 'memento-note-X');
+    const host_path = '/받는 폴더/a "b"\u2028\u0085.jpg';
+    for (const [state, word] of [['present', '있음'], ['missing', '없음'], ['changed', '바뀜'], [undefined, undefined]] as const) {
+      const lines = attachmentNoteLines(2, [{ index: 3, kind: 'image', path: 'a', host_path, sha256: '', ...(state ? { state } : {}) }]);
+      expect(lines).toEqual([SERVER_LINE_HEADS.injectionAttachment.render(2, 3, host_path, word)]);
+      expect(noteTag(clientNotes(lines))).toBe(noteTag(coreNotes(lines)));
+    }
+    expect(clientNotes([])).toBe(coreNotes([]));
   });
 });

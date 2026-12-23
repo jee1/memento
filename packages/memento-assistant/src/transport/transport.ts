@@ -1,5 +1,7 @@
 // packages/memento-assistant/src/transport/transport.ts
 
+import type { AttachmentLocation } from '@jee1/memento-client';
+
 /** Types the assistant writes (auto-remember-policy); recall searches them when the caller gives no type filter (#1242). */
 export const DEFAULT_RECALL_MEMORY_TYPES = ['working', 'episodic', 'semantic'] as const;
 
@@ -19,7 +21,7 @@ export interface RememberParams {
 }
 
 export interface RecallResult {
-  items: ReadonlyArray<{ id: string; content: string; type: string; importance?: number; score?: number }>;
+  items: ReadonlyArray<{ id: string; content: string; type: string; importance?: number; score?: number; attachments?: AttachmentLocation[] }>;
 }
 
 export interface RememberResult {

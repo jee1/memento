@@ -1,15 +1,16 @@
 // packages/memento-assistant/src/transport/mock-transport.ts
+import type { AttachmentLocation } from '@jee1/memento-client';
 import type { Transport, RecallParams, RecallResult, RememberParams, RememberResult } from './transport.js';
 
 export class MockTransport implements Transport {
   rememberCalls: RememberParams[] = [];
   recallCalls: { query: string; filters?: RecallParams['filters']; limit?: number; automatic: boolean }[] = [];
   closed = false;
-  private fixtures = new Map<string, { content: string; type: string; importance?: number; score?: number }>();
+  private fixtures = new Map<string, { content: string; type: string; importance?: number; score?: number; attachments?: AttachmentLocation[] }>();
   private nextRecallError: Error | null = null;
   private nextRememberError: Error | null = null;
 
-  fixture(id: string, item: { content: string; type: string; importance?: number; score?: number }) {
+  fixture(id: string, item: { content: string; type: string; importance?: number; score?: number; attachments?: AttachmentLocation[] }) {
     this.fixtures.set(id, item);
   }
 

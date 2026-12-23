@@ -20,6 +20,7 @@
 
 import { MementoClient } from './memento-client.js';
 import { fenceStoredMaterial } from './stored-material-fence.js';
+import { attachmentNoteLines, fenceServerNotes } from './attachment-notes.js';
 import type {
   ContextInjectionResult,
   SearchResult,
@@ -85,7 +86,8 @@ export class ContextInjector {
     const context = this.generateContext(
       query,
       compressedMemories,
-      contextType
+      contextType,
+      tokenBudget
     );
 
     const searchTime = Date.now() - startTime;
@@ -225,7 +227,8 @@ export class ContextInjector {
   private generateContext(
     query: string,
     memories: MemoryItem[],
-    contextType: string
+    contextType: string,
+    tokenBudget: number
   ): string {
     if (memories.length === 0) {
       return this.generateEmptyContext(query, contextType);
@@ -235,7 +238,20 @@ export class ContextInjector {
     const memorySections = this.formatMemories(memories);
     const contextFooter = this.getContextFooter(query, memories.length);
 
-    return `${contextHeader}\n\n${fenceStoredMaterial(memorySections)}\n\n${contextFooter}`;
+    const bodyTokens = memories.reduce((sum, memory) => sum + this.estimateTokenCount(memory.content), 0);
+    const notes = this.locationNotes(memories, tokenBudget - bodyTokens);
+
+    return [contextHeader, fenceStoredMaterial(memorySections), notes, contextFooter].filter(Boolean).join('\n\n');
+  }
+
+  /** 첨부 위치(#1937). 본문이 쓰고 남은 토큰 안에서만 싣고, 넘치면 뒤 줄부터 뺀다. 번호는 formatMemories 의 번호와 같다 */
+  private locationNotes(memories: MemoryItem[], remainingTokens: number): string {
+    const lines = memories.flatMap((memory, index) => attachmentNoteLines(index + 1, memory.attachments));
+    for (let count = lines.length; count > 0; count -= 1) {
+      const notes = fenceServerNotes(lines.slice(0, count));
+      if (this.estimateTokenCount(notes) <= remainingTokens) return notes;
+    }
+    return '';
   }
 
   /**
@@ -397,7 +413,7 @@ export class ContextInjector {
       tokenBudget
     );
 
-    const context = this.generateContext(query, compressedMemories, 'task');
+    const context = this.generateContext(query, compressedMemories, 'task', tokenBudget);
 
     return {
       role: 'system',

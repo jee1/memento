@@ -1,6 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MementoAssistant } from '../assistant.js';
 import { MockTransport } from '../transport/mock-transport.js';
+import type { AttachmentLocation } from '@jee1/memento-client';
+
+const attachment = (overrides: Partial<AttachmentLocation> = {}): AttachmentLocation => ({
+  index: 1,
+  kind: 'image',
+  path: 'inbox/a.jpg',
+  host_path: '/home/me/a.jpg',
+  sha256: 'b'.repeat(64),
+  state: 'present',
+  ...overrides,
+});
 
 describe('beforeUserTurn — always mode', () => {
   it('calls transport.recall and wraps systemContext in one stored material fence', async () => {
@@ -46,6 +57,48 @@ describe('beforeUserTurn — always mode', () => {
     const a = MementoAssistant.fromEnv({ transport: t, policy: { recallLimit: 3 } }, {});
     await a.beforeUserTurn({ userMessage: 'q', conversationId: 'c1' });
     expect(t.recallCalls[0].limit).toBe(3);
+  });
+});
+
+describe('beforeUserTurn — 서버 표시 줄 (#1937)', () => {
+  it('첨부 위치를 저장 자료 경계 뒤에 두고 항목 번호로 가리킨다', async () => {
+    const t = new MockTransport();
+    t.fixture('m:1', { content: '첫 번째 기억', type: 'semantic' });
+    t.fixture('m:2', {
+      content: '두 번째 기억',
+      type: 'semantic',
+      attachments: [attachment({ index: 2, state: 'changed' })],
+    });
+    const a = MementoAssistant.fromEnv({ transport: t, ownerId: 'u' }, {});
+    const r = await a.beforeUserTurn({ userMessage: '사진 어디 있어?', conversationId: 'c1' });
+
+    expect(r.degraded).toBe(false);
+    expect(r.systemContext).toContain('\n- 2번 기억: 두 번째 기억\n');
+    expect(r.systemContext).toContain('2번 기억 첨부 2 (바뀜): "/home/me/a.jpg"');
+    const matOpen = r.systemContext.match(/<memento-material-([0-9a-f]{16})>/);
+    expect(matOpen).not.toBeNull();
+    const matClose = `</memento-material-${matOpen![1]}>`;
+    const matEnd = r.systemContext.indexOf(matClose) + matClose.length;
+    const noteOpen = r.systemContext.match(/<memento-note-([0-9a-f]{16})>/);
+    expect(noteOpen).not.toBeNull();
+    expect(r.systemContext.slice(matEnd, r.systemContext.indexOf(noteOpen![0]))).toMatch(/^\n\n아래 memento-note 표시 [^\n]*\n$/);
+    expect(r.systemContext.endsWith(`</memento-note-${noteOpen![1]}>`)).toBe(true);
+    // 저장 자료 경계 안에는 서버 표시 줄이 없다
+    const matBody = r.systemContext.slice(r.systemContext.indexOf(matOpen![0]), r.systemContext.indexOf(matClose));
+    expect(matBody).not.toContain('memento-note');
+  });
+
+  it('첨부가 없으면 번호도 경계도 붙이지 않는다', async () => {
+    const t = new MockTransport();
+    t.fixture('m:1', { content: '첨부 없는 기억', type: 'semantic' });
+    const a = MementoAssistant.fromEnv({ transport: t, ownerId: 'u' }, {});
+    const r = await a.beforeUserTurn({ userMessage: 'q', conversationId: 'c1' });
+
+    expect(r.systemContext).not.toContain('memento-note');
+    expect(r.systemContext).toContain('\n- 첨부 없는 기억\n');
+    const open = r.systemContext.match(/<memento-material-([0-9a-f]{16})>/);
+    expect(open).not.toBeNull();
+    expect(r.systemContext.endsWith(`</memento-material-${open![1]}>`)).toBe(true);
   });
 });
 
