@@ -18,8 +18,9 @@ function isOldDirectiveHook(args: unknown, context: ToolAuditContext): boolean {
 }
 
 /**
- * 검색을 부른 쪽. 표시가 있으면 그대로 쓴다. 표시가 없는 옛 판은 자동 검색만 하는 두 클라이언트를 알아본다:
+ * 검색을 부른 쪽. 표시가 있으면 그대로 쓴다. 표시가 없는 옛 판은 주로 자동 검색을 하는 두 클라이언트를 알아본다:
  * 대화마다 검색하는 비서(stdio 이름)와, initialize 없이 단발로 부르는 옛 지침 훅(인자 꼴).
+ * 옛 비서의 직접 검색(`assistant.recall()`)도 자동으로 보여 첨부 글이 빠진다. 가를 표시가 없어 막는 쪽을 골랐다.
  */
 export function searchCallerOf(name: string, args: unknown, context: ToolAuditContext): SearchCaller | undefined {
   if (context.caller || name !== 'recall') return context.caller;

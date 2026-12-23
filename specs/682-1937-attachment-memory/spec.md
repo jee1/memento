@@ -429,7 +429,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_pa
 
 - 남기는 글: 첨부 덩어리가 저장된 모양 그대로면 첫 덩어리 앞의 글을 「[사진 있음, 거기서 읽은 글은 뺌]」 뒤에 둔다. 덩어리를 고쳐 쓴 기억과 첨부 글이 옮겨진 요약, 고친 기억은 어디까지가 첨부 글인지 알 수 없어 본문을 통째로 빼고 표시만 둔다.
 - 파일 위치는 이미 정한 두 통로로만 나간다(9.2, 9.3): `memory_injection` 의 서버 표시 줄과 `recall` 의 `attachments` 칸. 연관 기억, 세션 시작 주입, 브리프, resources 에는 위치가 없다.
-- 호출 주체: HTTP 는 `X-Memento-Caller` 헤더, stdio 는 요청 `_meta` 의 `memento/caller`. 표시를 보내지 않는 옛 판은 서버가 둘만 알아본다. 지침 훅은 인자 모양으로, `memento-assistant` 는 stdio 클라이언트 이름으로 가린다. 옛 SDK 의 REST `recall` 은 직접 검색과 가를 표시가 없어 글이 그대로 나간다. 새 판으로 올려야 막힌다.
+- 호출 주체: HTTP 는 `X-Memento-Caller` 헤더, stdio 는 요청 `_meta` 의 `memento/caller`. 표시를 보내지 않는 옛 판은 서버가 둘만 알아본다. 지침 훅은 인자 모양으로, `memento-assistant` 는 stdio 클라이언트 이름으로 가린다. 그 옛 판은 직접 부른 검색에서도 글이 빠진다. 옛 SDK 의 REST `recall` 은 직접 검색과 가를 표시가 없어 글이 그대로 나간다. 새 판으로 올려야 막힌다.
   WebSocket 에는 표시를 받는 자리가 없어 늘 직접 검색으로 본다.
 - `memory_id` 로 고친 첨부 기억에는 `context.from_attachment` 가 적힌다(8.1). 그림 설명이나 받아쓰기 작업이 뒤에 새 덩어리를 붙여도 본문을 통째로 뺀다. 이 규칙 전에 고친 기억은 알아보지 못해, 덩어리가 남았으면 그 앞의 글이 나간다.
 - 빼지 않는 것: 사람이나 도구가 대상을 골라 부르는 `search_local`, 절차 비교(`procedural diff`), JSONL 내보내기, 운영자 화면과 그 REST 이웃 조회. 연관 기억의 까닭 줄(`same issue #N`)에는 첨부 글 속 번호가 나오기도 한다.
