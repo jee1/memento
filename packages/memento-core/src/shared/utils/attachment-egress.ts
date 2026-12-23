@@ -144,10 +144,11 @@ export function namesAttachmentMemory(db: Database.Database, texts: readonly str
     .get(JSON.stringify(ids)) !== undefined;
 }
 
-/** 첨부 글을 든 기억이 하나라도 있는가. 읽은 기억의 내용을 모를 때, 첨부를 쓰지 않는 설치까지 막지 않으려고 본다 */
+/** 첨부 글을 든 기억이 하나라도 있거나 있다가 영구 삭제됐는가. 읽은 기억의 내용을 모를 때, 첨부를 쓰지 않는 설치까지 막지 않으려고 본다 */
 export function anyAttachmentMemory(db: Database.Database): boolean {
   return db
-    .prepare(`SELECT 1 FROM memory_item WHERE instr(origin_source, '"attachments"') > 0 OR instr(origin_source, '"from_attachment":true') > 0 LIMIT 1`)
+    .prepare(`SELECT 1 FROM memory_item WHERE instr(origin_source, '"attachments"') > 0 OR instr(origin_source, '"from_attachment":true') > 0
+      UNION ALL SELECT 1 FROM memory_forgetting_event WHERE action = 'hard' AND instr(metadata_json, '"from_attachment":true') > 0 LIMIT 1`)
     .get() !== undefined;
 }
 

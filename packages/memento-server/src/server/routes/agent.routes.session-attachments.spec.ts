@@ -61,6 +61,13 @@ describe('첨부 기억이 있는 설치', () => {
     expect(summaryMarked(RECALL, { query: '주전자' }, recalled(id, QUOTED), forget(id))).toBe(true);
   });
 
+  it('하나뿐인 첨부 기억을 큰 결과로 읽은 뒤 영구 삭제해도 표시한다', () => {
+    const id = 'mem_1766000000000_abc123def';
+    expect(summaryMarked(RECALL, { query: '주전자' }, recalled(id, LONG), () => {
+      hardDeleteMemoryItem(ctx.db, id, { reason: '시험', policy: 'manual' } as never, { force: true });
+    })).toBe(true);
+  });
+
   it('읽은 보통 기억이 영구 삭제되면 표시하지 않는다', () => {
     const id = 'mem_1766000000001_plain1234';
     expect(summaryMarked(RECALL, { query: '주전자' }, recalled(id, QUOTED), () => {

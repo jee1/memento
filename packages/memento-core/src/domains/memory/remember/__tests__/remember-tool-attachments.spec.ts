@@ -48,7 +48,8 @@ function createDb(): Database.Database {
     triple_extraction_metadata TEXT DEFAULT NULL, version INTEGER NULL, version_series_id TEXT NULL, owner_id TEXT NULL,
     process_id TEXT NULL, session_id TEXT NULL, num_times INTEGER NOT NULL DEFAULT 1, last_mentioned_at TIMESTAMP,
     source_session_id TEXT, confidence REAL, project_id TEXT NULL, work_record TEXT, is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-    deleted_at TEXT, superseded_by TEXT)`);
+    deleted_at TEXT, superseded_by TEXT);
+    CREATE TABLE memory_forgetting_event (memory_id TEXT, action TEXT, metadata_json TEXT)`);
   return db;
 }
 
