@@ -527,11 +527,11 @@ describe('첨부 글을 옮긴 행', () => {
       redactionMetadataJson: '{}', captureStatus: 'ACCEPTED',
     };
     /** 도구 기록 순서대로 세션을 만들어 요약하고, 결정 하나를 승격한다 */
-    const recordSession = (payloads: ReadonlyArray<Record<string, unknown>>) => {
+    const recordSession = (payloads: ReadonlyArray<Record<string, unknown>>, toolName = 'mcp__memento__recall', beforeApprove = (_summary: string): void => {}) => {
       const repository = new SqliteAgentIntegrationRepository(db);
       repository.createSession(start, start.occurredAt);
       payloads.forEach((payload, index) => repository.createObservation({
-        ...start, id: `o${index + 1}`, eventId: `e${index + 1}`, eventType: 'TOOL_RESULT', sequenceNo: index + 1, toolName: 'mcp__memento__recall',
+        ...start, id: `o${index + 1}`, eventId: `e${index + 1}`, eventType: 'TOOL_RESULT', sequenceNo: index + 1, toolName,
         outcome: 'success', payloadJson: JSON.stringify(payload), payloadSha256: String(index).repeat(64), lateArrival: false,
         receivedAt: start.occurredAt, expiresAt: null,
       }));
@@ -539,6 +539,7 @@ describe('첨부 글을 옮긴 행', () => {
       const summary = new AgentSessionSummaryService(repository).summarize('s1').memoryId!;
       const promotion = new AgentMemoryPromotionService(repository);
       promotion.extractCandidates('s1');
+      beforeApprove(summary);
       return { summary, promoted: promotion.approveCandidate(promotion.listCandidates()[0]!.id).memoryId! };
     };
     const sendableOf = (ids: string[]) => outboundFilter(db)(ids.map((id) => ({ id, content: '' }))).map((m) => m.id);
@@ -565,6 +566,23 @@ describe('첨부 글을 옮긴 행', () => {
         { output: { text: JSON.stringify({ items: [{ memory_id: 'mem_read', content: PLAIN_TEXT }] }) } }, { decision: PLAIN_TEXT },
       ]);
       expect(sendableOf([summary, promoted])).toEqual([]);
+    });
+
+    it('기억 도구가 아닌 도구가 읽은 첨부 덩어리가 요약에서 잘려도 둘 다 보내지 않는다', () => {
+      const { summary, promoted } = recordSession(
+        [{ output: '가'.repeat(8000) }, { output: { text: blockOf('그림 설명') } }, { decision: PLAIN_TEXT }], 'Read',
+      );
+      expect(db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(summary)).not.toContain('원본은 받는 폴더에');
+      expect(sendableOf([summary, promoted])).toEqual([]);
+    });
+
+    it('표시 없이 저장된 옛 요약에서 승격해도 도구 기록을 보고 막는다', () => {
+      const { summary, promoted } = recordSession(
+        [{ output: '가'.repeat(8000) }, { input: { attachments: [{ path: 'a.jpg', description: ATTACHMENT_TEXT }] } }, { decision: PLAIN_TEXT }],
+        undefined,
+        (id) => db.prepare(`UPDATE memory_item SET origin_source = '{"tool":"agent-session-summary"}' WHERE id = ?`).run(id),
+      );
+      expect(sendableOf([summary, promoted])).toEqual([summary]);
     });
 
     it('보통 기억을 읽은 세션은 둘 다 그대로 보낸다', () => {

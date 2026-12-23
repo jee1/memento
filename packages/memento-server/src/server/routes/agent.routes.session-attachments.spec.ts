@@ -88,6 +88,27 @@ it.each([
   expect(summaryMarked(tool, { content: 'x', attachments }, { ok: true })).toBe(marked);
 });
 
+const BODY = JSON.stringify({ content: 'x', attachments: [{ path: 'a.jpg', description: QUOTED }] });
+it.each([
+  ['실패한 HTTP 호출', { command: `curl -s "$BASE/tools/remember" -d '${BODY}'` }, { stderr: 'connection refused' }, true],
+  ['출력을 버린 MCP 호출', { command: `curl -s "$BASE/mcp" -d '{"method":"tools/call","params":{"name":"remember","arguments":${BODY}}}' > /dev/null` }, {}, true],
+  ['JSON 이 아닌 꼴로 적은 호출', { command: `python3 - <<'PY'\nclient.remember('x', attachments=[dict(path='a.jpg')])\nPY` }, {}, true],
+  ['첨부 없는 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x"}'` }, { stderr: 'connection refused' }, false],
+  ['첨부 칸이 빈 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x","attachments": []}'` }, {}, false],
+  ['remember 를 부르지 않은 첨부', { command: `curl -s "$BASE/mail/send" -d '${BODY}'` }, {}, false],
+])('셸에서 한 %s', (_name, input, output, marked) => {
+  expect(summaryMarked('Bash', input, output)).toBe(marked);
+});
+
+it('메일 글에 remember 라는 낱말이 있어도 표시하지 않는다', () => {
+  expect(summaryMarked('mcp__mail__get_message', { id: '1' }, { body: 'Please remember to sign.', attachments: [{ name: 'a.pdf' }] })).toBe(false);
+});
+
+it.each(['export', 'get_relations', 'procedural_diff'])('서버 이름에 memento 가 없어도 %s 의 32KB 를 넘는 결과를 알아본다', (name) => {
+  insert('mem_1766000000000_abc123def', { tool: 'remember', context: { from_attachment: true } });
+  expect(summaryMarked(`mcp__brain__${name}`, {}, { text: LONG })).toBe(true);
+});
+
 it('첨부 기억이 없는 설치에서는 큰 recall 결과도 표시하지 않는다', () => {
   insert('mem_1766000000001_plain1234', { tool: 'remember' });
   expect(summaryMarked(RECALL, { query: '주전자' }, recalled('mem_1766000000001_plain1234', LONG))).toBe(false);
