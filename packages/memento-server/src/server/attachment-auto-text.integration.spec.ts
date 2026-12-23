@@ -14,6 +14,20 @@ import {
 import { ToolContextKnowledgeContextAdapter } from '@memento/core/domains/personal-agent/adapters/tool-context-knowledge-context-adapter.js';
 import { cleanupTestDatabase, setupTestDatabase, type TestDatabaseContext } from './test/helpers/test-database.js';
 
+// 멈추는 파일 확인 (#1937). 걸리는 확인을 주입해 두었다가 상한을 재는 시험에만 켠다.
+const probe = vi.hoisted(() => ({ hang: false, calls: 0 }));
+vi.mock('@memento/core/domains/memory/attachment/attachment-path-guard.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@memento/core/domains/memory/attachment/attachment-path-guard.js')>();
+  return {
+    ...actual,
+    probeInboxFile: async (relPath: string, expectedSize: number) => {
+      probe.calls++;
+      if (probe.hang) await new Promise(() => {});
+      return actual.probeInboxFile(relPath, expectedSize);
+    },
+  };
+});
+
 const TOKEN = 'attachment-auto-text-token-0123456789';
 const AGENT_TOKEN = 'attachment-auto-text-agent-0123456789';
 const PROJECT_TOKEN = 'attachment-auto-text-project-0123456789';
@@ -53,6 +67,8 @@ let port = 0;
 let closeServer: (() => Promise<void>) | null = null;
 
 beforeEach(async () => {
+  probe.hang = false;
+  probe.calls = 0;
   bearer = TOKEN;
   vi.stubEnv('ADMIN_API_KEY', '');
   vi.stubEnv('MEMENTO_TOOLSET', 'full');
@@ -373,5 +389,22 @@ describe('첨부 위치', () => {
     expect(body).toContain('memory_id');
     expect(body).not.toContain('a.jpg');
     expect(body).not.toContain('사진 있음');
+  }, 60_000);
+
+  it.each(Object.keys(LOCATED_PATHS))('%s: 받는 폴더 조회가 끝나지 않아도 상한 안에 위치 없이 본문을 돌려준다', async (name) => {
+    // 파일 확인은 기능이 켜졌을 때만 돈다
+    (await import('@memento/core/shared/config/index.js')).mementoConfig.attachmentsEnabled = true;
+    probe.hang = true;
+    const started = Date.now();
+    const body = await LOCATED_PATHS[name]!();
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(body).not.toContain(HOST_PATH);
+    expect(probe.calls).toBe(1);
+    if (name === 'remember 의 연관 기억') {
+      expect(body).toContain('memory_id');
+      expect(body).toContain('기억이 저장되었습니다');
+    } else {
+      expect(body).toContain('파란 주전자');
+    }
   }, 60_000);
 });
