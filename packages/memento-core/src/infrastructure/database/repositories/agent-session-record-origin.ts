@@ -17,6 +17,10 @@ interface ToolRecord {
   payloadJson: string;
 }
 
+/** 다른 서버도 흔히 쓰는 이름. 서버 이름에 memento 가 있을 때만 기억 도구로 센다 */
+const COMMON_TOOL_NAMES: ReadonlySet<string> = new Set<keyof typeof TOOL_ACCESS>(['export', 'feedback', 'forget', 'pin', 'unpin']);
+const DISTINCT_TOOL_NAMES = Object.keys(TOOL_ACCESS).filter((name) => !COMMON_TOOL_NAMES.has(name));
+
 /**
  * MCP 서버 이름은 사용자가 정해서, 이름에 memento 가 없으면 끝이 등록된 도구 이름인지로 가른다.
  * 메일이나 이슈 도구의 첨부 칸은 Memento 의 첨부가 아니다
@@ -25,7 +29,7 @@ function isMemoryTool(toolName: string | null): boolean {
   if (toolName === null) return false;
   const name = toolName.toLowerCase();
   return name.includes('memento')
-    || Object.keys(TOOL_ACCESS).some((own) => name === own || (name.endsWith(own) && /[_.:/-]/.test(name.charAt(name.length - own.length - 1))));
+    || DISTINCT_TOOL_NAMES.some((own) => name === own || (name.endsWith(own) && /[_.:/-]/.test(name.charAt(name.length - own.length - 1))));
 }
 
 /** 셸이나 스크립트로 remember 를 부른 자취 */
@@ -39,18 +43,30 @@ const REMEMBER_CALLS = [
   /(?:memento|tool|name)[\W_]{1,4}remember/,
   /call(?:-tool)?[\s=]{1,4}(?:[\w-]{1,64}\s{1,4})?remember(?!\w)/,
 ];
-/** 비지 않은 첨부 칸이나 첨부라는 이름. 명령에는 JSON 이 아닌 꼴로도 적힌다 */
-const NAMES_ATTACHMENTS = /attachments(?!\\{0,8}["'`]?\s{0,8}(?::=?|=)\s{0,8}(?:null|None|undefined|\[\s{0,8}\]))/;
+/** 비지 않은 첨부 칸. 명령에는 JSON 이 아닌 꼴로도 적힌다. 폴더나 파일 이름에 든 낱말은 세지 않는다 */
+const ATTACHMENT_FIELD = /attachments[\\"'`]{0,8}\s{0,8}(?::=?|=)\s{0,8}(?!\[\s{0,8}\])[\\"'`]{0,8}[[{]/;
+
+/** 도구가 돌려준 글은 부른 것이 아니라서 호출의 자취는 입력에서만 찾는다 */
+function inputOf(payloadJson: string): string {
+  try {
+    return JSON.stringify((JSON.parse(payloadJson) as { input?: unknown }).input ?? null);
+  } catch {
+    return payloadJson;
+  }
+}
 
 /**
- * 기억 도구가 아닌 도구로 첨부를 넣었는가. 실패했거나 출력을 버리면 기억 id 가 남지 않아 부른 자취로 안다. 애매하면 넣었다고 본다.
- * 본문을 파일로 써 두고 보내면 첨부가 다른 기록에 있다. 그때 메일이나 이슈 같은 MCP 도구의 첨부는 세지 않는다
+ * 기억 도구가 아닌 도구로 첨부를 넣었는가. 실패했거나 출력을 버리면 기억 id 가 남지 않아 부른 자취로 안다.
+ * 본문을 파일로 써 두거나 읽어서 보내면 첨부가 다른 기록의 입력이나 결과에 있다. 그때 메일이나 이슈 같은 MCP 도구의 첨부는 세지 않는다
  */
 function putsAttachmentByCommand(records: readonly ToolRecord[]): boolean {
-  const calls = new Set(records.filter((record) =>
-    !isMemoryTool(record.toolName) && REMEMBER_CALLS.some((pattern) => pattern.test(record.payloadJson))));
+  const calls = new Set(records.filter((record) => {
+    if (isMemoryTool(record.toolName)) return false;
+    const input = inputOf(record.payloadJson);
+    return REMEMBER_CALLS.some((pattern) => pattern.test(input));
+  }));
   return calls.size > 0 && records.some((record) =>
-    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName))) && NAMES_ATTACHMENTS.test(record.payloadJson));
+    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName))) && ATTACHMENT_FIELD.test(record.payloadJson));
 }
 
 /** 큰 기록은 저장하기 전에 input 을 빼고 output 을 비우거나 summary 만 남긴다 (agent-integration size-policy) */

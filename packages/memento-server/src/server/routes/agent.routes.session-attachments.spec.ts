@@ -32,7 +32,7 @@ function sessionMarked(calls: Call[], beforeStop: () => void = () => undefined):
   calls.forEach(([tool_name, input, output], index) => send(index + 1, 'TOOL_RESULT', { tool_name, outcome: 'success', input, output }));
   beforeStop();
   send(calls.length + 1, 'STOP', { outcome: 'completed', summary: QUOTED });
-  const summary = ctx.db.prepare(`SELECT id, content FROM memory_item WHERE source = 'agent_session_summary'`).get() as { id: string; content: string };
+  const summary = ctx.db.prepare(`SELECT id, content FROM memory_item WHERE source = 'agent_session_summary' ORDER BY rowid DESC LIMIT 1`).get() as { id: string; content: string };
   expect(summary.content).toContain(QUOTED);
   return memoryCarriesAttachmentText(ctx.db, summary.id);
 }
@@ -100,6 +100,8 @@ it.each([
   ['MCP Inspector 호출', { command: `inspector --cli "$URL" --method tools/call --tool-name remember --tool-arg 'attachments=[{"path":"a.jpg"}]'` }, {}, true],
   ['서버 이름을 따로 적은 명령줄 호출', { command: `mcp-cli call brain remember '${BODY}'` }, {}, true],
   ['중계 요청', { command: `relay '{"name":"brain__remember","arguments":${BODY}}'` }, {}, true],
+  ['도우미 함수 호출', { command: `node -e 'rememberWith(client, { attachments: [{ path: "a.jpg" }] })'` }, {}, true],
+  ['memento 명령줄 호출', { command: `memento remember --attachments='[{"path":"a.jpg"}]'` }, {}, true],
   ['첨부 없는 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x"}'` }, { stderr: 'connection refused' }, false],
   ['첨부 칸이 빈 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x","attachments": []}'` }, {}, false],
   ['remember 를 부르지 않은 첨부', { command: `curl -s "$BASE/mail/send" -d '${BODY}'` }, {}, false],
@@ -109,8 +111,12 @@ it.each([
 
 const WRITE_BODY: Call = ['Write', { file_path: 'body.json', content: BODY }, {}];
 const SEND_FILE: Call = ['Bash', { command: 'curl -s "$BASE/tools/remember" -d @body.json' }, { stderr: 'connection refused' }];
+const SEND_QUIETLY: Call = ['Bash', { command: 'curl -s "$BASE/tools/remember" -d @body.json > /dev/null' }, {}];
 it.each<[string, Call[], boolean]>([
   ['본문을 파일로 쓰고 따로 보낸 세션', [WRITE_BODY, SEND_FILE], true],
+  ['본문 파일을 읽고 출력을 버려 보낸 세션', [['Read', { file_path: 'body.json' }, { content: BODY }], SEND_QUIETLY], true],
+  ['본문 파일을 셸로 읽고 출력을 버려 보낸 세션', [['Bash', { command: 'cat body.json' }, { stdout: BODY }], SEND_QUIETLY], true],
+  ['중계하는 MCP 도구 한 번으로 넣은 세션', [['mcp__gateway__run', { name: 'brain__remember', arguments: { attachments: [{ path: 'a.jpg' }] } }, {}]], true],
   ['첨부가 든 파일만 쓴 세션', [WRITE_BODY], false],
   ['메일의 첨부를 읽고 첨부 없이 부른 세션', [['mcp__mail__get_message', { id: '1' }, { attachments: [{ name: 'a.pdf' }] }], SEND_FILE], false],
   ['첨부가 든 파일을 쓰고 기억 도구로 첨부 없이 넣은 세션', [WRITE_BODY, ['mcp__memento__remember', { content: 'x' }, { ok: true }]], false],
@@ -122,9 +128,43 @@ it('메일 글에 remember 라는 낱말이 있어도 표시하지 않는다', (
   expect(summaryMarked('mcp__mail__get_message', { id: '1' }, { body: 'Please remember to sign.', attachments: [{ name: 'a.pdf' }] })).toBe(false);
 });
 
-it.each(['export', 'get_relations', 'procedural_diff'])('서버 이름에 memento 가 없어도 %s 의 32KB 를 넘는 결과를 알아본다', (name) => {
+it.each([
+  ['mcp__brain__recall', true],
+  ['mcp__brain__get_relations', true],
+  ['mcp__brain__procedural_diff', true],
+  ['mcp__memento__export', true],
+  ['mcp__brain__export', false],
+  ['mcp__shop__productrecall', false],
+])('첨부 기억이 있는 설치에서 %s 의 32KB 를 넘는 결과', (tool, marked) => {
   insert('mem_1766000000000_abc123def', { tool: 'remember', context: { from_attachment: true } });
-  expect(summaryMarked(`mcp__brain__${name}`, {}, { text: LONG })).toBe(true);
+  expect(summaryMarked(tool, {}, { text: LONG })).toBe(marked);
+});
+
+describe('첨부 기억이 없는 설치의 평소 세션', () => {
+  const READ_RULES: Call = ['Read', { file_path: 'AGENTS.md' }, { content: '작업 뒤 episodic remember (project_id: x)\n| MP3 | derived/voice-attachments-1/a.mp3 |' }];
+
+  it.each<[string, Call[]]>([
+    ['도구를 찾아 불러오고 이름에 attachments 가 든 폴더를 본 세션', [
+      ['ToolSearch', { query: 'select:mcp__memento__remember' }, { matches: ['mcp__memento__remember'] }],
+      ['Bash', { command: 'ls notes' }, { stdout: 'voice-attachments-2026\ninbox' }]]],
+    ['규칙 문서를 읽은 세션', [READ_RULES]],
+    ['바뀐 파일 목록을 본 세션', [['Bash', { command: 'git diff --stat' }, { stdout: ' src/memory/remember/remember-tool-attachments.ts | 3 +' }]]],
+    ['메일 코드를 읽은 세션', [['Read', { file_path: 'a.ts' }, { content: 'remember (the user); const attachments = mail.parts;' }]]],
+    ['결과에만 호출과 첨부가 있는 세션', [['Read', { file_path: 'a.ts' }, { content: `client.remember(${BODY})` }]]],
+    ['기억에서 remember( 를 찾고 첨부 칸이 든 코드를 읽은 세션', [
+      [RECALL, { query: 'client.remember(' }, { items: [] }], ['Read', { file_path: 'a.ts' }, { content: BODY }]]],
+    ['다른 서버의 export 를 쓴 세션', [['mcp__mail__export', { id: '1' }, { attachments: [{ name: 'a.pdf' }] }]]],
+    ['다른 서버의 list_feedback 을 쓴 세션', [['mcp__crm__list_feedback', {}, { attachments: [{ name: 'a.pdf' }] }]]],
+  ])('%s은 표시하지 않는다', (_name, calls) => {
+    expect(sessionMarked(calls)).toBe(false);
+  });
+
+  it('그 뒤에 큰 recall 결과를 읽은 세션도 표시하지 않는다', () => {
+    sessionMarked([READ_RULES]);
+    ctx.db.exec('DELETE FROM agent_observation; DELETE FROM agent_session');
+    insert('mem_1766000000001_plain1234', { tool: 'remember' });
+    expect(summaryMarked(RECALL, { query: '주전자' }, recalled('mem_1766000000001_plain1234', LONG))).toBe(false);
+  });
 });
 
 it('첨부 기억이 없는 설치에서는 큰 recall 결과도 표시하지 않는다', () => {
