@@ -39,7 +39,7 @@ function isStoringEnabled(): boolean {
  * 이 DB 가 보관 폴더를 쓴 적이 있거나 쓰는 중인지. 끄고 행이 없으면 제 하위 폴더의 표지만 읽어 본다.
  * 표지가 있으면 켰던 설치라, 끄기 전에 복사하다 죽어 남은 임시 파일을 정리가 지운다
  */
-export function activeStoreRoot(db: Database.Database): string | null {
+function activeStoreRoot(db: Database.Database): string | null {
   const root = possibleStoreRoot(db);
   if (!root) return null;
   return isStoringEnabled() || storedFolders(db).length > 0 || stateOf(db, root, storeFolderFor(db, root)) === 'match' ? root : null;

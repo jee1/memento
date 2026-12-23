@@ -85,7 +85,7 @@ export interface ServerServices {
   attachmentTranscription?: AttachmentTranscriptionHandle | null;
   /** #1937 그림 설명 일꾼. 꺼졌거나 명령을 못 쓰면 없음 */
   attachmentDescription?: AttachmentDescriptionHandle | null;
-  /** #1937 복사본 정리. 보관을 켠 적이 없으면 없음 */
+  /** #1937 복사본 정리. 메모리 DB 이거나 표가 없으면 없음 */
   attachmentStore?: AttachmentStoreHandle | null;
 }
 
