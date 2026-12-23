@@ -109,15 +109,17 @@ function keepSendable(
 
 /**
  * 다음 검색의 limit. 더 넓힐 까닭이 없으면 null.
- * 보내지 않는 기억을 뺐으면 maxMemories 배수 상한 대신 절대 상한까지 넓힌다. 게이트가 물어볼 기억이 없어 결과를 줄였으면
- * limit 보다 적게 와도 후보가 바닥난 것이 아니다 (#1937)
+ * 보내지 않는 기억을 뺐으면 절대 상한까지 한 번에 넓힌다. 두 배씩 넓히면 그때마다 게이트를 부른다.
+ * 게이트가 보통 기억을 하나도 통과시키지 못해 결과를 줄였으면 limit 보다 적게 와도 후보가 바닥난 것이 아니다.
+ * 앞자리의 첨부 기억 때문에 덜 물었기 때문이고, 넓힌 목록에서는 아래 순위의 보통 기억으로 채워 묻는다 (#1937)
  */
 function nextSearchLimit(page: SearchPage, searchLimit: number, hardCap: number, withheld: boolean): number | null {
   const cap = withheld ? SEARCH_LIMIT_ABSOLUTE_CAP : hardCap;
-  const notAsked = withheld && page.rejection_gate?.judge_verdict === 'not_asked';
+  const cutByGate = withheld && ['not_asked', 'rejected'].includes(page.rejection_gate?.judge_verdict ?? '');
   // 엔진이 limit보다 적게 반환하면 더 이상 후보가 없음
-  const exhausted = page.items.length < searchLimit && !notAsked;
-  return searchLimit >= cap || exhausted ? null : Math.min(searchLimit * 2, cap);
+  const exhausted = page.items.length < searchLimit && !cutByGate;
+  if (searchLimit >= cap || exhausted) return null;
+  return withheld ? cap : Math.min(searchLimit * 2, cap);
 }
 
 /** 중복 판정 키 길이. 500자로 잘린 사본과 원문 행이 같은 그룹이 되도록 프리픽스를 쓴다. */

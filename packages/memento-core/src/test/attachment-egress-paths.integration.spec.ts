@@ -31,6 +31,7 @@ import { runRelationExtraction } from '../domains/memory/remember/remember-tool-
 import { SupersedeCandidateService } from '../domains/memory/supersede/supersede-candidate-service.js';
 import { RelationExtractor } from '../domains/relation/services/relation-extractor.js';
 import type { HybridSearchEngine } from '../domains/search/algorithms/hybrid-search-engine.js';
+import type { IRelevanceGatePort } from '../domains/search/ports/relevance-gate-port.js';
 import { HybridSearchFactory } from '../domains/search/factories/hybrid-search.factory.js';
 import { applyStoredSettingOverrides, setRuntimeSettingOverride } from '../domains/settings/setting-override-service.js';
 import { sqliteRepositoryProvider } from '../infrastructure/database/factories/sqlite-repository-provider.js';
@@ -638,6 +639,7 @@ describe('첨부 글을 옮긴 행', () => {
 
 describe('개인 비서', () => {
   const NOTE = '함께적은표식ZQN';
+  const UNRELATED = '무관표식ZQU';
   const REMOTE_LLM = (): ILLMPort => ({
     complete: async (messages) => {
       sent.push(JSON.stringify(messages));
@@ -678,20 +680,24 @@ describe('개인 비서', () => {
     expect(knowledgeContext.itemCount).toBe(1);
   });
 
-  it('게이트를 켠 설치에서 첨부 기억이 앞자리를 채워 물어볼 것이 없어도 보통 기억으로 자리를 메운다', async () => {
+  it.each([
+    ['물어볼 것이 없어도', 'not_asked', 12],
+    ['하나만 물어 기각돼도', 'rejected', 9],
+  ])('게이트를 켠 설치에서 첨부 기억이 앞자리를 채워 %s 보통 기억으로 자리를 메운다', async (_name, verdict, photos) => {
     db.prepare(`DELETE FROM memory_item WHERE id = 'plain'`).run();
     insert('plain', `회의실 ${PLAIN}`, { daysAgo: 300, vec: [0.6, 0.8] });
-    for (let i = 0; i < 12; i++) insertPhoto(`photo${i}`);
+    // 게이트가 낮은 점수를 주는 보통 기억. 사진이 9장이면 10위에 든다
+    insert('unrelated', `회의실 주전자 ${UNRELATED}`, { daysAgo: 200 });
+    for (let i = 0; i < photos; i++) insertPhoto(`photo${i}`);
     const engine = HybridSearchFactory.createDefaultEngine(sqliteRepositoryProvider);
-    wireSettingRuntimeReapply(engine, db);
-    override('SEARCH_REJECTION_GATE', 'typesafe');
+    engine.setRejectionGate({ score: async (_query, docs) => docs.map((doc) => (doc.includes(UNRELATED) ? 0.1 : 0.9)) } as IRelevanceGatePort);
     const first = await engine.search(db, { query: '회의실 주전자', limit: 10 });
-    expect(first.rejection_gate).toMatchObject({ judge_verdict: 'not_asked' });
+    expect(first.rejection_gate).toMatchObject({ judge_verdict: verdict });
 
     const { knowledgeContext } = await ask(REMOTE_LLM(), 5, engine);
 
     expectOnlyPlainLeft();
-    expect(knowledgeContext.itemCount).toBe(1);
+    expect(knowledgeContext.itemCount).toBe(2);
   });
 
   it('보내도록 켠 설치에는 첨부 표시와 함께 적은 글이 가고, 첨부에서 읽은 글과 파일 위치는 없다', async () => {
