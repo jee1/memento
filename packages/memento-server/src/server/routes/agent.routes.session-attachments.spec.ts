@@ -17,8 +17,10 @@ function insert(id: string, origin: unknown): void {
   ctx.db.prepare(`INSERT INTO memory_item (id, type, content, origin_source) VALUES (?, 'episodic', ?, ?)`).run(id, QUOTED, JSON.stringify(origin));
 }
 
-/** 도구 하나를 부르고 끝난 세션의 요약이 첨부에서 왔다고 적혔는가 */
-function summaryMarked(tool: string, input: unknown, output: unknown, beforeStop: () => void = () => undefined): boolean {
+type Call = [tool: string, input: unknown, output: unknown];
+
+/** 도구들을 차례로 부르고 끝난 세션의 요약이 첨부에서 왔다고 적혔는가 */
+function sessionMarked(calls: Call[], beforeStop: () => void = () => undefined): boolean {
   const repository = new SqliteAgentIntegrationRepository(ctx.db);
   const lifecycle = new AgentLifecycleService(repository, {}, new AgentSessionSummaryService(repository));
   const now = new Date().toISOString();
@@ -27,13 +29,15 @@ function summaryMarked(tool: string, input: unknown, output: unknown, beforeStop
     session_id: 's1', sequence_no, scope: {}, payload,
   }));
   send(0, 'SESSION_START', { client_version: '1.0.0' });
-  send(1, 'TOOL_RESULT', { tool_name: tool, outcome: 'success', input, output });
+  calls.forEach(([tool_name, input, output], index) => send(index + 1, 'TOOL_RESULT', { tool_name, outcome: 'success', input, output }));
   beforeStop();
-  send(2, 'STOP', { outcome: 'completed', summary: QUOTED });
+  send(calls.length + 1, 'STOP', { outcome: 'completed', summary: QUOTED });
   const summary = ctx.db.prepare(`SELECT id, content FROM memory_item WHERE source = 'agent_session_summary'`).get() as { id: string; content: string };
   expect(summary.content).toContain(QUOTED);
   return memoryCarriesAttachmentText(ctx.db, summary.id);
 }
+
+const summaryMarked = (tool: string, input: unknown, output: unknown, beforeStop?: () => void) => sessionMarked([[tool, input, output]], beforeStop);
 
 const recalled = (id: string, content: string) => [{ type: 'text', text: JSON.stringify({ items: [{ memory_id: id, content }] }) }];
 const RECALL = 'mcp__memento__recall';
@@ -93,11 +97,25 @@ it.each([
   ['실패한 HTTP 호출', { command: `curl -s "$BASE/tools/remember" -d '${BODY}'` }, { stderr: 'connection refused' }, true],
   ['출력을 버린 MCP 호출', { command: `curl -s "$BASE/mcp" -d '{"method":"tools/call","params":{"name":"remember","arguments":${BODY}}}' > /dev/null` }, {}, true],
   ['JSON 이 아닌 꼴로 적은 호출', { command: `python3 - <<'PY'\nclient.remember('x', attachments=[dict(path='a.jpg')])\nPY` }, {}, true],
+  ['MCP Inspector 호출', { command: `inspector --cli "$URL" --method tools/call --tool-name remember --tool-arg 'attachments=[{"path":"a.jpg"}]'` }, {}, true],
+  ['서버 이름을 따로 적은 명령줄 호출', { command: `mcp-cli call brain remember '${BODY}'` }, {}, true],
+  ['중계 요청', { command: `relay '{"name":"brain__remember","arguments":${BODY}}'` }, {}, true],
   ['첨부 없는 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x"}'` }, { stderr: 'connection refused' }, false],
   ['첨부 칸이 빈 호출', { command: `curl -s "$BASE/tools/remember" -d '{"content":"x","attachments": []}'` }, {}, false],
   ['remember 를 부르지 않은 첨부', { command: `curl -s "$BASE/mail/send" -d '${BODY}'` }, {}, false],
 ])('셸에서 한 %s', (_name, input, output, marked) => {
   expect(summaryMarked('Bash', input, output)).toBe(marked);
+});
+
+const WRITE_BODY: Call = ['Write', { file_path: 'body.json', content: BODY }, {}];
+const SEND_FILE: Call = ['Bash', { command: 'curl -s "$BASE/tools/remember" -d @body.json' }, { stderr: 'connection refused' }];
+it.each<[string, Call[], boolean]>([
+  ['본문을 파일로 쓰고 따로 보낸 세션', [WRITE_BODY, SEND_FILE], true],
+  ['첨부가 든 파일만 쓴 세션', [WRITE_BODY], false],
+  ['메일의 첨부를 읽고 첨부 없이 부른 세션', [['mcp__mail__get_message', { id: '1' }, { attachments: [{ name: 'a.pdf' }] }], SEND_FILE], false],
+  ['첨부가 든 파일을 쓰고 기억 도구로 첨부 없이 넣은 세션', [WRITE_BODY, ['mcp__memento__remember', { content: 'x' }, { ok: true }]], false],
+])('%s', (_name, calls, marked) => {
+  expect(sessionMarked(calls)).toBe(marked);
 });
 
 it('메일 글에 remember 라는 낱말이 있어도 표시하지 않는다', () => {

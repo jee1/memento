@@ -28,14 +28,29 @@ function isMemoryTool(toolName: string | null): boolean {
     || Object.keys(TOOL_ACCESS).some((own) => name === own || (name.endsWith(own) && /[_.:/-]/.test(name.charAt(name.length - own.length - 1))));
 }
 
-/** 셸이나 스크립트로 remember 를 부른 자취: HTTP 주소, 도구 이름을 따옴표로 적은 요청, 함수 호출, 명령줄 */
-const REMEMBER_CALL = /[/.]remember(?!\w)|["'`]remember\\{0,8}["'`]|remember\w{0,30}\s{0,4}\(|(?:memento|tool)[\W_]{1,4}remember/;
+/** 셸이나 스크립트로 remember 를 부른 자취 */
+const REMEMBER_CALLS = [
+  // HTTP 주소, `client.remember`
+  /[/.]remember(?!\w)/,
+  // 도구 이름을 따옴표로 적은 요청. 중계 도구는 앞에 서버 이름을 붙인다
+  /["'`](?:[\w.:/-]{1,64}(?:__|[:/.-]))?remember\\{0,8}["'`]/,
+  /remember\w{0,30}\s{0,4}\(/,
+  // 명령줄: `memento remember`, `--tool-name remember`, `call brain remember`
+  /(?:memento|tool|name)[\W_]{1,4}remember/,
+  /call(?:-tool)?[\s=]{1,4}(?:[\w-]{1,64}\s{1,4})?remember(?!\w)/,
+];
 /** 비지 않은 첨부 칸이나 첨부라는 이름. 명령에는 JSON 이 아닌 꼴로도 적힌다 */
 const NAMES_ATTACHMENTS = /attachments(?!\\{0,8}["'`]?\s{0,8}(?::=?|=)\s{0,8}(?:null|None|undefined|\[\s{0,8}\]))/;
 
-/** 기억 도구가 아닌 도구로 첨부를 넣었는가. 실패했거나 출력을 버리면 기억 id 가 남지 않아 부른 자취로 안다. 애매하면 넣었다고 본다 */
-function putsAttachmentByCommand(payloadJson: string): boolean {
-  return REMEMBER_CALL.test(payloadJson) && NAMES_ATTACHMENTS.test(payloadJson);
+/**
+ * 기억 도구가 아닌 도구로 첨부를 넣었는가. 실패했거나 출력을 버리면 기억 id 가 남지 않아 부른 자취로 안다. 애매하면 넣었다고 본다.
+ * 본문을 파일로 써 두고 보내면 첨부가 다른 기록에 있다. 그때 메일이나 이슈 같은 MCP 도구의 첨부는 세지 않는다
+ */
+function putsAttachmentByCommand(records: readonly ToolRecord[]): boolean {
+  const calls = new Set(records.filter((record) =>
+    !isMemoryTool(record.toolName) && REMEMBER_CALLS.some((pattern) => pattern.test(record.payloadJson))));
+  return calls.size > 0 && records.some((record) =>
+    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName))) && NAMES_ATTACHMENTS.test(record.payloadJson));
 }
 
 /** 큰 기록은 저장하기 전에 input 을 빼고 output 을 비우거나 summary 만 남긴다 (agent-integration size-policy) */
@@ -57,7 +72,7 @@ function recordsHoldAttachmentText(db: Database.Database, records: readonly Tool
   const memoryTools = records.filter((record) => isMemoryTool(record.toolName));
   return texts.some(holdsAttachmentLines)
     || memoryTools.some((record) => namesAttachmentField(record.payloadJson))
-    || texts.some(putsAttachmentByCommand)
+    || putsAttachmentByCommand(records)
     || namesAttachmentMemory(db, texts)
     // 무엇을 읽었는지 지워졌다. 첨부 기억이 있는 설치면 그것을 읽었다고 본다
     || (memoryTools.some((record) => wasEmptied(record.payloadJson)) && anyAttachmentMemory(db));
