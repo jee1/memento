@@ -133,6 +133,14 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
     expect(readdirSync(path.join(sb.base, 'data')).filter((n) => !n.startsWith('memory.db'))).toEqual([]);
   });
 
+  it('보관 폴더가 남이 쓸 수 있는 폴더면 행이 없어도 알린다', async () => {
+    const own = path.join(sb.base, 'data', 'attachments');
+    mkdirSync(own);
+    chmodSync(own, 0o775);
+    expect(await runAttachmentPurge(db)).toBe('unsafe_dir');
+    expect(warned()[0]).toContain('0700');
+  });
+
   describe('경쟁', () => {
     it('정리가 먼저여도 쥐고 있던 임시 파일이 제자리에 놓인다', async () => {
       const { memoryId, file } = await save();
@@ -393,6 +401,19 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
       writeFileSync(mark(old), `${value}\n`);
       expect(await runAttachmentPurge(db)).toBe('clean');
       expect(filesUnder(old)).toEqual(['.memento-store']);
+    });
+
+    it('보관 폴더를 옆 폴더로 바꿨다가 되돌려도, 바꾼 동안 저장한 복사본의 행을 파일 없이 지우지 않는다', async () => {
+      await save();
+      mementoConfig.attachmentStoreDir = path.join(sb.base, 'data', 'copies');
+      const [gone, kept] = [await save('sub/b.png'), await saveCopy(db, 'kept')];
+      forget(db, gone.memoryId);
+      await runAttachmentPurge(db);
+      expect([existsSync(gone.file), existsSync(kept.file)]).toEqual([false, true]);
+      mementoConfig.attachmentStoreDir = undefined;
+      forget(db, kept.memoryId);
+      expect(await runAttachmentPurge(db)).toBe('mark');
+      expect([existsSync(kept.file), rows(db).some((r) => r.memory_id === kept.memoryId)]).toEqual([true, true]);
     });
 
     it('첫 저장 전 백업으로 DB 를 되돌려도 다음 저장과 정리가 된다', async () => {

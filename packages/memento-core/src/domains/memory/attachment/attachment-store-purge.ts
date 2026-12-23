@@ -10,7 +10,7 @@ import { attachmentRowsOfFile, findDeadAttachmentFiles } from '../repositories/m
 import { workerWrite } from './attachment-job-cleanup.js';
 import { narrowOwnedDir } from './attachment-owned-dir.js';
 import { attachmentStoreConflict } from './attachment-path-guard.js';
-import { listStoredFileShas, markValueFor, readStoreMark, removeStoredFile, resolveStoreRoot, storeDirFor, storeFolderFor, sweepStaleStages } from './attachment-store.js';
+import { listStoredFileShas, markValueFor, pathExists, readStoreMark, removeStoredFile, resolveStoreRoot, storeDirFor, storeFolderFor, sweepStaleStages } from './attachment-store.js';
 import { deleteStoredRows, hasStoreTable, storedFolders, storedShas } from './attachment-store-rows.js';
 
 /** 호출은 330초 안에 끝나 이보다 오래된 임시 파일은 쓰는 이가 없다 */
@@ -77,7 +77,7 @@ function warnRowlessFiles(db: Database.Database, root: string): void {
   }
 }
 
-const UNSAFE_DIR = '복사본 보관 폴더나 그 안의 이 DB 폴더가 링크이거나 서버 사용자의 것이 아니어서 복사본을 지우지 않습니다. 소유자와 권한(0700)을 확인하십시오.';
+const UNSAFE_DIR = '복사본 보관 폴더나 그 안의 이 DB 폴더가 링크이거나 서버 사용자의 0700 폴더가 아니어서 복사본을 쓰지도 지우지도 않습니다. 소유자와 권한(0700)을 확인하십시오.';
 
 export async function runAttachmentPurge(db: Database.Database, opts: { now?: number; signal?: AbortSignal; reportRowless?: boolean } = {}): Promise<PurgeOutcome> {
   if (db.inTransaction) return 'deferred';
@@ -94,7 +94,7 @@ export async function runAttachmentPurge(db: Database.Database, opts: { now?: nu
   if (narrowOwnedDir(root)) {
     sweepStaleStages(root, now - STALE_STAGE_MS);
     if (opts.reportRowless) warnRowlessFiles(db, root);
-  } else if (folders.some((folder) => stateOf(db, root, folder) !== 'missing')) {
+  } else if (pathExists(root)) {
     warnDaily(root, 'unsafe_dir', now, UNSAFE_DIR);
     return 'unsafe_dir';
   }

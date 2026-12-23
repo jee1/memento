@@ -5,17 +5,18 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveStoreRoot } from '../attachment-store.js';
-import { filesUnder, saveCopy } from './store-test-kit.js';
+import { filesUnder, rows, saveCopy } from './store-test-kit.js';
 import { createSandbox, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
 
-const hooks = vi.hoisted(() => ({ calls: [] as string[] }));
+const hooks = vi.hoisted(() => ({ calls: [] as string[], dirFsyncError: undefined as string | undefined }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof NodeFs>();
   return {
     ...fs,
     fsyncSync: (fd: number) => {
       hooks.calls.push(`fsync ${fs.readlinkSync(`/proc/self/fd/${fd}`)}`);
+      if (hooks.dirFsyncError && fs.fstatSync(fd).isDirectory()) throw Object.assign(new Error('fsync'), { code: hooks.dirFsyncError });
       fs.fsyncSync(fd);
     },
     renameSync: (from: string, to: string) => {
@@ -34,6 +35,7 @@ beforeEach(async () => {
   db = await openFileDb(path.join(sb.base, 'data', 'memory.db'));
   root = resolveStoreRoot(db.name)!;
   hooks.calls.length = 0;
+  hooks.dirFsyncError = undefined;
 });
 afterEach(() => {
   if (db.open) db.close();
@@ -47,5 +49,14 @@ describe.skipIf(process.platform !== 'linux')('복사본과 표지를 디스크�
     const steps = hooks.calls.filter((c) => !/^fsync .*\.part$/.test(c));
     expect(steps).toEqual([`rename ${mark}`, `fsync ${dir}`, `rename ${file}`, `fsync ${path.dirname(file)}`, `fsync ${dir}`, `fsync ${root}`]);
     expect(filesUnder(path.join(root, 'tmp'))).toEqual([]);
+  });
+
+  it('폴더 fsync 를 받지 않는 마운트면 저장하고, 디스크 오류면 되돌려 행도 복사본도 남기지 않는다', async () => {
+    hooks.dirFsyncError = 'EINVAL';
+    const { file } = await saveCopy(db, 'photo');
+    hooks.dirFsyncError = 'EIO';
+    await expect(saveCopy(db, 'other')).rejects.toMatchObject({ code: 'attachment_conversion_failed' });
+    expect(rows(db)).toHaveLength(1);
+    expect(filesUnder(root).filter((f) => !f.endsWith('.memento-store'))).toEqual([path.relative(root, file)]);
   });
 });

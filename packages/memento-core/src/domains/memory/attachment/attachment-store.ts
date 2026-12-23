@@ -71,11 +71,14 @@ function dbPathFrom(root: string, dbName: string): string {
 }
 
 /**
- * 이 DB 의 저장이 쓰는 하위 폴더 이름. DB 안의 무작위 값과, 보관 폴더에서 본 DB 파일의 상대 경로로 정한다(spec 10.3).
- * 무작위 값은 경로가 같은 다른 DB(컨테이너 둘)를, 상대 경로는 무작위 값이 같은 DB(파일째 복사한 것)를 가른다. DB 폴더를 통째로 옮기면 그대로다
+ * 이 DB 의 저장이 쓰는 하위 폴더 이름. DB 안의 무작위 값과, 보관 폴더와 DB 파일이 서로를 보는 상대 경로로 정한다(spec 10.3).
+ * 무작위 값은 경로가 같은 다른 DB(컨테이너 둘)를, 상대 경로는 무작위 값이 같은 DB(파일째 복사한 것)를 가른다. DB 폴더를 통째로 옮기면 그대로다.
+ * 한 방향만 보면 설정을 옆 폴더(attachments 에서 copies)로 바꿔도 이름이 같아, 두 자리의 파일을 같은 것으로 안다
  */
 export function storeFolderFor(db: Database.Database, root: string): string {
-  return createHash('sha256').update(`${storeIdOf(db)}\n${dbPathFrom(root, db.name)}`).digest('hex').slice(0, 32);
+  const dbPath = dbPathFrom(root, db.name);
+  const storePath = path.relative(path.dirname(realPathOf(path.resolve(db.name))), realPathOf(root));
+  return createHash('sha256').update([storeIdOf(db), dbPath, storePath].join('\n')).digest('hex').slice(0, 32);
 }
 
 /** 하위 폴더의 경로. 이 모듈이 지은 이름이 아니면(손으로 고친 행) null */
@@ -115,13 +118,16 @@ export function readStoreMark(dir: string, dbName: string): StoreMarkState {
   }
 }
 
-/** 이름 바꾸기를 디스크에 내린다. 폴더 fsync 를 받지 않는 파일 시스템이면 그대로 둔다 */
+/** 폴더 fsync 를 받지 않는 파일 시스템의 답. EIO 같은 디스크 오류는 저장을 되돌려야 해서 넣지 않는다 */
+const NO_DIR_FSYNC = new Set(['EINVAL', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
+
+/** 이름 바꾸기를 디스크에 내린다 */
 function syncDir(dir: string): void {
   const fd = openSync(dir, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW);
   try {
     fsyncSync(fd);
-  } catch {
-    // EINVAL 을 돌려주는 마운트
+  } catch (error) {
+    if (!NO_DIR_FSYNC.has(errnoOf(error) ?? '')) throw error;
   } finally {
     closeSync(fd);
   }
@@ -223,6 +229,16 @@ function removeStagePath(stagePath: string): void {
   }
 }
 
+/** 없는 경로만 false. 보지 못하는 경로는 있는 것으로 본다 */
+export function pathExists(target: string): boolean {
+  try {
+    lstatSync(target);
+    return true;
+  } catch (error) {
+    return errnoOf(error) !== 'ENOENT';
+  }
+}
+
 function isPlainFile(target: string): boolean {
   try {
     return lstatSync(target).isFile();
@@ -276,11 +292,7 @@ export function undoStagedCopy(db: Database.Database, staged: StagedCopy): void 
 /** 없으면 지운 것으로 본다. 폴더가 링크이거나 남의 것이거나 지우지 못했으면 false */
 function unlinkOwned(target: string): boolean {
   const dir = path.dirname(target);
-  try {
-    lstatSync(dir);
-  } catch (error) {
-    return errnoOf(error) === 'ENOENT';
-  }
+  if (!pathExists(dir)) return true;
   if (!narrowOwnedDir(dir)) return false;
   try {
     unlinkSync(target);

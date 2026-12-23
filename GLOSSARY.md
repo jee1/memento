@@ -110,7 +110,7 @@ Memento 가 첨부 받는 폴더의 파일을 복사해 복사본 보관 폴더�
 _Avoid_: 원본(보관 폴더의 파일을 가리킬 때), original, backup
 
 **Store folder (하위 폴더)**:
-복사본 보관 폴더 아래에 DB 마다 하나씩 두는 폴더(#1937 단계 3). 복사본과 표지가 여기에 든다. 이름은 DB 안의 무작위 값(`attachment_store_id`)과 DB 파일의 상대 경로로 정하고, 행의 `store_folder` 에 적는다. 두 DB 가 파일을 함께 쓰지 않게 한다.
+복사본 보관 폴더 아래에 DB 마다 하나씩 두는 폴더(#1937 단계 3). 복사본과 표지가 여기에 든다. 이름은 DB 안의 무작위 값(`attachment_store_id`), 보관 폴더와 DB 파일이 서로를 보는 상대 경로로 정하고, 행의 `store_folder` 에 적는다. 두 DB 가 파일을 함께 쓰지 않게 한다.
 _Avoid_: shard(sha256 앞 두 글자 폴더), 보관함
 
 **Store mark (하위 폴더의 표지)**:
