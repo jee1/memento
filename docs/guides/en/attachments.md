@@ -32,6 +32,8 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 
 In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
 
+If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds and returns the memory without the file location. The location comes back once the folder responds again.
+
 ## Three ways to get a photo description
 
 | | 1. Your AI tool writes it | 2. A model on your computer | 3. An external service |

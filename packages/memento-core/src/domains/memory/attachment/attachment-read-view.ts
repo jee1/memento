@@ -16,6 +16,7 @@ import {
 } from './attachment-transcription-job.js';
 import { hasDescriptionJobTable, hasTranscriptionJobTable } from './attachment-transcription-scope.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
+import { probeInTime } from './attachment-probe-lane.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
 
 export interface AttachmentRef {
@@ -150,26 +151,25 @@ interface JobStates {
   descriptions: ReturnType<typeof descriptionJobStatesFor>;
 }
 
-async function buildAttachmentViews(
+function buildAttachmentViews(
   refs: readonly AttachmentRef[],
+  states: readonly InboxFileState[] | undefined,
   transcriptions: ReadonlyMap<string, TranscriptionJobState> | undefined,
   jobs: JobStates,
-): Promise<RecallAttachment[]> {
-  const probe = mementoConfig.attachmentsEnabled;
-  return Promise.all(
-    refs.map(async (ref): Promise<RecallAttachment> => ({
-      index: ref.index,
-      kind: ref.kind,
-      path: sanitizeDisplayPath(ref.path),
-      host_path: sanitizeDisplayPath(hostPathOf(ref.path)),
-      sha256: ref.sha256,
-      ...(probe ? { state: await probeInboxFile(ref.path, ref.size_bytes) } : {}),
-      ...(ref.transcription
-        ? { transcription: transcriptionStatusOf(ref.transcription, transcriptions?.get(ref.sha256)) }
-        : {}),
-      ...(ref.described ? { described: descriptionStatusOf(ref.described, jobs) } : {}),
-    })),
-  );
+): RecallAttachment[] {
+  return refs.map((ref, i): RecallAttachment => ({
+    index: ref.index,
+    kind: ref.kind,
+    path: sanitizeDisplayPath(ref.path),
+    host_path: sanitizeDisplayPath(hostPathOf(ref.path)),
+    sha256: ref.sha256,
+    // 기능이 꺼지면 state 칸이 없다
+    ...(states ? { state: states[i] } : {}),
+    ...(ref.transcription
+      ? { transcription: transcriptionStatusOf(ref.transcription, transcriptions?.get(ref.sha256)) }
+      : {}),
+    ...(ref.described ? { described: descriptionStatusOf(ref.described, jobs) } : {}),
+  }));
 }
 
 /** 소리나 설명을 맡은 그림이 있는 기억만 작업 행 상태를 읽는다. 작업 표가 없는 DB 는 origin_source 값으로 본다 */
@@ -196,12 +196,23 @@ export async function attachmentViewsForOrigins(
     const refs = parseAttachmentRefs(entry.originSource);
     if (refs.length > 0) refsById.set(entry.id, refs);
   }
+  // 파일 상태 확인은 한 번에 하나만 도는 줄에 모아 한 번에 넘긴다. 멈추면 위치를 모두 뺀다
+  let statesById: Map<string, InboxFileState[]> | undefined;
+  if (mementoConfig.attachmentsEnabled && refsById.size > 0) {
+    const allRefs = [...refsById.values()].flat();
+    const results = await probeInTime(allRefs.map((ref) => () => probeInboxFile(ref.path, ref.size_bytes)));
+    if (results === undefined) return new Map();
+    statesById = new Map();
+    let offset = 0;
+    for (const [id, refs] of refsById) {
+      statesById.set(id, results.slice(offset, offset + refs.length));
+      offset += refs.length;
+    }
+  }
   const jobs = jobStatesFor(db, refsById);
   const out = new Map<string, RecallAttachment[]>();
-  await Promise.all(
-    [...refsById].map(async ([id, refs]) => {
-      out.set(id, await buildAttachmentViews(refs, jobs.transcriptions.get(id), jobs));
-    }),
-  );
+  for (const [id, refs] of refsById) {
+    out.set(id, buildAttachmentViews(refs, statesById?.get(id), jobs.transcriptions.get(id), jobs));
+  }
   return out;
 }

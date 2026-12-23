@@ -25,11 +25,11 @@ export function appendAttachmentLocations(
   return { contextText: plain, locationTokens: 0 };
 }
 
-const LOOKUP_LIMIT_MS = 500;
-
-/** 위치는 덤이라 받는 폴더가 느려도 본문이 나가야 한다. 남은 시간의 절반(500ms 까지)만 기다리고 넘으면 위치 없이 간다 */
+/** 위치는 덤이라 받는 폴더가 느려도 본문이 나가야 한다. 남은 시간의 절반만 기다리고 넘으면 위치 없이 간다. 500ms 상한은 조회 쪽(attachmentViewsForOrigins)에 있다 */
 export async function locationsInTime(lookup: Promise<string[]>, remainingMs: number): Promise<string[]> {
-  const limitMs = Math.max(0, Math.min(LOOKUP_LIMIT_MS, remainingMs / 2));
+  // 남은 시간이 정해지지 않았으면(Infinity) 타이머 없이 기다린다
+  if (!Number.isFinite(remainingMs)) return lookup;
+  const limitMs = Math.max(0, remainingMs / 2);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
