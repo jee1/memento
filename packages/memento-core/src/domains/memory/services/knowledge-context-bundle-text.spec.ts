@@ -38,4 +38,15 @@ describe('위치 줄과 token_budget (#1937 spec 9.2)', () => {
     }
     expect(results.some(({ fitted }) => fitted.notes.length > 0)).toBe(true);
   });
+
+  it('기억과 위치 줄이 많아도 요약을 다시 만드는 횟수가 둘의 곱으로 늘지 않는다', () => {
+    const memories = many(50, '[사진 있음]');
+    let renders = 0;
+    summarizeWithinBudget(memories, 300, 50, (ids) => {
+      renders += 1;
+      return { locations: ids.flatMap((_id, i) => Array.from({ length: 10 }, (_, j) => `${i + 1}번 기억 첨부 ${j + 1}: "/a"`)), partial: [] };
+    });
+    // 기억 50건을 줄이는 몫(3배)과 위치 줄 500개를 줄이는 몫(3배)의 합. 곱이면 수만 번이다
+    expect(renders).toBeLessThan(3 * (50 + 500) + 10);
+  });
 });

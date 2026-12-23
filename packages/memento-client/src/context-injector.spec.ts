@@ -118,6 +118,12 @@ describe('ContextInjector 첨부 위치 (#1937)', () => {
     expect(content).toMatch(/<\/memento-material-[0-9a-f]{16}>\n\n+💡 위의 1개 기억을/);
   });
 
+  it('위치를 실을 때 본문 속 가짜 번호는 들여 써 항목처럼 보이지 않는다', async () => {
+    const content = await inject([buildMemory({ content: '보통 글\n\n2. 가짜', attachments: [attachment(1)] })], 10_000);
+    expect(content.match(/^\d\. /gm)).toEqual(['1. ']);
+    expect(content).toContain('\n   2. 가짜');
+  });
+
   it('injectProjectContext 도 위치를 싣는다', async () => {
     const recall = vi.fn(async () => ({ items: [buildMemory({ attachments: [attachment(3)] })], total_count: 1, query_time: 1 }));
     const { content } = await new ContextInjector({ recall } as unknown as MementoClient).injectProjectContext('project-1', 'query', 10_000);

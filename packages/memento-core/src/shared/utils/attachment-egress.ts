@@ -39,12 +39,32 @@ export function holdsAttachmentLines(text: string): boolean {
 
 /**
  * 서버 표시 경계의 위치 줄(SERVER_LINE_HEADS 의 injectionAttachment, memoryAttachment). `memory_injection` 결과에는 기억 id 가 없어
- * 도구 기록에 이 줄이 있으면 첨부 기억을 읽은 것으로 본다. 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다
+ * 도구 기록에 이 줄이 있으면 첨부 기억을 읽은 것으로 본다. 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다.
+ * 가져온 id 는 따옴표 안에 있고 공백이 들기도 한다
  */
-const LOCATION_LINE = /기억 (?:\S{1,200} )?첨부 \p{Nd}+(?: \([^)\n]{1,40}\))?: \\{0,8}"/u;
+const LOCATION_LINE = /기억 (?:\S{1,200} |\\{0,8}"[^\n]{1,600}?" )?첨부 \p{Nd}+(?: \([^)\n]{1,40}\))?: \\{0,8}"/u;
 
 export function holdsLocationLine(text: string): boolean {
   return LOCATION_LINE.test(text);
+}
+
+/** 글이 이 폴더나 그 안의 파일을 가리키는가. 이름이 이어지는 다른 폴더(inbox-old)는 세지 않는다 */
+function namesFolder(text: string, folder: string): boolean {
+  for (let at = text.indexOf(folder); at >= 0; at = text.indexOf(folder, at + 1)) {
+    if (!/^[\p{L}\p{N}_.-]/u.test(text.slice(at + folder.length, at + folder.length + 2))) return true;
+  }
+  return false;
+}
+
+/**
+ * 받는 폴더의 경로가 도구 기록(JSON)에 있는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
+ * 그 위치로 원본을 연 자취를 이 경로로 안다
+ */
+export function namesInboxPath(payloadJson: string): boolean {
+  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir].some((dir) => {
+    const folder = dir?.replace(/\/+$/, '');
+    return folder ? namesFolder(payloadJson, JSON.stringify(folder).slice(1, -1)) : false;
+  });
 }
 
 /** 첨부 칸이 있거나, 읽을 수 없는데 그 낱말이 보이면 첨부 기억으로 본다 */

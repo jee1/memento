@@ -119,7 +119,7 @@ const LOCATION_BUDGET_SHARE = 0.25;
 /**
  * 요약은 본문만 예산에 맞춘다. 항목 머리와 뒤에 붙일 서버 표시 줄까지 합쳐 상한을 지키게 한다 (#1943).
  * 처음에 맞으면 그대로 돌려줘 예산 안의 응답은 글자 그대로 같다. 넘치면 처음 요약에 실린 항목들 안에서만 고친다:
- * 넘친 몫만큼 요약을 줄이고, 그래도 넘치면 위치 줄을 뒤에서 하나씩 빼고, 위치 줄이 없어도 넘치면 항목을 뒤에서 한 건씩 뺀다.
+ * 위치 줄 없이 넘친 몫만큼 요약을 줄이고, 그래도 넘치면 항목을 뒤에서 한 건씩 뺀다. 그렇게 정한 항목에 위치 줄을 들어가는 만큼 더한다.
  */
 export function summarizeWithinBudget(
   memories: HybridSearchResult[],
@@ -162,15 +162,18 @@ export function summarizeWithinBudget(
 
   const byId = new Map(memories.map((memory) => [memory.id, memory]));
   const chosen = summary.flatMap((row) => byId.get(row.id) ?? []);
-  for (let count = chosen.length; count > 0; count -= 1) {
-    const items = chosen.slice(0, count);
-    const total = renderServerNotes(items.map((item) => item.id)).locations.length;
-    for (let locationCount = total; locationCount >= 0; locationCount -= 1) {
-      const fitted = shrinkToFit(items, locationCount);
-      if (fitted) return fitted;
-    }
+  let plain: FittedSummary | undefined;
+  for (let count = chosen.length; count > 0 && !plain; count -= 1) {
+    plain = shrinkToFit(chosen.slice(0, count), 0);
   }
-  return { rows: [], notes: [] };
+  if (!plain) return { rows: [], notes: [] };
+  const items = plain.rows.flatMap((row) => byId.get(row.id) ?? []);
+  const total = renderServerNotes(items.map((item) => item.id)).locations.length;
+  for (let locationCount = total; locationCount > 0; locationCount -= 1) {
+    const fitted = shrinkToFit(items, locationCount);
+    if (fitted) return fitted;
+  }
+  return plain;
 }
 
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */

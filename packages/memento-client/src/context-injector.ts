@@ -235,11 +235,11 @@ export class ContextInjector {
     }
 
     const contextHeader = this.getContextHeader(contextType);
-    const memorySections = this.formatMemories(memories);
     const contextFooter = this.getContextFooter(query, memories.length);
 
     const bodyTokens = memories.reduce((sum, memory) => sum + this.estimateTokenCount(memory.content), 0);
     const notes = this.locationNotes(memories, tokenBudget - bodyTokens);
+    const memorySections = this.formatMemories(memories, notes !== '');
 
     return [contextHeader, fenceStoredMaterial(memorySections), notes, contextFooter].filter(Boolean).join('\n\n');
   }
@@ -268,9 +268,9 @@ export class ContextInjector {
   }
 
   /**
-   * 기억 포맷팅
+   * 기억 포맷팅. 위치 줄은 기억을 번호로 가리켜, 그때는 본문의 다음 줄을 들여 써 가짜 번호가 항목처럼 보이지 않게 한다
    */
-  private formatMemories(memories: MemoryItem[]): string {
+  private formatMemories(memories: MemoryItem[], hasLocations: boolean): string {
     return memories.map((memory, index) => {
       const typeEmoji = this.getTypeEmoji(memory.type);
       const importanceBar = this.getImportanceBar(memory.importance);
@@ -280,7 +280,8 @@ export class ContextInjector {
       const memoryWithScore = memory as MemoryItem & { score?: number };
       const score = memoryWithScore.score ? ` (관련도: ${(memoryWithScore.score * 100).toFixed(1)}%)` : '';
 
-      return `${index + 1}. ${typeEmoji} ${memory.content}${tags}${score}\n   ${importanceBar} ${memory.created_at}`;
+      const content = hasLocations ? memory.content.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, '\n   ') : memory.content;
+      return `${index + 1}. ${typeEmoji} ${content}${tags}${score}\n   ${importanceBar} ${memory.created_at}`;
     }).join('\n\n');
   }
 

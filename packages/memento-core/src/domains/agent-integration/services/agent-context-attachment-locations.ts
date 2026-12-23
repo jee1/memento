@@ -24,11 +24,14 @@ export function appendAttachmentLocations(
   return { contextText: plain, locationTokens: 0 };
 }
 
+const LINE_BREAK = /\r\n?|[\n\u2028\u2029\u0085]/g;
+
 /**
  * 본문에는 번호가 없어, 위치 줄이 있을 때만 기억마다 번호를 앞에 붙인다.
+ * 본문의 다음 줄은 들여 써서 가짜 「N번 기억:」 이 번호를 가로채지 못하게 한다.
  * 본문이 위치 줄을 흉내 내지 못하게 memory_injection 처럼 본문과 줄을 다른 경계에 둔다
  */
 function withLocations(contents: readonly string[], locations: readonly string[]): string {
-  const numbered = contents.map((content, index) => `${index + 1}번 기억: ${content}`).join('\n\n');
+  const numbered = contents.map((content, index) => `${index + 1}번 기억: ${content.replace(LINE_BREAK, '\n  ')}`).join('\n\n');
   return `${fenceStoredMaterial(numbered)}\n\n${fenceServerNotes(locations)}`;
 }

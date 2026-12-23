@@ -27,7 +27,7 @@ const DESCRIPTION_WORD: Partial<Record<DescriptionStatus, string>> = {
   failed: '설명 실패',
 };
 
-/** 묶임 칸이 없으면 운영자로 본다. ToolContext 를 좁혀 넘길 때 묶임을 빠뜨리지 않는다 */
+/** 묶임 칸이 없으면 운영자로 보아 위치를 모두 준다. 빠뜨려도 컴파일되니, 받은 ToolContext 를 그대로 넘기거나 attachmentReaderOf 로 만든다 */
 export type AttachmentReader = Pick<ToolContext, 'db' | 'boundAgentId' | 'boundProjectId' | 'canReadMemories'>;
 
 export async function attachmentViewsForMemoryIds(
