@@ -403,7 +403,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; path: string; host_pa
 
 - 싣는 조건: 호출자에게 본문 읽기 권한이 있고(`canReadMemories !== false`), 호출자가 그 기억의 소유자다(`filterCallerOwnedIds`, `tools/caller-scope.ts`). 묶이지 않은 호출자는 운영자로 모든 기억의 소유자다. 묶인 토큰은 단계 2 에서 첨부를 만들 수 없어 자기 첨부 기억이 없다.
 - 모든 길이 같은 함수(`domains/memory/tools/attachment-locations.ts`)로 이 조건을 본다. `/api/v1/agent` 문맥 경로와 연관 기억, 이웃처럼 남의 `team`, `public` 본문이 나가는 곳에서도 자기 기억에만 위치가 붙고, 남의 기억에는 표시만 남는다. project 에만 묶인 토큰은 소유한 기억이 없다고 보아 이 함수를 지나는 어느 길에서도 위치를 받지 못한다. 부른 쪽의 범위를 모르는 호출에도 싣지 않는다.
-- 이 조건은 서버가 새로 붙이는 위치에 건다. 이미 세션 기록에 남은 글은 다시 거르지 않는다. 소유한 호출자가 `recall` 로 받은 위치가 도구 기록으로 저장되면, 같은 project 의 토큰이 `/api/v1/agent/sessions/:id/export` 로 그 기록을 읽을 때 위치도 보인다. 단계 2 부터 있던 길이다. 세션을 소유하지 않은 agent 에 묶인 토큰은 그 세션을 읽지 못한다.
+- 이 조건은 서버가 새로 붙이는 위치에 건다. 이미 세션 기록에 남은 글은 다시 거르지 않는다. 소유한 호출자가 도구 결과(`recall`, 이웃, 연관 기억, `memory_injection`)로 받은 위치가 도구 기록으로 저장되면, 같은 project 의 토큰이 `/api/v1/agent/sessions/:id/export` 로 그 기록을 읽을 때 위치도 보인다. 9.6 의 길에도 위치를 주면서 그런 기록이 늘었다. 세션을 소유하지 않은 agent 에 묶인 토큰은 그 세션을 읽지 못한다.
 - 읽기 권한이 없는 토큰은 `recall`, `memory_injection` 을 부르지 못하고, `remember` 응답(4.4)에도 경로를 싣지 않는다.
 
 ### 9.4 깨지는 경우
