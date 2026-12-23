@@ -37,11 +37,13 @@ const PROMPTS = {
     question: '이 사진에 무엇이 찍혀 있나요?',
     face: '사진에 사람이 있어도 얼굴을 보고 누구인지 알아내지 않고 이름을 쓰지 않습니다.',
     fields: { 주요_대상: koreanField(2, 80), 장소나_배경: koreanField(2, 80), 색과_빛: koreanField(2, 80), 자세한_묘사: koreanField(MIN_DETAIL, 500) },
+    rule: koreanRule,
   },
   en: {
     question: 'What is in this photo?',
     face: 'Even if people appear in the photo, do not work out who they are from their faces and do not write names.',
     fields: { main_subject: field(2, 80), place_or_background: field(2, 80), color_and_light: field(2, 80), detailed_description: field(MIN_DETAIL, 500) },
+    rule: englishRule,
   },
 };
 
@@ -176,7 +178,7 @@ function detailOf(answer, prompt) {
 }
 
 const SENTENCE_END = /[.!?]['’”")]?(?=\s|$)/g;
-/** 간판이나 상표를 따옴표로 옮긴 부분. 영어 줄과 한글 비율을 셀 때 뺀다 */
+/** 간판이나 상표를 따옴표로 옮긴 부분. 영어 줄, 한글 비율, 라틴 밖 글자를 볼 때 뺀다 */
 const QUOTED = /(?<![A-Za-z0-9])['‘“](?:[^'‘’“”\n]|(?<=[A-Za-z])['’](?=[A-Za-z])){1,160}['’”](?![A-Za-z])|"[^"\n]{1,160}"/g;
 const HANGUL = /[가-힣ㄱ-ㅣ]/;
 /** 유니코드가 글자로 치지만 단위와 구분점으로 쓰는 것(마이크로, 옴, 도, 리터, 아래아 점). NFC 를 지난 모양이다 */
@@ -222,7 +224,13 @@ function koreanRule(detail) {
   return null;
 }
 
-function cleanDescription(choice, lang, prompt) {
+/** 영어 설명의 깨끗함. 따옴표로 옮긴 간판 글자 밖에 라틴 문자가 아닌 글자가 있으면 다른 언어가 섞인 글이다 */
+function englishRule(detail) {
+  const bare = detail.replace(QUOTED, ' ').replace(UNIT_LETTERS, '');
+  return /(?!\p{Script=Latin})\p{L}/u.test(bare) ? '다른 글자' : null;
+}
+
+function cleanDescription(choice, prompt) {
   const unclean = (rule) => fail(`글이 깨끗하지 않습니다(${rule})`, UNCLEAN);
   if (choice.finish_reason !== 'stop') unclean('길이 제한');
   const answer = typeof choice.message?.content === 'string' ? choice.message.content.normalize('NFC') : '';
@@ -231,10 +239,9 @@ function cleanDescription(choice, lang, prompt) {
   if (full.length > MAX_DETAIL) unclean('너무 긴 글');
   const leaked = leakRule(answer, full, prompt);
   if (leaked) unclean(leaked);
-  if (lang !== 'ko') return full;
   const detail = wholeSentences(full);
   if (detail !== full && detail.length < MIN_DETAIL) unclean('끊김');
-  const rule = koreanRule(detail);
+  const rule = prompt.rule(detail);
   if (rule) unclean(rule);
   return detail;
 }
@@ -260,4 +267,4 @@ if (response.status !== 200) {
 }
 const choice = parseJson(response.text)?.choices?.[0];
 if (!choice) fail('모델 서버의 응답 모양이 다릅니다', TRY_LATER);
-process.stdout.write(`${cleanDescription(choice, args.lang, prompt)}\n`, () => process.exit(0));
+process.stdout.write(`${cleanDescription(choice, prompt)}\n`, () => process.exit(0));

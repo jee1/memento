@@ -430,4 +430,45 @@ describe('describe-image-client 깨끗함(en)', () => {
     expectQuiet(await describeWith('<think>plan</think> A blue kettle.', ['--lang', 'en']), 65);
     expectQuiet(await describeWith('What is in this photo? A blue kettle.', ['--lang', 'en']), 65);
   });
+
+  const SENTENCE = 'A blue kettle sits on a wooden table next to two white cups.';
+  const describeEn = (detail: string): Promise<Run> =>
+    describeWith(JSON.stringify({ main_subject: 'kettle', place_or_background: 'kitchen', color_and_light: 'blue', detailed_description: detail }), ['--lang', 'en']);
+
+  it('칸의 상한 500자에서 끊긴 글은 마지막 온전한 문장에서 맺는다', async () => {
+    const whole = Array(8).fill(SENTENCE).join(' ');
+    const cut = `${whole} The window behind the table`.slice(0, 500);
+    expect(whole.length).toBeLessThan(cut.length);
+    expect(await describeEn(cut)).toMatchObject({ code: 0, stdout: `${whole}\n` });
+  });
+
+  it.each([
+    ['온전한 문장이 없음', '끊김', 'A blue kettle on a wooden table with two white cups next to it and a window behind'],
+    ['마침표 없이 끝난 짧은 글', '끊김', 'a blue kettle on a wooden table'],
+    ['맺고 남은 글이 40자 미만', '끊김', 'A blue kettle. The table is made of wood and next to it there are two white'],
+    ['한자', '다른 글자', `${SENTENCE} The wall is 靑色 and white.`],
+    ['가나', '다른 글자', `${SENTENCE} The やかん is new.`],
+    ['한글', '다른 글자', `${SENTENCE} The 주전자 is new.`],
+    ['키릴', '다른 글자', `${SENTENCE} The чайник is new.`],
+    ['아포스트로피 사이의 한자', '다른 글자', `${SENTENCE} The cat's bed is 靑色 and the dog's bowl is red.`],
+  ])('%s 은 65(%s) 이고 버린 글을 쓰지 않는다', async (_label, rule, detail) => {
+    const run = await describeEn(detail);
+    expectQuiet(run, 65, detail.slice(0, 8));
+    expect(run.stderr).toContain(rule);
+  });
+
+  it.each([
+    ['작은따옴표로 옮긴 한글 간판', `${SENTENCE} A sign reads '문 여는 시간' in red.`],
+    ['큰따옴표로 옮긴 한글 간판', `${SENTENCE} A sign reads "문 여는 시간" in red.`],
+    ['부호 붙은 라틴 글자', `${SENTENCE} The café menu lists a crème brûlée.`],
+    ['글자로 치는 단위', `${SENTENCE} The label says 2ℓ, 25ºC, 5µm and 10Ω.`],
+    ['소수점', `${SENTENCE} The label says 2.5 kg.`],
+    ['첫 어절이 같은 문장 넷', 'The kettle is blue. The table is made of wood. The cups are white. The window is open.'],
+  ])('%s 은 지나간다', async (_label, detail) => {
+    expect(await describeEn(detail)).toMatchObject({ code: 0, stdout: `${detail}\n` });
+  });
+
+  it('끊긴 꼬리에만 있는 한자는 꼬리와 함께 버린다', async () => {
+    expect(await describeEn(`${SENTENCE} The wall is 靑色`)).toMatchObject({ code: 0, stdout: `${SENTENCE}\n` });
+  });
 });
