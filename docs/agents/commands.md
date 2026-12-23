@@ -272,7 +272,7 @@ docker compose up -d memento-mcp-server
 | `MEMENTO_ATTACHMENT_MAX_BYTES` | `10485760` | 파일 하나의 크기 상한 |
 | `MEMENTO_ATTACHMENT_MAX_PER_CALL` | `5` | 한 호출의 첨부 수. 1~5 로 자르고 밖이면 `[CONFIG WARN]` |
 | `MEMENTO_ATTACHMENT_TEXT_MAX_CHARS` | `15000` | 기억 하나에 붙는 첨부 글 합계. 하한은 2000 x `MEMENTO_ATTACHMENT_MAX_PER_CALL` + 5000 이고 낮으면 `[CONFIG WARN]` 과 하한 |
-| `MEMENTO_ATTACHMENT_TEXT_EGRESS` | `false` | 첨부가 붙은 기억도 보통 기억처럼 모델에 보낸다. 끄면 첨부 표시가 있거나 본문에 첨부 덩어리 줄이 든 기억, 첨부 기억을 근거로 만든 요약을 보내지 않는다. 바꾸면 재기동한다 |
+| `MEMENTO_ATTACHMENT_TEXT_EGRESS` | `false` | 첨부가 붙은 기억도 보통 기억처럼 모델에 보낸다(개인 지식 Agent 에는 첨부에서 읽은 글을 보내지 않는다). 끄면 첨부 표시가 있거나 본문에 첨부 덩어리 줄이 든 기억, 첨부 기억을 근거로 만든 요약을 보내지 않는다. 바꾸면 재기동한다 |
 | `MEMENTO_ATTACHMENT_MODULES_DIR` | `~/.memento/attachment-modules` | 변환 패키지를 따로 설치하는 폴더 |
 | `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` | `0` | PDF 하나에서 글 층이 없거나 짧은 그림 쪽을 글자 인식으로 읽는 최대 쪽 수. 0 은 꺼짐, 0~12 로 자르고 밖이면 `[CONFIG WARN]`. 켰는데 `@hyzyla/pdfium` 3.0.x 나 그림 변환 패키지가 없으면 기동 때 `[CONFIG WARN]` 을 내고 글 층만 읽는다 |
 | `MEMENTO_STT_COMMAND` | 없음 | 소리 받아쓰기 명령(#1937 단계 4). JSON 문자열 배열이나 실행 파일 절대 경로 하나, 첫 칸은 절대 경로. 서버가 뜬 사본 경로를 맨 끝 인자로 받아 받아쓴 글을 표준 출력에 쓴다. 없거나 틀리면 소리 첨부를 받지 않는다(`attachment_type_unsupported`) |
