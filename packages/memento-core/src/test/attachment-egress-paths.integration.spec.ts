@@ -595,6 +595,11 @@ describe('첨부 글을 옮긴 행', () => {
       insert('photo', blockOf('그림 설명'), { origin: originOf('그림 설명') });
       expect(sendableAfter('/home/me/받는 "폴더"/a.jpg')).toBe(0);
       expect(sendableAfter('/home/me/받는 "폴더"-old/a.jpg')).toBe(2);
+      expect(sendableAfter('/home/me/받는 "폴더"')).toBe(2);
+      expect(sendableAfter('/home/me/받는 "폴더"/README.md')).toBe(2);
+      // 결과에만 나온 경로는 파일을 연 것이 아니다
+      const listed = recordSession([{ input: { command: 'ls' }, output: { text: '/home/me/받는 "폴더"/a.jpg' } }, { decision: PLAIN_TEXT }], 'Bash');
+      expect(sendableOf([listed.summary, listed.promoted])).toHaveLength(2);
     });
 
     it('기억 도구가 아닌 도구가 읽은 첨부 덩어리가 요약에서 잘려도 둘 다 보내지 않는다', () => {

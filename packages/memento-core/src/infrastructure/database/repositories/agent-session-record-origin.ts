@@ -11,7 +11,7 @@ import {
   markFromAttachment,
   namesAttachmentField,
   namesAttachmentMemory,
-  namesInboxPath,
+  opensInboxFile,
 } from '../../../shared/utils/attachment-egress.js';
 
 interface ToolRecord {
@@ -92,8 +92,8 @@ function recordsHoldAttachmentText(db: Database.Database, records: readonly Tool
     || memoryTools.some((record) => namesAttachmentField(record.payloadJson))
     || putsAttachmentByCommand(records)
     || namesAttachmentMemory(db, texts)
-    // 무엇을 읽었는지 지워졌거나 받는 폴더의 경로가 나온다. 첨부 기억이 있는 설치면 첨부를 읽었다고 본다
-    || ((memoryTools.some((record) => wasEmptied(record.payloadJson)) || texts.some(namesInboxPath)) && anyAttachmentMemory(db));
+    // 무엇을 읽었는지 지워졌거나 받는 폴더의 파일을 열었다. 첨부 기억이 있는 설치면 첨부를 읽었다고 본다
+    || ((memoryTools.some((record) => wasEmptied(record.payloadJson)) || records.some((record) => opensInboxFile(inputOf(record.payloadJson)))) && anyAttachmentMemory(db));
 }
 
 export function sessionRecordOrigin(db: Database.Database, sessionId: string, origin: Record<string, unknown>): string {

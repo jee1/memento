@@ -48,22 +48,21 @@ export function holdsLocationLine(text: string): boolean {
   return LOCATION_LINE.test(text);
 }
 
-/** 글이 이 폴더나 그 안의 파일을 가리키는가. 이름이 이어지는 다른 폴더(inbox-old)는 세지 않는다 */
-function namesFolder(text: string, folder: string): boolean {
-  for (let at = text.indexOf(folder); at >= 0; at = text.indexOf(folder, at + 1)) {
-    if (!/^[\p{L}\p{N}_.-]/u.test(text.slice(at + folder.length, at + folder.length + 2))) return true;
-  }
-  return false;
-}
+/** 받는 폴더 뒤에 오는 첨부 파일 이름. JSON 글자열 안에서만 이어진다 */
+const FILE_IN_FOLDER = /^\/(?:\\["\\]|[^"\\]){1,300}?\.(?:jpe?g|png|gif|webp|bmp|tiff?|hei[cf]|pdf|m4a|mp3|mp4|wav|ogg|opus|flac|webm|aac)(?![\p{L}\p{N}_])/iu;
 
 /**
- * 받는 폴더의 경로가 도구 기록(JSON)에 있는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
- * 그 위치로 원본을 연 자취를 이 경로로 안다
+ * 도구 입력(JSON)이 받는 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
+ * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다
  */
-export function namesInboxPath(payloadJson: string): boolean {
+export function opensInboxFile(inputJson: string): boolean {
   return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir].some((dir) => {
-    const folder = dir?.replace(/\/+$/, '');
-    return folder ? namesFolder(payloadJson, JSON.stringify(folder).slice(1, -1)) : false;
+    const folder = dir ? JSON.stringify(dir.replace(/\/+$/, '')).slice(1, -1) : '';
+    if (!folder) return false;
+    for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {
+      if (FILE_IN_FOLDER.test(inputJson.slice(at + folder.length, at + folder.length + 700))) return true;
+    }
+    return false;
   });
 }
 
