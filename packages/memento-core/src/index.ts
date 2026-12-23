@@ -227,6 +227,7 @@ export { sqliteRepositoryProvider } from './infrastructure/database/factories/sq
 export type { RepositoryProvider } from './shared/ports/repository-provider.port.js';
 export { RelationExtractor, type RelationExtractOptions } from './domains/relation/services/relation-extractor.js';
 export { hideAttachmentText } from './domains/memory/attachment/attachment-auto-text.js';
+export { agentAttachmentLocations, attachmentReaderOf, withAttachmentLocations } from './domains/memory/tools/attachment-locations.js';
 export { outboundFilter, type OutboundFilter } from './shared/utils/attachment-egress.js';
 export {
   RelationQualityValidator,

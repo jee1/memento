@@ -17,7 +17,8 @@ import type { ConvertInput } from '../../attachment/attachment-converter.js';
 import { DESCRIPTION_QUEUE_LIMIT, insertDescriptionJob } from '../../attachment/attachment-description-job.js';
 import { writeDescriptionResult } from '../../attachment/attachment-description-result.js';
 import { AttachmentError } from '../../attachment/attachment-errors.js';
-import { attachmentViewsForOrigins, formatAttachmentLines } from '../../attachment/attachment-read-view.js';
+import { attachmentViewsForOrigins } from '../../attachment/attachment-read-view.js';
+import { attachmentLocationLines } from '../../tools/attachment-locations.js';
 import { commandTagOf } from '../../attachment/attachment-stt-converter.js';
 import { describeSpoolRoot } from '../../attachment/attachment-stt-spool.js';
 import { RememberTool } from '../remember-tool.js';
@@ -335,7 +336,7 @@ describe('그림 설명: 조회 (spec 21.5)', () => {
       { state: 'failed', error: 'attachment_description_unclean' }, { state: 'failed' }, { state: 'cancelled' }, undefined, undefined,
     ]);
     expect(JSON.stringify(views)).not.toMatch(/describe_job|"j1"/);
-    expect(formatAttachmentLines(1, views).map((l) => l.match(/\((.*?)\)/)?.[1])).toEqual([
+    expect(attachmentLocationLines(1, views).map((l) => l.match(/\((.*?)\)/)?.[1])).toEqual([
       '없음, 설명 쓰는 중', '없음, 설명 쓰는 중', '없음', '없음, 설명 실패', '없음, 설명 실패', '없음', '없음', '없음',
     ]);
   });

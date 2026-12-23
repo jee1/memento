@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
-import { fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
+import { fenceServerNotes, fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
 import { BaseTool } from '../../../tools/base-tool.js';
 import { callerMemoryScope, callerRecordOwnerId, resolveCallerAgentId } from '../../../tools/caller-scope.js';
 import { CommonSchemas, type ToolContext, type ToolResult } from '../../../tools/types.js';
@@ -24,7 +24,7 @@ import {
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
-import { createServerNotesLoader } from './memory-injection-server-notes.js';
+import { addRelatedLocations, briefLocationLines, createServerNotesLoader } from './memory-injection-server-notes.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import { createPartialNotesProvider, partialSupersedeLines } from '../supersede/supersede-partial-notes.js';
 import type { RecallToolHost } from '../recall/recall-tool-host.js';
@@ -106,6 +106,14 @@ function findProjectBrief(
     LIMIT 1
   `, [projectId, PROJECT_BRIEF_TAG, ...owners]) as ProjectBriefRow | undefined;
   return row && hideAttachmentText(db, [row])[0];
+}
+
+/** 싣는 호출이면 저장 자료 경계 안에 넣을 본문, 아니면 있다고 알리는 한 줄 */
+function projectBriefText(brief: ProjectBriefRow, projectId: string | undefined, include: boolean): { body?: string; hint?: string } {
+  const label = `project-brief v${brief.version ?? 1} (${projectId}, memory_id ${brief.id})`;
+  return include
+    ? { body: `# 프로젝트 브리프 — ${label}\n\n${brief.content}` }
+    : { hint: `> ${label} 있음 — 필요 시 memory_injection(include_project_brief: true) 또는 recall` };
 }
 
 const MemoryInjectionSchema = z.object({
@@ -221,9 +229,9 @@ export class MemoryInjectionPrompt extends BaseTool {
 
       const memoryTypesForBundle = normalizeMemoryTypesForHybridItemSearch(memory_types);
 
-      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. #1937: 첨부 조회 줄은 원본 위치를 알린다.
-      // 두 줄 모두 저장 자료 경계 밖 서버 표시 경계에 두고, 그 경계까지 token_budget 안에 넣도록
-      // 번들이 요약을 줄이거나 본문 항목을 빼며 맞춘다. 부분 대체 조회는 기억 id 별로 한 번씩만 한다.
+      // #1943: 부분 대체 표시는 주입된 옛 값이 그대로 쓰이는 것을 막는다. #1937: 첨부 위치 줄은 원본을 여는 길을 알린다.
+      // 두 줄 모두 저장 자료 경계 밖 서버 표시 경계에 두고, 그 경계까지 token_budget 안에 넣도록 번들이 맞춘다.
+      // 부분 대체 조회는 기억 id 별로 한 번씩만 한다.
       const partialNotes = createPartialNotesProvider(context.db, (error) =>
         this.logWarning('memory_injection_partial_supersede_failed', {
           error: error instanceof Error ? error.message : String(error),
@@ -305,34 +313,37 @@ export class MemoryInjectionPrompt extends BaseTool {
           projectId: project_id,
         }),
         // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
-        token_budget - bundle.tokenEstimate - sectionTokens(bundle.serverNotesText) - 1,
+        token_budget - bundle.tokenEstimate - sectionTokens(fenceServerNotes(bundle.serverNoteLines)) - 1,
       );
       const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
+      const { lines: noteLines, tokens: noteTokens } = addRelatedLocations(
+        bundle.serverNoteLines,
+        related,
+        token_budget - bundle.tokenEstimate - sectionTokens(relatedSection),
+      );
 
       // 브리프 프로젝트는 인자 → X-Memento-Project-Id 순. 검색 필터에는 쓰지 않는다 (기존 결과 불변).
       const briefProjectId = project_id || context.projectId;
       const brief = briefProjectId ? findProjectBrief(context.db, briefProjectId, owner_id) : undefined;
-      const label = brief ? `project-brief v${brief.version ?? 1} (${briefProjectId}, memory_id ${brief.id})` : '';
+      const briefText = brief && projectBriefText(brief, briefProjectId, include_project_brief);
+      const briefLocations = include_project_brief ? await briefLocationLines(context, brief?.id) : [];
       const material = [
-        brief && include_project_brief ? `# 프로젝트 브리프 — ${label}\n\n${brief.content}` : '',
+        briefText?.body,
         bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
         // 저장 자료 경계 밖. 본문은 이 경계의 표시 값을 맞출 수 없어 흉내 낼 수 없다
-        bundle.serverNotesText,
+        fenceServerNotes([...briefLocations, ...noteLines]),
         bundle.itemCount === 0 ? bundle.promptText : '',
-        brief && !include_project_brief
-          ? `> ${label} 있음 — 필요 시 memory_injection(include_project_brief: true) 또는 recall`
-          : '',
+        briefText?.hint,
       ].filter(Boolean).join('\n\n');
-
 
       return this.createSuccessResult({
         message,
         memories_used: bundle.itemCount,
         // 번들과 같은 셈(4글자 1토큰)으로 서버 표시 경계와 연관 기억 절까지 센다
-        token_estimate: bundle.tokenEstimate + sectionTokens(bundle.serverNotesText) + sectionTokens(relatedSection),
+        token_estimate: bundle.tokenEstimate + noteTokens + sectionTokens(relatedSection),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),

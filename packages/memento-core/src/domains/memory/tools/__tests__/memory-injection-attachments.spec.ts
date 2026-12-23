@@ -154,7 +154,7 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
     expect(message).not.toContain('\u202E');
   });
 
-  it('첨부 줄도 token_budget 에 센다. 본문만 들어가는 예산이면 그 기억을 줄째 뺀다', async () => {
+  it('위치 줄도 token_budget 에 센다. 본문만 들어가는 예산이면 위치만 빠지고 표시가 든 본문은 남는다', async () => {
     // m1 의 본문은 첨부에서 온 글이라 이 표시로 바뀌어 실린다
     const shown = '[사진 있음] 거기서 읽은 글과 맞아 붙은 기억. 그 글은 뺐고 recall 로 찾으면 나온다';
     seed('plain', shown, null);
@@ -172,7 +172,66 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
     const tight = await inject({ token_budget: bodyOnly, max_memories: 1 });
     expect(tight.message).not.toContain('첨부 1:');
     expect(tight.message).not.toContain('memento-note');
-    expect(tight.memories_used).toBe(0);
+    expect(tight.memories_used).toBe(1);
+    expect(tight.message).toContain('[사진 있음]');
+    expect(tight.token_estimate).toBeLessThanOrEqual(bodyOnly);
+  });
+
+  it('예산을 1씩 늘려도 상한을 지키고, 위치를 싣느라 기억이나 첨부 표시를 잃지 않는다', async () => {
+    const contents = ['창가 화분', '책상 정리', '현관 자전거'].map((head) => `${head} ${'물을 주고 닦았다. '.repeat(12)}`);
+    contents.forEach((content, i) => seed(`m${i}`, content, i === 1 ? null : origin('ok.png', `gone${i}.png`)));
+    mockSearch(...contents.map((content, i) => [`m${i}`, content] as [string, string]));
+    const locationsOf = (message: string) => message.match(/^\d+번 기억 첨부 \d+ \(.*$/gm) ?? [];
+    // 위치가 전혀 없을 때 실리는 기억 수. 권한이 없는 호출로 잰다
+    const plainUsed = async (token_budget: number) => (await inject({ token_budget }, { boundProjectId: 'proj-a' })).memories_used as number;
+
+    const seen = new Set<number>();
+    for (let token_budget = 40; token_budget <= 420; token_budget += 10) {
+      const data = await inject({ token_budget });
+      const lines = locationsOf(data.message);
+      expect(data.token_estimate, `예산 ${token_budget}`).toBeLessThanOrEqual(token_budget);
+      expect(data.memories_used, `예산 ${token_budget}`).toBeGreaterThanOrEqual(await plainUsed(token_budget));
+      if (lines.length > 0) {
+        const marked = data.message.match(/\[사진 2개 있음/g) ?? [];
+        expect(marked.length, `예산 ${token_budget}`).toBe(data.memories_used > 2 ? 2 : 1);
+      }
+      seen.add(lines.length);
+    }
+    // 뒤에서부터 빠진다. 다 들어가는 예산과 하나도 못 들어가는 예산이 모두 있었다
+    expect(seen.has(0)).toBe(true);
+    expect(seen.has(4)).toBe(true);
+    expect(seen.size).toBeGreaterThan(2);
+  });
+
+  it('프로젝트 브리프의 첨부 위치를 id 로 가리키고, 브리프 본문을 싣지 않으면 내지 않는다', async () => {
+    seed('brief', '브리프 본문', origin('ok.png'));
+    db.prepare(`UPDATE memory_item SET project_id = 'proj-a', tags = '["project-brief"]' WHERE id = 'brief'`).run();
+    mockSearch();
+    const line = `기억 brief 첨부 1 (있음): "${path.join(inbox, 'ok.png')}"`;
+
+    const shown = await inject({ project_id: 'proj-a', include_project_brief: true });
+    expect(shown.message.slice(shown.message.search(SERVER_OPEN))).toContain(line);
+    expect((await inject({ project_id: 'proj-a', include_project_brief: false })).message).not.toContain('첨부 1');
+    expect((await inject({ project_id: 'proj-a', include_project_brief: true }, { canReadMemories: false })).message).not.toContain('첨부 1');
+  });
+
+  it('연관 기억의 위치는 연관 기억까지 싣고 남은 예산만 쓴다', async () => {
+    mementoConfig.relatedMemoriesMax = 3;
+    seed('seed', '보통 기억', null);
+    seed('photo', '사진', origin('ok.png'));
+    db.prepare(`INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES ('seed', 'photo', 'FOLLOWS', 0.8)`).run();
+    mockSearch(['seed', '보통 기억']);
+    const line = `기억 photo 첨부 1 (있음): "${path.join(inbox, 'ok.png')}"`;
+
+    const wide = await inject();
+    expect(wide.message.slice(wide.message.search(SERVER_OPEN))).toContain(line);
+    const hidden = await inject({}, { boundProjectId: 'proj-a' });
+    expect(hidden.message).not.toContain(path.join(inbox, 'ok.png'));
+
+    const tight = await inject({ token_budget: wide.token_estimate - 1 });
+    expect(tight.related_count).toBe(1);
+    expect(tight.message).not.toContain(line);
+    expect(tight.message).toContain('- photo (semantic, FOLLOWS): [사진 있음]');
   });
 
   it('소유자가 아닌 호출자와 읽기 권한이 없는 호출자에게는 줄이 없다', async () => {

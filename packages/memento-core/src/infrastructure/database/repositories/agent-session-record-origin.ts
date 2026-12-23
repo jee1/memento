@@ -7,6 +7,7 @@ import { TOOL_ACCESS } from '../../../tools/tool-access.js';
 import {
   anyAttachmentMemory,
   holdsAttachmentLines,
+  holdsLocationLine,
   markFromAttachment,
   namesAttachmentField,
   namesAttachmentMemory,
@@ -86,7 +87,7 @@ function wasEmptied(payloadJson: string): boolean {
 function recordsHoldAttachmentText(db: Database.Database, records: readonly ToolRecord[]): boolean {
   const texts = records.map((record) => record.payloadJson);
   const memoryTools = records.filter((record) => isMemoryTool(record.toolName));
-  return texts.some(holdsAttachmentLines)
+  return texts.some((text) => holdsAttachmentLines(text) || holdsLocationLine(text))
     || memoryTools.some((record) => namesAttachmentField(record.payloadJson))
     || putsAttachmentByCommand(records)
     || namesAttachmentMemory(db, texts)

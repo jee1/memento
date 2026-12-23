@@ -5,6 +5,7 @@
  */
 
 import {
+  agentAttachmentLocations,
   AgentContextInjectionService,
   AgentContextRecallService,
   canonicalizeHttpBindHostForListen,
@@ -337,6 +338,7 @@ function createContextInjectionService(
           hybridSearchEngine: services.hybridSearchEngine,
         }),
       ],
+      attachmentLocations: agentAttachmentLocations(database),
     }),
     timeoutMs: optionalEnvNumber('MEMENTO_AGENT_INJECTION_TIMEOUT_MS'),
   });

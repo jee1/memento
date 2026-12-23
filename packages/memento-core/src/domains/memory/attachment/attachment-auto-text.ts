@@ -46,6 +46,12 @@ function withoutAttachmentText(content: string, trace: AttachmentTrace): string 
     : '[첨부에서 나온 글] 이 글과 맞아 붙은 기억. 본문은 뺐고 recall 로 찾으면 나온다';
 }
 
+/** 줄인 글(summary)에 첨부 표시의 종류 낱말까지 남았는가. 표시가 없는 본문이면 늘 참이다 */
+export function keepsAttachmentMark(content: string, summary: string): boolean {
+  const mark = /^\[[^\]]* 있음/.exec(content)?.[0];
+  return mark === undefined || summary.startsWith(mark);
+}
+
 /**
  * 첨부 글이 든 기억의 본문을 id 별로 뺀 꼴. 첨부와 상관없는 기억은 들어 있지 않다.
  * 작업 기록 표시(overlayWorkRecordDisplay)를 입힌 뒤, 요약하거나 자르기 전에 부른다.

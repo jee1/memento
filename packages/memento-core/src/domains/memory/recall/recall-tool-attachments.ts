@@ -5,13 +5,12 @@
  *
  * 부른 쪽이 직접 찾지 않은 본문에서는 첨부 글을 뺀다(9.6). 이웃은 늘 딸려 온 기억이다. 자동 검색(`caller` 가 hook)이면 결과 항목도 그렇다.
  */
-import type Database from 'better-sqlite3';
 import { filterCallerReadableOwnedIds } from '../../../tools/caller-scope.js';
-import type { ToolContext } from '../../../tools/types.js';
 import type { SearchCaller } from '../../../shared/types/search.types.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { attachmentFreeContents, hideAttachmentText } from '../attachment/attachment-auto-text.js';
-import type { RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
+import { attachmentViewsForMemoryIds, type AttachmentReader } from '../tools/attachment-locations.js';
+import type { NeighborMemoryItem, RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
 function hasAttachments(originSource: unknown): boolean {
   return typeof originSource === 'string'
@@ -20,7 +19,7 @@ function hasAttachments(originSource: unknown): boolean {
 }
 
 export async function addRecallAttachments(
-  context: Pick<ToolContext, 'db' | 'boundAgentId' | 'boundProjectId' | 'canReadMemories'>,
+  context: AttachmentReader,
   searchItems: readonly RecallSearchItem[],
   results: RecallResultItem[],
 ): Promise<RecallResultItem[]> {
@@ -58,17 +57,23 @@ function bareItem(item: RecallResultItem, content: string): RecallResultItem {
   return { ...kept, content } as RecallResultItem;
 }
 
-export function hideAutoLoadedAttachmentText(
-  db: Database.Database,
-  caller: SearchCaller | undefined,
+export async function hideAutoLoadedAttachmentText(
+  context: AttachmentReader & { caller?: SearchCaller },
   items: readonly RecallResultItem[],
-): RecallResultItem[] {
-  const hidden = caller === 'hook'
+): Promise<RecallResultItem[]> {
+  const { db } = context;
+  const neighborIds = items.flatMap((item) => (item.neighbors ?? []).map((neighbor) => neighbor.id));
+  const neighborViews = await attachmentViewsForMemoryIds(context, [...new Set(neighborIds)]);
+  const neighborsOf = (neighbors: readonly NeighborMemoryItem[]) => hideAttachmentText(db, neighbors).map((neighbor) => {
+    const attachments = neighborViews.get(neighbor.id);
+    return attachments ? { ...neighbor, attachments } : neighbor;
+  });
+  const hidden = context.caller === 'hook'
     ? attachmentFreeContents(db, items.map((item) => ({ id: item.memory_id, content: item.content ?? '' })))
     : new Map<string, string>();
   return items.map((item) => {
     const content = hidden.get(item.memory_id);
     const shown = content === undefined ? item : bareItem(item, content);
-    return item.neighbors ? { ...shown, neighbors: hideAttachmentText(db, item.neighbors) } : shown;
+    return item.neighbors ? { ...shown, neighbors: neighborsOf(item.neighbors) } : shown;
   });
 }

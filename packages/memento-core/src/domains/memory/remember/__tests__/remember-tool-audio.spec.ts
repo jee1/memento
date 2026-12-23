@@ -12,7 +12,8 @@ import { mementoConfig } from '../../../../shared/config/index.js';
 import { getExposedTools } from '../../../../tools/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
 import { AttachmentError } from '../../attachment/attachment-errors.js';
-import { attachmentViewsForOrigins, formatAttachmentLines } from '../../attachment/attachment-read-view.js';
+import { attachmentViewsForOrigins } from '../../attachment/attachment-read-view.js';
+import { attachmentLocationLines } from '../../tools/attachment-locations.js';
 import { sttConverterOf } from '../../attachment/attachment-stt-converter.js';
 import { insertTranscriptionJob } from '../../attachment/attachment-transcription-job.js';
 import { transcribingMemoryIds } from '../../attachment/attachment-transcription-scope.js';
@@ -549,7 +550,7 @@ describe('소리 받기: 조회', () => {
       ['audio', { state: 'cancelled' }],
       ['audio', { state: 'failed' }],
     ]);
-    const lines = formatAttachmentLines(3, views);
+    const lines = attachmentLocationLines(3, views);
     expect(lines[1]).toBe(`3번 기억 첨부 2 (없음, 받아쓰는 중): ${JSON.stringify(path.join(inbox, 'bb.wav'))}`);
     expect(lines.map((l) => l.match(/\((.*?)\)/)?.[1])).toEqual([
       '없음, 받아쓰기 대기', '없음, 받아쓰는 중', '없음, 받아쓰기 끝', '없음, 받아쓰기 실패', '없음, 받아쓰기 취소', '없음, 받아쓰기 실패',

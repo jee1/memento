@@ -66,7 +66,7 @@ export async function stdioRequest(
       });
       await clientTransport.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     }
-    const requestParams = era === 'modern' ? { ...params, _meta: modernMeta() } : params;
+    const requestParams = era === 'modern' ? { ...params, _meta: { ...modernMeta(), ...(params._meta as Record<string, unknown> | undefined) } } : params;
     return await send({ jsonrpc: '2.0', id: 2, method, params: requestParams });
   } finally {
     await handle.close();

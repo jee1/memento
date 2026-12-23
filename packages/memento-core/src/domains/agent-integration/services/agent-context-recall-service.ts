@@ -1,6 +1,7 @@
 import type { MemoryType, PrivacyScope } from '../../../shared/types/memory.types.js';
 import { clamp01 } from '../../../shared/utils/clamp.js';
 import { DAY_MS } from '../../../shared/utils/date.js';
+import { appendAttachmentLocations, type AttachmentLocationSource } from './agent-context-attachment-locations.js';
 import { inInjectableScope, inInjectionRecordScope, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 
 export type AgentContextScopeLevel = 'session' | 'process' | 'project' | 'owner';
@@ -61,7 +62,7 @@ export interface AgentContextRecallRequest {
   tokenBudget: number;
   maxItems?: number;
   now?: string;
-  /** 토큰에 묶인 범위(caller-scope callerMemoryScope). 묶이지 않은 호출은 이 칸을 주지 않는다. */
+  /** 토큰에 묶인 범위(caller-scope callerMemoryScope). 묶이지 않은 호출은 {} 다. 없으면 첨부 위치를 싣지 않는다. */
   callerScope?: CallerMemoryScope;
 }
 
@@ -106,6 +107,7 @@ export interface AgentContextRecallResult {
 
 export interface AgentContextRecallServiceOptions {
   sources: AgentContextRecallSource[];
+  attachmentLocations?: AttachmentLocationSource;
   tokenEstimator?: AgentTokenEstimator;
   estimationErrorRatio?: number;
   perItemOverheadTokens?: number;
@@ -113,12 +115,14 @@ export interface AgentContextRecallServiceOptions {
 
 export class AgentContextRecallService {
   private readonly sources: AgentContextRecallSource[];
+  private readonly attachmentLocations: AttachmentLocationSource | undefined;
   private readonly tokenEstimator: AgentTokenEstimator;
   private readonly estimationErrorRatio: number;
   private readonly perItemOverheadTokens: number;
 
   constructor(options: AgentContextRecallServiceOptions) {
     this.sources = [...options.sources];
+    this.attachmentLocations = options.attachmentLocations;
     this.tokenEstimator = options.tokenEstimator ?? {
       estimate: (text) => Math.ceil(text.length / 3),
     };
@@ -248,6 +252,15 @@ export class AgentContextRecallService {
       usedTokens += tokenEstimate;
     }
 
+    // 본문을 다 고르고 남은 예산만 쓴다. 부른 쪽의 범위를 모르면 위치를 볼 수 있는지도 몰라 싣지 않는다
+    const locations = request.callerScope && this.attachmentLocations
+      ? await this.attachmentLocations(request.callerScope, selected.map((item) => item.id))
+      : [];
+    const { contextText, locationTokens } = appendAttachmentLocations(
+      selected.map((item) => item.content), locations, budget - usedTokens, (text) => this.estimateConservativeTokens(text),
+    );
+    usedTokens += locationTokens;
+
     return {
       status: selected.length === 0
         ? degradedReasons.length > 0
@@ -257,7 +270,7 @@ export class AgentContextRecallService {
           ? 'degraded'
           : 'ok',
       query: request.query,
-      contextText: selected.map((item) => item.content).join('\n\n'),
+      contextText,
       selected,
       excluded,
       tokenUsage: {

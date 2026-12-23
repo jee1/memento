@@ -1,0 +1,34 @@
+/** 에이전트 세션에 붙이는 글(context_text)의 첨부 위치 (#1937 spec 9.6) */
+import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
+import { fenceServerNotes, fenceStoredMaterial } from '../../../shared/utils/stored-material-fence.js';
+
+/**
+ * 고른 기억의 첨부 위치 줄을 고른 순서대로 준다. 줄의 번호는 ids 안의 자리(1부터)다.
+ * scope 는 토큰에 묶인 범위 그대로다. 검색을 좁히는 itemScope 는 project 를 빼기도 해서 넘기지 않는다.
+ */
+export type AttachmentLocationSource = (scope: CallerMemoryScope, ids: readonly string[]) => Promise<string[]>;
+
+/** 위치 줄을 뒤에서부터 빼며 남은 예산에 맞춘다. 한 줄도 못 들어가면 본문만 있는 글 그대로다 */
+export function appendAttachmentLocations(
+  contents: readonly string[],
+  locations: readonly string[],
+  remaining: number,
+  estimateTokens: (text: string) => number,
+): { contextText: string; locationTokens: number } {
+  const plain = contents.join('\n\n');
+  for (let count = locations.length; count > 0; count -= 1) {
+    const contextText = withLocations(contents, locations.slice(0, count));
+    const locationTokens = estimateTokens(contextText) - estimateTokens(plain);
+    if (locationTokens <= remaining) return { contextText, locationTokens };
+  }
+  return { contextText: plain, locationTokens: 0 };
+}
+
+/**
+ * 본문에는 번호가 없어, 위치 줄이 있을 때만 기억마다 번호를 앞에 붙인다.
+ * 본문이 위치 줄을 흉내 내지 못하게 memory_injection 처럼 본문과 줄을 다른 경계에 둔다
+ */
+function withLocations(contents: readonly string[], locations: readonly string[]): string {
+  const numbered = contents.map((content, index) => `${index + 1}번 기억: ${content}`).join('\n\n');
+  return `${fenceStoredMaterial(numbered)}\n\n${fenceServerNotes(locations)}`;
+}

@@ -24,6 +24,8 @@ import {
 import { MemoryNeighborService } from '../services/memory-neighbor-service.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
+import type { RecallAttachment } from '../attachment/attachment-read-view.js';
+import { withAttachmentLocations, type AttachmentReader } from '../tools/attachment-locations.js';
 
 export type RelatedReason =
   | { kind: 'same_issue'; issue: string }
@@ -36,6 +38,8 @@ export interface RelatedMemory {
   summary: string;
   /** 고른 까닭. recall, memory_injection 만 채운다 (`same issue #1932`, `FOLLOWS`, `similar 0.86`) */
   why?: string;
+  /** 첨부 원본의 위치(#1937). 본문을 읽을 수 있고 소유한 호출자에게만 실린다 */
+  attachments?: RecallAttachment[];
 }
 
 export interface RelatedMemories {
@@ -279,9 +283,7 @@ export function fitRelatedToBudget(related: RelatedMemories | undefined, tokensL
 const SIMILAR_TIMEOUT_MS = 2000;
 
 /** 연관 기억이 쓰는 ToolContext 필드만 고른 타입. ToolContext 는 그대로 대입된다 (tools/ 는 핸들러 파일만 가져올 수 있어 타입을 여기서 정의한다) */
-export interface RelatedContext {
-  db: Database.Database;
-  canReadMemories?: boolean;
+export interface RelatedContext extends AttachmentReader {
   services: { vectorSearchEngine?: VectorSearchEngine; embeddingService?: MemoryEmbeddingService };
 }
 
@@ -378,15 +380,13 @@ export async function buildResponseRelatedMemories(
     const { rememberRelatedSummaryChars } = mementoConfig;
     // 결과 본문과 같게 작업 기록은 칸 이름을 붙인 꼴로 요약한다
     const displayed = hideAttachmentText(context.db, overlayWorkRecordDisplay(context.db, selected));
-    return {
-      note: RESPONSE_RELATED_NOTE,
-      items: displayed.map((row) => ({
-        memory_id: row.id,
-        type: row.type as MemoryTypeRequest,
-        summary: summarizeForRelated(row.content, rememberRelatedSummaryChars),
-        why: formatRelatedReason(row.reason),
-      })),
-    };
+    const items = displayed.map((row): RelatedMemory => ({
+      memory_id: row.id,
+      type: row.type as MemoryTypeRequest,
+      summary: summarizeForRelated(row.content, rememberRelatedSummaryChars),
+      why: formatRelatedReason(row.reason),
+    }));
+    return { note: RESPONSE_RELATED_NOTE, items: await withAttachmentLocations(context, items, (item) => item.memory_id) };
   } catch (error) {
     logger.warn('연관 기억 선택 실패', { error: error instanceof Error ? error.message : String(error) });
     return undefined;

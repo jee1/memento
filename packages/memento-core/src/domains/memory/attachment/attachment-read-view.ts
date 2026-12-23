@@ -17,7 +17,6 @@ import {
 import { hasDescriptionJobTable, hasTranscriptionJobTable } from './attachment-transcription-scope.js';
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
-import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf' | 'audio';
@@ -57,20 +56,6 @@ export interface RecallAttachment {
   described?: { state: DescriptionStatus; error?: DescriptionErrorCode };
 }
 
-const STATE_WORD: Record<InboxFileState, string> = { present: '있음', missing: '없음', changed: '바뀜' };
-const TRANSCRIPTION_WORD: Record<TranscriptionStatus, string> = {
-  queued: '받아쓰기 대기',
-  running: '받아쓰는 중',
-  done: '받아쓰기 끝',
-  failed: '받아쓰기 실패',
-  cancelled: '받아쓰기 취소',
-};
-/** 끝난 설명은 본문에 있어 주입 줄에 적지 않는다 */
-const DESCRIPTION_WORD: Partial<Record<DescriptionStatus, string>> = {
-  queued: '설명 쓰는 중',
-  running: '설명 쓰는 중',
-  failed: '설명 실패',
-};
 const ORIGIN_DESCRIPTIONS: ReadonlySet<unknown> = new Set(['queued', 'done', 'failed']);
 const DESCRIPTION_ERRORS: ReadonlySet<unknown> = new Set<DescriptionErrorCode>([
   'attachment_conversion_failed',
@@ -219,16 +204,4 @@ export async function attachmentViewsForOrigins(
     }),
   );
   return out;
-}
-
-/** memory_injection 서버 표시 경계의 첨부 줄. position 은 주입 본문의 기억 번호. 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다 */
-export function formatAttachmentLines(position: number, views: readonly RecallAttachment[]): string[] {
-  return views.map((v) => {
-    const words = [
-      v.state && STATE_WORD[v.state],
-      v.transcription && TRANSCRIPTION_WORD[v.transcription.state],
-      v.described && DESCRIPTION_WORD[v.described.state],
-    ].filter(Boolean);
-    return SERVER_LINE_HEADS.injectionAttachment.render(position, v.index, v.host_path, words.length > 0 ? words.join(', ') : undefined);
-  });
 }

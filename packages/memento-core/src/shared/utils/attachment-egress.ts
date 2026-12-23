@@ -37,6 +37,16 @@ export function holdsAttachmentLines(text: string): boolean {
   return ATTACHMENT_LINES.some((line) => line.test(text));
 }
 
+/**
+ * 서버 표시 경계의 위치 줄(SERVER_LINE_HEADS 의 injectionAttachment, memoryAttachment). `memory_injection` 결과에는 기억 id 가 없어
+ * 도구 기록에 이 줄이 있으면 첨부 기억을 읽은 것으로 본다. 도구 결과가 글 안의 JSON 이면 따옴표 앞에 역슬래시가 붙는다
+ */
+const LOCATION_LINE = /기억 (?:\S{1,200} )?첨부 \p{Nd}+(?: \([^)\n]{1,40}\))?: \\{0,8}"/u;
+
+export function holdsLocationLine(text: string): boolean {
+  return LOCATION_LINE.test(text);
+}
+
 /** 첨부 칸이 있거나, 읽을 수 없는데 그 낱말이 보이면 첨부 기억으로 본다 */
 export function marksAttachments(originSource: string | null): boolean {
   if (!originSource?.includes('"attachments"')) return false;
@@ -92,7 +102,7 @@ export function namesAttachmentField(text: string): boolean {
  * 저장할 때 도구 기록을 보고 from_attachment 를 적은 요약은 그 답을 따른다. 이 검사는 그 전에 만든 요약을 위한 것이다
  */
 function isSessionSummaryWithAttachments(row: OriginRow): boolean {
-  return namesAttachmentField(row.content) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary'
+  return (namesAttachmentField(row.content) || holdsLocationLine(row.content)) && parsedOrigin(row.originSource)?.tool === 'agent-session-summary'
     && contextOf(row.originSource).from_attachment !== false;
 }
 

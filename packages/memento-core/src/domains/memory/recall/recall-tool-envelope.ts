@@ -281,7 +281,7 @@ export async function finalizeMemoryItemRecallEnvelope(
   }
   attachPartialSupersedeNotes(host, context.db, processedResults);
   const resultObj: Record<string, unknown> = {
-    items: hideAutoLoadedAttachmentText(context.db, context.caller, processedResults),
+    items: await hideAutoLoadedAttachmentText(context, processedResults),
     total_count: hasExplicitScopeFilter(filters)
       ? processedResults.length
       : (searchResult?.total_count || processedResults.length),

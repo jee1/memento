@@ -28,6 +28,7 @@ import { mergeOriginAttachments, type AttachmentSummary } from '../attachment/at
 import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import { createMergeJudge, type MergeJudgement } from './remember-merge-judge.js';
+import { withAttachmentLocations } from '../tools/attachment-locations.js';
 import {
   applyNearDupMergeInputs,
   buildRelatedMemories,
@@ -841,6 +842,8 @@ export async function handleMemoryItem(
     embedding_pending: true,
     ...attachmentsResult,
     ...(similarity_warning ? { similarity_warning } : {}),
-    ...(related_memories ? { related_memories } : {}),
+    ...(related_memories
+      ? { related_memories: { ...related_memories, items: await withAttachmentLocations(context, related_memories.items, (item) => item.memory_id) } }
+      : {}),
   });
 }
