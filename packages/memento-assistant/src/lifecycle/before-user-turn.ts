@@ -32,7 +32,7 @@ export async function beforeUserTurn(deps: Deps, input: BeforeUserTurnInput): Pr
       deps.logger,
     );
     const result = await withTimeout(
-      deps.transport.recall(input.userMessage, filters, deps.policy.recallLimit),
+      deps.transport.recall(input.userMessage, filters, deps.policy.recallLimit, true),
       deps.policy.recallTimeoutMs,
     );
     deps.breaker.recordSuccess();

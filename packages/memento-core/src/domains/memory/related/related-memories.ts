@@ -23,6 +23,7 @@ import {
 } from '../repositories/memory-item-repository.js';
 import { MemoryNeighborService } from '../services/memory-neighbor-service.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
+import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 
 export type RelatedReason =
   | { kind: 'same_issue'; issue: string }
@@ -376,7 +377,7 @@ export async function buildResponseRelatedMemories(
     if (selected.length === 0) return undefined;
     const { rememberRelatedSummaryChars } = mementoConfig;
     // 결과 본문과 같게 작업 기록은 칸 이름을 붙인 꼴로 요약한다
-    const displayed = overlayWorkRecordDisplay(context.db, selected);
+    const displayed = hideAttachmentText(context.db, overlayWorkRecordDisplay(context.db, selected));
     return {
       note: RESPONSE_RELATED_NOTE,
       items: displayed.map((row) => ({

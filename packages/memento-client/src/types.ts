@@ -124,6 +124,8 @@ export interface RecallCallOptions {
   vector_weight?: number;
   /** 하이브리드 검색 가중치 (0–1). 서버 `recall` 도구 `text_weight`와 동일 */
   text_weight?: number;
+  /** 모델이 고르지 않은 자동 검색이면 true. 서버가 첨부에서 읽은 글을 빼고 준다 */
+  automatic?: boolean;
 }
 
 export interface SearchResult {
@@ -159,6 +161,8 @@ export interface HybridSearchParams {
   /** recall과 동일 — score_breakdown을 쓰려면 include_metadata·include_score_breakdown 필요 */
   include_metadata?: boolean;
   include_score_breakdown?: boolean;
+  /** 모델이 고르지 않은 자동 검색이면 true. 서버가 첨부에서 읽은 글을 빼고 준다 */
+  automatic?: boolean;
 }
 
 export interface HybridSearchResult {

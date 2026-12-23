@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ContextInjector } from './context-injector.js';
 import type { MementoClient } from './memento-client.js';
 import type { MemoryItem } from './types.js';
@@ -29,23 +29,26 @@ describe('ContextInjector memory order (#1182)', () => {
     [[high, low], ['HIGH_SCORE_LOW_IMPORTANCE', 'LOW_SCORE_HIGH_IMPORTANCE']],
     [[low, high], ['LOW_SCORE_HIGH_IMPORTANCE', 'HIGH_SCORE_LOW_IMPORTANCE']]
   ])('inject keeps the server order without re-sorting by importance', async (items, expected) => {
+    const hybridSearch = vi.fn(async () => ({ items, total_count: items.length, query_time: 1 }));
     const client = {
-      hybridSearch: async () => ({ items, total_count: items.length, query_time: 1 })
+      hybridSearch
     } as unknown as MementoClient;
 
     const result = await new ContextInjector(client).inject('query', { tokenBudget: 10_000 });
 
+    expect(hybridSearch).toHaveBeenCalledWith(expect.objectContaining({ automatic: true }));
     expect(result.metadata.memories_used).toBe(2);
     expect(order(result.content)).toEqual(expected);
   });
 
   it('injectProjectContext does not reorder the caller array', async () => {
     const items = [low, high];
-    const client = {
-      recall: async () => ({ items, total_count: items.length, query_time: 1 })
-    } as unknown as MementoClient;
+    const recall = vi.fn(async (..._args: unknown[]) => ({ items, total_count: items.length, query_time: 1 }));
+    const client = { recall } as unknown as MementoClient;
 
     const result = await new ContextInjector(client).injectProjectContext('project-1', 'query', 10_000);
+
+    expect(recall.mock.calls[0]?.[3]).toEqual({ automatic: true });
 
     expect(items.map((item) => item.id)).toEqual(['low', 'high']);
     expect(order(result.content)).toEqual(['LOW_SCORE_HIGH_IMPORTANCE', 'HIGH_SCORE_LOW_IMPORTANCE']);

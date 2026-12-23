@@ -31,7 +31,7 @@ MEMENTO_ATTACHMENTS_ENABLED=true
 MEMENTO_STT_COMMAND=["/home/me/stt/.venv/bin/python", "/home/me/stt/stt.py"]
 ```
 
-서버를 다시 띄운 뒤 `remember` 에 소리를 붙이면 응답의 첨부 항목이 `transcription: 'queued'` 다. 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 `memory_injection` 첨부 줄에 보인다.
+서버를 다시 띄운 뒤 `remember` 에 소리를 붙이면 응답의 첨부 항목이 `transcription: 'queued'` 다. 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 `memory_injection` 첨부 줄에 보인다. 받아쓴 글은 `recall` 로 직접 찾을 때만 나오고, 자동으로 붙는 기억에는 「소리 있음」과 함께 적은 본문만 나온다.
 
 가벼운 대안은 명령 배열 끝에 `"--light"` 를 더한다(large-v3-turbo, 모델은 `WhisperModel('large-v3-turbo', ...)` 로 미리 받는다).
 

@@ -26,6 +26,7 @@ export async function stdioRequest(
   era: StdioEra,
   method: string,
   params: Record<string, unknown> = {},
+  clientName = 'spec',
 ): Promise<JSONRPCResponse> {
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   const pending = new Map<string, (response: JSONRPCResponse) => void>();
@@ -61,7 +62,7 @@ export async function stdioRequest(
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
-        params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'spec', version: '1' } },
+        params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: clientName, version: '1' } },
       });
       await clientTransport.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     }

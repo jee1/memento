@@ -65,6 +65,7 @@ describe('ToolRegistry caller-scoped cache', () => {
     ['bound and unbound projects', { projectId: 'project-a', boundProjectId: 'project-a' }, { projectId: 'project-a' }],
     ['unbound agents', { agentId: 'owner-a' }, { agentId: 'owner-b' }],
     ['unbound projects', { projectId: 'project-a' }, { projectId: 'project-b' }],
+    ['automatic and direct callers', { caller: 'hook' }, { caller: 'model' }],
   ])('isolates %s and reuses each caller’s result', async (_label, scopeA, scopeB) => {
     const registry = new ToolRegistry({ enableCaching: true, enableLogging: false });
     const handler = vi.fn(async (_params: unknown, context: ToolContext) => ({
@@ -74,6 +75,7 @@ describe('ToolRegistry caller-scoped cache', () => {
         boundProjectId: context.boundProjectId,
         agentId: context.agentId,
         projectId: context.projectId,
+        caller: context.caller,
       }) }],
     }));
     registry.register({ name: 'scoped_read', description: '', inputSchema: {}, handler });

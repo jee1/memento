@@ -89,6 +89,10 @@ _Avoid_: hint, caption
 첨부가 붙은 기억의 본문을 Memento 가 부르는 밖의 모델(검색 게이트, 관계, 군집, 대체, 절차 판정)로 보내는 일(#1937). 기본은 보내지 않음이고 `MEMENTO_ATTACHMENT_TEXT_EGRESS` 로 켠다. 보내지 않은 기억은 withheld 로 센다. `recall` 을 부른 AI 도구가 읽는 것은 이 말에 들지 않는다.
 _Avoid_: export(JSONL 내보내기와 섞임), 유출
 
+**Automatic attachment (자동으로 붙는 기억)**:
+부른 쪽이 찾지 않았는데 응답이나 프롬프트에 붙는 기억. `memory_injection`, 훅의 `recall`, 연관 기억, 이웃, 세션 시작 주입, resources 본문이다. 첨부에서 읽은 글을 빼고 종류만 알린다(#1937 spec 9.6). 첨부 파일(attachment)을 뜻하지 않는다.
+_Avoid_: 첨부 기억(첨부가 붙은 기억과 섞임)
+
 **Image description (그림 설명)**:
 운영자가 정한 그림 설명 명령이 그림을 보고 쓴 글(#1937 단계 9). 기억을 먼저 만들고 나중에 본문에 채운다. 글자 인식 결과, 호출자 설명과 다른 머리 줄 아래 둔다.
 _Avoid_: caption, vision text

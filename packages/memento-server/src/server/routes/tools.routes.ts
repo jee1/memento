@@ -10,6 +10,7 @@ import { Router } from 'express';
 import type { ServerServices } from '../bootstrap.js';
 import { extractToolResultPayload } from '../handlers/tool-result.utils.js';
 import { dispatchTool, mapToolDispatchError } from '../audit-tool-dispatch.js';
+import { readCallerHeader } from '../utils/caller-header.js';
 import { isNotFoundError } from '../utils/mcp-tool-call-error.js';
 
 function httpStatusForToolError(code: number): number {
@@ -71,6 +72,7 @@ export function createToolsRouter(
         boundAgentId: req.programmaticAuth?.agentId,
         boundProjectId: req.programmaticAuth?.projectId,
         projectId: req.projectId,
+        caller: readCallerHeader(req),
       });
 
       const actualResult = extractToolResultPayload(toolResult);

@@ -99,7 +99,7 @@ describe('#1552 MCP current ID resources and explicit history', () => {
       db.exec(`CREATE TABLE memory_item (
         id TEXT PRIMARY KEY, type TEXT, content TEXT, importance REAL, privacy_scope TEXT,
         tags TEXT, source TEXT, created_at TEXT, last_accessed TEXT, pinned INTEGER,
-        owner_id TEXT, project_id TEXT, is_deleted INTEGER DEFAULT 0, superseded_by TEXT);
+        owner_id TEXT, project_id TEXT, is_deleted INTEGER DEFAULT 0, superseded_by TEXT, origin_source TEXT);
         INSERT INTO memory_item (id, type, content, owner_id, project_id, superseded_by) VALUES
         ('old', 'semantic', 'old body', 'a', 'p', 'target'),
         ('target', 'semantic', 'new body', 'a', 'p', NULL),

@@ -226,6 +226,7 @@ export { createRelationGraph } from './infrastructure/relation-graph-factory.js'
 export { sqliteRepositoryProvider } from './infrastructure/database/factories/sqlite-repository-provider.js';
 export type { RepositoryProvider } from './shared/ports/repository-provider.port.js';
 export { RelationExtractor, type RelationExtractOptions } from './domains/relation/services/relation-extractor.js';
+export { hideAttachmentText } from './domains/memory/attachment/attachment-auto-text.js';
 export { outboundFilter, type OutboundFilter } from './shared/utils/attachment-egress.js';
 export {
   RelationQualityValidator,

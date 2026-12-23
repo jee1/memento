@@ -169,7 +169,7 @@ app.use(cors({
     ? corsOrigins
     : (_orig: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => cb(null, false),
   methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Cache-Control', 'X-API-Key']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Cache-Control', 'X-API-Key', 'X-Memento-Caller']
 }));
 // DoS 완화: body 제한 1MB (리뷰 S4). 운영 시 rate limiting(예: express-rate-limit) 적용 권장.
 app.use(express.json({ limit: '1mb' }));

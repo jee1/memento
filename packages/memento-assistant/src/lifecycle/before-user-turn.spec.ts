@@ -18,6 +18,9 @@ describe('beforeUserTurn — always mode', () => {
     expect(r.references).toHaveLength(2);
     expect(t.recallCalls).toHaveLength(1);
     expect(t.recallCalls[0].query).toBe('내 생일 언제?');
+    expect(t.recallCalls[0].automatic).toBe(true);
+    await a.recall('내 생일');
+    expect(t.recallCalls[1].automatic).toBe(false);
   });
 
   it('a stored close tag inside memory content does not close the fence', async () => {

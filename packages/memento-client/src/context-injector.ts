@@ -139,7 +139,8 @@ export class ContextInjector {
       filters,
       limit: options.maxResults,
       vectorWeight: 0.7, // 의미적 유사도에 더 가중치
-      textWeight: 0.3
+      textWeight: 0.3,
+      automatic: true
     });
     
     // HybridSearchResult를 SearchResult로 변환
@@ -389,7 +390,7 @@ export class ContextInjector {
   ): Promise<ContextInjectionResult> {
     const searchResult = await this.client.recall(query, {
       project_id: projectId
-    }, 10);
+    }, 10, { automatic: true });
 
     const compressedMemories = await this.compressMemories(
       searchResult.items as MemoryItem[],

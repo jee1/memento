@@ -75,7 +75,7 @@ HTTP `/tools`에서 쓰는 식별자:
 
 ### 검색 호출 주체 표시 (`X-Memento-Caller`)
 
-MCP HTTP(`/mcp`)의 `recall`, `memory_injection` 요청에 `X-Memento-Caller: hook` 을 달면 검색 telemetry(`memory.search.requested`, `candidates_retrieved`, `reranked`, `selected`/`empty`/`failed`, `memory.injection.item_filtered`)의 `extra_data` 에 `caller: "hook"` 이 남는다. 헤더가 없거나 `hook`, `model` 밖의 값이면 `caller: "model"` 로 센다. `extra_data.tool` 에는 `recall` 또는 `memory_injection` 이 남는다. 검색 결과, 순위, 기각 게이트 판정에는 쓰이지 않는다. 클라이언트가 스스로 적는 값이라 인증과 무관한 통계용 표시다. `/tools`, WebSocket, stdio 는 이 헤더를 읽지 않고 `model` 로 센다. `memento hook ...` 이 보내는 지침 recall 은 이 헤더를 자동으로 단다.
+MCP HTTP(`/mcp`)의 `recall`, `memory_injection` 요청에 `X-Memento-Caller: hook` 을 달면 검색 telemetry(`memory.search.requested`, `candidates_retrieved`, `reranked`, `selected`/`empty`/`failed`, `memory.injection.item_filtered`)의 `extra_data` 에 `caller: "hook"` 이 남는다. 헤더가 없거나 `hook`, `model` 밖의 값이면 `caller: "model"` 로 센다. `extra_data.tool` 에는 `recall` 또는 `memory_injection` 이 남는다. 어느 기억이 나올지, 순위, 기각 게이트 판정에는 쓰이지 않는다. `hook` 이면 `recall` 결과 본문에서 첨부에서 읽은 글(그림 설명, 받아쓰기, 글자 인식, PDF 글)을 빼고 첨부 종류만 알린다. 질문마다 자동으로 검색하는 훅과 봇은 이 표시를 단다. 클라이언트가 스스로 적는 값이라 권한 판정에는 쓰지 않는다. `/tools` 도 같은 헤더를 읽고, stdio 는 `tools/call` 요청 `_meta` 의 `memento/caller` 를 읽는다. WebSocket 은 `model` 로 센다. `memento hook ...` 이 보내는 지침 recall 은 이 헤더를 자동으로 단다.
 
 ```bash
 # MEMENTO_API_TOKENS 에 tools:invoke 스코프 토큰을 두고 사용 (권장)

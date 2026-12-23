@@ -5,6 +5,7 @@
 import type Database from 'better-sqlite3';
 import type { MemoryTypeRequest } from '../../../shared/types/memory.types.js';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import { createMergeJudge, type MergeJudgement, type MergeJudgeThresholds } from './remember-merge-judge.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { getVectorSearchEngine } from '../../search/index.js';
@@ -69,13 +70,14 @@ export function buildRelatedMemories(
 export function buildRelatedPreviews(
   candidates: NearDuplicateCandidate[],
   contents: Map<string, string>,
-  context: Pick<ToolContext, 'canReadMemories'>,
+  context: Pick<ToolContext, 'canReadMemories' | 'db'>,
 ): Map<string, string> {
   const previews = new Map<string, string>();
   const max = relatedMemoriesLimit(context, mementoConfig.rememberRelatedMax);
   if (max <= 0) return previews;
-  for (const candidate of candidates.slice(0, max + 1)) {
-    previews.set(candidate.id, summarizeForRelated(contents.get(candidate.id) ?? '', mementoConfig.rememberRelatedSummaryChars));
+  const shown = candidates.slice(0, max + 1).map(({ id }) => ({ id, content: contents.get(id) ?? '' }));
+  for (const { id, content } of hideAttachmentText(context.db, shown)) {
+    previews.set(id, summarizeForRelated(content, mementoConfig.rememberRelatedSummaryChars));
   }
   return previews;
 }

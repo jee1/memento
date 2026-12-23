@@ -5,6 +5,7 @@ import { z } from 'zod';
 import packageJson from '../../package.json' with { type: 'json' };
 import { dispatchTool } from './audit-tool-dispatch.js';
 import { MEMENTO_SERVER_INSTRUCTIONS } from './mcp-instructions.js';
+import { readCallerMeta } from './utils/search-caller.js';
 import { settleDetached } from './utils/settle-detached.js';
 import { mcpLogger } from './mcp-logger.js';
 import { getSkill, isSkillUri, listSkills, readSkillFile, SKILLS_CAPABILITY } from './mcp-skills.js';
@@ -70,7 +71,7 @@ export function createMementoMcpServer(deps: McpServerFactoryDeps): Server {
       request.params.arguments,
       db,
       services,
-      { transport: 'mcp_stdio', usage: stdioUsageConnection(ctx.mcpReq.envelope, () => server.getClientVersion()) },
+      { transport: 'mcp_stdio', usage: stdioUsageConnection(ctx.mcpReq.envelope, () => server.getClientVersion()), caller: readCallerMeta(ctx.mcpReq._meta) },
     );
   });
 

@@ -37,10 +37,10 @@ export class HttpTransport implements Transport {
     return this.connecting;
   }
 
-  async recall(query: string, filters?: RecallParams['filters'], limit?: number): Promise<RecallResult> {
+  async recall(query: string, filters?: RecallParams['filters'], limit?: number, automatic = false): Promise<RecallResult> {
     if (!this.connected) await this.connect();
     const memory_types = resolveRecallMemoryTypes(filters);
-    const r = await this.client.recall(query, toClientSearchFilters(filters), limit, { memory_types });
+    const r = await this.client.recall(query, toClientSearchFilters(filters), limit, { memory_types, ...(automatic ? { automatic } : {}) });
     return { items: r.items };
   }
 

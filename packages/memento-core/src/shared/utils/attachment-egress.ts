@@ -158,14 +158,14 @@ export function markFromAttachment(originSource: string, fromAttachment = true):
 
 /**
  * 기억의 글을 다른 행에 옮기거나 고쳐 쓸 때 새 origin_source 에 첨부에서 왔다는 근거를 잇는다. 잇지 않으면 새 글이 관문을 지난다.
- * 덩어리 줄은 고쳐 쓰면서 사라지기도 해서 옛 행이 첨부 글을 든 것만으로 표시한다. next 에 첨부 칸이 그대로 있으면 그것으로 막히니 더하지 않는다
+ * 덩어리 줄은 고쳐 쓰면서 사라지기도 해서 옛 행이 첨부 글을 든 것만으로 표시한다. next 에 첨부 칸이 그대로 있어도 표시한다.
+ * 고친 본문에는 첨부 글이 덩어리 밖에 섞이기도 해서, 자동 주입이 덩어리만 빼면 새기 때문이다(spec 9.6)
  */
 export function inheritAttachmentSources(db: Database.Database, previousId: string, next: string): string {
   const previous = readOrigins(db, [previousId]).get(previousId);
   if (!previous) return next;
   const inherited = sourceEpisodicIds(previous.originSource);
-  const fromAttachment = contextOf(previous.originSource).from_attachment === true
-    || (carriesAttachmentText(previous) && !marksAttachments(next));
+  const fromAttachment = contextOf(previous.originSource).from_attachment === true || carriesAttachmentText(previous);
   if (inherited.length === 0 && !fromAttachment) return next;
   return withContext(next, {
     ...(inherited.length > 0 ? { source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] } : {}),
@@ -188,6 +188,33 @@ export function markSummariesOfAttachment(db: Database.Database, memoryId: strin
   }
 }
 
+export interface AttachmentTrace {
+  originSource: string | null;
+  /** 첨부 글이 이 기억에 붙은 덩어리에만 있다. false 면 본문 어디에 섞였는지 알 수 없다 */
+  blocksOnly: boolean;
+}
+
+/**
+ * 첨부에서 나온 글이 든 기억을 id 별로 찾는다. 설정과 무관하다. 요약은 근거 기억 가운데 첨부 기억이 있으면 든 것으로 본다.
+ * DB 에 없는 id 는 첨부 기억이었는지 알 수 없어 든 것으로 본다.
+ */
+export function traceAttachmentText(
+  db: Database.Database,
+  memories: ReadonlyArray<{ id: string; content: string }>,
+): Map<string, AttachmentTrace> {
+  const origins = readOrigins(db, memories.map((memory) => memory.id));
+  const attachmentIds = attachmentMemoryIds(db, origins);
+  const traces = new Map<string, AttachmentTrace>();
+  for (const { id, content } of memories) {
+    const originSource = origins.get(id)?.originSource ?? null;
+    if (origins.has(id) && !attachmentIds.has(id) && !holdsAttachmentLines(content)) continue;
+    // 다른 기억에서 옮겨 온 글이 섞였으면 덩어리만 빼서는 모자란다
+    const moved = contextOf(originSource).from_attachment === true || sourceEpisodicIds(originSource).length > 0;
+    traces.set(id, { originSource, blocksOnly: !moved && marksAttachments(originSource) });
+  }
+  return traces;
+}
+
 export function attachmentTextMayLeave(): boolean {
   return mementoConfig.attachmentTextEgress;
 }
@@ -206,14 +233,10 @@ export function splitOutbound<T extends { id: string; content: string }>(
     split.sendable = memories as unknown as Array<Outbound<T>>;
     return split;
   }
-  const origins = readOrigins(db, memories.map((memory) => memory.id));
-  const attachmentIds = attachmentMemoryIds(db, origins);
+  const traces = traceAttachmentText(db, memories);
   for (const memory of memories) {
-    if (!origins.has(memory.id) || attachmentIds.has(memory.id) || holdsAttachmentLines(memory.content)) {
-      split.withheld.push(memory);
-    } else {
-      split.sendable.push(memory as Outbound<T>);
-    }
+    if (traces.has(memory.id)) split.withheld.push(memory);
+    else split.sendable.push(memory as Outbound<T>);
   }
   return split;
 }

@@ -28,6 +28,8 @@ export interface AgentContextCandidate {
   processId: string | null;
   sessionId: string | null;
   topics?: string[];
+  /** 본문 대신 첨부 표시가 들었다. 표시끼리는 글이 비슷해 중복으로 보지 않는다 (#1937) */
+  attachmentTextHidden?: true;
 }
 
 export interface AgentContextRecallSource {
@@ -389,7 +391,8 @@ function deduplicateCandidates(
   for (const candidate of candidates) {
     const duplicate = kept.find((existing) =>
       existing.item.id === candidate.item.id
-      || contentSimilarity(existing.item.content, candidate.item.content) >= 0.85
+      || (!existing.item.attachmentTextHidden && !candidate.item.attachmentTextHidden
+        && contentSimilarity(existing.item.content, candidate.item.content) >= 0.85)
     );
     if (duplicate) {
       excluded.push({

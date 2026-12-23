@@ -49,6 +49,7 @@ MEMENTO_IMAGE_DESCRIBE_COMMAND=["/usr/local/bin/node", "/app/scripts/describe-im
 ## 상태와 다시 시도
 
 - 상태는 `recall` 결과 `attachments` 칸의 `described`(`queued`, `running`, `done`, `failed`, `cancelled`)와 주입 첨부 줄(「설명 쓰는 중」, 「설명 실패」)에 보인다.
+- 설명 글은 `recall` 로 직접 찾을 때만 나온다. `memory_injection` 과 훅의 자동 검색에는 「사진 있음」과 함께 적은 본문만 나온다.
 - 모델 서버가 꺼졌거나 바쁘거나 설정이 틀리면 1분에서 시작해 30분 간격으로 다시 시도한다. 고치면 이어서 채운다. 만든 지 14일이 지나도 안 되면 `attachment_description_unavailable` 로 끝난다.
 - 깨끗하지 않은 글과 시간 상한(600초) 초과는 합쳐 3번까지다. 다섯 그림이 잇달아 깨끗하지 않은 글로 끝나면 로그에 경고 한 줄이 나온다. 모델과 서버 설정을 본다.
 - 실패한 그림은 같은 호출을 다시 보내면 새 기억으로 다시 설명한다. `memory_id` 로 본문을 직접 채워도 된다.

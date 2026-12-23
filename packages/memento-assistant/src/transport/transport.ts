@@ -27,7 +27,8 @@ export interface RememberResult {
 }
 
 export interface Transport {
-  recall(query: string, filters?: RecallParams['filters'], limit?: number): Promise<RecallResult>;
+  /** automatic: 사용자가 찾지 않았는데 대화에 붙이는 검색이면 true. 서버가 첨부에서 읽은 글을 빼고 준다 */
+  recall(query: string, filters?: RecallParams['filters'], limit?: number, automatic?: boolean): Promise<RecallResult>;
   remember(params: RememberParams): Promise<RememberResult>;
   close(): Promise<void>;
 }

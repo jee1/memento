@@ -23,6 +23,7 @@ import {
   fitRelatedToBudget,
   formatRelatedMemoriesSection,
 } from '../related/related-memories.js';
+import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import { createServerNotesLoader } from './memory-injection-server-notes.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
 import { createPartialNotesProvider, partialSupersedeLines } from '../supersede/supersede-partial-notes.js';
@@ -93,7 +94,7 @@ function findProjectBrief(
 ): ProjectBriefRow | undefined {
   const owners = ownerId === undefined ? [] : Array.isArray(ownerId) ? ownerId : [ownerId];
   const ownerSql = owners.length > 0 ? `AND owner_id IN (${owners.map(() => '?').join(',')})` : '';
-  return DatabaseUtils.get(db, `
+  const row = DatabaseUtils.get(db, `
     SELECT id, content, version FROM memory_item mi
     WHERE project_id = ?
       AND type = 'semantic'
@@ -104,6 +105,7 @@ function findProjectBrief(
     ORDER BY created_at DESC, rowid DESC
     LIMIT 1
   `, [projectId, PROJECT_BRIEF_TAG, ...owners]) as ProjectBriefRow | undefined;
+  return row && hideAttachmentText(db, [row])[0];
 }
 
 const MemoryInjectionSchema = z.object({

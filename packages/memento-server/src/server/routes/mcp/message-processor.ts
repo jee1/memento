@@ -8,6 +8,7 @@ import {
   MemoryNeighborService,
   getVectorSearchEngine,
   callerMemoryScope,
+  hideAttachmentText,
   type CallerMemoryScope
 } from '@memento/core';
 import {
@@ -435,7 +436,7 @@ async function readMemoryResource(
   const memoryData: MemoryResourceData = {
     id: memory.id,
     type: memory.type,
-    content: memory.content,
+    content: hideAttachmentText(db, [memory])[0]!.content,
     importance: memory.importance,
     privacy_scope: memory.privacy_scope,
     tags: memory.tags ? JSON.parse(memory.tags) : [],
@@ -476,7 +477,7 @@ async function attachMemoryNeighbors(
       similarity_threshold: 0.8,
       scope
     });
-    memoryData.neighbors = neighborsResult.neighbors;
+    memoryData.neighbors = hideAttachmentText(db, neighborsResult.neighbors);
     memoryData.neighbors_count = neighborsResult.total_count;
     memoryData.neighbors_query_time = neighborsResult.query_time;
   } catch (error) {

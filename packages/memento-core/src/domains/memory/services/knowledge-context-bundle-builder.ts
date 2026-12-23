@@ -15,6 +15,7 @@ import type {
   RelevanceGateOutcome,
 } from '../../search/index.js';
 import { overlayWorkRecordDisplay } from '../remember/work-record.js';
+import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import type { MetaMemoryService } from '../introspection/meta-memory-service.js';
 import {
   buildItemFilterMeta,
@@ -451,7 +452,7 @@ export async function buildKnowledgeContextBundle(
 
   const renderServerNotes = await params.loadServerNotes?.(memories.slice(0, maxMemories).map((memory) => memory.id));
   const summary = summarizeWithinBudget(
-    overlayWorkRecordDisplay(deps.db, memories),
+    hideAttachmentText(deps.db, overlayWorkRecordDisplay(deps.db, memories)),
     tokenBudget,
     maxMemories,
     renderServerNotes,

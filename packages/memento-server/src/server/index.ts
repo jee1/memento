@@ -31,6 +31,7 @@ ReadResourceRequestSchema,
 import Database from 'better-sqlite3';
 import type { Server as HttpServer } from 'node:http';
 import packageJson from '../../package.json' with { type: 'json' };
+import { readCallerMeta } from './utils/search-caller.js';
 import { settleDetached } from './utils/settle-detached.js';
 import { mcpLogger } from './mcp-logger.js';
 import { deleteServerInfo, isServerAlive, readServerInfo, resolveServerInfoConfigDir } from './server-info.js';
@@ -151,7 +152,7 @@ function registerHandlers() {
       request.params.arguments,
       db,
       serverServices,
-      { transport: 'mcp_stdio', usage: stdioUsageConnection(undefined, () => server.getClientVersion()) },
+      { transport: 'mcp_stdio', usage: stdioUsageConnection(undefined, () => server.getClientVersion()), caller: readCallerMeta(request.params._meta) },
     );
   });
 

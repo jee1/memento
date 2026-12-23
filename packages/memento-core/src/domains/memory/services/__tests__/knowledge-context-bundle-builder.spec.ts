@@ -30,14 +30,19 @@ function stubSearchHit(
   };
 }
 
+/** 결과에 나온 기억은 DB 에도 있다. 없는 기억의 본문은 첨부 글인지 알 수 없어 주입하지 않는다 (#1937) */
 function stubEngine(ranked: HybridSearchResult[]): HybridSearchEngine {
-  const search = vi.fn(async (_db: Database.Database, query: { limit?: number }) => ({
-    items: ranked.slice(0, query.limit ?? 10),
-    total_count: ranked.length,
-    query_time: 1,
-    union_count: ranked.length,
-    reranked_count: ranked.length,
-  }));
+  const search = vi.fn(async (db: Database.Database, query: { limit?: number }) => {
+    const insert = db.prepare('INSERT OR IGNORE INTO memory_item (id, type, content) VALUES (?, ?, ?)');
+    for (const hit of ranked) insert.run(hit.id, hit.type, hit.content);
+    return {
+      items: ranked.slice(0, query.limit ?? 10),
+      total_count: ranked.length,
+      query_time: 1,
+      union_count: ranked.length,
+      reranked_count: ranked.length,
+    };
+  });
   return { search } as unknown as HybridSearchEngine;
 }
 
@@ -136,21 +141,10 @@ describe('buildKnowledgeContextBundle', () => {
       }),
     );
 
-    const search = vi.fn(async (_db: Database.Database, query: { limit?: number }) => {
-      const limit = query.limit ?? 10;
-      return {
-        items: ranked.slice(0, limit),
-        total_count: ranked.length,
-        query_time: 1,
-        union_count: ranked.length,
-        reranked_count: Math.min(limit, ranked.length),
-      };
-    });
-
     const bundle = await buildKnowledgeContextBundle(
       {
         db,
-        hybridSearchEngine: { search } as unknown as HybridSearchEngine,
+        hybridSearchEngine: stubEngine(ranked),
       },
       { query: 'adaptivefill', maxMemories, tokenBudget: 4000 },
     );
@@ -160,29 +154,23 @@ describe('buildKnowledgeContextBundle', () => {
   });
 
   it('포함합니다·함합니다는 기존 정책대로 주입에서 제외하지 않는다 (#781 / #811 FR-004)', async () => {
-    const search = vi.fn(async () => ({
-      items: [
-        stubSearchHit({
-          id: 'ok_포함',
-          content: 'policycheck 시스템은 기능을 포함합니다',
-          finalScore: 0.9,
-        }),
-        stubSearchHit({
-          id: 'ok_함합니다',
-          content: 'policycheck 시스템는 완료를 구현함합니다',
-          finalScore: 0.8,
-        }),
-      ],
-      total_count: 2,
-      query_time: 1,
-      union_count: 2,
-      reranked_count: 2,
-    }));
+    const ranked = [
+      stubSearchHit({
+        id: 'ok_포함',
+        content: 'policycheck 시스템은 기능을 포함합니다',
+        finalScore: 0.9,
+      }),
+      stubSearchHit({
+        id: 'ok_함합니다',
+        content: 'policycheck 시스템는 완료를 구현함합니다',
+        finalScore: 0.8,
+      }),
+    ];
 
     const bundle = await buildKnowledgeContextBundle(
       {
         db,
-        hybridSearchEngine: { search } as unknown as HybridSearchEngine,
+        hybridSearchEngine: stubEngine(ranked),
       },
       { query: 'policycheck', maxMemories: 5, tokenBudget: 2000 },
     );
@@ -200,21 +188,11 @@ describe('buildKnowledgeContextBundle', () => {
         finalScore: 1 - i * 0.01,
       }),
     );
-    const search = vi.fn(async (_db: Database.Database, query: { limit?: number }) => {
-      const limit = query.limit ?? 10;
-      return {
-        items: brokenOnly.slice(0, limit),
-        total_count: brokenOnly.length,
-        query_time: 1,
-        union_count: brokenOnly.length,
-        reranked_count: Math.min(limit, brokenOnly.length),
-      };
-    });
 
     const bundle = await buildKnowledgeContextBundle(
       {
         db,
-        hybridSearchEngine: { search } as unknown as HybridSearchEngine,
+        hybridSearchEngine: stubEngine(brokenOnly),
       },
       { query: 'allcorrupt', maxMemories: 5, tokenBudget: 2000 },
     );

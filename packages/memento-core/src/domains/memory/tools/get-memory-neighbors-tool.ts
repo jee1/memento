@@ -9,6 +9,7 @@ import { BaseTool } from '../../../tools/base-tool.js';
 import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
 import { callerMemoryScope, filterCallerOwnedIds } from '../../../tools/caller-scope.js';
+import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import { MemoryNeighborService } from '../services/memory-neighbor-service.js';
 import { getVectorSearchEngine } from '../../search/index.js';
 import { MemoryEmbeddingService } from '../../embedding/index.js';
@@ -92,7 +93,8 @@ export class GetMemoryNeighborsTool extends BaseTool {
       });
       // getNeighbors already scopes the vector search by owner; kept as a boundary guard.
       const owned = filterCallerOwnedIds(context, result.neighbors.map((n) => n.id));
-      const neighbors = result.neighbors.filter((n) => owned.has(n.id));
+      // 이웃은 부른 쪽이 찾은 기억이 아니라 딸려 오는 기억이다 (#1937 spec 9.6)
+      const neighbors = hideAttachmentText(context.db, result.neighbors.filter((n) => owned.has(n.id)));
       
       this.logInfo('이웃 기억 조회 성공', {
         memory_id: result.memory_id,
