@@ -26,6 +26,7 @@ import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../
 import { discardDescribeCopy, takeDescribeCopy, type DescribeCopy } from '../attachment/attachment-describe-intake.js';
 import { assertDescriptionQueueRoom } from '../attachment/attachment-description-job.js';
 import { AttachmentError, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
+import { closeInboxHandle } from '../attachment/attachment-inbox-lane.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
 import { commandTagOf, sttConverterOf } from '../attachment/attachment-stt-converter.js';
 import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
@@ -132,7 +133,7 @@ const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>)
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
 async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, describe: DescribePlan | null, signal: AbortSignal): Promise<ConvertedAttachment> {
-  const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
+  const { bytes, sha256 } = await readAttachmentBytes(opened.handle, mementoConfig.attachmentMaxBytes, signal);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
     throw new AttachmentError(
@@ -269,7 +270,7 @@ async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> 
     }
     return { opened, audio };
   } catch (error) {
-    await opened.handle.close().catch(() => undefined);
+    closeInboxHandle(opened.handle);
     throw error;
   }
 }
@@ -380,7 +381,7 @@ async function ingestWithAudio(
     return result;
   } finally {
     if (spooled) discardSpooledAudio(spooled);
-    await Promise.all(classified.map((c) => c.opened.handle.close().catch(() => undefined)));
+    for (const { opened } of classified) closeInboxHandle(opened.handle);
   }
 }
 

@@ -123,6 +123,7 @@
     attachment_bound_token_unsupported: '묶인 토큰',
     attachment_platform_unsupported: '지원하지 않는 운영체제',
     attachment_inbox_missing: '받는 폴더 없음',
+    attachment_inbox_not_responding: '받는 폴더 응답 없음',
     attachment_path_not_allowed: '허용하지 않는 경로',
     attachment_not_found: '파일 없음',
     attachment_unreadable: '읽기 권한 없음',

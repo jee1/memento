@@ -6,6 +6,7 @@ const ALL_CODES: AttachmentErrorCode[] = [
   'attachment_bound_token_unsupported',
   'attachment_platform_unsupported',
   'attachment_inbox_missing',
+  'attachment_inbox_not_responding',
   'attachment_path_not_allowed',
   'attachment_not_found',
   'attachment_unreadable',
@@ -19,9 +20,9 @@ const ALL_CODES: AttachmentErrorCode[] = [
 ];
 
 describe('AttachmentError (spec 4.4)', () => {
-  it('14 코드 모두 고정 문구를 갖고 절대 경로를 담지 않는다', () => {
+  it('15 코드 모두 고정 문구를 갖고 절대 경로를 담지 않는다', () => {
     const messages = ALL_CODES.map((code) => new AttachmentError(code).message);
-    expect(new Set(messages).size).toBe(14);
+    expect(new Set(messages).size).toBe(15);
     for (const message of messages) expect(message).not.toMatch(/(^|\s)\/(tmp|home|app|var|usr)\//);
   });
 
@@ -35,6 +36,7 @@ describe('AttachmentError (spec 4.4)', () => {
     expect(new AttachmentError('attachment_path_not_allowed').message).toContain('받는 폴더 기준 상대 경로로 보내십시오');
     expect(new AttachmentError('attachment_unreadable').message).toContain('uid 1001');
     expect(new AttachmentError('attachment_conversion_empty').message).toContain('description 에 무엇이 보이는지 적어 다시 보내십시오');
+    expect(new AttachmentError('attachment_inbox_not_responding').message).toContain('다시 보내십시오');
   });
 
   it('limit, 순번, 설치 안내를 싣는다', () => {

@@ -11,6 +11,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { detectAudioFormat, readAudioDurationMs, type ByteSource } from './attachment-audio-format.js';
 import { currentDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
+import { READ_CHUNK_BYTES, readInboxChunk } from './attachment-path-guard.js';
 import { ensureSpoolRoot, removeJobFiles, resolveSpoolRoot, spoolPathFor } from './attachment-stt-spool.js';
 import { SPOOL_EXTENSIONS, TRANSCRIPTION_QUEUE_LIMIT, type SpoolExt } from './attachment-transcription-job.js';
 
@@ -37,12 +38,12 @@ export interface SpoolLimits {
 async function copyCounted(source: FileHandle, target: string, limits: SpoolLimits): Promise<{ sha256: string; sizeBytes: number }> {
   const out = await open(target, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, SPOOL_FILE_MODE);
   const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
+  const buffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
   let total = 0;
   try {
     for (;;) {
       if (limits.signal?.aborted) throw new AttachmentError('attachment_conversion_timeout');
-      const { bytesRead } = await source.read(buffer, 0, CHUNK_BYTES, total);
+      const bytesRead = await readInboxChunk(source, buffer, 0, total);
       if (bytesRead === 0) break;
       total += bytesRead;
       if (total > limits.maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
