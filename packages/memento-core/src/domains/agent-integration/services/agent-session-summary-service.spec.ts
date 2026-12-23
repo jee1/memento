@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
+import { splitOutbound } from '../../../shared/utils/attachment-egress.js';
 import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
 import {
@@ -141,6 +142,25 @@ describe('AgentSessionSummaryService', () => {
         observationCount: 3,
       }),
     ]);
+  });
+
+  it('첨부 설명이 도구 입력에 든 세션의 요약은 밖의 모델로 보내지 않는다 (#1937)', () => {
+    createSession();
+    addObservation({
+      id: 'observation-tool', eventType: 'TOOL_RESULT', sequenceNo: 2, toolName: 'mcp__memento__remember', outcome: 'success',
+      // 훅이 보내는 모양: 도구 입력과 결과가 그대로 들어온다
+      payloadJson: JSON.stringify({
+        tool_name: 'mcp__memento__remember', outcome: 'success',
+        input: { content: '보통 글', attachments: [{ path: 'a.jpg', description: '표식 사진 속 내용' }] }, output: { ok: true },
+      }),
+    });
+    repository.updateSession('session-1', { status: 'COMPLETED' }, '2026-06-06T00:00:09.000Z');
+
+    const { memoryId } = service.summarize('session-1');
+
+    const content = db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(memoryId) as string;
+    expect(content).toContain('표식 사진 속 내용');
+    expect(splitOutbound(db, [{ id: memoryId!, content }]).sendable).toEqual([]);
   });
 
   it('returns the existing summary without creating duplicates', () => {

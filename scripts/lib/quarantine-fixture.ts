@@ -22,6 +22,7 @@ export function createFixtureDb(): Database.Database {
       privacy_scope TEXT DEFAULT 'private',
       is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
       deleted_at TEXT,
+      origin_source TEXT,
       recall_count INTEGER,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );

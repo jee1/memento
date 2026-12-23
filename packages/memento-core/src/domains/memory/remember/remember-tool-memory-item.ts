@@ -23,7 +23,7 @@ import { findExistingProceduralMemory } from './remember-tool-db-helpers.js';
 import { prepareReflectionNotes } from './remember-tool-reflection.js';
 import { launchBackgroundAugmentation } from './remember-tool-augmentation.js';
 import { resolveStoredContent } from './work-record.js';
-import { inheritEpisodicSources } from '../../../shared/utils/attachment-egress.js';
+import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
 import { mergeOriginAttachments, type AttachmentSummary } from '../attachment/attachment-body.js';
 import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
@@ -325,13 +325,10 @@ async function persistMemoryItem(
       const createdAt = new Date().toISOString();
       // 제자리 갱신이 origin_source 를 덮어도 옛 첨부 기록은 남긴다. 대체 자동 적용 제외가 풀리지 않게 (#1937 spec 4.2)
       const replacedId = isUpdate ? id : update_mode === 'versioned' ? existingMemory?.id : undefined;
-      const replacedOrigin = replacedId === undefined
-        ? undefined
-        : (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(replacedId) as { origin_source?: string | null } | undefined)?.origin_source;
-      const origin_source = inheritEpisodicSources(
-        replacedOrigin,
-        isUpdate ? mergeOriginAttachments(replacedOrigin, ctx.origin_source) : ctx.origin_source,
-      );
+      const merged_origin = isUpdate
+        ? mergeOriginAttachments((db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(id) as { origin_source?: string | null } | undefined)?.origin_source, ctx.origin_source)
+        : ctx.origin_source;
+      const origin_source = replacedId === undefined ? merged_origin : inheritAttachmentSources(db, replacedId, merged_origin);
       const sharedValues = buildSharedColumnValues(params, { ...ctx, origin_source }, previous, finalReflectionNotes, createdAt, host);
       if (isUpdate) {
         if (mergeHistory) insertMergeHistory(db, mergeHistory);

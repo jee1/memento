@@ -53,24 +53,28 @@ function parsedOrigin(originSource: string | null | undefined): { tool?: unknown
   }
 }
 
-/** 수면 통합이 만든 시맨틱의 근거 기억. 요약은 머리 줄 없이 풀어 쓴 글이라 근거를 봐야 첨부에서 왔는지 안다 */
+interface OriginContext {
+  /** 수면 통합이 만든 시맨틱의 근거 기억. 요약은 머리 줄 없이 풀어 쓴 글이라 근거를 봐야 첨부에서 왔는지 안다 */
+  source_episodic_ids?: unknown;
+  /** 첨부 글이 옮겨졌는데 그것을 알려 주던 근거 기억이나 도구 이름이 사라진 기억 */
+  from_attachment?: unknown;
+}
+
+function contextOf(originSource: string | null | undefined): OriginContext {
+  if (!originSource?.includes('"source_episodic_ids"') && !originSource?.includes('"from_attachment"')) return {};
+  const context = parsedOrigin(originSource)?.context;
+  return context !== null && typeof context === 'object' ? context : {};
+}
+
 function sourceEpisodicIds(originSource: string | null | undefined): string[] {
-  if (!originSource?.includes('"source_episodic_ids"')) return [];
-  const context = parsedOrigin(originSource)?.context as { source_episodic_ids?: unknown } | null | undefined;
-  const ids = context?.source_episodic_ids;
+  const ids = contextOf(originSource).source_episodic_ids;
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
 }
 
-/** 요약을 고쳐 쓰면 origin_source 가 새로 만들어진다. 근거 기억을 이어 두지 않으면 고친 요약이 관문을 지난다 */
-export function inheritEpisodicSources(previous: string | null | undefined, next: string): string {
-  const inherited = sourceEpisodicIds(previous);
-  const parsed = parsedOrigin(next);
-  if (inherited.length === 0 || !parsed) return next;
+function withContext(originSource: string, added: OriginContext): string {
+  const parsed = parsedOrigin(originSource) ?? {};
   const context = parsed.context !== null && typeof parsed.context === 'object' ? parsed.context : {};
-  return JSON.stringify({
-    ...parsed,
-    context: { ...context, source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] },
-  });
+  return JSON.stringify({ ...parsed, context: { ...context, ...added } });
 }
 
 /**
@@ -82,7 +86,8 @@ function isSessionSummaryWithAttachments(row: OriginRow): boolean {
 }
 
 function carriesAttachmentText(row: OriginRow): boolean {
-  return marksAttachments(row.originSource) || holdsAttachmentLines(row.content) || isSessionSummaryWithAttachments(row);
+  return marksAttachments(row.originSource) || holdsAttachmentLines(row.content)
+    || contextOf(row.originSource).from_attachment === true || isSessionSummaryWithAttachments(row);
 }
 
 interface OriginRow {
@@ -97,6 +102,34 @@ function readOrigins(db: Database.Database, ids: readonly string[]): Map<string,
     .prepare('SELECT id, origin_source AS originSource, content FROM memory_item WHERE id IN (SELECT value FROM json_each(?))')
     .all(JSON.stringify(ids)) as OriginRow[];
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** 기억을 고쳐 쓰면 origin_source 가 새로 만들어진다. 첨부에서 왔다는 근거를 잇지 않으면 고친 기억이 관문을 지난다 */
+export function inheritAttachmentSources(db: Database.Database, previousId: string, next: string): string {
+  const previous = readOrigins(db, [previousId]).get(previousId);
+  if (!previous) return next;
+  const inherited = sourceEpisodicIds(previous.originSource);
+  const fromAttachment = contextOf(previous.originSource).from_attachment === true || isSessionSummaryWithAttachments(previous);
+  if (inherited.length === 0 && !fromAttachment) return next;
+  return withContext(next, {
+    ...(inherited.length > 0 ? { source_episodic_ids: [...new Set([...inherited, ...sourceEpisodicIds(next)])] } : {}),
+    ...(fromAttachment ? { from_attachment: true } : {}),
+  });
+}
+
+/** 첨부 기억을 지우기 전에 부른다. 지운 뒤에는 그 기억으로 만든 요약이 첨부에서 왔는지 알 길이 없어 요약에 적어 둔다 */
+export function markSummariesOfAttachment(db: Database.Database, memoryId: string): void {
+  const row = readOrigins(db, [memoryId]).get(memoryId);
+  if (!row || !carriesAttachmentText(row)) return;
+  const summaries = db
+    .prepare(`SELECT id, origin_source AS originSource FROM memory_item WHERE instr(origin_source, '"source_episodic_ids"') > 0 AND instr(origin_source, ?) > 0`)
+    .all(JSON.stringify(memoryId)) as Array<{ id: string; originSource: string }>;
+  const update = db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?');
+  for (const summary of summaries) {
+    if (sourceEpisodicIds(summary.originSource).includes(memoryId)) {
+      update.run(withContext(summary.originSource, { from_attachment: true }), summary.id);
+    }
+  }
 }
 
 export function attachmentTextMayLeave(): boolean {

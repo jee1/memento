@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import type Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hardDeleteMemoryItem } from '../../domains/forgetting/index.js';
 import { setupTestDatabase } from '../../test/helpers/test-database.js';
-import { holdsAttachmentLines, inheritEpisodicSources, marksAttachments, splitOutbound } from './attachment-egress.js';
+import { holdsAttachmentLines, inheritAttachmentSources, marksAttachments, splitOutbound } from './attachment-egress.js';
 import { SERVER_LINE_HEADS } from './server-line-heads.js';
 
 describe('첨부 글 알아보기 (#1937)', () => {
@@ -57,19 +59,51 @@ describe('요약의 근거 기억 (#1937)', () => {
   });
 });
 
-describe('근거 기억 잇기 (#1937)', () => {
-  const digest = JSON.stringify({ tool: 'sleep-consolidation', context: { source_episodic_ids: ['a', 'b'] } });
+describe('첨부에서 온 근거 잇기 (#1937)', () => {
+  let db: Database.Database;
+  const add = (id: string, origin: unknown, content = '풀어 쓴 요약') =>
+    db.prepare(`INSERT INTO memory_item (id, type, content, origin_source) VALUES (?, 'semantic', ?, ?)`).run(id, content, JSON.stringify(origin));
+  const digestOf = (...sources: string[]) => ({ tool: 'sleep-consolidation', context: { source_episodic_ids: sources } });
+  const sendable = (...ids: string[]) => splitOutbound(db, ids.map((id) => ({ id, content: '풀어 쓴 요약' }))).sendable.map((m) => m.id);
+
+  beforeEach(async () => {
+    db = await setupTestDatabase();
+    db.pragma('foreign_keys = ON');
+  });
+  afterEach(() => db.close());
 
   it('고친 요약의 새 origin 에 옛 근거를 더하고 새 칸은 그대로 둔다', () => {
+    add('digest', digestOf('a', 'b'));
     const next = JSON.stringify({ tool: 'remember', context: { type: 'semantic', source_episodic_ids: ['b', 'c'] } });
-    expect(JSON.parse(inheritEpisodicSources(digest, next))).toEqual({
+    expect(JSON.parse(inheritAttachmentSources(db, 'digest', next))).toEqual({
       tool: 'remember', context: { type: 'semantic', source_episodic_ids: ['a', 'b', 'c'] },
     });
   });
 
   it('근거가 없던 기억의 origin 은 글자 그대로 둔다', () => {
-    expect(inheritEpisodicSources('{"tool":"remember"}', '{ "tool": "x" }')).toBe('{ "tool": "x" }');
-    expect(inheritEpisodicSources(undefined, '{ "tool": "x" }')).toBe('{ "tool": "x" }');
+    add('plain', { tool: 'remember' });
+    expect(inheritAttachmentSources(db, 'plain', '{ "tool": "x" }')).toBe('{ "tool": "x" }');
+    expect(inheritAttachmentSources(db, 'gone', '{ "tool": "x" }')).toBe('{ "tool": "x" }');
+  });
+
+  it('세션 요약은 고쳐서 도구 이름이 바뀌어도 첨부에서 왔다는 표시가 남는다', () => {
+    add('session', { tool: 'agent-session-summary' }, '{"attachments": []}');
+    const once = inheritAttachmentSources(db, 'session', '{"tool":"remember"}');
+    add('edited', JSON.parse(once));
+    add('again', JSON.parse(inheritAttachmentSources(db, 'edited', '{"tool":"remember"}')));
+    expect(sendable('edited', 'again')).toEqual([]);
+  });
+
+  it('근거인 첨부 기억이 영구 삭제된 뒤에도 요약을 보내지 않는다. 보통 기억이 지워진 요약은 그대로 보낸다', () => {
+    add('photo', { attachments: [{ kind: 'image' }] });
+    add('plain', { tool: 'remember' });
+    add('from-photo', digestOf('photo', 'plain'));
+    add('from-plain', digestOf('plain'));
+    for (const id of ['photo', 'plain']) {
+      expect(hardDeleteMemoryItem(db, id, { reason: '시험', policy: 'manual' } as never, { force: true })).toBe(true);
+    }
+
+    expect(sendable('from-photo', 'from-plain')).toEqual(['from-plain']);
   });
 });
 

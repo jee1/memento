@@ -11,6 +11,7 @@
 import type Database from 'better-sqlite3';
 import { resolveSoftDeleteGracePeriodDays } from '../../../shared/config/index.js';
 import { supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
+import { markSummariesOfAttachment } from '../../../shared/utils/attachment-egress.js';
 import { ForgettingEventRepository } from './forgetting-event-repository.js';
 
 /** 삭제 전이가 남기는 망각 이벤트 (memory_forgetting_event) */
@@ -136,10 +137,10 @@ export function hardDeleteMemoryItem(
     options.force ? '' : ' AND COALESCE(pinned, 0) = 0',
   ].join('');
   return db.transaction(() => {
-    const { changes } = db
-      .prepare(`DELETE FROM memory_item WHERE id = ?${guards}${scope.sql}`)
-      .run(memoryId, ...scope.params);
-    if (changes === 0) return false;
+    const target = db.prepare(`SELECT 1 FROM memory_item WHERE id = ?${guards}${scope.sql}`).get(memoryId, ...scope.params);
+    if (!target) return false;
+    markSummariesOfAttachment(db, memoryId);
+    db.prepare('DELETE FROM memory_item WHERE id = ?').run(memoryId);
     forgettingEvents.insert(db, {
       memory_id: memoryId,
       action: 'hard',
