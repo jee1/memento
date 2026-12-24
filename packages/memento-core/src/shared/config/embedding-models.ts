@@ -40,6 +40,8 @@ export interface LocalEmbeddingModel {
     readonly supersedeCandidate: number;
     /** 이웃 기억 기본 임계값 */
     readonly neighbor: number;
+    /** 이을지 물을 앞 기록의 하한 (MEMENTO_MEMORY_LINK) */
+    readonly memoryLink: number;
     /** 앵커 슬롯별 벡터 임계값 */
     readonly anchorSlots: { readonly A: number; readonly B: number; readonly C: number };
   };
@@ -57,6 +59,7 @@ export const LOCAL_EMBEDDING_MODEL: LocalEmbeddingModel = {
     rememberDedup: 0.794,
     supersedeCandidate: 0.668,
     neighbor: 0.745,
+    memoryLink: 0.70,
     anchorSlots: { A: 0.745, B: 0.649, C: 0.566 },
   },
 };
