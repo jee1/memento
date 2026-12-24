@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import type { IRetryManager } from '../../interfaces/retry-manager.interface.js';
 import { mementoConfig } from '../../config/index.js';
-import { AnthropicChatLlm, AnthropicStopReasonError, createAnthropicChatLlm, isRetryableAnthropicError } from './anthropic-chat-llm.js';
+import { AnthropicChatLlm, createAnthropicChatLlm, isRetryableAnthropicError } from './anthropic-chat-llm.js';
 import { classifyLlmAttemptOutcome } from '../llm-usage/llm-usage-classify.js';
 import { judgeSupersedePair } from '../../../domains/memory/supersede/supersede-judge.js';
 
@@ -146,7 +146,7 @@ describe('AnthropicChatLlm (#1840)', () => {
     expect(record.mock.calls[0]![0]).not.toHaveProperty('failureReason');
   });
 
-  it('stop_reason 이 정상이 아닌 종료면 supersede 판정은 parse_failed, max_tokens 는 llm_failed 로 센다', async () => {
+  it('입력 때문에 생긴 stop_reason 만 supersede 판정에서 parse_failed 로 센다', async () => {
     const old = { id: 'a', content: 'x' } as never;
     const llmWith = (stopReason: string) =>
       new AnthropicChatLlm(clientWith(vi.fn().mockResolvedValue(reply({ stop_reason: stopReason }))), retryManager);
@@ -154,6 +154,14 @@ describe('AnthropicChatLlm (#1840)', () => {
     expect(await judgeSupersedePair(llmWith('schema_enforcement_failed'), 'claude-haiku-5-5', old, old)).toEqual({
       kind: 'failed',
       reason: 'parse_failed',
+    });
+    expect(await judgeSupersedePair(llmWith('model_context_window_exceeded'), 'claude-haiku-5-5', old, old)).toEqual({
+      kind: 'failed',
+      reason: 'parse_failed',
+    });
+    expect(await judgeSupersedePair(llmWith('some_new_reason'), 'claude-haiku-5-5', old, old)).toEqual({
+      kind: 'failed',
+      reason: 'llm_failed',
     });
     expect(await judgeSupersedePair(llmWith('max_tokens'), 'claude-haiku-5-5', old, old)).toEqual({
       kind: 'failed',
