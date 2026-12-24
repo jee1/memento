@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'fs';
 
-/** agent 분기용: argv[2..]에서 글로벌 옵션 쌍 제거 (agent-ask.ts와 동일 규칙). */
+/** argv[2..]에서 글로벌 옵션 쌍 제거. */
 export function stripGlobalCliArgs(argv: string[]): string[] {
   const out: string[] = [];
   for (let i = 2; i < argv.length; i++) {
