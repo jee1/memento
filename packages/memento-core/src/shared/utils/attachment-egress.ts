@@ -252,6 +252,12 @@ export function attachmentTextMayLeave(): boolean {
   return mementoConfig.attachmentTextEgress;
 }
 
+/** 질의도 본문과 같이 밖으로 나간다. 보낼 수 없으면 null 이고, 그때는 모델에 묻지 않는다 (#2157) */
+export function outboundQuery(query: string): OutboundText | null {
+  if (attachmentTextMayLeave() || !holdsAttachmentLines(query)) return query as OutboundText;
+  return null;
+}
+
 /**
  * 밖의 모델에 보내도 되는 기억과 보내지 않는 기억을 가른다. 순서는 그대로다.
  * DB 에 없는 id 는 첨부 기억이었는지 알 수 없어 보내지 않는다. 요약은 근거 기억 가운데 첨부 기억이 있으면 보내지 않는다.

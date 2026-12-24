@@ -1,9 +1,10 @@
 /**
  * 게이트에 후보를 보내고 질의 판정을 낸다. 첨부에서 나온 글은 판정기에 보내지 않고 로컬 검색 점수로 남길지 정한다 (#1937).
+ * 질의에 첨부 덩어리 줄이 있으면 질의도 보내지 않는다 (#2157).
  */
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../../shared/config/index.js';
-import { splitOutbound } from '../../../../shared/utils/attachment-egress.js';
+import { outboundQuery, type OutboundSplit, splitOutbound } from '../../../../shared/utils/attachment-egress.js';
 import { hybridFusionRelevance } from '../../algorithms/hybrid-result-ranker.js';
 import type { HybridSearchResult } from '../../algorithms/hybrid-search-types.js';
 import {
@@ -55,6 +56,7 @@ export interface JudgedGateCandidates<T extends GateCandidate = GateCandidate> {
 /**
  * ranked 의 앞 windowSize 건을 판정한다. 그 안에 첨부 기억이 있으면 아래 순위의 보낼 수 있는 후보로 채워 묻는 수를 맞춘다.
  * 첨부 기억이 앞자리를 다 차지했다고 묻지도 않고 기각하지 않게 한다. 남길 첨부 기억은 앞 windowSize 건에서만 고른다
+ * 질의를 보낼 수 없으면 앞 windowSize 건을 모두 보내지 않은 후보로 다룬다 (#2157)
  */
 export async function judgeGateCandidates<T extends GateCandidate>(
   gate: IRelevanceGatePort,
@@ -63,12 +65,17 @@ export async function judgeGateCandidates<T extends GateCandidate>(
   ranked: readonly T[],
   windowSize = ranked.length,
 ): Promise<JudgedGateCandidates<T>> {
-  const split = splitOutbound(db, ranked.map((item) => ({ id: item.id, content: item.content ?? '' })));
+  const sentQuery = outboundQuery(query);
+  const docs = ranked.map((item) => ({ id: item.id, content: item.content ?? '' }));
+  const split: OutboundSplit<(typeof docs)[number]> =
+    sentQuery === null ? { sendable: [], withheld: docs } : splitOutbound(db, docs);
   const inWindow = new Set(ranked.slice(0, windowSize).map((item) => item.id));
   const sendable = split.sendable.slice(0, windowSize);
   const withheld = split.withheld.filter((doc) => inWindow.has(doc.id));
   const sentIds = new Set(sendable.map((doc) => doc.id));
-  const sentScores = sendable.length > 0 ? await gate.score(query, sendable.map((doc) => doc.content)) : [];
+  const sentScores = sentQuery !== null && sendable.length > 0
+    ? await gate.score(sentQuery, sendable.map((doc) => doc.content))
+    : [];
   const scoreById = new Map(sendable.map((doc, index) => [doc.id, sentScores[index] ?? Number.NaN]));
 
   const withheldIds = new Set(withheld.map((doc) => doc.id));

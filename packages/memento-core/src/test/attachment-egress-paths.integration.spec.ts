@@ -169,6 +169,39 @@ describe('검색 게이트', () => {
     });
   });
 
+  it('질의에 첨부 덩어리가 있으면 게이트에 묻지 않고 로컬 점수로 남긴다', async () => {
+    insert('plain', `회의실 주전자 ${PLAIN}`);
+    const engine = engineWithDb();
+    override('SEARCH_REJECTION_GATE', 'typesafe');
+    // 긴 질의는 시험용 임베딩에서 점수가 낮다. 남는 기억이 있어야 연결을 확인한다
+    const ranker = (engine as unknown as { resultRanker: { combineAndSortResults: (...args: unknown[]) => Promise<object[]> } }).resultRanker;
+    const original = ranker.combineAndSortResults.bind(ranker);
+    vi.spyOn(ranker, 'combineAndSortResults').mockImplementation(async (...args) =>
+      (await original(...args)).map((item) => ({ ...item, textScore: 0.9, vectorScore: 0.9 })));
+
+    const found = await engine.search(db, { query: `회의실 주전자\n${blockOf('그림 설명', '회의실 주전자')}`, limit: 10 });
+
+    expect(sent).toEqual([]);
+    expect(found.rejection_gate).toMatchObject({ verdict: 'passed', withheld: 1, judge_verdict: 'not_asked' });
+    expect(found.gate_item_scores).toEqual([{ id: 'plain', score: null, kept_unsent: true }]);
+    expect(found.items.map((item) => item.id)).toEqual(['plain']);
+  });
+
+  it('첨부 덩어리가 든 질의로 문맥 묶음을 만들며 검색을 넓혀도 게이트에 묻지 않는다', async () => {
+    insert('plain', `회의실 주전자 ${PLAIN}`);
+    const engine = engineWithDb();
+    override('SEARCH_REJECTION_GATE', 'typesafe');
+    const search = vi.spyOn(engine, 'search');
+
+    await buildKnowledgeContextBundle(
+      { db, hybridSearchEngine: engine },
+      { query: `회의실 주전자\n${blockOf('그림 설명', '회의실 주전자')}`, maxMemories: 5, outbound: outboundFilter(db) },
+    );
+
+    expect(search).toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
   it('저장된 설정이 env 와 달라도(env 없음, DB 는 켜짐) 막는다', async () => {
     insert('photo', blockOf('그림 설명'), { origin: originOf('그림 설명') });
     insert('plain', `회의실 주전자 ${PLAIN}`);

@@ -94,4 +94,39 @@ describe('judgeGateCandidates', () => {
     mementoConfig.searchRejectionGateOnError = 'pass';
     expect(await judgeGateCandidates(gate(), db, 'q', items)).toMatchObject({ outcome: 'fail_open', verdict: { rejected: false } });
   });
+
+  const HEAD_QUERY = '[첨부 1: 그림, 원본은 받는 폴더에] 회의실';
+
+  it.each([
+    ['덩어리 머리', HEAD_QUERY],
+    ['그림 설명 머리', '그림 설명(모델이 씀, 장소는 틀리기도 함): 회의실'],
+    ['원본 지문', `원본 sha256: ${'a'.repeat(64)}`],
+  ])('질의에 첨부 줄(%s)이 있으면 묻지 않고 앞자리를 로컬 점수로 정한다', async (_name, query) => {
+    mementoConfig.searchRejectionGateOnError = 'open';
+    const g = gate(0.9);
+    const items = [candidate('near'), candidate('far', { relevance: 0.2 }), candidate('photo', { attachment: true }), candidate('below')];
+
+    const judged = await judgeGateCandidates(g, db, query, items, 3);
+
+    expect(g.score).not.toHaveBeenCalled();
+    expect(judged).toMatchObject({ outcome: 'passed', judgeVerdict: 'not_asked', withheld: 3, verdict: { rejected: true, topScore: null } });
+    expect(judged.candidates.map((item) => item.id)).toEqual(['near', 'far', 'photo']);
+    expect([...judged.keptUnsentIds]).toEqual(['near', 'photo']);
+  });
+
+  it('질의에 첨부 줄이 있고 로컬 점수가 모두 모자라면 기각이다', async () => {
+    const judged = await judgeGateCandidates(gate(0.9), db, HEAD_QUERY, [candidate('far', { relevance: 0.2 })]);
+    expect(judged).toMatchObject({ outcome: 'rejected', judgeVerdict: 'not_asked' });
+  });
+
+  it.each([
+    ['첨부를 말할 뿐인 질의', '첨부 1 그림 설명(모델) 원본 sha256 이 뭐지', false],
+    ['보내기를 켠 설치의 첨부 줄 질의', HEAD_QUERY, true],
+  ])('%s는 그대로 한 번 묻는다', async (_name, query, egress) => {
+    mementoConfig.attachmentTextEgress = egress;
+    const g = gate(0.9);
+    const judged = await judgeGateCandidates(g, db, query, [candidate('plain')]);
+    expect(g.score.mock.calls).toEqual([[query, ['본문 plain']]]);
+    expect(judged).toMatchObject({ outcome: 'passed', judgeVerdict: 'passed', withheld: 0, scores: [0.9] });
+  });
 });
