@@ -300,6 +300,20 @@ describe.each(WAYS)('멈춘 받는 폴더: $way', ({ worker }) => {
     expect(count('memory_item')).toBe(1);
   });
 
+  it('파일 일마다 오래 걸려 여는 데만 300초를 넘기면 호출 전체 상한에서 끝난다', async () => {
+    fsLog.gate = (name) => (name === 'close' ? undefined : new Promise((resolve) => setTimeout(resolve, LIMIT_MS - 1000)));
+    const call = remember(Array(5).fill('link/b.png'), worker);
+    let waited = 0;
+    for (; waited < 400_000 && !call.done; waited += 1000) {
+      await vi.advanceTimersByTimeAsync(1000);
+      await settle(3);
+    }
+    expect(call).toMatchObject({ done: true, error: 'attachment_conversion_timeout' });
+    // 도구 상한(호출 상한 + 30초)보다 먼저 까닭이 있는 오류로 끝나야 한다
+    expect(waited).toBeLessThan(330_000);
+    expectNothingLeft();
+  });
+
   it('첨부를 읽다 멈춘 동안에도 위치 조회는 답한다', async () => {
     const stuck = hangWhen((name) => name === 'open');
     remember(['a.png'], worker);

@@ -47,14 +47,21 @@ async function drain(): Promise<void> {
   busy = false;
 }
 
-/** 줄에 서서 파일 일 하나를 돌린다. 폴더가 멈췄으면 attachment_inbox_not_responding 이고, 멈춘 동안의 새 일은 파일에 닿지 않고 바로 거절한다 */
-export const inboxStep: FileStep = (op, late) => {
+/**
+ * 줄에 서서 파일 일 하나를 돌린다. 폴더가 멈췄으면 attachment_inbox_not_responding 이고, 멈춘 동안의 새 일은 파일에 닿지 않고 바로 거절한다.
+ * 차례가 왔을 때 호출 전체 상한(signal)이 지났으면 돌리지 않고 attachment_conversion_timeout 이다
+ */
+export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
   const notResponding = (): AttachmentError => new AttachmentError('attachment_inbox_not_responding');
   if (stalled) return Promise.reject(notResponding());
   return new Promise((resolve, reject) => {
     let given = false;
     waiting.push({
       run: async () => {
+        if (signal?.aborted) {
+          reject(new AttachmentError('attachment_conversion_timeout'));
+          return;
+        }
         try {
           const value = await op();
           if (given) late?.(value);
@@ -70,7 +77,7 @@ export const inboxStep: FileStep = (op, late) => {
     });
     void drain();
   });
-};
+}
 
 /** 받는 폴더의 핸들을 닫는다. 읽기가 멈춘 핸들의 close 는 그 읽기가 돌아와야 끝나므로 기다리지 않는다 */
 export function closeInboxHandle(handle: { close(): Promise<void> }): void {

@@ -42,8 +42,7 @@ async function copyCounted(source: FileHandle, target: string, limits: SpoolLimi
   let total = 0;
   try {
     for (;;) {
-      if (limits.signal?.aborted) throw new AttachmentError('attachment_conversion_timeout');
-      const bytesRead = await readInboxChunk(source, buffer, 0, total);
+      const bytesRead = await readInboxChunk(source, buffer, 0, total, limits.signal);
       if (bytesRead === 0) break;
       total += bytesRead;
       if (total > limits.maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });

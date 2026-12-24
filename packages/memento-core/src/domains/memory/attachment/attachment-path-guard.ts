@@ -19,6 +19,8 @@ export interface InboxOptions {
   root?: string;
   /** 파일 크기 상한(바이트). 기본은 설정 MEMENTO_ATTACHMENT_MAX_BYTES. */
   maxBytes?: number;
+  /** 호출 전체 상한. 지나면 남은 파일 일을 돌리지 않는다 */
+  signal?: AbortSignal;
   /** 시험 전용. 부모 검사(4단계)와 열기(5단계) 사이에 불려 그 경쟁을 시험이 재현하게 한다. */
   afterParentCheck?: () => void | Promise<void>;
 }
@@ -162,7 +164,8 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   if (process.platform === 'win32') throw new AttachmentError('attachment_platform_unsupported');
   const configuredRoot = path.resolve(opts.root ?? mementoConfig.attachmentInboxDir);
   const maxBytes = opts.maxBytes ?? mementoConfig.attachmentMaxBytes;
-  const realRoot = await resolveRealRoot(configuredRoot, inboxStep);
+  const step: FileStep = (op, late) => inboxStep(op, late, opts.signal);
+  const realRoot = await resolveRealRoot(configuredRoot, step);
   const rel = relativeInsideRoot(rawPath, configuredRoot, realRoot);
   const parent = path.dirname(path.join(realRoot, rel));
   const base = path.basename(rel);
@@ -170,9 +173,9 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   let parentReal: string;
   let filePath: string;
   try {
-    parentReal = await resolveParentInside(realRoot, path.dirname(rel), inboxStep);
+    parentReal = await resolveParentInside(realRoot, path.dirname(rel), step);
     filePath = path.join(parentReal, base);
-    if (!(await inboxStep(() => lstat(filePath))).isFile()) throw notAllowed();
+    if (!(await step(() => lstat(filePath))).isFile()) throw notAllowed();
   } catch (error) {
     throw mapFsError(error);
   }
@@ -181,16 +184,16 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
 
   let handle: FileHandle;
   try {
-    handle = await inboxStep(() => open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK), closeInboxHandle);
+    handle = await step(() => open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK), closeInboxHandle);
   } catch (error) {
     throw mapFsError(error);
   }
   try {
-    const opened = await inboxStep(() => handle.stat({ bigint: true }));
+    const opened = await step(() => handle.stat({ bigint: true }));
     if (!opened.isFile() || opened.nlink !== 1n) throw notAllowed();
     if (opened.size > BigInt(maxBytes)) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
-    if ((await inboxStep(() => realpath(parent))) !== parentReal) throw notAllowed();
-    const onDisk = await inboxStep(() => lstat(filePath, { bigint: true }));
+    if ((await step(() => realpath(parent))) !== parentReal) throw notAllowed();
+    const onDisk = await step(() => lstat(filePath, { bigint: true }));
     if (!onDisk.isFile() || onDisk.dev !== opened.dev || onDisk.ino !== opened.ino) throw notAllowed();
     return { handle, relPath: rel.split(path.sep).join('/'), size: Number(opened.size) };
   } catch (error) {
@@ -200,9 +203,9 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
 }
 
 /** 받는 폴더의 핸들에서 한 조각을 읽는다. 한 번에 READ_CHUNK_BYTES 까지만 읽어 느린 폴더의 큰 읽기를 멈춤으로 보지 않게 한다 */
-export async function readInboxChunk(handle: FileHandle, buffer: Buffer, offset: number, position: number | null): Promise<number> {
+export async function readInboxChunk(handle: FileHandle, buffer: Buffer, offset: number, position: number | null, signal?: AbortSignal): Promise<number> {
   const length = Math.min(READ_CHUNK_BYTES, buffer.length - offset);
-  return (await inboxStep(() => handle.read(buffer, offset, length, position))).bytesRead;
+  return (await inboxStep(() => handle.read(buffer, offset, length, position), undefined, signal)).bytesRead;
 }
 
 /**
@@ -222,8 +225,7 @@ export async function readAttachmentBytes(
     buffer = Buffer.allocUnsafe(Math.min(Math.max(expected, 0), maxBytes) + 1);
     for (;;) {
       if (total === buffer.length) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
-      if (signal?.aborted) throw new AttachmentError('attachment_conversion_timeout');
-      const bytesRead = await readInboxChunk(handle, buffer, total, null);
+      const bytesRead = await readInboxChunk(handle, buffer, total, null, signal);
       if (bytesRead === 0) break;
       hash.update(buffer.subarray(total, total + bytesRead));
       total += bytesRead;

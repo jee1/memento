@@ -240,7 +240,7 @@ async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePl
   return withConversionSlot(async () => {
     await sweepStaleTemp().catch(() => undefined);
     const converted = await convertInOrder(
-      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path) })),
+      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path, { signal }) })),
       mementoConfig.attachmentTextMaxChars,
       describe,
       signal,
@@ -257,8 +257,8 @@ interface ClassifiedInput {
 }
 
 /** 두 상한 가운데 큰 값으로 열고 앞 바이트로 갈래를 고른 뒤 종류별 크기 상한을 건다(19.4) */
-async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> {
-  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes) });
+async function openClassified(input: AttachmentInput, signal: AbortSignal): Promise<ClassifiedInput> {
+  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes), signal });
   try {
     const head = await readAttachmentHead(opened.handle);
     const image = detectAttachmentKind(head);
@@ -322,7 +322,7 @@ async function ingestWithAudio(
   try {
     let audioAt = -1;
     for (const [i, input] of inputs.entries()) {
-      classified.push(await atIndex(i, () => openClassified(input)));
+      classified.push(await atIndex(i, () => openClassified(input, signal)));
       if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1, kind: 'audio' });
       if (classified[i]!.audio) audioAt = i;
     }
