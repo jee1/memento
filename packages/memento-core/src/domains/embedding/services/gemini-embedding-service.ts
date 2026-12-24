@@ -19,6 +19,7 @@ import {
   generateEmbeddingCacheKey,
   truncateEmbeddingText,
 } from './embedding-helpers.js';
+import { isRetryableEmbeddingError } from './is-retryable-embedding-error.js';
 
 interface GeminiEmbeddingResult {
   embedding: number[];
@@ -120,17 +121,7 @@ export class GeminiEmbeddingService {
           {
             maxAttempts: retryOptions.embedding_api.maxAttempts,
             baseDelay: retryOptions.embedding_api.baseDelay,
-            shouldRetry: (error: Error) => {
-              // 네트워크 에러나 일시적 오류만 재시도
-              const message = error.message.toLowerCase();
-              return message.includes('network') || 
-                     message.includes('timeout') || 
-                     message.includes('rate limit') ||
-                     message.includes('server error') ||
-                     message.includes('503') ||
-                     message.includes('502') ||
-                     message.includes('500');
-            },
+            shouldRetry: isRetryableEmbeddingError,
             onRetry: (error: Error, attempt: number, delay: number) => {
               logger.warn('Gemini 임베딩 API 호출 재시도', {
                 attempt,
