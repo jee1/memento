@@ -105,7 +105,14 @@ function postWaiting(
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('error', onError);
-      res.on('end', () => done(new Response(Buffer.concat(chunks).toString('utf8'), { status: res.statusCode ?? 500 })));
+      res.on('end', () => {
+        // 204 처럼 본문을 못 담는 상태면 Response 가 던진다
+        try {
+          done(new Response(Buffer.concat(chunks).toString('utf8'), { status: res.statusCode ?? 500 }));
+        } catch (error) {
+          fail(error);
+        }
+      });
     });
     req.on('error', onError);
     req.end(body);

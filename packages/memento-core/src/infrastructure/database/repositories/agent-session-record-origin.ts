@@ -44,6 +44,8 @@ const REMEMBER_CALLS = [
   // 명령줄: `memento remember`, `--tool-name remember`, `call brain remember`
   /(?:memento|tool|name)[\W_]{1,4}remember/,
   /call(?:-tool)?[\s=]{1,4}(?:[\w-]{1,64}\s{1,4})?remember(?!\w)/,
+  // 빌드한 명령줄: `node dist/cli.js remember`, 배열 꼴
+  /cli\.js[\\"'`,\s]{1,8}remember(?![\w.-])/,
 ];
 /** 비지 않은 첨부 칸. 명령에는 JSON 이 아닌 꼴로도 적히고 줄바꿈은 역슬래시와 n 으로 남는다. 폴더나 파일 이름에 든 낱말은 세지 않는다 */
 const ATTACHMENT_FIELD = /attachments[\\"'`\]]{0,9}(?:\s|\\{1,8}[nrt]){0,64}(?::=?|\+?=)(?:\s|\\{1,8}[nrt]){0,64}[\\"'`]{0,8}(?!\[(?:\s|\\{1,8}[nrt]){0,64}\])[[{]/;
@@ -81,8 +83,11 @@ function putsAttachmentByCommand(records: readonly ToolRecord[]): boolean {
     const input = inputOf(record.payloadJson);
     return REMEMBER_CALLS.some((pattern) => pattern.test(input));
   }));
+  // `/remember-tool.ts` 처럼 파일 이름만 걸린 호출에는 명령줄 플래그를 세지 않는다
+  const cli = [...calls].some((record) => CLI_REMEMBER.test(inputOf(record.payloadJson)));
   return calls.size > 0 && records.some((record) =>
-    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName))) && ATTACHMENT_FIELD.test(record.payloadJson));
+    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName)))
+    && (ATTACHMENT_FIELD.test(record.payloadJson) || (cli && CLI_ATTACHMENT.test(record.payloadJson))));
 }
 
 /** 큰 기록은 저장하기 전에 input 을 빼고 output 을 비우거나 summary 만 남긴다 (agent-integration size-policy) */
