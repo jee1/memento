@@ -23,7 +23,7 @@ DB 파일이 없으면 자동으로 생성됩니다. `--db-path`로 파일 경�
 ```bash
 DB=./my-knowledge.db
 node packages/memento-server/dist/cli.js --db-path "$DB" remember \
-  "프로젝트에서는 TypeScript 엄격 모드를 사용한다" \
+  --content "프로젝트에서는 TypeScript 엄격 모드를 사용한다" \
   --type semantic
 ```
 

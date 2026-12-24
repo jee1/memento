@@ -102,6 +102,8 @@ it.each([
   ['중계 요청', { command: `relay '{"name":"brain__remember","arguments":${BODY}}'` }, {}, true],
   ['도우미 함수 호출', { command: `node -e 'rememberWith(client, { attachments: [{ path: "a.jpg" }] })'` }, {}, true],
   ['memento 명령줄 호출', { command: `memento remember --attachments='[{"path":"a.jpg"}]'` }, {}, true],
+  ['memento 명령줄 호출, 공백 꼴', { command: `memento remember --content x --attachments '[{"path":"a.jpg"}]' > /dev/null` }, {}, true],
+  ['memento 명령줄의 빈 첨부, 공백 꼴', { command: `memento remember --content x --attachments '[]'` }, {}, false],
   ['칸에 따로 넣은 호출', { command: `python3 - <<'PY'\nbody["attachments"] = [{"path": "a.jpg"}]\npost(B + "/tools/remember", json=body)\nPY` }, {}, true],
   ['있는 본문에 덧붙인 호출', { command: `jq '.attachments += [{path:"a.jpg"}]' b.json | curl "$BASE/tools/remember" -d @-` }, {}, true],
   ['칸과 값 사이에 줄을 바꾼 호출', { command: `curl "$BASE/tools/remember" -d '{"attachments":\n            [{"path":"a.jpg"}]}'` }, {}, true],

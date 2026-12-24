@@ -127,6 +127,12 @@ describe('CLI remember --attachments (#2150)', () => {
     expect(found).toContain('"attachments"');
     expect(found).toContain('a.png');
 
+    const saved = JSON.parse(await cli('remember', '--content', 'yak before update', '--type', 'semantic')) as { memory_id: string };
+    await cli('remember', '--memory-id', saved.memory_id, '--update-mode', 'replace', '--content', 'yak after update', '--type', 'semantic');
+    const updated = await cli('recall', '--query', 'yak', '--type', 'semantic');
+    expect(updated).toContain('yak after update');
+    expect(updated).not.toContain('yak before update');
+
     // record 만 있어도 remember 는 유효하다 (도구 스키마와 동일)
     await cli(
       'remember',

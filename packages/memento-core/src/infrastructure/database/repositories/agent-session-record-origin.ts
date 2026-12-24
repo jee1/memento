@@ -45,8 +45,8 @@ const REMEMBER_CALLS = [
   /(?:memento|tool|name)[\W_]{1,4}remember/,
   /call(?:-tool)?[\s=]{1,4}(?:[\w-]{1,64}\s{1,4})?remember(?!\w)/,
 ];
-/** 비지 않은 첨부 칸. 명령에는 JSON 이 아닌 꼴로도 적히고 줄바꿈은 역슬래시와 n 으로 남는다. 폴더나 파일 이름에 든 낱말은 세지 않는다 */
-const ATTACHMENT_FIELD = /attachments[\\"'`\]]{0,9}(?:\s|\\{1,8}[nrt]){0,64}(?::=?|\+?=)(?:\s|\\{1,8}[nrt]){0,64}[\\"'`]{0,8}(?!\[(?:\s|\\{1,8}[nrt]){0,64}\])[[{]/;
+/** 비지 않은 첨부 칸. 명령에는 JSON 이 아닌 꼴로도 적히고 줄바꿈은 역슬래시와 n 으로 남는다. CLI 의 `--attachments [..]` 는 = 없이 공백만 온다. 폴더나 파일 이름에 든 낱말은 세지 않는다 */
+const ATTACHMENT_FIELD = /attachments[\\"'`\]]{0,9}(?:(?:\s|\\{1,8}[nrt]){0,64}(?::=?|\+?=)|(?<=--attachments)(?=\s|\\))(?:\s|\\{1,8}[nrt]){0,64}[\\"'`]{0,8}(?!\[(?:\s|\\{1,8}[nrt]){0,64}\])[[{]/;
 
 /** 도구가 돌려준 글은 부른 것이 아니라서 호출의 자취는 입력에서만 찾는다 */
 function inputOf(payloadJson: string): string {
