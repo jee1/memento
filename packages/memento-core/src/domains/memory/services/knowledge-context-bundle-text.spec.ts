@@ -50,3 +50,25 @@ describe('위치 줄과 token_budget (#1937 spec 9.2)', () => {
     expect(renders).toBeLessThan(3 * (50 + 500) + 10);
   });
 });
+
+describe('저장, 갱신 시각과 token_budget (#2159)', () => {
+  const label = '저장 2026-12-01 09:12Z, 갱신 2026-12-20 10:48Z';
+  const memories = Array.from({ length: 5 }, (_, i) => memory(`m${i}`, Array.from({ length: 20 + i * 40 }, (_, j) => `낱말${j}`).join(' ')));
+  const dates = new Map(memories.map(({ id }) => [id, label]));
+
+  it('시각은 실리는 기억을 바꾸지 않고 서버 표시 줄을 줄이지 않으며, 상한을 넘지 않는다', () => {
+    const withDates: boolean[] = [];
+    for (let budget = 40; budget <= 1500; budget += 1) {
+      const render = (ids: string[]) => ({ locations: locations(ids), partial: [] });
+      const plain = summarizeWithinBudget(memories, budget, 5, render);
+      const dated = summarizeWithinBudget(memories, budget, 5, render, dates);
+      expect(dated.rows.map((row) => row.id), `예산 ${budget}`).toEqual(plain.rows.map((row) => row.id));
+      expect(dated.notes.length, `예산 ${budget}`).toBeGreaterThanOrEqual(plain.notes.length);
+      const used = renderSummary(dated.rows, true, dated.dates).tokenEstimate + sectionTokens(fenceServerNotes(dated.notes));
+      expect(used, `예산 ${budget}`).toBeLessThanOrEqual(budget);
+      if (dated.rows.length > 0) withDates.push(dated.dates !== undefined);
+    }
+    // 시각이 실리는 예산과 빠지는 예산을 모두 지난다
+    expect(new Set(withDates)).toEqual(new Set([true, false]));
+  });
+});

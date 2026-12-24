@@ -231,7 +231,7 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
     const tight = await inject({ token_budget: wide.token_estimate - 1 });
     expect(tight.related_count).toBe(1);
     expect(tight.message).not.toContain(line);
-    expect(tight.message).toContain('- photo (semantic, FOLLOWS): [사진 있음]');
+    expect(tight.message).toMatch(/- photo \(semantic, FOLLOWS, 저장 [^)]+\): \[사진 있음\]/);
   });
 
   it('소유자가 아닌 호출자와 읽기 권한이 없는 호출자에게는 줄이 없다', async () => {

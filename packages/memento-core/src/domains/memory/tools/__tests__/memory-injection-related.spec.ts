@@ -61,8 +61,8 @@ describe('memory_injection 연관 기억 (#1932)', () => {
     const section = body.indexOf('## 연관 기억');
     expect(section).toBeGreaterThan(0);
     expect(section).toBeLessThan(close);
-    expect(body).toContain('- same-issue (episodic, same issue #1932): #1932 구현 메모');
-    expect(body).toContain('- linked (episodic, FOLLOWS): 이어진 기억');
+    expect(body).toContain('- same-issue (episodic, same issue #1932, 저장 2026-11-02 00:00Z): #1932 구현 메모');
+    expect(body).toContain('- linked (episodic, FOLLOWS, 저장 2026-11-03 00:00Z): 이어진 기억');
     expect(data.related_count).toBe(2);
     expect(data).not.toHaveProperty('related_memories');
 

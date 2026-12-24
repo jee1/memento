@@ -111,6 +111,10 @@ const BUDGET_TOO_SMALL_TEXT = '토큰 예산이 모자라 기억을 싣지 못�
 export interface FittedSummary {
   rows: MemorySummary[];
   notes: string[];
+  /** 항목 머리에 실제로 붙일 시각. 예산을 맞추려고 뺐으면 없다. 렌더는 이 값으로 한다 */
+  dates?: ReadonlyMap<string, string>;
+  /** dates 가 있을 때 함께 있다. 같은 기억을 시각 없이 맞춘 결과 */
+  undated?: FittedSummary;
 }
 
 /** 요약을 줄여 가며 위치 줄에 내주는 몫의 상한. 긴 경로가 다른 기억의 본문을 밀어내지 않게 한다 */
@@ -121,11 +125,12 @@ const LOCATION_BUDGET_SHARE = 0.25;
  * 처음에 맞으면 그대로 돌려줘 예산 안의 응답은 글자 그대로 같다. 넘치면 처음 요약에 실린 항목들 안에서만 고친다:
  * 위치 줄 없이 넘친 몫만큼 요약을 줄이고, 그래도 넘치면 항목을 뒤에서 한 건씩 뺀다. 그렇게 정한 항목에 위치 줄을 들어가는 만큼 더한다.
  */
-export function summarizeWithinBudget(
+function fitWithinBudget(
   memories: HybridSearchResult[],
   tokenBudget: number,
   maxMemories: number,
   renderServerNotes: ((keptIds: string[]) => ServerNoteLines) | undefined,
+  dates: ReadonlyMap<string, string> | undefined,
 ): FittedSummary {
   const summary = summarizeMemories(memories, tokenBudget, maxMemories);
   if (!renderServerNotes || summary.length === 0) {
@@ -137,7 +142,7 @@ export function summarizeWithinBudget(
     return [...locations.slice(0, locationCount), ...partial];
   };
   const overBy = (rows: MemorySummary[], notes: string[]) =>
-    estimateTokens(formatMemoryPrompt(rows)) + sectionTokens(fenceServerNotes(notes)) - tokenBudget;
+    estimateTokens(formatMemoryPrompt(rows, dates)) + sectionTokens(fenceServerNotes(notes)) - tokenBudget;
 
   const allNotes = notesFor(summary, Infinity);
   if (overBy(summary, allNotes) <= 0) {
@@ -176,15 +181,36 @@ export function summarizeWithinBudget(
   return plain;
 }
 
+/**
+ * 시각(#2159)은 token_budget 에 세되, 실리는 기억은 바꾸지 않는다.
+ * 시각을 붙여 맞춘 기억이 붙이지 않은 기억과 다르거나 서버 표시 줄이 줄면, 시각을 모두 빼고 붙이지 않은 결과를 쓴다.
+ * 요약이 더 줄어드는 것은 허용한다.
+ */
+export function summarizeWithinBudget(
+  memories: HybridSearchResult[],
+  tokenBudget: number,
+  maxMemories: number,
+  renderServerNotes: ((keptIds: string[]) => ServerNoteLines) | undefined,
+  dates?: ReadonlyMap<string, string>,
+): FittedSummary {
+  const undated = fitWithinBudget(memories, tokenBudget, maxMemories, renderServerNotes, undefined);
+  if (!dates) return undated;
+  const dated = fitWithinBudget(memories, tokenBudget, maxMemories, renderServerNotes, dates);
+  const sameMemories =
+    dated.rows.length === undated.rows.length && dated.rows.every((row, i) => row.id === undated.rows[i]?.id);
+  return sameMemories && dated.notes.length >= undated.notes.length ? { ...dated, dates, undated } : undated;
+}
+
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */
 export function renderSummary(
   summary: MemorySummary[],
   budgetFitted: boolean,
+  dates?: ReadonlyMap<string, string>,
 ): { formattedPrompt: string; tokenEstimate: number } {
   if (summary.length === 0 && budgetFitted) {
     return { formattedPrompt: BUDGET_TOO_SMALL_TEXT, tokenEstimate: 0 };
   }
-  const formattedPrompt = formatMemoryPrompt(summary);
+  const formattedPrompt = formatMemoryPrompt(summary, dates);
   return { formattedPrompt, tokenEstimate: estimateTokens(formattedPrompt) };
 }
 
@@ -203,6 +229,7 @@ function quoteItemHeadings(text: string): string {
 
 function formatMemoryPrompt(
   summaries: Array<{ id: string; content: string; type: string; importance: number; summary: string }>,
+  dates?: ReadonlyMap<string, string>,
 ): string {
   if (summaries.length === 0) {
     return '관련 기억을 찾을 수 없습니다.';
@@ -213,8 +240,11 @@ function formatMemoryPrompt(
   summaries.forEach((memory, index) => {
     const typeEmoji = getMemoryTypeEmoji(memory.type);
     const importanceStars = '★'.repeat(Math.ceil(memory.importance * 5));
+    const date = dates?.get(memory.id);
 
-    prompt += `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억\n`;
+    prompt += date
+      ? `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억 (${date})\n`
+      : `## ${index + 1}. ${typeEmoji} ${memory.type.toUpperCase()} 기억\n`;
     prompt += `**중요도**: ${importanceStars} (${memory.importance.toFixed(2)})\n`;
     prompt += `**내용**: ${quoteItemHeadings(memory.summary)}\n\n`;
   });
