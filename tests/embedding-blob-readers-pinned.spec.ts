@@ -19,7 +19,6 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'test', 'tests', '__tests__']
 
 const KNOWN_READERS = [
   'packages/memento-core/src/domains/consolidation/repositories/consolidation-repository.ts',
-  'packages/memento-core/src/domains/embedding/services/embedding-migration-service/migration-execution.ts',
   'packages/memento-core/src/domains/embedding/services/embedding-reindex-service.ts',
   'packages/memento-core/src/domains/memory/repositories/memory-item-repository.ts',
   'packages/memento-core/src/shared/utils/current-native-embedding.ts',
