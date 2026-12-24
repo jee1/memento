@@ -23,7 +23,10 @@ interface AlertRule {
   isCritical: (value: number, threshold: number) => boolean;
   message: (value: number, threshold: number, metrics: PerformanceMetrics, deps: CheckAlertsDeps) => string;
   context: (metrics: PerformanceMetrics, deps: CheckAlertsDeps) => Record<string, unknown>;
-  /** true 면 queryResolveWindow 회 연속 정상이어야 해제한다. 없으면 정상 1회에 해제한다. */
+  /**
+   * query 전용. 카운터(queryConsecutiveOkCount)와 창 크기(queryResolveWindow)가 하나뿐이다.
+   * true 면 그 횟수만큼 연속 정상이어야 해제하고, 없으면 정상 1회에 해제한다.
+   */
   sustainedResolve?: boolean;
 }
 
