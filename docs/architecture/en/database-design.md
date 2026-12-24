@@ -112,7 +112,7 @@ Partial indexes on `type = 'episodic'` keep the triple extraction pipeline fast 
 
 ## 4. Migrations
 
-Migration files live in `packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/`. Each file is numbered (e.g., `002_`, `003_`...) and runs once. The `MigrationHistoryService` tracks which have been applied.
+Migration files live in `packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/`. Each file is numbered (e.g., `002_`, `003_`...) and runs once. The `SchemaVersionManager` records which have been applied in the `memento_schema_version` table.
 
 Run pending migrations with:
 ```bash

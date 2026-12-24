@@ -31,7 +31,6 @@ const LEGACY_FULL_SCHEMA_BOOTSTRAP_ALLOWLIST = [
 
 const INLINE_MEMORY_EMBEDDING_DDL_ALLOWLIST = [
   // Migration and repair services require deliberately incomplete or corrupt schemas.
-  'src/domains/embedding/services/__tests__/embedding-migration-service.spec.ts',
   'src/domains/embedding/services/__tests__/embedding-reindex-service.spec.ts',
   'src/domains/memory/introspection/__tests__/introspection-healing-service.spec.ts',
   'src/domains/memory/introspection/__tests__/introspection-heal-tool.spec.ts',
