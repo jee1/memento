@@ -78,6 +78,27 @@ describe('memory-filter-sql contract (#998)', () => {
     }
   });
 
+  it('exclude_consolidation_summaries drops only sleep summaries (NULL-safe), and is not a recall filter key', async () => {
+    const db = await setupTestDatabase();
+    try {
+      const insert = db.prepare('INSERT INTO memory_item (id, type, content, origin_source) VALUES (?, ?, ?, ?)');
+      const summary = JSON.stringify({ tool: 'sleep-consolidation' });
+      insert.run('summary', 'semantic', 'a', summary);
+      insert.run('episodic-same-tool', 'episodic', 'b', summary);
+      insert.run('human', 'semantic', 'c', JSON.stringify({ tool: 'remember' }));
+      insert.run('null', 'semantic', 'd', null);
+      insert.run('empty', 'semantic', 'e', '');
+      insert.run('broken', 'semantic', 'f', '{not json');
+      insert.run('no-tool', 'semantic', 'g', '{}');
+      const { clauses, params } = buildMemoryFilterSql({ exclude_consolidation_summaries: true }, { itemAlias: 'm' });
+      const ids = (db.prepare(`SELECT id FROM memory_item m WHERE ${clauses.join(' AND ')} ORDER BY id`).all(...params) as Array<{ id: string }>).map((row) => row.id);
+      expect(ids).toEqual(['broken', 'empty', 'episodic-same-tool', 'human', 'no-tool', 'null']);
+      expect(getAppliedRecallFilters({ exclude_consolidation_summaries: true })).not.toHaveProperty('exclude_consolidation_summaries');
+    } finally {
+      db.close();
+    }
+  });
+
   it('one malformed tags value does not abort a tag filter (#1390)', () => {
     const db = new Database(':memory:');
     try {

@@ -7,7 +7,7 @@ import type Database from 'better-sqlite3';
 import { callerMemoryScopeSql, type CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { attachmentMemoriesAmong } from '../../../shared/utils/attachment-egress.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
-import { buildMemoryFilterSql, supersedeByActiveTargetSql, tagMatchSql } from '../../../shared/utils/memory-filter-sql.js';
+import { buildMemoryFilterSql, consolidationSummarySql, supersedeByActiveTargetSql, tagMatchSql, SLEEP_CONSOLIDATION_TOOL } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { softDeleteMemoryItem } from '../../forgetting/index.js';
 import { hasDescriptionJobTable, hasTranscriptionJobTable } from '../attachment/attachment-transcription-scope.js';
@@ -144,7 +144,7 @@ function parseMemoryOrigin(originSource: string | null): MemoryOrigin {
     return 'unknown';
   }
   const { tool, caller } = origin as { tool?: unknown; caller?: unknown };
-  if (tool === 'sleep-consolidation') {
+  if (tool === SLEEP_CONSOLIDATION_TOOL) {
     return 'consolidation';
   }
   return caller === 'user' ? 'user' : 'unknown';
@@ -677,6 +677,8 @@ export interface RelatedReadScope {
   caller: CallerMemoryScope;
   ownerIds: readonly string[];
   projectIds: readonly string[];
+  /** 수면 통합 요약을 후보에서 뺀다. memory_injection 경로만 켠다. */
+  excludeConsolidationSummaries?: true;
 }
 
 export interface RelatedMemoryRow {
@@ -709,12 +711,15 @@ export function findCurrentRelatedRows(
 ): RelatedMemoryRow[] {
   if (ids.length === 0) return [];
   const { sql, params } = relatedScopeSql(scope);
+  const excludeSummaries = scope.excludeConsolidationSummaries
+    ? ` AND NOT (${consolidationSummarySql('mi.')})`
+    : '';
   return db
     .prepare(
       `SELECT id, type, content, created_at FROM memory_item mi
        WHERE id IN (${ids.map(() => '?').join(',')})
          AND COALESCE(is_deleted, 0) = 0
-         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}`,
+         AND NOT ${supersedeByActiveTargetSql('mi')}${sql}${excludeSummaries}`,
     )
     .all(...ids, ...params) as RelatedMemoryRow[];
 }

@@ -38,6 +38,9 @@ import type Database from 'better-sqlite3';
 /** 프로젝트 인계 브리프 태그 (#1271) */
 const PROJECT_BRIEF_TAG = 'project-brief';
 
+/** 임시 조치, 한 자리. 주입 경로만 수면 통합 요약을 후보에서 뺀다. */
+const EXCLUDE_SUMMARIES = { excludeConsolidationSummaries: true } as const;
+
 function resolveItemFilter(bundle: KnowledgeContextBundle): ItemFilterMeta {
   return bundle.itemFilter ?? {
     applied: false,
@@ -294,6 +297,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
           loadServerNotes: createServerNotesLoader(context, partialNotes),
           showDates: true,
+          ...EXCLUDE_SUMMARIES,
         },
       );
 
@@ -352,6 +356,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         callerScope: callerMemoryScope(context),
         ownerId: owner_id,
         projectId: project_id,
+        ...EXCLUDE_SUMMARIES,
       });
       const { body, related, section: relatedSection, notes } = fitBodyAndRelated(
         bundle,
