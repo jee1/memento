@@ -7,13 +7,14 @@ import type { ServerServices } from '@memento/core';
 const mocks = vi.hoisted(() => ({
   createCore: vi.fn(), closeDatabase: vi.fn(), startHttp: vi.fn(), closeHttp: vi.fn(),
   readInfo: vi.fn(), isAlive: vi.fn(), deleteInfo: vi.fn(), acquire: vi.fn(), release: vi.fn(),
-  log: vi.fn(),
+  log: vi.fn(), initAttachments: vi.fn(),
 }));
 vi.mock('@memento/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@memento/core')>();
   return {
     ...actual,
     createMementoCore: mocks.createCore,
+    initAttachmentsAtBoot: mocks.initAttachments,
     closeDatabase: mocks.closeDatabase,
     mementoConfig: { dbPath: '/tmp/sidecar-test.db' },
     validateConfig: vi.fn(),
@@ -125,6 +126,15 @@ describe('stdio HTTP sidecar', () => {
     finishStart({ address: () => ({ port: 43210 }) });
     await Promise.all([init, stopped]);
     expect(mocks.closeHttp).toHaveBeenCalledOnce();
+    expect(mocks.closeDatabase).toHaveBeenCalledOnce();
+  });
+
+  it('ends the boot-time inbox check at once when cleanup arrives during it', async () => {
+    mocks.initAttachments.mockImplementationOnce(({ signal }: { signal: AbortSignal }) => new Promise<void>((resolve) => { signal.addEventListener('abort', () => resolve()); }));
+    const init = __test.runHeavyInit();
+    await vi.waitFor(() => expect(mocks.initAttachments).toHaveBeenCalledOnce());
+    await Promise.all([init, cleanup()]);
+    expect(mocks.startHttp).not.toHaveBeenCalled();
     expect(mocks.closeDatabase).toHaveBeenCalledOnce();
   });
 });

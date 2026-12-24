@@ -238,9 +238,14 @@ const budgetAfterDescriptions = (budgetChars: number, items: readonly ConvertedA
 /** 받아쓰기가 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
 async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePlan | null, signal: AbortSignal): Promise<IngestedAttachments> {
   return withConversionSlot(async () => {
-    await sweepStaleTemp().catch(() => undefined);
+    const open = async (input: AttachmentInput, index: number) => {
+      const opened = await openInboxAttachment(input.path, { signal });
+      // 여는 일이 받는 폴더가 임시 폴더와 떨어졌는지 확인한다. 기동 검사가 확인하지 못했기도 해 그 뒤에 정리한다 (#2153)
+      if (index === 0) await sweepStaleTemp().catch(() => undefined);
+      return opened;
+    };
     const converted = await convertInOrder(
-      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path, { signal }) })),
+      inputs.map((input, index) => ({ index, input, open: () => open(input, index) })),
       mementoConfig.attachmentTextMaxChars,
       describe,
       signal,

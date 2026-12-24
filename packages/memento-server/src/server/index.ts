@@ -56,6 +56,8 @@ let mgmtConfigDir: string | null = null;
 let heavyInitPromise: Promise<void> | null = null;
 let cleanupPromise: Promise<void> | null = null;
 let shuttingDown = false;
+/** 기동 도중에 온 종료가 받는 폴더 확인을 기다리지 않게 한다 (#2153) */
+let bootStopping = new AbortController();
 
 const serverState = ServerState.getInstance();
 
@@ -92,7 +94,7 @@ async function runHeavyInit() {
   try {
     mcpLogger.logServer('info', `Memento MCP Server v${packageJson.version} 초기화 중...`);
     validateConfig();
-    await initAttachmentsAtBoot({ staticRoot: resolveStaticRoot });
+    await initAttachmentsAtBoot({ staticRoot: resolveStaticRoot, signal: bootStopping.signal });
     const core = await createMementoCore({ dbPath: currentDbPath(), integrityPreflight: 'off-thread' });
     db = core.db;
     serverServices = core.services;
@@ -236,6 +238,7 @@ export async function startServer() {
  */
 export function cleanup(): Promise<void> {
   shuttingDown = true;
+  bootStopping.abort();
   cleanupPromise ??= performStdioCleanup();
   return cleanupPromise;
 }
@@ -300,6 +303,7 @@ export const __test = {
     heavyInitPromise = null;
     cleanupPromise = null;
     shuttingDown = false;
+    bootStopping = new AbortController();
   }
 };
 

@@ -1,5 +1,5 @@
 /**
- * 첨부를 붙인 remember 가 받는 폴더에 하는 파일 일(경로 확인, 열기, 읽기, 닫기)을 프로세스 전체에서 한 번에 하나만 돌린다 (#2149).
+ * 첨부를 붙인 remember, 기동 검사, 복사본 정리가 받는 폴더에 하는 파일 일을 프로세스 전체에서 한 번에 하나만 돌린다 (#2149, #2153).
  * 멈춘 마운트의 파일 일은 취소되지 않고 스레드를 잡는다. 여기서 잡히는 스레드는 하나를 넘지 않는다.
  * 위치 조회의 줄(attachment-probe-lane.ts)과 따로 둔다. 합치면 느린 읽기 하나가 위치 조회의 500ms 를 다 쓴다.
  */
@@ -30,7 +30,7 @@ async function runOne(step: Step): Promise<void> {
     setImmediate(() => {
       if (settled) return;
       stalled = true;
-      logger.warn('첨부 받는 폴더가 응답하지 않아 첨부를 읽는 일을 포기한다', { limitMs: STALL_MS });
+      logger.warn('첨부 받는 폴더가 응답하지 않아 기다리던 파일 일을 포기한다', { limitMs: STALL_MS });
       for (const given of [step, ...waiting.splice(0)]) given.giveUp();
     });
   }, STALL_MS);

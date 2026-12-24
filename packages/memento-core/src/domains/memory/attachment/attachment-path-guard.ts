@@ -35,7 +35,7 @@ export interface OpenedInboxAttachment {
 
 export type InboxFileState = 'present' | 'missing' | 'changed';
 
-/** 줄에 서지 않고 바로 돌린다. 기동 검사, 복사본 정리, 위치 조회가 쓴다. 위치 조회는 제 줄이 따로 있다 */
+/** 줄에 서지 않고 바로 돌린다. 제 줄(attachment-probe-lane.ts)이 따로 있는 위치 조회만 쓴다 */
 const directStep: FileStep = (op) => op();
 
 function errnoCode(error: unknown): string | undefined {
@@ -273,6 +273,9 @@ export async function probeInboxFile(
   }
 }
 
+/** 파일에 닿지 않고 적힌 경로끼리만 견준다. 응답 없는 폴더를 두고 기동하기 전에, 이름만으로 드러나는 겹침을 가린다 */
+export const namesOnlyStep: FileStep = () => Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
 /** 기동 검사가 받은 정적 경로. 첫 첨부 때 같은 검사를 다시 할 때 쓴다 */
 let bootStaticRoot: string | undefined;
 
@@ -313,7 +316,7 @@ async function canonicalize(target: string, step: FileStep): Promise<string> {
  * 복사본 보관 폴더가 받는 폴더나 서버가 쓰는 폴더(DB_SIBLING_DIRS)와 겹치거나(어느 쪽이 품든) 정적 경로 안에 들면 그 까닭, 아니면 null (spec 10.3).
  * 기동 검사는 이것으로 멈추고, 정리는 지우기 전에 같은 검사를 한다. 첨부를 끈 설치는 기동 검사가 돌지 않아 정적 경로를 환경 변수에서 읽는다
  */
-export async function attachmentStoreConflict(input: { storeDir: string; dbPath: string; inboxDir?: string; staticRoot?: string }, step: FileStep = directStep): Promise<string | null> {
+export async function attachmentStoreConflict(input: { storeDir: string; dbPath: string; inboxDir?: string; staticRoot?: string }, step: FileStep = inboxStep): Promise<string | null> {
   const store = await canonicalize(input.storeDir, step);
   const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir, step);
   if (isInside(inbox, store) || isInside(store, inbox)) {
@@ -336,8 +339,9 @@ export async function attachmentStoreConflict(input: { storeDir: string; dbPath:
  * 기동 검사(spec 5.1). 기능이 꺼져 있으면 아무것도 하지 않는다.
  * 받는 폴더가 없는 것은 허용한다(첫 첨부 때 attachment_inbox_missing). 있는데 폴더가 아니거나,
  * DB 파일, 진단 로그 폴더, 정적 경로를 품거나, 정적 경로 안에 있으면 기동을 멈춘다. DB 폴더 안에 두는 것은 괜찮다.
+ * 폴더가 응답하지 않으면 안전한지 모르는 것이라 AttachmentInboxUnsafeError 가 아니라 AttachmentError 를 던진다.
  */
-export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}, step: FileStep = directStep): Promise<void> {
+export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}, step: FileStep = inboxStep): Promise<void> {
   if (!(input.enabled ?? mementoConfig.attachmentsEnabled)) return;
   if (input.staticRoot !== undefined) bootStaticRoot = input.staticRoot;
   const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir, step);
