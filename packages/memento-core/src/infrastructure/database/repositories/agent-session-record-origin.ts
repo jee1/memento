@@ -78,16 +78,22 @@ function putsAttachmentByCommand(records: readonly ToolRecord[]): boolean {
     return CLI_ATTACHMENT.test(input) && CLI_REMEMBER.test(input);
   });
   if (byCli) return true;
-  const calls = new Set(records.filter((record) => {
-    if (isMemoryTool(record.toolName)) return false;
+  const commands = records.filter((record) => !isMemoryTool(record.toolName));
+  const calls = new Set(commands.filter((record) => {
     const input = inputOf(record.payloadJson);
     return REMEMBER_CALLS.some((pattern) => pattern.test(input));
   }));
-  // `/remember-tool.ts` 처럼 파일 이름만 걸린 호출에는 명령줄 플래그를 세지 않는다
-  const cli = [...calls].some((record) => CLI_REMEMBER.test(inputOf(record.payloadJson)));
-  return calls.size > 0 && records.some((record) =>
-    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName)))
-    && (ATTACHMENT_FIELD.test(record.payloadJson) || (cli && CLI_ATTACHMENT.test(record.payloadJson))));
+  // 전역 옵션, 줄 잇기, 변수가 끼면 위 꼴에 안 걸려서, 명령 이름과 remember 가 함께 있으면 부른 자취로 본다
+  const cliCalls = new Set(commands.filter((record) => {
+    const input = inputOf(record.payloadJson);
+    // `/remember-tool.ts` 처럼 파일 이름만 걸린 호출은 뺀다
+    return CLI_REMEMBER.test(input) && (calls.has(record) || /memento|cli\.js/.test(input));
+  }));
+  return records.some((record) => {
+    const sends = calls.has(record) || cliCalls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName));
+    return sends && ((calls.size > 0 && ATTACHMENT_FIELD.test(record.payloadJson))
+      || (cliCalls.size > 0 && CLI_ATTACHMENT.test(record.payloadJson)));
+  });
 }
 
 /** 큰 기록은 저장하기 전에 input 을 빼고 output 을 비우거나 summary 만 남긴다 (agent-integration size-policy) */
