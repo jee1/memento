@@ -1,4 +1,5 @@
 import type { AgentEventEnvelope } from './types.js';
+import { isRecord } from './shared/is-record.js';
 
 export const INJECTION_BUNDLE_VERSION = 1 as const;
 
@@ -185,10 +186,6 @@ function agentInjectionIntegrationFixture(
       injection_id: `${adapter}-injection-1`,
     }),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
