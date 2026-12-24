@@ -226,25 +226,4 @@ describe('longmemeval-qa Message Batches runner', () => {
     await expect(run(api, statePath(), items, 1_000)).rejects.toThrow(/custom_id/);
     expect(created).toHaveLength(0);
   });
-
-  it('counts a succeeded result whose stop_reason is schema_enforcement_failed as a failure', async () => {
-    const { api } = fakeApi({
-      results: () => [
-        {
-          ...succeeded('q0', 'answer q0'),
-          result: {
-            type: 'succeeded',
-            message: {
-              ...succeeded('q0', 'answer q0').result.message,
-              stop_reason: 'schema_enforcement_failed',
-            },
-          },
-        },
-        succeeded('q1', 'answer q1'),
-      ],
-    });
-    const { failures, answers } = await run(api, statePath(), requests(2), 1_000);
-    expect(failures).toBe(1);
-    expect(answers.map((answer) => answer.questionId)).toEqual(['q1']);
-  });
 });

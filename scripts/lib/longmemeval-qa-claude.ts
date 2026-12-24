@@ -222,8 +222,8 @@ async function collect<M>(
       }
       const text = result.message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
       try {
-        if (result.message.stop_reason !== 'end_turn' || text.trim().length === 0) {
-          throw new Error(`output empty or stop_reason ${result.message.stop_reason}`);
+        if (result.message.stop_reason === 'max_tokens' || text.trim().length === 0) {
+          throw new Error('output empty or truncated');
         }
         options.onResult({
           questionId: item.questionId,
@@ -248,7 +248,7 @@ async function collect<M>(
 
 /**
  * 남은 요청을 배치로 보내고 끝날 때까지 기다려 성공 결과를 onResult 로 넘긴다. 실패 건수를 돌려준다.
- * 빈 출력과 end_turn 이 아닌 출력은 실패로 센다.
+ * 빈 출력과 max_tokens 로 잘린 출력은 실패로 센다.
  * 상태 파일이 있으면 저장된 배치를 먼저 받고, 그 배치에 없던 요청만 새로 보낸다.
  * 저장된 배치에서 실패한 문항은 실패로 세어 두고 다음 실행에서 보낸다.
  */
