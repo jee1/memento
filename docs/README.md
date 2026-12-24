@@ -8,7 +8,7 @@ Memento 문서는 **제품을 쓰는 사람**과 **제품을 만드는 사람**�
 
 Memento를 처음 켜 보려면, 아래 **시작하기** 문서부터 읽는 것이 가장 빠릅니다. Cursor나 Claude Desktop에 MCP를 연결하고 싶다면 설정 가이드를, 터미널에서 `recall`/`remember`를 쓰고 싶다면 CLI 가이드를 따라가면 됩니다. API 스펙이나 보안 모델이 필요해지면 **연동·레퍼런스**로 넘어가고, 멀티 에이전트·검색 튜닝처럼 특정 과제가 생겼을 때 **How-to**를 골라 읽으면 됩니다.
 
-저장소 루트의 [README.md](../README.md)와 [INSTALL.md](../INSTALL.md)는 제품 소개와 설치의 첫 관문입니다. AI 에이전트가 저장소 안에서 작업할 때는 [AGENTS.md](../AGENTS.md)와 [agents/](agents/README.md)가 상세 가이드 역할을 합니다.
+저장소 루트의 [README.ko.md](../README.ko.md)와 [INSTALL.md](../INSTALL.md)는 제품 소개와 설치의 첫 관문입니다. AI 에이전트가 저장소 안에서 작업할 때는 [AGENTS.md](../AGENTS.md)와 [agents/](agents/README.md)가 상세 가이드 역할을 합니다.
 
 ### 시작하기
 

@@ -4,7 +4,7 @@
   [🇰🇷 한국어](INSTALL.md) | [🇺🇸 English](INSTALL.en.md)
 </div>
 
-역할에 맞는 **기본 경로 하나**만 고르세요. 제품 소개와 짧은 시작은 [README.md](README.md)를, 문서 전체는 [docs/README.md](docs/README.md)를 참고해 주세요.
+역할에 맞는 **기본 경로 하나**만 고르세요. 제품 소개와 짧은 시작은 [README.ko.md](README.ko.md)를, 문서 전체는 [docs/README.md](docs/README.md)를 참고해 주세요.
 
 패키지 매니저는 **npm**만 지원합니다.
 

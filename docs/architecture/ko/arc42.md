@@ -509,7 +509,7 @@ ADR 형식 요약. 상세 이슈·PR은 GitHub 참조.
 
 | ARC42 섹션 | 본 문서 | 상세 SSOT |
 |------------|---------|-----------|
-| 1 Introduction | §1 | [README.md](../../../README.md) |
+| 1 Introduction | §1 | [README.ko.md](../../../README.ko.md) |
 | 2 Constraints | §2 | [AGENTS.md](../../../AGENTS.md) §3.1 |
 | 3 Context | §3 | [c4/01-system-context.md](./c4/01-system-context.md) |
 | 4 Solution Strategy | §4 | — |

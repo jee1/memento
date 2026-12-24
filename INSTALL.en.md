@@ -4,7 +4,7 @@
   [🇰🇷 한국어](INSTALL.md) | [🇺🇸 English](INSTALL.en.md)
 </div>
 
-Pick **one default path** for your role. Product overview: [README.en.md](README.en.md). Full docs: [docs/README.md](docs/README.md).
+Pick **one default path** for your role. Product overview: [README.md](README.md). Full docs: [docs/README.md](docs/README.md).
 
 This project uses **npm** only.
 

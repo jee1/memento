@@ -46,7 +46,7 @@ describe('isScannedDoc', () => {
   it('문서, 설치 안내, env.example, compose 를 본다', () => {
     for (const path of [
       'docs/guides/ko/a.md',
-      'README.en.md',
+      'README.ko.md',
       'packages/memento-assistant/README.md',
       'INSTALL.md',
       'env.example',

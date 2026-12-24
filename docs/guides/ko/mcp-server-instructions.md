@@ -18,7 +18,7 @@ MCP 프로토콜 명세에서 `InitializeResult.instructions`는 선택(optional
 | HTTP `/mcp`, 옛 방식 | `initialize` 응답 |
 | HTTP `/mcp`, 2026-07-28 | `server/discover` 응답 |
 
-내용은 세션 시작과 새 일 전에 `memory_injection`(인사와 일반 질문은 건너뜀), 작업 뒤 `remember`, 쓴 기억에 `feedback`, 저장 형식의 핵심입니다. 1,000자 상한을 시험이 지킵니다. `README.md` 의 붙여 넣기 블록도 같은 글이어야 하며 시험이 대조합니다.
+내용은 세션 시작과 새 일 전에 `memory_injection`(인사와 일반 질문은 건너뜀), 작업 뒤 `remember`, 쓴 기억에 `feedback`, 저장 형식의 핵심입니다. 1,000자 상한을 시험이 지킵니다. `README.md` 와 `README.ko.md` 의 붙여 넣기 블록도 같은 글이어야 하며 시험이 대조합니다.
 
 ## 사용법 스킬 (Skills over MCP, #1909)
 
@@ -51,4 +51,4 @@ Node.js `@modelcontextprotocol/sdk` 기반 서버라면 `Server` 생성 시 옵�
 - MCP 프로토콜 명세: https://modelcontextprotocol.io/specification/ (InitializeResult의 `instructions` 필드)
 - Server Instructions 소개: https://modelcontextprotocol.info/tags/server-instructions/
 - Cursor MCP 설정: `~/.cursor/mcp.json` 또는 프로젝트 `.cursor/mcp.json` (Settings → Tools & MCP)
-- 붙여 넣기 블록: 저장소 루트 [README.md](../../../README.md)
+- 붙여 넣기 블록: 저장소 루트 [README.ko.md](../../../README.ko.md)

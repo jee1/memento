@@ -53,8 +53,8 @@ describe('HTTP auth docs and startup messaging', () => {
   });
 
   it('keeps README auth sections aligned with the current HTTP trust boundary', () => {
-    const english = readRepoFile('README.en.md');
-    const korean = readRepoFile('README.md');
+    const english = readRepoFile('README.md');
+    const korean = readRepoFile('README.ko.md');
 
     expect(english).not.toContain('HTTP API has no authentication');
     expect(english).toContain('HTTP server splits browser-session and header-based trust');
