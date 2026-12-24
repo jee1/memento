@@ -15,6 +15,80 @@ interface CheckAlertsDeps {
   onCritical: (alert: PerformanceAlert, metrics: PerformanceMetrics) => Promise<void>;
 }
 
+interface AlertRule {
+  type: PerformanceAlert['type'];
+  metric: string;
+  read: (metrics: PerformanceMetrics) => number;
+  threshold: (thresholds: AlertThresholds) => number;
+  isCritical: (value: number, threshold: number) => boolean;
+  message: (value: number, threshold: number, metrics: PerformanceMetrics, deps: CheckAlertsDeps) => string;
+  context: (metrics: PerformanceMetrics, deps: CheckAlertsDeps) => Record<string, unknown>;
+  /**
+   * query 전용. 카운터(queryConsecutiveOkCount)와 창 크기(queryResolveWindow)가 하나뿐이다.
+   * true 면 그 횟수만큼 연속 정상이어야 해제하고, 없으면 정상 1회에 해제한다.
+   */
+  sustainedResolve?: boolean;
+}
+
+/** 검사하고 알림을 내는 순서대로 둔다. */
+const ALERT_RULES: readonly AlertRule[] = [
+  {
+    type: 'memory',
+    metric: 'memory_usage_percent',
+    read: metrics => metrics.memory.usagePercent,
+    threshold: thresholds => thresholds.memoryUsagePercent,
+    isCritical: value => value > 90,
+    message: (value, _threshold, _metrics, { memoryDenominator, formatBytes }) =>
+      `High memory usage: ${value.toFixed(1)}% anon RSS (${formatBytes((value / 100) * memoryDenominator)} / ${formatBytes(memoryDenominator)})`,
+    context: (metrics, { memoryDenominator }) => ({
+      component: 'process',
+      operation: 'rss-sample',
+      rssBytes: metrics.memory.rss,
+      denominatorBytes: memoryDenominator
+    })
+  },
+  {
+    // DB 크기는 VACUUM 같은 명시적 외부 작업 뒤에만 줄어든다. 실제로 줄었으면 바로 해제해도 안전하다.
+    type: 'database',
+    metric: 'database_size_mb',
+    read: metrics => metrics.database.size / (1024 * 1024),
+    threshold: thresholds => thresholds.databaseSizeMB,
+    isCritical: (value, threshold) => value > threshold * 1.5,
+    message: (value, _threshold, metrics) =>
+      `Large database size: ${value.toFixed(1)}MB (${metrics.database.memoryCount} memories)`,
+    context: metrics => ({
+      component: 'database',
+      operation: 'size-sample',
+      memoryCount: metrics.database.memoryCount
+    })
+  },
+  {
+    type: 'query',
+    metric: 'query_time_ms',
+    read: metrics => metrics.database.queryTime,
+    threshold: thresholds => thresholds.queryTimeMs,
+    isCritical: (value, threshold) => value > threshold * 2,
+    message: (value, threshold) => `Slow query detected: ${value}ms (threshold: ${threshold}ms)`,
+    context: () => ({ component: 'database', operation: 'query' }),
+    // 순간 스파이크가 정상이라 일시적 회복으로는 해제하지 않는다.
+    sustainedResolve: true
+  },
+  {
+    type: 'cpu',
+    metric: 'cpu_usage_percent',
+    read: metrics => metrics.cpu.percent,
+    threshold: thresholds => thresholds.cpuUsagePercent,
+    isCritical: value => value > 90,
+    message: value => `High CPU usage: ${value.toFixed(1)}%`,
+    context: metrics => ({
+      component: 'process',
+      operation: 'cpu-sample',
+      userMicros: metrics.cpu.user,
+      systemMicros: metrics.cpu.system
+    })
+  }
+];
+
 export class PerformanceAlertManager {
   thresholds: AlertThresholds;
   private alerts: Map<string, PerformanceAlert> = new Map();
@@ -46,156 +120,50 @@ export class PerformanceAlertManager {
     return Date.now() - lastResolved < rearmMs;
   }
 
+  private findUnresolved(type: PerformanceAlert['type']): PerformanceAlert | undefined {
+    return Array.from(this.alerts.values()).find(alert => alert.type === type && !alert.resolved);
+  }
+
+  /** 조건이 풀리면 시스템이 자동 해제한다. resolveAlert()는 같은 ID의 전달 기록도 acknowledge 한다. */
+  private resolveRecovered(rule: AlertRule): void {
+    const existing = this.findUnresolved(rule.type);
+    if (!existing) return;
+    if (!rule.sustainedResolve) {
+      this.resolveAlert(existing.id);
+      return;
+    }
+    this.queryConsecutiveOkCount++;
+    if (this.queryConsecutiveOkCount >= this.thresholds.queryResolveWindow) {
+      this.resolveAlert(existing.id);
+      this.queryConsecutiveOkCount = 0;
+    }
+  }
+
   /**
    * 알림 검사
    */
   async checkAlerts(metrics: PerformanceMetrics, deps: CheckAlertsDeps): Promise<void> {
     const alerts: PerformanceAlert[] = [];
     const now = new Date();
-    const { memoryDenominator, formatBytes, onCritical } = deps;
 
-    // 메모리 사용률 검사
-    const memoryUsagePercent = metrics.memory.usagePercent;
-    if (memoryUsagePercent <= this.thresholds.memoryUsagePercent) {
-      // 조건 해소 시 알림을 시스템이 자동 해제한다. resolveAlert()는 같은 ID의 전달 메타데이터도
-      // acknowledge 처리해 알림 상태와 전달 상태를 맞춘다.
-      const existing = Array.from(this.alerts.values())
-        .find(a => a.type === 'memory' && !a.resolved);
-      if (existing) this.resolveAlert(existing.id);
-    }
-    if (memoryUsagePercent > this.thresholds.memoryUsagePercent) {
-      const alertId = `memory-${now.getTime()}`;
-      const severity = memoryUsagePercent > 90 ? 'critical' : 'warning';
-
-      // 중복 알림 방지 (같은 타입의 활성 알림이 있으면 스킵)
-      const existingMemoryAlert = Array.from(this.alerts.values())
-        .find(alert => alert.type === 'memory' && !alert.resolved);
-
-      if (!existingMemoryAlert && !this.isWithinRearmCooldown('memory')) {
+    for (const rule of ALERT_RULES) {
+      const value = rule.read(metrics);
+      const threshold = rule.threshold(this.thresholds);
+      // else 로 묶지 않는다. 값이 NaN 이면 해제도 생성도 하지 않는다.
+      if (value <= threshold) this.resolveRecovered(rule);
+      if (value > threshold) {
+        if (rule.sustainedResolve) this.queryConsecutiveOkCount = 0;
+        // 같은 타입의 활성 알림이 있거나 재무장 대기 중이면 만들지 않는다.
+        if (this.findUnresolved(rule.type) || this.isWithinRearmCooldown(rule.type)) continue;
         alerts.push({
-          id: alertId,
-          type: 'memory',
-          severity,
-          message: `High memory usage: ${memoryUsagePercent.toFixed(1)}% anon RSS (${formatBytes((memoryUsagePercent / 100) * memoryDenominator)} / ${formatBytes(memoryDenominator)})`,
-          value: memoryUsagePercent,
-          threshold: this.thresholds.memoryUsagePercent,
-          metric: 'memory_usage_percent',
-          context: {
-            component: 'process',
-            operation: 'rss-sample',
-            rssBytes: metrics.memory.rss,
-            denominatorBytes: memoryDenominator
-          },
-          timestamp: now,
-          resolved: false
-        });
-      }
-    }
-
-    // 데이터베이스 크기 검사
-    // memory/cpu와 달리 DB 크기는 VACUUM 같은 명시적 외부 작업 후에만 감소한다.
-    // 그러나 실제로 감소했다면 (예: VACUUM 완료) 즉시 resolve하는 것이 안전하다.
-    const dbSizeMB = metrics.database.size / (1024 * 1024);
-    if (dbSizeMB <= this.thresholds.databaseSizeMB) {
-      const existing = Array.from(this.alerts.values())
-        .find(a => a.type === 'database' && !a.resolved);
-      if (existing) this.resolveAlert(existing.id);
-    }
-    if (dbSizeMB > this.thresholds.databaseSizeMB) {
-      const alertId = `database-${now.getTime()}`;
-      const severity = dbSizeMB > this.thresholds.databaseSizeMB * 1.5 ? 'critical' : 'warning';
-
-      const existingDbAlert = Array.from(this.alerts.values())
-        .find(alert => alert.type === 'database' && !alert.resolved);
-
-      if (!existingDbAlert && !this.isWithinRearmCooldown('database')) {
-        alerts.push({
-          id: alertId,
-          type: 'database',
-          severity,
-          message: `Large database size: ${dbSizeMB.toFixed(1)}MB (${metrics.database.memoryCount} memories)`,
-          value: dbSizeMB,
-          threshold: this.thresholds.databaseSizeMB,
-          metric: 'database_size_mb',
-          context: {
-            component: 'database',
-            operation: 'size-sample',
-            memoryCount: metrics.database.memoryCount
-          },
-          timestamp: now,
-          resolved: false
-        });
-      }
-    }
-
-    // 쿼리 시간 검사
-    // 순간 스파이크가 정상이므로 연속 N회(queryResolveWindow) 임계값 이하일 때만 auto-resolve.
-    // memory/cpu(즉시 해소)와 달리 sliding window를 써서 일시적 회복을 제외한다.
-    if (metrics.database.queryTime <= this.thresholds.queryTimeMs) {
-      const existingQueryAlert = Array.from(this.alerts.values())
-        .find(a => a.type === 'query' && !a.resolved);
-      if (existingQueryAlert) {
-        this.queryConsecutiveOkCount++;
-        if (this.queryConsecutiveOkCount >= this.thresholds.queryResolveWindow) {
-          this.resolveAlert(existingQueryAlert.id);
-          this.queryConsecutiveOkCount = 0;
-        }
-      }
-    }
-    if (metrics.database.queryTime > this.thresholds.queryTimeMs) {
-      this.queryConsecutiveOkCount = 0; // 스파이크 발생 시 카운터 리셋
-      const alertId = `query-${now.getTime()}`;
-      const severity = metrics.database.queryTime > this.thresholds.queryTimeMs * 2 ? 'critical' : 'warning';
-
-      const existingQueryAlert = Array.from(this.alerts.values())
-        .find(alert => alert.type === 'query' && !alert.resolved);
-
-      if (!existingQueryAlert && !this.isWithinRearmCooldown('query')) {
-        alerts.push({
-          id: alertId,
-          type: 'query',
-          severity,
-          message: `Slow query detected: ${metrics.database.queryTime}ms (threshold: ${this.thresholds.queryTimeMs}ms)`,
-          value: metrics.database.queryTime,
-          threshold: this.thresholds.queryTimeMs,
-          metric: 'query_time_ms',
-          context: { component: 'database', operation: 'query' },
-          timestamp: now,
-          resolved: false
-        });
-      }
-    }
-
-    // CPU 사용률 검사
-    const cpuUsagePercent = metrics.cpu.percent;
-    if (cpuUsagePercent <= this.thresholds.cpuUsagePercent) {
-      // memory와 동일: 조건 해소 시 시스템 auto-resolve하고 전달 메타데이터도 acknowledge한다.
-      const existing = Array.from(this.alerts.values())
-        .find(a => a.type === 'cpu' && !a.resolved);
-      if (existing) this.resolveAlert(existing.id);
-    }
-    if (cpuUsagePercent > this.thresholds.cpuUsagePercent) {
-      const alertId = `cpu-${now.getTime()}`;
-      const severity = cpuUsagePercent > 90 ? 'critical' : 'warning';
-
-      const existingCpuAlert = Array.from(this.alerts.values())
-        .find(alert => alert.type === 'cpu' && !alert.resolved);
-
-      if (!existingCpuAlert && !this.isWithinRearmCooldown('cpu')) {
-        alerts.push({
-          id: alertId,
-          type: 'cpu',
-          severity,
-          message: `High CPU usage: ${cpuUsagePercent.toFixed(1)}%`,
-          value: cpuUsagePercent,
-          threshold: this.thresholds.cpuUsagePercent,
-          metric: 'cpu_usage_percent',
-          context: {
-            component: 'process',
-            operation: 'cpu-sample',
-            userMicros: metrics.cpu.user,
-            systemMicros: metrics.cpu.system
-          },
+          id: `${rule.type}-${now.getTime()}`,
+          type: rule.type,
+          severity: rule.isCritical(value, threshold) ? 'critical' : 'warning',
+          message: rule.message(value, threshold, metrics, deps),
+          value,
+          threshold,
+          metric: rule.metric,
+          context: rule.context(metrics, deps),
           timestamp: now,
           resolved: false
         });
@@ -226,7 +194,7 @@ export class PerformanceAlertManager {
 
       // 심각한 알림의 경우 추가 처리
       if (alert.severity === 'critical') {
-        await this.handleCriticalAlert(alert, metrics, onCritical);
+        await this.handleCriticalAlert(alert, metrics, deps.onCritical);
       }
     }
   }
