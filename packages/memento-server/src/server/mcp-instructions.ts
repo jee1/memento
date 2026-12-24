@@ -1,6 +1,6 @@
 /**
  * 모든 MCP 접속 경로(stdio, HTTP initialize, server/discover)가 내보내는 사용 안내 (#1836).
- * README.md, README.en.md 의 붙여 넣기 블록이 이 글을 그대로 싣는다. 시험이 두 곳을 대조한다.
+ * README.md, README.ko.md 의 붙여 넣기 블록이 이 글을 그대로 싣는다. 시험이 두 곳을 대조한다.
  * Codex 는 앞 512자를 먼저 보므로 언제 부르는지를 앞에 둔다. 모든 세션의 컨텍스트에 들어가므로 짧게 유지한다.
  */
 export const MEMENTO_SERVER_INSTRUCTIONS = `Memento is your long-term memory across sessions.

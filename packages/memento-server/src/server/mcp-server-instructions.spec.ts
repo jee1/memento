@@ -40,7 +40,7 @@ describe('server instructions (#1849, #1836)', () => {
     expect(MEMENTO_SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1000);
   });
 
-  it.each(['README.md', 'README.en.md'])('are copied verbatim into %s', async (file) => {
+  it.each(['README.md', 'README.ko.md'])('are copied verbatim into %s', async (file) => {
     expect(await readFile(resolve(file), 'utf8')).toContain(MEMENTO_SERVER_INSTRUCTIONS);
   });
 

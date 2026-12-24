@@ -309,7 +309,7 @@ async function showUsageInstructions() {
   log('   npm run quick-start');
   
   log('\n📚 자세한 사용법:');
-  log('   - README.md 파일 참조');
+  log('   - README.ko.md 파일 참조');
   log('   - docs/ 폴더의 문서들');
   
   log('\n🔧 문제 해결:');

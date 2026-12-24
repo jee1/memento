@@ -18,7 +18,7 @@ The text is a single constant, `MEMENTO_SERVER_INSTRUCTIONS` in `packages/mement
 | HTTP `/mcp`, earlier revisions | `initialize` response |
 | HTTP `/mcp`, 2026-07-28 | `server/discover` response |
 
-It says to call `memory_injection` when a session starts and before a new task (skipping greetings and general questions), `remember` after the work, and `feedback` on memories you used, plus the core of the save format. A test caps it at 1,000 characters. The paste-in block in `README.en.md` must carry the same text, and a test compares them.
+It says to call `memory_injection` when a session starts and before a new task (skipping greetings and general questions), `remember` after the work, and `feedback` on memories you used, plus the core of the save format. A test caps it at 1,000 characters. The paste-in blocks in `README.md` and `README.ko.md` must carry the same text, and a test compares them.
 
 ## Usage skill (Skills over MCP, #1909)
 
@@ -51,4 +51,4 @@ The client decides whether `instructions` reaches the model. Claude Code documen
 - MCP spec: https://modelcontextprotocol.io/specification/ (`InitializeResult.instructions`)
 - Server instructions overview: https://modelcontextprotocol.info/tags/server-instructions/
 - Cursor MCP config: `~/.cursor/mcp.json` or project `.cursor/mcp.json` (Settings → Tools & MCP)
-- Paste-in block: [README.en.md](../../../README.en.md)
+- Paste-in block: [README.md](../../../README.md)

@@ -6,7 +6,7 @@
 
 ## 사람 유지 문서 (SSOT)
 
-- [ ] 루트 `README.md`, `README.en.md`
+- [ ] 루트 `README.md`, `README.ko.md`
 - [x] `docs/README.md`
 - [ ] `AGENTS.md`, `DEVELOPMENT_RULES.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `GEMINI.md` — `CONTRIBUTING`만 #1159에서 반영
 - [ ] `CHANGELOG.md` (릴리스 절차와 모순 없는지)

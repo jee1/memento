@@ -3,6 +3,8 @@ npm-debug.log
 .git
 .gitignore
 README.md
+README.ko.md
+README.en.md
 .env
 .nyc_output
 coverage
