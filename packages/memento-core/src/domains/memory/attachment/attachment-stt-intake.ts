@@ -11,10 +11,17 @@ import type { FileHandle } from 'node:fs/promises';
 import { detectAudioFormat, readAudioDurationMs, type ByteSource } from './attachment-audio-format.js';
 import { currentDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
+import { inboxStep } from './attachment-inbox-lane.js';
+import { READ_CHUNK_BYTES } from './attachment-path-guard.js';
 import { ensureSpoolRoot, removeJobFiles, resolveSpoolRoot, spoolPathFor } from './attachment-stt-spool.js';
 import { SPOOL_EXTENSIONS, TRANSCRIPTION_QUEUE_LIMIT, type SpoolExt } from './attachment-transcription-job.js';
 
+/** 사본에서 길이를 잴 때 한 번에 읽는 최댓값 */
 const CHUNK_BYTES = 1024 * 1024;
+/** 더 키우면 읽다가 느려진 폴더에서 한 조각이 줄의 멈춤 상한(10초)을 넘기 쉽다. 값의 근거는 spec 682 의 4.3 */
+const MAX_CHUNK_BYTES = 256 * 1024;
+/** 한 조각이 이보다 빨리 돌아오면 다음 조각을 두 배로 읽는다 */
+const FAST_READ_MS = 1000;
 const SPOOL_FILE_MODE = 0o600;
 
 export interface SpooledAudio {
@@ -37,12 +44,18 @@ export interface SpoolLimits {
 async function copyCounted(source: FileHandle, target: string, limits: SpoolLimits): Promise<{ sha256: string; sizeBytes: number }> {
   const out = await open(target, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, SPOOL_FILE_MODE);
   const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
+  const buffer = Buffer.allocUnsafe(MAX_CHUNK_BYTES);
+  let want = READ_CHUNK_BYTES;
   let total = 0;
   try {
     for (;;) {
-      if (limits.signal?.aborted) throw new AttachmentError('attachment_conversion_timeout');
-      const { bytesRead } = await source.read(buffer, 0, CHUNK_BYTES, total);
+      const { bytesRead, tookMs } = await inboxStep(async () => {
+        const started = performance.now();
+        const read = await source.read(buffer, 0, want, total);
+        return { bytesRead: read.bytesRead, tookMs: performance.now() - started };
+      }, undefined, limits.signal);
+      // 왕복이 긴 폴더에서 작은 조각만 읽으면 큰 녹음이 호출 전체 상한을 넘긴다
+      want = tookMs < FAST_READ_MS ? Math.min(want * 2, MAX_CHUNK_BYTES) : READ_CHUNK_BYTES;
       if (bytesRead === 0) break;
       total += bytesRead;
       if (total > limits.maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });

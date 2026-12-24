@@ -3,6 +3,7 @@ export type AttachmentErrorCode =
   | 'attachment_bound_token_unsupported'
   | 'attachment_platform_unsupported'
   | 'attachment_inbox_missing'
+  | 'attachment_inbox_not_responding'
   | 'attachment_path_not_allowed'
   | 'attachment_not_found'
   | 'attachment_unreadable'
@@ -49,6 +50,8 @@ const ATTACHMENT_ERROR_MESSAGES: Record<AttachmentErrorCode, string> = {
   attachment_platform_unsupported: 'Windows 에서는 아직 파일 첨부를 받지 않습니다.',
   attachment_inbox_missing:
     '첨부 받는 폴더가 없거나 폴더가 아닙니다. 운영자가 폴더를 만들고 MEMENTO_ATTACHMENT_INBOX_DIR 설정을 확인해야 합니다.',
+  attachment_inbox_not_responding:
+    '첨부 받는 폴더가 응답하지 않아 파일을 읽지 못했습니다. 기억도 만들지 않았습니다. 잠시 뒤 다시 보내십시오. 되풀이되면 운영자가 폴더 연결을 확인해야 합니다.',
   attachment_path_not_allowed:
     '첨부 받는 폴더 밖이거나 받지 않는 파일입니다(링크, 하드 링크, 일반 파일이 아닌 것). 받는 폴더 기준 상대 경로로 보내십시오.',
   attachment_not_found: '첨부 받는 폴더 안에 그 파일이 없습니다.',

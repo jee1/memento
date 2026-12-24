@@ -26,6 +26,7 @@ import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../
 import { discardDescribeCopy, takeDescribeCopy, type DescribeCopy } from '../attachment/attachment-describe-intake.js';
 import { assertDescriptionQueueRoom } from '../attachment/attachment-description-job.js';
 import { AttachmentError, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
+import { closeInboxHandle } from '../attachment/attachment-inbox-lane.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
 import { commandTagOf, sttConverterOf } from '../attachment/attachment-stt-converter.js';
 import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
@@ -132,7 +133,7 @@ const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>)
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
 async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, describe: DescribePlan | null, signal: AbortSignal): Promise<ConvertedAttachment> {
-  const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
+  const { bytes, sha256 } = await readAttachmentBytes(opened.handle, mementoConfig.attachmentMaxBytes, signal);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
     throw new AttachmentError(
@@ -239,7 +240,7 @@ async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePl
   return withConversionSlot(async () => {
     await sweepStaleTemp().catch(() => undefined);
     const converted = await convertInOrder(
-      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path) })),
+      inputs.map((input, index) => ({ index, input, open: () => openInboxAttachment(input.path, { signal }) })),
       mementoConfig.attachmentTextMaxChars,
       describe,
       signal,
@@ -256,10 +257,10 @@ interface ClassifiedInput {
 }
 
 /** 두 상한 가운데 큰 값으로 열고 앞 바이트로 갈래를 고른 뒤 종류별 크기 상한을 건다(19.4) */
-async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> {
-  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes) });
+async function openClassified(input: AttachmentInput, signal: AbortSignal): Promise<ClassifiedInput> {
+  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes), signal });
   try {
-    const head = await readAttachmentHead(opened.handle);
+    const head = await readAttachmentHead(opened.handle, signal);
     const image = detectAttachmentKind(head);
     const audio = image ? null : detectAudioFormat(head);
     const limit = audio ? mementoConfig.sttMaxBytes : mementoConfig.attachmentMaxBytes;
@@ -269,7 +270,7 @@ async function openClassified(input: AttachmentInput): Promise<ClassifiedInput> 
     }
     return { opened, audio };
   } catch (error) {
-    await opened.handle.close().catch(() => undefined);
+    closeInboxHandle(opened.handle);
     throw error;
   }
 }
@@ -321,7 +322,7 @@ async function ingestWithAudio(
   try {
     let audioAt = -1;
     for (const [i, input] of inputs.entries()) {
-      classified.push(await atIndex(i, () => openClassified(input)));
+      classified.push(await atIndex(i, () => openClassified(input, signal)));
       if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1, kind: 'audio' });
       if (classified[i]!.audio) audioAt = i;
     }
@@ -380,7 +381,7 @@ async function ingestWithAudio(
     return result;
   } finally {
     if (spooled) discardSpooledAudio(spooled);
-    await Promise.all(classified.map((c) => c.opened.handle.close().catch(() => undefined)));
+    for (const { opened } of classified) closeInboxHandle(opened.handle);
   }
 }
 

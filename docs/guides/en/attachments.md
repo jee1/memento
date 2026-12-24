@@ -32,7 +32,9 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 
 In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
 
-If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server. This limit covers location lookups only. A `remember` call that attaches a file has no limit on opening it from the inbox folder, so it waits as long as the folder is stuck.
+If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server.
+
+If the inbox folder stops responding for 10 seconds while a `remember` call is opening or reading an attached file, the call ends with an `attachment_inbox_not_responding` error and no memory is saved. Send it again a little later. A file that is slow but still being read does not hit this 10-second limit, only the 300-second limit for the whole call. If the same error continues after you reconnect the folder, restart the server.
 
 ## Three ways to get a photo description
 
