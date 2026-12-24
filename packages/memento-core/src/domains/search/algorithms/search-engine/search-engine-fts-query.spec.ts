@@ -156,3 +156,18 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(q).not.toContain('広島');
   });
 });
+
+// packages/memento-client/src/client/search-utils.spec.ts 와 같은 표
+describe('preprocessQuery 와 client normalizeQuery 가 같은 표를 쓴다', () => {
+  it.each([
+    ['x!\u0301', 'x'],
+    ['x \u314B\u0301', 'x'],
+    ['1!\u20E3b', '1b'],
+    ['책-\u0301상', '책상'],
+    ['#\uFE0Fx', 'x'],
+    ['e\u0301!', 'e\u0301'],
+    ['\u0915\u093F, ok', '\u0915\u093Fok'],
+  ])('서버 검색어 정리와 남는 글자가 같다: %j', (input, expected) => {
+    expect(preprocessQuery(input).replace(/\s/g, '').toLowerCase()).toBe(expected);
+  });
+});
