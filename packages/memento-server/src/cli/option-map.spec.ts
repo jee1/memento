@@ -118,6 +118,20 @@ describe('option-map strict parsing', () => {
   });
 
   it.each([
+    ['content', '--- 제목\n본문'],
+    ['source', '-- old'],
+    ['content', '--x 는 플래그'],
+  ])('keeps a --%s value that starts with -- but is not an option name', (name, value) => {
+    expect(rememberParams([`--${name}`, value])[name]).toBe(value);
+  });
+
+  it.each(['', '   '])('throws for empty --content-file %j instead of dropping it', (path) => {
+    expect(() => rememberParams(['--content-file', path, '--type', 'semantic'])).toThrow(
+      '옵션 --content-file 에는 값이 필요합니다.',
+    );
+  });
+
+  it.each([
     ['remember', new RememberTool()],
     ['recall', new RecallTool()],
     ['forget', new ForgetTool()],

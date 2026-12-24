@@ -210,4 +210,4 @@ memento --help, -h            # 도움말
 ## 출력 규칙
 
 - **성공**: stdout에 JSON만 출력합니다. Memento 내부 로그(INFO, WARN, DEBUG)는 억제됩니다.
-- **실패**: stderr에 오류 메시지를 출력하고 non-zero 종료 코드를 반환합니다.
+- **실패**: stderr에 오류 메시지를 출력하고 non-zero 종료 코드를 반환합니다. 도구가 `success:false` 를 돌려주면(첨부 저장 실패, 유사 기억 거절 등) 결과 JSON 을 stdout 에 출력하고 종료 코드 1로 끝납니다.

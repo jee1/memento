@@ -155,6 +155,11 @@ function isOptionToken(token: string): boolean {
   return token.startsWith('--');
 }
 
+/** 값 자리에서는 옵션 이름 꼴만 옵션으로 본다. `--- 제목`, `-- old` 같은 값이 옵션으로 오인되는 것을 막기 위함. */
+function isOptionNameToken(token: string): boolean {
+  return /^--[A-Za-z0-9_-]{1,40}(=|$)/.test(token);
+}
+
 /** 값 하나를 옵션 종류대로 해석한다. boolean 만 next 가 없을 수 있다. */
 function parseValue(kind: Exclude<OptionKind, 'boolean'>, rawName: string, next: string): unknown {
   // 쉼표/숫자 변환 금지: 원문 그대로 유지
@@ -232,7 +237,7 @@ function parseStrict(argv: string[], command: ToolCommand): Record<string, unkno
     }
     const kind = TOOL_OPTIONS[command][name] as OptionKind;
     const next = argv[i + 1];
-    const hasValue = next !== undefined && !isOptionToken(next);
+    const hasValue = next !== undefined && !isOptionNameToken(next);
     if (kind === 'boolean') {
       const word = hasValue ? BOOLEAN_WORDS.get(next) : true;
       if (word === undefined) {
@@ -265,7 +270,10 @@ export function rememberParams(argv: string[]): Record<string, unknown> {
   if (typeof p.content === 'string' && typeof contentFile === 'string') {
     throw new Error('--content 와 --content-file 은 함께 쓸 수 없습니다.');
   }
-  if (typeof contentFile === 'string' && contentFile.trim()) {
+  if (typeof contentFile === 'string') {
+    if (!contentFile.trim()) {
+      throw new Error('옵션 --content-file 에는 값이 필요합니다.');
+    }
     p.content = readFileSync(contentFile, 'utf8');
   }
   return p;

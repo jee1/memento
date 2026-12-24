@@ -210,4 +210,4 @@ Tool subcommands (`recall`, `remember`, `forget`, `memory_injection`) rely on th
 ## Output Rules
 
 - **Success**: Outputs JSON only to stdout. Internal Memento logs (INFO, WARN, DEBUG) are suppressed in CLI mode.
-- **Failure**: Outputs error messages to stderr with a non-zero exit code.
+- **Failure**: Outputs error messages to stderr with a non-zero exit code. When a tool returns `success:false` (attachment not stored, similar memory rejected, ...), the result JSON goes to stdout and the exit code is 1.

@@ -76,7 +76,7 @@ Save `semantic` and `procedural` only when the problem recurs, the note is a dec
 ## Output contract
 
 - **Success**: JSON on **stdout**, exit code **0**. Parse stdout; do not scrape stderr.
-- **Failure**: message on **stderr**, non-zero exit. If the server is down, stderr tells you to start `npm run dev` or `npm run dev:http`.
+- **Failure**: message on **stderr**, non-zero exit. If the server is down, stderr tells you to start `npm run dev` or `npm run dev:http`. A tool result with `success:false` is printed as JSON on **stdout** with exit code 1.
 
 ## Ops commands (no memory loop)
 
