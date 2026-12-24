@@ -67,7 +67,7 @@ memento remember \
 
 Do not paste source into `--content`. Record paths, symbol names, signatures, and settled constants only.
 
-Save `semantic` and `procedural` only when the problem recurs, the note is a decision reason or reusable procedure, and the next agent will search for it. Search first (`recall` with required `--type`). To update an existing row by id, use MCP `remember` with `memory_id` and `update_mode` (the CLI `remember` subcommand does not expose those flags yet).
+Save `semantic` and `procedural` only when the problem recurs, the note is a decision reason or reusable procedure, and the next agent will search for it. Search first (`recall` with required `--type`). To update an existing row by id, use `remember` with `--memory-id` and `--update-mode`. Unknown options fail with a non-zero exit code.
 
 ## Anchors and extended tools
 
@@ -76,7 +76,7 @@ Save `semantic` and `procedural` only when the problem recurs, the note is a dec
 ## Output contract
 
 - **Success**: JSON on **stdout**, exit code **0**. Parse stdout; do not scrape stderr.
-- **Failure**: message on **stderr**, non-zero exit. If the server is down, stderr tells you to start `npm run dev` or `npm run dev:http`.
+- **Failure**: message on **stderr**, non-zero exit. If the server is down, stderr tells you to start `npm run dev` or `npm run dev:http`. A tool result with `success:false` is printed as JSON on **stdout** with exit code 1.
 
 ## Ops commands (no memory loop)
 

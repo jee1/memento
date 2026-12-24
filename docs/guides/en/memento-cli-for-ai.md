@@ -140,6 +140,17 @@ memento remember \
 
 On success, outputs JSON containing `memory_id` to stdout with exit code 0.
 
+Pass attachments as a JSON array. `path` is relative to the inbox folder, and the server needs `MEMENTO_ATTACHMENTS_ENABLED=true`.
+
+```bash
+memento remember --content "picture note" --type episodic \
+  --attachments '[{"path":"a.png","description":"what is visible"}]'
+```
+
+### Option rules
+
+Option names of tool commands match the tool input fields (`--memory_id` and `--memory-id` both work). An unknown option, a value without an option name, a repeated option, the `--name=value` form, or a value of the wrong kind exits with code 1 without calling the server. Write tool options after the command name. Options that take several values (`--tags`, `--memory_types`, `--batch`, ...) are comma separated.
+
 ### forget — Delete Memories
 
 ```bash
@@ -199,4 +210,4 @@ Tool subcommands (`recall`, `remember`, `forget`, `memory_injection`) rely on th
 ## Output Rules
 
 - **Success**: Outputs JSON only to stdout. Internal Memento logs (INFO, WARN, DEBUG) are suppressed in CLI mode.
-- **Failure**: Outputs error messages to stderr with a non-zero exit code.
+- **Failure**: Outputs error messages to stderr with a non-zero exit code. When a tool returns `success:false` (attachment not stored, similar memory rejected, ...), the result JSON goes to stdout and the exit code is 1.

@@ -1,3 +1,5 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -71,6 +73,39 @@ describe('server-info', () => {
         homedirPath: '/Users/tester',
       })
     ).toBe('/Users/tester/.memento');
+  });
+});
+
+describe('callToolViaHttp 첨부 호출 (#2150)', () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    server?.closeAllConnections();
+    await new Promise((done) => (server ? server.close(done) : done(undefined)));
+    server = undefined;
+  });
+
+  // fetch 는 응답 머리를 300초까지만 기다린다. 첨부 호출은 그 상한이 없는 길로 보낸다
+  const listenAfter = async (delayMs: number): Promise<number> => {
+    server = createServer((req, res) => {
+      req.resume();
+      setTimeout(() => res.end(JSON.stringify({ result: { id: 'late' } })), delayMs);
+    });
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+    return (server.address() as AddressInfo).port;
+  };
+  const attach = { content: 'x', attachments: [{ path: 'a.png' }] };
+
+  it('waits for a late response without fetch', async () => {
+    const port = await listenAfter(100);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch must not be used')));
+    await expect(callToolViaHttp(port, 'remember', attach, 5000)).resolves.toEqual({ id: 'late' });
+  });
+
+  it('gives up at the given timeout', async () => {
+    const port = await listenAfter(5000);
+    await expect(callToolViaHttp(port, 'remember', attach, 100)).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 });
 

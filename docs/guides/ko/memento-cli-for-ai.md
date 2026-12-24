@@ -140,6 +140,17 @@ memento remember \
 
 성공 시 stdout에 `memory_id`를 담은 JSON을 출력하고 종료 코드는 0입니다.
 
+첨부는 JSON 배열로 넘깁니다. `path` 는 받는 폴더 안의 상대 경로이고, 서버에서 `MEMENTO_ATTACHMENTS_ENABLED=true` 로 켜야 합니다.
+
+```bash
+memento remember --content "그림 메모" --type episodic \
+  --attachments '[{"path":"a.png","description":"보이는 것"}]'
+```
+
+### 옵션 규칙
+
+도구 명령의 옵션 이름은 도구 입력 칸 이름과 같습니다(`--memory_id` 와 `--memory-id` 둘 다 됩니다). 모르는 옵션, 옵션 이름 없이 온 값, 같은 옵션 두 번, `--name=값` 꼴, 종류가 맞지 않는 값은 서버를 부르지 않고 종료 코드 1로 끝납니다. 도구 옵션은 명령 이름 뒤에 적습니다. 여러 값을 받는 옵션(`--tags`, `--memory_types`, `--batch` 등)은 쉼표로 나눕니다.
+
 ### forget — 기억 삭제
 
 ```bash
@@ -199,4 +210,4 @@ memento --help, -h            # 도움말
 ## 출력 규칙
 
 - **성공**: stdout에 JSON만 출력합니다. Memento 내부 로그(INFO, WARN, DEBUG)는 억제됩니다.
-- **실패**: stderr에 오류 메시지를 출력하고 non-zero 종료 코드를 반환합니다.
+- **실패**: stderr에 오류 메시지를 출력하고 non-zero 종료 코드를 반환합니다. 도구가 `success:false` 를 돌려주면(첨부 저장 실패, 유사 기억 거절 등) 결과 JSON 을 stdout 에 출력하고 종료 코드 1로 끝납니다.

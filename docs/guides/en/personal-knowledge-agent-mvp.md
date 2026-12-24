@@ -18,8 +18,9 @@ Seed a fact, then ask with mock LLM (no API keys):
 
 ```bash
 DB=./my-knowledge.db
+# remember ignores --db-path and stores into the running server's database
 node packages/memento-server/dist/cli.js --db-path "$DB" remember \
-  "This project uses TypeScript strict mode" \
+  --content "This project uses TypeScript strict mode" \
   --type semantic
 
 node packages/memento-server/dist/cli.js --db-path "$DB" agent ask \

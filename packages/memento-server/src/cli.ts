@@ -247,13 +247,21 @@ const hasText = (value: unknown): boolean => typeof value === 'string' && value.
 const TOOL_PARAM_SPECS: Record<string, ToolParamSpec> = {
   recall: {
     build: (argv) => recallParams(argv) as Record<string, unknown>,
-    isValid: (params) => hasText(params.query),
+    // core/vault 키 조회는 --query 없이도 유효하다 (서버 스키마와 동일)
+    isValid: (params) =>
+      params.type === 'core' || params.type === 'vault' || hasText(params.query),
     usage: 'recall requires --query <string>.\n',
   },
   remember: {
     build: (argv) => rememberParams(argv) as Record<string, unknown>,
-    isValid: (params) => hasText(params.content),
-    usage: 'remember requires --content <string>.\n',
+    // 도구 inputSchema 와 동일: core/vault 는 key+value, 그 외 content|record|attachments 중 하나
+    isValid: (params) =>
+      params.type === 'core' || params.type === 'vault'
+        ? hasText(params.key) && hasText(params.value)
+        : hasText(params.content) ||
+          params.record !== undefined ||
+          (Array.isArray(params.attachments) && params.attachments.length > 0),
+    usage: 'remember requires --content <string> (or --record, --attachments; core/vault: --key and --value).\n',
   },
   forget: {
     build: (argv) => forgetParams(argv) as Record<string, unknown>,
@@ -287,6 +295,14 @@ async function callRunningServer(toolName: string, toolParams: Record<string, un
   try {
     const result = await callToolViaHttp(serverInfo.port, toolName, toolParams);
     await writeStdout(JSON.stringify(result) + '\n');
+    // 서버가 도구 오류를 200 + success:false 로 내려주는 경우가 있다: exit code 로 알린다
+    if (
+      typeof result === 'object' &&
+      result !== null &&
+      (result as { success?: unknown }).success === false
+    ) {
+      return 1;
+    }
     return 0;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -323,6 +339,13 @@ async function main(): Promise<number> {
   }
   if (preOptions.envFile) {
     await writeStderr('[deprecated] --env-file 옵션은 더 이상 사용되지 않습니다.\n');
+  }
+
+  // 서브커맨드 앞의 옵션은 도구 인자에 들어가지 않으므로 조용히 버리지 않고 알린다.
+  const leading = stripGlobalArgvForAgentDetection(process.argv.slice(0, subIdx));
+  if (leading.length > 0) {
+    await writeStderr(`도구 옵션은 ${subcommand} 뒤에 적으세요.\n`);
+    return 1;
   }
 
   const cmdArgv =

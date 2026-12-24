@@ -1,3 +1,4 @@
+import { request } from 'http';
 import { homedir } from 'os';
 import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
 import { join } from 'path';
@@ -92,21 +93,51 @@ export async function isServerAlive(info: ServerInfo): Promise<boolean> {
   }
 }
 
+// 전역 fetch 는 timeout signal 과 상관없이 응답 머리를 300초까지만 기다려서 node:http 로 보낸다
+function postWaiting(
+  url: string,
+  init: { headers: Record<string, string>; body: string; signal: AbortSignal },
+): Promise<Response> {
+  const { headers, body, signal } = init;
+  return new Promise((done, fail) => {
+    const onError = (error: Error): void => fail(signal.aborted ? signal.reason : error);
+    const req = request(url, { method: 'POST', headers, signal, agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('error', onError);
+      res.on('end', () => {
+        // 204 처럼 본문을 못 담는 상태면 Response 가 던진다
+        try {
+          done(new Response(Buffer.concat(chunks).toString('utf8'), { status: res.statusCode ?? 500 }));
+        } catch (error) {
+          fail(error);
+        }
+      });
+    });
+    req.on('error', onError);
+    req.end(body);
+  });
+}
+
 export async function callToolViaHttp(
   port: number,
   toolName: string,
   params: Record<string, unknown>,
+  // 첨부 업로드는 서버가 330초까지 허용하므로 클라이언트 timeout 도 함께 늘린다
+  timeoutMs = params.attachments !== undefined ? 340_000 : 30_000,
 ): Promise<unknown> {
   const apiKey = resolveCliApiKey();
-  const res = await fetch(`http://localhost:${port}/tools/${toolName}`, {
+  const url = `http://localhost:${port}/tools/${toolName}`;
+  const init = {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify(params),
-    signal: AbortSignal.timeout(30_000),
-  });
+    signal: AbortSignal.timeout(timeoutMs),
+  };
+  const res = params.attachments === undefined ? await fetch(url, init) : await postWaiting(url, init);
 
   const rejected = res.status === 401 || res.status === 403 ? res.status : undefined;
   const body = await (rejected ? res.json().catch(() => ({})) : res.json()) as Record<string, unknown>;

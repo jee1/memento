@@ -44,9 +44,19 @@ const REMEMBER_CALLS = [
   // 명령줄: `memento remember`, `--tool-name remember`, `call brain remember`
   /(?:memento|tool|name)[\W_]{1,4}remember/,
   /call(?:-tool)?[\s=]{1,4}(?:[\w-]{1,64}\s{1,4})?remember(?!\w)/,
+  // 빌드한 명령줄: `node dist/cli.js remember`, 배열 꼴
+  /cli\.js[\\"'`,\s]{1,8}remember(?![\w.-])/,
 ];
 /** 비지 않은 첨부 칸. 명령에는 JSON 이 아닌 꼴로도 적히고 줄바꿈은 역슬래시와 n 으로 남는다. 폴더나 파일 이름에 든 낱말은 세지 않는다 */
 const ATTACHMENT_FIELD = /attachments[\\"'`\]]{0,9}(?:\s|\\{1,8}[nrt]){0,64}(?::=?|\+?=)(?:\s|\\{1,8}[nrt]){0,64}[\\"'`]{0,8}(?!\[(?:\s|\\{1,8}[nrt]){0,64}\])[[{]/;
+
+/** CLI 플래그와 값 사이에 오는 것. 셸의 공백, 줄 잇기, 따옴표와 배열 꼴의 쉼표 */
+const FLAG_GAP = String.raw`(?:\s|\\{1,8}[nrt]|\\{1,8}(?![\\nrt])|["'\x60,=])`;
+/** 값은 변수나 치환일 수 있어 빈 배열만 뺀다 */
+// eslint-disable-next-line security/detect-non-literal-regexp -- 상수 조각만 잇는다
+const CLI_ATTACHMENT = new RegExp(String.raw`--attachments${FLAG_GAP}{1,64}(?!\[${FLAG_GAP}{0,64}\])[^\s\\"'\x60,=]`);
+/** `cli.js remember` 처럼 앞에 memento 가 없는 꼴. `remember-tool.ts` 같은 파일 이름은 아니다 */
+const CLI_REMEMBER = /(?:(?<![\w-])|(?<=\\[nrt]))remember(?![\w.-])/;
 
 /** 도구가 돌려준 글은 부른 것이 아니라서 호출의 자취는 입력에서만 찾는다 */
 function inputOf(payloadJson: string): string {
@@ -62,13 +72,28 @@ function inputOf(payloadJson: string): string {
  * 본문을 파일로 써 두거나 읽어서 보내면 첨부가 다른 기록의 입력이나 결과에 있다. 그때 메일이나 이슈 같은 MCP 도구의 첨부는 세지 않는다
  */
 function putsAttachmentByCommand(records: readonly ToolRecord[]): boolean {
-  const calls = new Set(records.filter((record) => {
+  const byCli = records.some((record) => {
     if (isMemoryTool(record.toolName)) return false;
+    const input = inputOf(record.payloadJson);
+    return CLI_ATTACHMENT.test(input) && CLI_REMEMBER.test(input);
+  });
+  if (byCli) return true;
+  const commands = records.filter((record) => !isMemoryTool(record.toolName));
+  const calls = new Set(commands.filter((record) => {
     const input = inputOf(record.payloadJson);
     return REMEMBER_CALLS.some((pattern) => pattern.test(input));
   }));
-  return calls.size > 0 && records.some((record) =>
-    (calls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName))) && ATTACHMENT_FIELD.test(record.payloadJson));
+  // 전역 옵션, 줄 잇기, 변수가 끼면 위 꼴에 안 걸려서, 명령 이름과 remember 가 함께 있으면 부른 자취로 본다
+  const cliCalls = new Set(commands.filter((record) => {
+    const input = inputOf(record.payloadJson);
+    // `/remember-tool.ts` 처럼 파일 이름만 걸린 호출은 뺀다
+    return CLI_REMEMBER.test(input) && (calls.has(record) || /memento|cli\.js/.test(input));
+  }));
+  return records.some((record) => {
+    const sends = calls.has(record) || cliCalls.has(record) || (record.toolName !== null && !/^mcp/i.test(record.toolName));
+    return sends && ((calls.size > 0 && ATTACHMENT_FIELD.test(record.payloadJson))
+      || (cliCalls.size > 0 && CLI_ATTACHMENT.test(record.payloadJson)));
+  });
 }
 
 /** 큰 기록은 저장하기 전에 input 을 빼고 output 을 비우거나 summary 만 남긴다 (agent-integration size-policy) */
