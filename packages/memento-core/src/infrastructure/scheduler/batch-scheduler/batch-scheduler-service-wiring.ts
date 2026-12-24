@@ -22,10 +22,8 @@ import {
   type BatchSchedulerContextSource,
   type BatchSchedulerRecurringContextSource
 } from './batch-scheduler-context.js';
-import {
-  emitMemoryReviewCandidatesRunRecord,
-  writeBatchSchedulerDiagnosticsEvent
-} from './batch-scheduler-diagnostics.js';
+import { writeDiagnosticsEvent } from '../../../domains/monitoring/services/write-diagnostics-event.js';
+import { emitMemoryReviewCandidatesRunRecord } from './batch-scheduler-diagnostics.js';
 import { logBatchSchedulerMessage } from './batch-scheduler-logging.js';
 import type { BatchJobExecutionCoordinator as Coordinator } from './batch-job-execution-coordinator.js';
 
@@ -223,7 +221,7 @@ export async function writeBatchSchedulerDiagnostics(
   diagnosticsLogger: Pick<RuntimeDiagnosticsLogger, 'writeEvent'> | undefined,
   event: Record<string, unknown>
 ): Promise<void> {
-  await writeBatchSchedulerDiagnosticsEvent(diagnosticsLogger, event);
+  await writeDiagnosticsEvent(diagnosticsLogger, event);
 }
 
 export async function emitBatchSchedulerMemoryReviewCandidatesRunRecord(

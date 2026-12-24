@@ -2,9 +2,6 @@ import type { RuntimeDiagnosticsLogger } from '../../../domains/monitoring/servi
 import type { BatchJobResult } from './batch-scheduler-types.js';
 import { buildMemoryReviewCandidatesRunDiagnosticsPayload } from '../memory-review-candidates-run-diagnostics.js';
 import type { BatchSchedulerLogMethod } from '../handlers/batch-scheduler-run-context.js';
-import { writeDiagnosticsEvent } from '../../../domains/monitoring/services/write-diagnostics-event.js';
-
-export { writeDiagnosticsEvent as writeBatchSchedulerDiagnosticsEvent };
 
 /**
  * Issue 293: memory_review_candidates 실행 메타(고정 키)를 diagnostics에 기록한다.
