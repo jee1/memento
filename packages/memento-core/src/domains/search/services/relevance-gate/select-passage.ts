@@ -6,7 +6,7 @@ import { preprocessQuery, stripParticle } from '../../algorithms/search-engine/s
 import { toNfc } from '../../../../shared/utils/unicode-nfc.js';
 
 /** 구간 고르는 규칙을 바꾸면 값을 올린다. 거부 게이트 sweep 의 점수 캐시가 이 값으로 낡음을 안다. */
-export const PASSAGE_RULE = 'query-window-v1';
+export const PASSAGE_RULE = 'query-window-v2';
 
 const GAP = ' … ';
 // 채점은 검색 중에 동기로 돈다. 긴 기억이나 긴 발화에도 일이 늘지 않게 묶는다
@@ -26,8 +26,8 @@ function dropLoneSurrogates(text: string): string {
 /** FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다 */
 function findHits(text: string, term: string): TermHits {
   const at: number[] = [];
-  // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 한글, 영문, 숫자만 남긴다
-  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${term}`, 'giu'))) {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 글자, 숫자, 결합 문자만 남긴다(정규식 문법 글자 없음)
+  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${term}`, 'giu'))) {
     at.push(match.index);
     if (at.length === MAX_HITS_PER_TERM) break;
   }

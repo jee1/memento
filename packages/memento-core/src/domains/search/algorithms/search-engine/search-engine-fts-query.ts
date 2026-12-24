@@ -40,7 +40,8 @@ export function buildFTSQuery(query: string): string {
   const terms = new Set<string>();
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
-      if (w !== null) terms.add(w.length >= minStem ? `${w}*` : w);
+      // 색인은 데바나가리, 태국어 낱말을 결합 문자에서 끊는다. 결합 문자는 접두 길이에 넣지 않는다
+      if (w !== null) terms.add(w.replace(/\p{M}/gu, '').length >= minStem ? `${w}*` : w);
     }
   }
   const ftsQueryString = [...terms].join(' OR ');
@@ -59,7 +60,11 @@ export function buildFTSQuery(query: string): string {
 export function preprocessQuery(query: string): string {
   let processed = query.trim().replace(/\s+/g, ' ');
 
-  processed = processed.replace(/[^a-zA-Z0-9가-힣\s]/g, ' ');
+  // 색인(unicode61)은 모든 언어의 글자를 담는다. 검색어도 글자, 숫자, 결합 문자를 남긴다(#2165).
+  // 한글 낱자(ㅋㅋ, ㅠㅠ)는 낱말이 아니라 OR 검색어 자리만 차지해 뺀다.
+  processed = processed.replace(/[^\p{L}\p{N}\p{M}\s]|[\u3130-\u318F]/gu, ' ');
+  // 글자에 붙지 않은 결합 문자(이모지 변형 선택자 등)는 검색어가 되지 않는다.
+  processed = processed.replace(/(?<![\p{L}\p{M}])\p{M}+/gu, ' ');
 
   processed = processed.replace(/\s+/g, ' ');
 
