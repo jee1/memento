@@ -24,6 +24,12 @@ describe('Docker Node base is the pinned patched release', () => {
     ]);
   });
 
+  it('deps and production share the runtime-base stage', () => {
+    const dockerfile = readFileSync('Dockerfile', 'utf8');
+    expect(dockerfile).toMatch(/^FROM runtime-base AS deps$/m);
+    expect(dockerfile).toMatch(/^FROM runtime-base AS production$/m);
+  });
+
   it('log-issue-monitor names 24.24.0-alpine', () => {
     expect(nodeFromImages('docker/log-issue-monitor/Dockerfile')).toEqual([
       `node:${PATCHED}-alpine`,
