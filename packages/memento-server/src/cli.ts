@@ -35,25 +35,11 @@ import {
   recallParams,
   rememberParams,
   forgetParams,
-  memoryInjectionParams
+  memoryInjectionParams,
+  stripGlobalCliArgs
 } from './cli/option-map.js';
 
 const TOOL_SUBCOMMANDS = new Set(['recall', 'remember', 'forget', 'memory_injection']);
-
-/** agent 분기용: argv[2..]에서 글로벌 옵션 쌍 제거 (agent-ask.ts와 동일 규칙). */
-function stripGlobalArgvForAgentDetection(argv: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 2; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === undefined) continue;
-    if (arg === '--db-path' || arg === '--env-file' || arg === '--config-dir') {
-      if (argv[i + 1]) i++;
-      continue;
-    }
-    out.push(arg);
-  }
-  return out;
-}
 
 /** 전체 argv에서 글로벌 플래그를 수집 (--db-path 등은 서브커맨드 뒤에 와도 인식). */
 function parseGlobalFlags(argv: string[]): { dbPath?: string; envFile?: string; configDir?: string } {
@@ -312,7 +298,7 @@ async function callRunningServer(toolName: string, toolParams: Record<string, un
 }
 
 async function main(): Promise<number> {
-  const agentExitCode = await runAgentCommand(stripGlobalArgvForAgentDetection(process.argv));
+  const agentExitCode = await runAgentCommand(stripGlobalCliArgs(process.argv));
   if (agentExitCode !== undefined) {
     return agentExitCode;
   }
@@ -342,7 +328,7 @@ async function main(): Promise<number> {
   }
 
   // 서브커맨드 앞의 옵션은 도구 인자에 들어가지 않으므로 조용히 버리지 않고 알린다.
-  const leading = stripGlobalArgvForAgentDetection(process.argv.slice(0, subIdx));
+  const leading = stripGlobalCliArgs(process.argv.slice(0, subIdx));
   if (leading.length > 0) {
     await writeStderr(`도구 옵션은 ${subcommand} 뒤에 적으세요.\n`);
     return 1;
