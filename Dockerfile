@@ -28,36 +28,22 @@ COPY config/ ./config/
 # Workspace 패키지 빌드 (@memento/core, memento-server, client, sync:root-server-dist)
 RUN npm run build:packages
 
-# Production stage
-FROM node:24.24.0-slim AS production
+# deps 와 production 이 같은 배포판, 같은 Node 판을 쓴다. 네이티브 모듈을 deps 에서 받거나 빌드해 production 으로 옮긴다.
+FROM node:24.24.0-slim AS runtime-base
 
-# Install SQLite and development tools (FTS5 is included in SQLite)
-# Install dependencies for sqlite-vec compilation
-RUN apt-get update && apt-get install -y \
-    python3 \
-    make \
-    g++ \
-    sqlite3 \
-    libsqlite3-dev \
-    git \
-    cmake \
-    build-essential \
-    wget \
-    && rm -rf /var/lib/apt/lists/*
-
-# Set working directory
 WORKDIR /app
 
-# Create group and user
-RUN groupadd -g 1001 nodejs
-RUN useradd -r -u 1001 -g nodejs memento
+# Dependencies stage
+FROM runtime-base AS deps
 
-# chown -R 을 따로 돌리면 /app 전체가 새 층으로 한 번 더 복사된다. 주인은 COPY --chown 과 파일을 만든 RUN 안에서 맞춘다.
+# better-sqlite3 prebuilt 을 못 받을 때 소스 컴파일에 쓰는 도구. 이 단계에만 두고 실행 이미지에는 넣지 않는다.
+RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
+
 # 코드가 바뀌어도 npm ci 층을 다시 쓰도록 package 파일만 먼저 넣는다.
-COPY --from=builder --chown=memento:nodejs /app/package*.json ./
-COPY --from=builder --chown=memento:nodejs /app/packages/memento-core/package.json ./packages/memento-core/package.json
-COPY --from=builder --chown=memento:nodejs /app/packages/memento-server/package.json ./packages/memento-server/package.json
-COPY --from=builder --chown=memento:nodejs /app/packages/memento-agent-integration/package.json ./packages/memento-agent-integration/package.json
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/packages/memento-core/package.json ./packages/memento-core/package.json
+COPY --from=builder /app/packages/memento-server/package.json ./packages/memento-server/package.json
+COPY --from=builder /app/packages/memento-agent-integration/package.json ./packages/memento-agent-integration/package.json
 
 # Install production dependencies and rebuild native modules for Debian/Linux
 # better-sqlite3: try prebuilt binaries first (much faster), fallback to source compile
@@ -67,9 +53,6 @@ COPY --from=builder --chown=memento:nodejs /app/packages/memento-agent-integrati
 RUN npm ci --omit=dev --ignore-scripts && \
     (npm rebuild better-sqlite3 2>/dev/null || npm rebuild better-sqlite3 --build-from-source) && \
     find /app/node_modules -name "*.so" -type f && \
-    cp /app/node_modules/sqlite-vec-linux-x64/vec0.so /usr/lib/vec0 && \
-    chmod +x /usr/lib/vec0 && \
-    ls -la /usr/lib/vec0 && \
     # 이 이미지(linux/glibc/x64)에서 절대 로드될 수 없는 플랫폼 바이너리를 제거한다 (#995 240MB, #1016 141MB).
     # npm 이 lockfile 에 libc 필드를 기록하지 않아 musl 변종이 걸러지지 않는다 — npm 쪽 문제라 여기서 지운다.
     # sharp: dist/sharp.cjs 의 switch(runtimePlatform) 가 linux-x64 case 만 타므로 linuxmusl-* 는 도달 불가.
@@ -84,8 +67,26 @@ RUN npm ci --omit=dev --ignore-scripts && \
            /app/node_modules/onnxruntime-node/bin/napi-v6/darwin \
            /app/node_modules/onnxruntime-node/bin/napi-v6/win32 \
            /app/node_modules/onnxruntime-web && \
-    npm cache clean --force && \
-    chown -R memento:nodejs /app
+    npm cache clean --force
+
+# Production stage
+FROM runtime-base AS production
+
+# Install SQLite (FTS5 is included in SQLite)
+# sqlite3 CLI: start-container.sh 의 WAL 체크포인트가 쓴다.
+# ca-certificates: 전에 다른 패키지에 딸려 들어오던 것을 그대로 둔다.
+RUN apt-get update && apt-get install -y sqlite3 ca-certificates && rm -rf /var/lib/apt/lists/*
+
+# Create group and user
+RUN groupadd -g 1001 nodejs
+RUN useradd -r -u 1001 -g nodejs memento
+
+# chown -R 을 따로 돌리면 /app 전체가 새 층으로 한 번 더 복사된다. 주인은 COPY --chown 과 파일을 만든 RUN 안에서 맞춘다.
+RUN chown memento:nodejs /app
+
+# deps 의 /app 은 package.json 들과 node_modules 뿐이다. 워크스페이스 안에 node_modules 가 생겨도 함께 온다.
+COPY --from=deps --chown=memento:nodejs /app ./
+COPY --from=deps --chmod=755 /app/node_modules/sqlite-vec-linux-x64/vec0.so /usr/lib/vec0
 
 # 첨부 변환 패키지(#1937). 기본 꺼짐이라 기본 이미지는 그대로다. 켜려면 --build-arg MEMENTO_ATTACHMENT_MODULES=1(디스크 약 129MB, 압축 약 56MB).
 # docker/attachment-modules 의 잠금 파일로 npm ci 해 전이 의존까지 판을 고정한다. sharp 는 이미 /app/node_modules 에 있어
