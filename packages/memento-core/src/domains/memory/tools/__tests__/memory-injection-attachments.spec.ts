@@ -250,6 +250,13 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
     baseline.forEach((had, i) => {
       if (had) expect(dated[i], `예산 ${40 + i}`).toBe(true);
     });
+
+    // 위치 줄이 빠져도 연관 기억은 남는다
+    const undatedWide = await inject();
+    const tight = await inject({ token_budget: undatedWide.token_estimate - 1 });
+    expect(tight.related_count).toBe(1);
+    expect(tight.message).not.toContain(line);
+    expect(tight.message).toContain('- photo (semantic, FOLLOWS): [사진 있음]');
   });
 
   it('소유자가 아닌 호출자와 읽기 권한이 없는 호출자에게는 줄이 없다', async () => {

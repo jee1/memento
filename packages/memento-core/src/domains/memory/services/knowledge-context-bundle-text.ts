@@ -115,6 +115,8 @@ export interface FittedSummary {
   dates?: ReadonlyMap<string, string>;
   /** dates 가 있을 때 함께 있다. 같은 기억을 시각 없이 맞춘 결과 */
   undated?: FittedSummary;
+  /** 연관 기억 자리를 남기려고, 시각까지 합친 본문을 시각 없는 본문의 토큰 안에 맞춘 것. dates 가 있을 때만 있다 */
+  tight?: FittedSummary;
 }
 
 /** 요약을 줄여 가며 위치 줄에 내주는 몫의 상한. 긴 경로가 다른 기억의 본문을 밀어내지 않게 한다 */
@@ -130,7 +132,6 @@ function fitWithinBudget(
   tokenBudget: number,
   maxMemories: number,
   renderServerNotes: ((keptIds: string[]) => ServerNoteLines) | undefined,
-  dates: ReadonlyMap<string, string> | undefined,
 ): FittedSummary {
   const summary = summarizeMemories(memories, tokenBudget, maxMemories);
   if (!renderServerNotes || summary.length === 0) {
@@ -142,7 +143,7 @@ function fitWithinBudget(
     return [...locations.slice(0, locationCount), ...partial];
   };
   const overBy = (rows: MemorySummary[], notes: string[]) =>
-    estimateTokens(formatMemoryPrompt(rows, dates)) + sectionTokens(fenceServerNotes(notes)) - tokenBudget;
+    estimateTokens(formatMemoryPrompt(rows)) + sectionTokens(fenceServerNotes(notes)) - tokenBudget;
 
   const allNotes = notesFor(summary, Infinity);
   if (overBy(summary, allNotes) <= 0) {
@@ -182,9 +183,51 @@ function fitWithinBudget(
 }
 
 /**
- * 시각(#2159)은 token_budget 에 세되, 실리는 기억은 바꾸지 않는다.
- * 시각을 붙여 맞춘 기억이 붙이지 않은 기억과 다르거나 서버 표시 줄이 줄면, 시각을 모두 빼고 붙이지 않은 결과를 쓴다.
- * 요약이 더 줄어드는 것은 허용한다.
+ * 시각 없이 맞춘 기억과 서버 표시 줄은 그대로 두고, 시각까지 합쳐 limit 안에 들게 요약만 줄인다 (#2159).
+ * 들어가는 가장 긴 요약 길이를 이분 탐색한다. 실린 기억이 없거나, 첨부 표시를 잃거나, 요약이 절반 아래로 줄면 undefined.
+ */
+function fitDates(
+  undated: FittedSummary,
+  limit: number,
+  maxTokensPerMemory: number,
+  dates: ReadonlyMap<string, string>,
+): FittedSummary | undefined {
+  // 실린 기억이 없으면 줄일 요약도 없다. maxMemories 가 0 이면 maxTokensPerMemory 가 유한하지 않아 탐색이 끝나지 않는다
+  if (undated.rows.length === 0) return undefined;
+  const noteTokens = sectionTokens(fenceServerNotes(undated.notes));
+  const fits = (rows: MemorySummary[]) => estimateTokens(formatMemoryPrompt(rows, dates)) + noteTokens <= limit;
+  const capped = (maxTokens: number) =>
+    undated.rows.map((row) => {
+      const summary = summarizeMemoryContent(row.content, maxTokens);
+      return summary.length < row.summary.length ? { ...row, summary } : row;
+    });
+  let rows: MemorySummary[] | undefined = fits(undated.rows) ? undated.rows : undefined;
+  if (!rows) {
+    let low = 0;
+    let high = maxTokensPerMemory;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const candidate = capped(middle);
+      if (fits(candidate)) {
+        rows = candidate;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+  }
+  // 말줄임표는 내용이 아니다
+  const contentLength = (summary: string) => summary.replace(/\.\.\.$/, '').length;
+  const enough = rows?.every((row, i) => {
+    const before = undated.rows[i]!.summary;
+    return contentLength(row.summary) * 2 >= contentLength(before) && (!keepsAttachmentMark(row.content, before) || keepsAttachmentMark(row.content, row.summary));
+  });
+  return rows && enough ? { rows, notes: undated.notes, dates, undated } : undefined;
+}
+
+/**
+ * 시각(#2159)은 token_budget 에 세되, 실리는 기억과 서버 표시 줄은 시각 없이 맞춘 것 그대로다. 요약만 더 줄어든다.
+ * 그렇게 맞출 수 없으면 시각을 모두 뺀다.
  */
 export function summarizeWithinBudget(
   memories: HybridSearchResult[],
@@ -193,12 +236,13 @@ export function summarizeWithinBudget(
   renderServerNotes: ((keptIds: string[]) => ServerNoteLines) | undefined,
   dates?: ReadonlyMap<string, string>,
 ): FittedSummary {
-  const undated = fitWithinBudget(memories, tokenBudget, maxMemories, renderServerNotes, undefined);
+  const undated = fitWithinBudget(memories, tokenBudget, maxMemories, renderServerNotes);
   if (!dates) return undated;
-  const dated = fitWithinBudget(memories, tokenBudget, maxMemories, renderServerNotes, dates);
-  const sameMemories =
-    dated.rows.length === undated.rows.length && dated.rows.every((row, i) => row.id === undated.rows[i]?.id);
-  return sameMemories && dated.notes.length >= undated.notes.length ? { ...dated, dates, undated } : undated;
+  const perMemory = Math.floor(tokenBudget / maxMemories);
+  const dated = fitDates(undated, tokenBudget, perMemory, dates);
+  if (!dated) return undated;
+  const undatedTokens = estimateTokens(formatMemoryPrompt(undated.rows)) + sectionTokens(fenceServerNotes(undated.notes));
+  return { ...dated, tight: fitDates(undated, undatedTokens, perMemory, dates) };
 }
 
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */

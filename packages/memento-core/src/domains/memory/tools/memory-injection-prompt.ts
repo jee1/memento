@@ -130,7 +130,8 @@ function relatedDateLabels(db: Database.Database, related: RelatedMemories | und
 
 /**
  * 연관 기억과 그 첨부 위치 줄은 본문이 쓰고 남은 예산만 쓴다. 시각(#2159)은 연관 기억 건수와 위치 줄 수가
- * 시각이 없을 때보다 줄지 않아야 붙인다. 줄면 연관 절의 시각부터 빼고, 그래도 줄면 본문 시각도 뺀다.
+ * 시각이 없을 때보다 줄지 않아야 붙인다. 줄면 연관 절의 시각부터 빼고, 그래도 줄면 본문 요약을 더 줄인 것(tight)을 쓰고,
+ * 그래도 줄면 시각을 모두 뺀다. tight 에서는 연관 절의 시각을 다시 붙여 먼저 시도한다.
  */
 function fitBodyAndRelated(
   bundle: KnowledgeContextBundle,
@@ -151,7 +152,9 @@ function fitBodyAndRelated(
   const plain = fit(bundle.undated);
   const keeps = (tried: typeof plain) =>
     (tried.related?.items.length ?? 0) >= (plain.related?.items.length ?? 0) && tried.locations >= plain.locations;
-  return [fit(bundle, dates), fit(bundle)].find(keeps) ?? plain;
+  const tries = [fit(bundle, dates), fit(bundle)];
+  if (bundle.tight) tries.push(fit(bundle.tight, dates), fit(bundle.tight));
+  return tries.find(keeps) ?? plain;
 }
 
 const MemoryInjectionSchema = z.object({

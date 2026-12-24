@@ -111,7 +111,7 @@ describe('memory_injection 저장, 갱신 시각 (#2159)', () => {
       db.prepare("INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES ('a', ?, 'FOLLOWS', 0.8)").run(id);
     }
     vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
-      items: ['a', 'b', 'c'].map((id) => ({ id, content: words(40), type: 'semantic', importance: 0.5, finalScore: 0.9 })),
+      items: ['a', 'b', 'c'].map((id) => ({ id, content: `${id} ${words(40)}`, type: 'semantic', importance: 0.5, finalScore: 0.9 })),
       total_count: 3,
       query_time: 1,
     } as never);
@@ -145,6 +145,88 @@ describe('memory_injection 저장, 갱신 시각 (#2159)', () => {
       expect(after.at(-1)!.data.related_count).toBe(3);
     } finally {
       mementoConfig.relatedMemoriesMax = savedMax;
+    }
+  });
+
+  it('실리는 기억이 없는 호출은 시각을 맞추지 않고 끝난다', async () => {
+    insert('a', '2026-12-01 09:12:33');
+    found('a');
+
+    const data = await inject({ max_memories: 0, token_budget: 3 });
+
+    expect(data.memories_used).toBe(0);
+    expect(data.message).not.toContain('저장 2026');
+  });
+
+  it('내용이 말줄임표만 남아야 들어가는 시각은 붙이지 않는다', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    for (const id of ids) insert(id, '2026-12-01 09:12:33');
+    vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
+      items: ids.map((id) => ({ id, content: `${id} 배포금지`, type: 'semantic', importance: 0.5, finalScore: 0.9 })),
+      total_count: ids.length,
+      query_time: 1,
+    } as never);
+
+    const emptied = async () => {
+      const counts: number[] = [];
+      for (let budget = 20; budget <= 140; budget += 1) {
+        counts.push((await inject({ token_budget: budget })).message.split('**내용**: ...').length - 1);
+      }
+      return counts;
+    };
+    const dated = await emptied();
+    // created_at 을 읽을 수 없으면 시각이 붙지 않는다: 시각이 없던 때의 결과
+    db.prepare("UPDATE memory_item SET created_at = 'x'").run();
+    expect(dated).toEqual(await emptied());
+  });
+
+  /** 본문 기억 5건과 연관 기억 3건을 두고 예산마다 결과를 모은다. 본문이 같으면 중복 제거로 한 건이 되니 id 마다 다르게 준다 */
+  async function sweepWithRelated(contentOf: (id: string) => string, budgets: number[]) {
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const updated = JSON.stringify({ timestamp: '2026-12-20T10:48:01.000Z' });
+    for (const id of [...ids, 'near1', 'near2', 'near3']) insert(id, '2026-12-01 09:12:33', updated);
+    for (const id of ['near1', 'near2', 'near3']) {
+      db.prepare("INSERT INTO memory_relation (source_id, target_id, relation_type, confidence) VALUES ('a', ?, 'FOLLOWS', 0.8)").run(id);
+    }
+    vi.spyOn(hybridSearchEngine, 'search').mockResolvedValue({
+      items: ids.map((id) => ({ id, content: contentOf(id), type: 'semantic', importance: 0.5, finalScore: 0.9 })),
+      total_count: ids.length,
+      query_time: 1,
+    } as never);
+    const savedMax = mementoConfig.relatedMemoriesMax;
+    mementoConfig.relatedMemoriesMax = 3;
+    try {
+      const results = [];
+      for (const budget of budgets) results.push({ budget, data: await inject({ token_budget: budget }) });
+      return results;
+    } finally {
+      mementoConfig.relatedMemoriesMax = savedMax;
+    }
+  }
+
+  const range = (from: number, to: number, step: number) =>
+    Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+  const datedHeading = /^## \d+\. .*\(저장 /m;
+  const datedRelated = /^- near\d \(.*저장 /m;
+
+  it('요약을 줄일 수 있는 긴 기억은 연관 기억을 켜도 본문 시각이 남는다', async () => {
+    const long = (id: string) => [id, ...Array.from({ length: 399 }, (_, i) => `낱말${i}`)].join(' ');
+    for (const { budget, data } of await sweepWithRelated(long, range(400, 1200, 7))) {
+      expect(data.message, `예산 ${budget}`).toMatch(datedHeading);
+      expect(data.token_estimate, `예산 ${budget}`).toBeLessThanOrEqual(budget);
+    }
+  });
+
+  it('본문에 시각을 못 붙이는 예산에서는 연관 기억 줄에도 붙이지 않는다', async () => {
+    // 띄어쓰기 없는 본문은 요약이 더 줄지 않는다
+    const solid = (id: string) => `${id}-${'가'.repeat(40)}`;
+    const undatedWithRelated = (await sweepWithRelated(solid, range(100, 320, 1))).filter(
+      ({ data }) => !datedHeading.test(data.message) && (data.related_count ?? 0) > 0,
+    );
+
+    expect(undatedWithRelated.length).toBeGreaterThan(0);
+    for (const { budget, data } of undatedWithRelated) {
+      expect(data.message, `예산 ${budget}`).not.toMatch(datedRelated);
     }
   });
 

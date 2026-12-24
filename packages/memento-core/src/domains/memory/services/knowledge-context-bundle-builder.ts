@@ -78,6 +78,8 @@ export interface KnowledgeContextBundle {
   serverNoteLines: string[];
   /** 같은 기억을 시각 없이 맞춘 본문. 시각이 연관 기억을 밀어내면 memory_injection 이 이것을 쓴다 (#2159) */
   undated?: Pick<KnowledgeContextBundle, 'promptText' | 'tokenEstimate' | 'serverNoteLines'>;
+  /** 시각을 붙이되 undated 의 토큰 안에 맞춘 본문 */
+  tight?: Pick<KnowledgeContextBundle, 'promptText' | 'tokenEstimate' | 'serverNoteLines'>;
   /** Agent Loop 메타용 한 줄 요약 */
   contextSummary: string;
   query: string;
@@ -183,6 +185,12 @@ function undatedBody(fitted: FittedSummary | undefined): Pick<KnowledgeContextBu
   if (!fitted) return {};
   const { formattedPrompt, tokenEstimate } = renderSummary(fitted.rows, true);
   return { undated: { promptText: formattedPrompt, tokenEstimate, serverNoteLines: fitted.notes } };
+}
+
+function tightBody(fitted: FittedSummary | undefined): Pick<KnowledgeContextBundle, 'tight'> {
+  if (!fitted) return {};
+  const { formattedPrompt, tokenEstimate } = renderSummary(fitted.rows, true, fitted.dates);
+  return { tight: { promptText: formattedPrompt, tokenEstimate, serverNoteLines: fitted.notes } };
 }
 
 /**
@@ -354,6 +362,7 @@ export async function buildKnowledgeContextBundle(
 
   return {
     ...undatedBody(fitted.undated),
+    ...tightBody(fitted.tight),
     promptText: formattedPrompt,
     itemCount: summary.length,
     memoryIds: summary.map((row) => row.id),
