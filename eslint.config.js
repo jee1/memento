@@ -83,7 +83,6 @@ export default [
       'packages/memento-core/src/domains/relation/services/llm-based-relation-extractor.ts',
       'packages/memento-core/src/domains/search/algorithms/hybrid-search-engine.ts',
       'packages/memento-core/src/index.ts',
-      'packages/memento-core/src/infrastructure/cache/cache-service.ts',
       'packages/memento-core/src/infrastructure/database/sqlite/migration/backup-manager.ts',
       'packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/006-fts5-reflection-notes.ts',
       'packages/memento-core/src/infrastructure/scheduler/batch-scheduler/batch-scheduler.ts',
