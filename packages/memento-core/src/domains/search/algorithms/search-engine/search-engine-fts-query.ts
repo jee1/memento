@@ -13,16 +13,26 @@ const MIXED_SCRIPT_WORD = /(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Common
 // 섞인 낱말에서 뽑는 토막: 라틴, 한글 글자나 숫자가 이어진 덩어리. 결합 문자는 글자 뒤에만 붙는다.
 const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 
+// 검색어 하나에서 살펴보는 토막 수. 낱말 검색은 8개, 구간 고르기는 32개만 쓴다.
+const MAX_FRAGMENT_SCAN = 256;
+const ATTACHED_PARTICLES = new Set<string>(KOREAN_ATTACHED_PARTICLES);
+
 /**
- * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이다.
+ * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고 `scan` 개까지만 살펴본다.
  * 조사만인 것(「東京에서는」의 「에서는」)과 조사를 떼면 FTS5 연산자가 되는 것(「日OR를本」의 「OR를」)은 뺀다.
  */
-function scriptFragments(word: string): string[] {
-  if (!MIXED_SCRIPT_WORD.test(word)) return [];
-  return [...word.matchAll(SCRIPT_FRAGMENT)]
-    .map(m => m[0])
-    .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word && !KOREAN_ATTACHED_PARTICLES.includes(f))
-    .filter(f => !/^(?:AND|OR|NOT)$/.test(stripParticle(f) ?? f));
+function scriptFragments(word: string, scan = MAX_FRAGMENT_SCAN): { fragments: string[]; scanned: number } {
+  const fragments: string[] = [];
+  let scanned = 0;
+  if (!MIXED_SCRIPT_WORD.test(word)) return { fragments, scanned };
+  for (const [f] of word.matchAll(SCRIPT_FRAGMENT)) {
+    if (scanned === scan) break;
+    scanned++;
+    if (f === word || ATTACHED_PARTICLES.has(f) || f.replace(/\p{M}/gu, '').length < 2) continue;
+    if (/^(?:AND|OR|NOT)$/.test(stripParticle(f) ?? f)) continue;
+    fragments.push(f);
+  }
+  return { fragments, scanned };
 }
 
 /**
@@ -49,7 +59,7 @@ export function orderForCap(words: string[], limit: number, rankOf: (word: strin
 
 function capRank(word: string): 0 | 1 | 2 {
   if (!MIXED_SCRIPT_WORD.test(word)) return 0;
-  if (scriptFragments(word).length > 0) return 2;
+  if (scriptFragments(word).fragments.length > 0) return 2;
   return 1;
 }
 
@@ -119,10 +129,15 @@ export function preprocessQuery(query: string): string {
 
   // 색인과 검색이 낱말 첫머리만 맞춰 붙여 쓴 영문을 못 찾는다. 섞인 낱말의 라틴/한글/숫자
   // 토막을 낱말 뒤에 함께 넣는다. 불용어 거르기 앞에서 해 토막도 걸러진다(#2165).
-  processed = processed
-    .split(' ')
-    .map(word => [word, ...scriptFragments(word)].join(' '))
-    .join(' ');
+  if (MIXED_SCRIPT_WORD.test(processed)) {
+    let budget = MAX_FRAGMENT_SCAN;
+    processed = processed.split(' ').map(word => {
+      if (budget === 0) return word;
+      const { fragments, scanned } = scriptFragments(word, budget);
+      budget -= scanned;
+      return fragments.length > 0 ? `${word} ${fragments.join(' ')}` : word;
+    }).join(' ');
+  }
 
   const stopWords = getStopWords();
   const words = processed.split(' ').filter(word =>

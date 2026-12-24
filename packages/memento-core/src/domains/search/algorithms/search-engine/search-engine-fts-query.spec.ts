@@ -150,6 +150,14 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(preprocessQuery('Docker를 10m² 버전① x²y')).toBe('Docker를 10m² 버전① x²y');
   });
 
+  it('검색어 하나에 더하는 토막 수에 상한이 있다', () => {
+    const many = Array.from({ length: 300 }, (_, i) => `日w${i}x`).join(' ');
+    expect(preprocessQuery(many).split(' ')).toHaveLength(300 + 256);
+    expect(preprocessQuery(many)).toContain('日w0x w0x 日w1x w1x');
+    const one = Array.from({ length: 300 }, (_, i) => `日w${i}x`).join('');
+    expect(preprocessQuery(one).split(' ')).toHaveLength(1 + 256);
+  });
+
   it('상한에 걸려도 뒤쪽 영문 낱말은 남는다', () => {
     const q = buildFTSQuery('東京 大阪 京都 奈良 神戸 札幌 仙台 広島 deploy');
     expect(q).toContain('deploy*');
