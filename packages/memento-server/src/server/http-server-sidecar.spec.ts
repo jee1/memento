@@ -3,13 +3,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import { createMementoCore, logger, mementoConfig } from '@memento/core';
+import { createMementoCore, initAttachmentsAtBoot, logger, mementoConfig } from '@memento/core';
 import { cleanupTestDatabase, setupTestDatabase, type TestDatabaseContext } from './test/helpers/test-database.js';
 import { writeServerInfo } from './server-info.js';
 
 vi.mock('@memento/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@memento/core')>();
-  return { ...actual, createMementoCore: vi.fn(actual.createMementoCore) };
+  return { ...actual, createMementoCore: vi.fn(actual.createMementoCore), initAttachmentsAtBoot: vi.fn(actual.initAttachmentsAtBoot) };
 });
 vi.mock('./server-info.js', () => ({
   resolveServerInfoConfigDir: () => '/test-config',
@@ -109,6 +109,19 @@ describe('HTTP sidecar lifecycle', () => {
     expect(server.listening).toBe(true);
     expect(createMementoCore).toHaveBeenCalledOnce();
     expect(register).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the inbox check to stdio as a sidecar and does it itself in standalone mode', async () => {
+    await http.startServer({ database: ctx.db, serverServices: ctx.services });
+    expect(initAttachmentsAtBoot).not.toHaveBeenCalled();
+    await http.closeHttpServer();
+    vi.resetModules();
+    http = await import('./http-server.js');
+    const lifecycle = await import('./http-server-lifecycle.js');
+    vi.spyOn(lifecycle, 'registerCleanupHandlers').mockImplementation(() => {});
+    vi.mocked(createMementoCore).mockResolvedValueOnce({ db: ctx.db, services: ctx.services } as Awaited<ReturnType<typeof createMementoCore>>);
+    await http.startServer();
+    expect(initAttachmentsAtBoot).toHaveBeenCalledOnce();
   });
 
   it('closes active WebSocket and SSE connections while preserving the core', async () => {

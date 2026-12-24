@@ -274,6 +274,22 @@ describe.skipIf(process.platform === 'win32')('멈춘 받는 폴더: 복사본 �
     expect(existsSync(copy.file)).toBe(false);
   });
 
+  it('첫 정리를 미뤘어도 폴더가 돌아온 차례에 기억이 가리키지 않는 파일의 수를 한 번 알린다', async () => {
+    const copy = await saveCopy(db, 'photo');
+    mkdirSync(path.join(copy.dir, 'ab'), { recursive: true, mode: 0o700 });
+    put(path.join(copy.dir, 'ab', `${'ab'.repeat(32)}.png`), 'x');
+    const codes = () => warn.mock.calls.map(([, detail]: any[]) => detail?.code);
+    inboxFs.gate = () => Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    const handle = await startAttachmentStore(db, 20);
+    await until(() => codes().includes('attachment_store_deferred'));
+    inboxFs.gate = null;
+    await until(() => codes().includes('attachment_store_rowless'));
+    const calls = inboxFs.calls;
+    await until(() => inboxFs.calls > calls + 1);
+    await handle!.stop();
+    expect(codes()).toEqual(['attachment_store_deferred', 'attachment_store_rowless']);
+  });
+
   it('보관을 끈 설치에서 옛 보관 폴더가 멈추면 정리만 미루고 받는 폴더의 첨부는 연다', async () => {
     const copy = await deadCopy();
     const before = copy.state();

@@ -18,19 +18,22 @@ export async function startAttachmentStore(db: Database.Database, everyMs = PURG
   if (!possibleStoreRoot(db)) return null;
   const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
-  const turn = (first: boolean): void => {
+  // 받는 폴더를 확인하지 못해 미룬 차례는 행 없는 파일을 세지 않는다. 센 차례가 나올 때까지 이어 묻는다 (#2153)
+  let reportRowless = true;
+  const turn = (): void => {
     running = running.then(async () => {
       if (stopping.signal.aborted || !db.open) return;
       try {
-        await runAttachmentPurge(db, { signal: stopping.signal, reportRowless: first });
+        const outcome = await runAttachmentPurge(db, { signal: stopping.signal, reportRowless });
+        if (outcome !== 'deferred') reportRowless = false;
       } catch (error) {
         // fs 오류 문구에는 보관 폴더의 경로가 들어 코드만 남긴다
         logger.warn('복사본 정리를 하지 못했습니다. 다음 차례에 다시 합니다', { code: String((error as { code?: unknown })?.code ?? 'unknown') });
       }
     });
   };
-  turn(true);
-  const timer = setInterval(() => turn(false), everyMs);
+  turn();
+  const timer = setInterval(turn, everyMs);
   timer.unref();
   return {
     async stop() {
