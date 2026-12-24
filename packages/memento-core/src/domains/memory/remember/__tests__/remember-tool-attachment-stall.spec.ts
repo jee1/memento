@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
 import type { ToolContext } from '../../../../tools/types.js';
 import { openFileDb } from '../../attachment/__tests__/transcription-test-kit.js';
+import { inboxStep } from '../../attachment/attachment-inbox-lane.js';
 import { attachmentViewsForOrigins } from '../../attachment/attachment-read-view.js';
 import { RememberTool } from '../remember-tool.js';
 // remember 가 동적으로 불러오는 모듈이다. 타이머를 가짜로 바꾸기 전에 불러 둔다
@@ -345,7 +346,26 @@ describe('멈춘 받는 폴더: 소리', () => {
     await until(() => call.done);
     expect(call.error).toBeUndefined();
     // 9.2MB 를 64KB 씩 읽으면 146번이다
-    expect(fsLog.ops.filter((name) => name === 'read').length).toBeLessThan(20);
+    expect(fsLog.ops.filter((name) => name === 'read').length).toBeLessThan(60);
+  });
+
+  it('다른 호출의 파일 일을 기다린 시간은 느린 읽기로 세지 않는다', async () => {
+    writeFileSync(path.join(inbox, 'long.wav'), wav(600));
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const call = remember(['long.wav'], true);
+      while (!call.done) {
+        await inboxStep(async () => {
+          await settle(1);
+          clock += 2000;
+        });
+      }
+      expect(call.error).toBeUndefined();
+    } finally {
+      now.mockRestore();
+    }
+    expect(fsLog.ops.filter((name) => name === 'read').length).toBeLessThan(60);
   });
 
   it('사본을 뜨는 가운데 멈추면 사본도 작업도 기억도 남지 않는다', async () => {

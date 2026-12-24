@@ -202,8 +202,8 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   }
 }
 
-/** 받는 폴더의 핸들에서 chunk 를 채울 만큼 한 번 읽는다. 큰 조각은 느린 폴더에서 멈춤으로 보이니 READ_CHUNK_BYTES 로 시작한다 */
-export async function readInboxChunk(handle: FileHandle, chunk: Buffer, position: number | null, signal?: AbortSignal): Promise<number> {
+/** 받는 폴더의 핸들에서 chunk 를 채울 만큼 한 번 읽는다 */
+async function readInboxChunk(handle: FileHandle, chunk: Buffer, position: number | null, signal?: AbortSignal): Promise<number> {
   return (await inboxStep(() => handle.read(chunk, 0, chunk.length, position), undefined, signal)).bytesRead;
 }
 
