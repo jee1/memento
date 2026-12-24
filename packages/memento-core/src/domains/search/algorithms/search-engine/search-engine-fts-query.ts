@@ -13,6 +13,14 @@ const MIXED_SCRIPT_WORD = /(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Common
 // 섞인 낱말에서 뽑는 토막: 라틴, 한글 글자나 숫자가 이어진 덩어리. 결합 문자는 글자 뒤에만 붙는다.
 const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 
+/** 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고, 조사만인 것(「東京에서는」의 「에서는」)은 뺀다 */
+function scriptFragments(word: string): string[] {
+  if (!MIXED_SCRIPT_WORD.test(word)) return [];
+  return [...word.matchAll(SCRIPT_FRAGMENT)]
+    .map(m => m[0])
+    .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word && !KOREAN_ATTACHED_PARTICLES.includes(f));
+}
+
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).
 export function stripParticle(word: string): string | null {
   if (!/[가-힣]$/.test(word)) return null;
@@ -40,8 +48,12 @@ export function buildFTSQuery(query: string): string {
   const maxTokens = HYBRID_SEARCH.FTS_MAX_TOKENS_FOR_OR;
   const minStem = HYBRID_SEARCH.FTS_MIN_PREFIX_STEM_LENGTH;
 
+  // 상한에 걸리면 토막을 낸 섞인 낱말부터 뺀다. 뜻은 토막에 남고, 붙여 쓴 꼴은 첫머리가 같은 글에만 맞는다 (#2165)
+  const ordered = words.length > maxTokens
+    ? [...words].sort((a, b) => Number(scriptFragments(a).length > 0) - Number(scriptFragments(b).length > 0))
+    : words;
   const capped =
-    words.length > orThreshold ? words.slice(0, maxTokens) : words;
+    ordered.length > orThreshold ? ordered.slice(0, maxTokens) : ordered;
   const terms = new Set<string>();
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
@@ -77,13 +89,7 @@ export function preprocessQuery(query: string): string {
   // 토막을 낱말 뒤에 함께 넣는다. 불용어 거르기 앞에서 해 토막도 걸러진다(#2165).
   processed = processed
     .split(' ')
-    .map(word => {
-      if (!MIXED_SCRIPT_WORD.test(word)) return word;
-      const fragments = [...word.matchAll(SCRIPT_FRAGMENT)]
-        .map(m => m[0])
-        .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word);
-      return fragments.length > 0 ? `${word} ${fragments.join(' ')}` : word;
-    })
+    .map(word => [word, ...scriptFragments(word)].join(' '))
     .join(' ');
 
   const stopWords = getStopWords();

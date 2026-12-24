@@ -104,6 +104,15 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(buildFTSQuery('서버를再起動').split(' OR ')).toEqual(expect.arrayContaining(['서버를*', '서버*']));
   });
 
+  it('상한에 걸리면 토막이 원래 낱말의 자리를 밀어내지 않는다', () => {
+    const terms = buildFTSQuery('Dockerを Redisの nginxで kubeletの 設定 backup').split(' OR ');
+    expect(terms).toEqual(expect.arrayContaining(['Docker*', 'Redis*', 'nginx*', 'kubelet*', '設定*', 'backup*']));
+  });
+
+  it('다른 글자에 붙은 조사만으로 된 토막은 검색어로 넣지 않는다', () => {
+    expect(preprocessQuery('東京에서는 東京처럼')).toBe('東京에서는 東京처럼');
+  });
+
   it('라틴, 한글 밖의 글자가 없는 낱말은 나누지 않는다', () => {
     expect(preprocessQuery('Docker를 10m² 버전① x²y')).toBe('Docker를 10m² 버전① x²y');
   });
