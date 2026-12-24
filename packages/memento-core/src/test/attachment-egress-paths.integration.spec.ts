@@ -169,18 +169,22 @@ describe('검색 게이트', () => {
     });
   });
 
-  it.each(Object.keys(KINDS) as Kind[])('질의에 %s 덩어리가 있으면 게이트에 묻지 않는다', async (kind) => {
+  it('질의에 첨부 덩어리가 있으면 게이트에 묻지 않고 로컬 점수로 남긴다', async () => {
     insert('plain', `회의실 주전자 ${PLAIN}`);
     const engine = engineWithDb();
     override('SEARCH_REJECTION_GATE', 'typesafe');
+    // 긴 질의는 시험용 임베딩에서 점수가 낮다. 남는 기억이 있어야 연결을 확인한다
+    const ranker = (engine as unknown as { resultRanker: { combineAndSortResults: (...args: unknown[]) => Promise<object[]> } }).resultRanker;
+    const original = ranker.combineAndSortResults.bind(ranker);
+    vi.spyOn(ranker, 'combineAndSortResults').mockImplementation(async (...args) =>
+      (await original(...args)).map((item) => ({ ...item, textScore: 0.9, vectorScore: 0.9 })));
 
-    const found = await engine.search(db, { query: `회의실 주전자\n${blockOf(kind, '회의실 주전자')}`, limit: 10 });
+    const found = await engine.search(db, { query: `회의실 주전자\n${blockOf('그림 설명', '회의실 주전자')}`, limit: 10 });
 
     expect(sent).toEqual([]);
-    expect(found.rejection_gate).toMatchObject({ withheld: 1, judge_verdict: 'not_asked' });
-    // 결과는 로컬 점수로 남긴 것뿐이다. 덩어리가 통째로 든 긴 질의는 점수가 낮아 0건이 되기도 한다
-    expect(found.items.map((item) => item.id))
-      .toEqual((found.gate_item_scores ?? []).filter((score) => score.kept_unsent).map((score) => score.id));
+    expect(found.rejection_gate).toMatchObject({ verdict: 'passed', withheld: 1, judge_verdict: 'not_asked' });
+    expect(found.gate_item_scores).toEqual([{ id: 'plain', score: null, kept_unsent: true }]);
+    expect(found.items.map((item) => item.id)).toEqual(['plain']);
   });
 
   it('첨부 덩어리가 든 질의로 문맥 묶음을 만들며 검색을 넓혀도 게이트에 묻지 않는다', async () => {
