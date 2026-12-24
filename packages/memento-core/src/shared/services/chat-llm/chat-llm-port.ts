@@ -44,3 +44,6 @@ export interface ChatLlmPort {
   readonly provider: ChatLlmProvider;
   complete(request: ChatLlmRequest): Promise<ChatLlmResult>;
 }
+
+/** 입력 때문에 답을 못 만든 종료. 같은 입력이면 되풀이되므로 판정기는 parse_failed 로 센다. */
+export class ChatLlmInputError extends Error {}

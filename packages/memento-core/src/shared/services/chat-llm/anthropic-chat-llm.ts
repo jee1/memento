@@ -4,11 +4,14 @@ import { getRetryOptions } from '../../config/retry-options-loader.js';
 import type { IRetryManager } from '../../interfaces/retry-manager.interface.js';
 import { RetryManager } from '../../utils/retry-manager.js';
 import { recordLlmUsageAttempt } from '../llm-usage/llm-usage-recorder.js';
+import { ChatLlmInputError } from './chat-llm-port.js';
 import type { ChatLlmPort, ChatLlmRequest, ChatLlmResult } from './chat-llm-port.js';
 import { retryChatLlmCall } from './chat-llm-retry.js';
 
 /** #1840: 판정과 추출은 짧은 배치 호출이다. SDK 기본 10분 대신 짧게 끊는다. */
 const ANTHROPIC_TIMEOUT_MS = 30_000;
+
+const INPUT_STOP_REASONS = new Set(['schema_enforcement_failed', 'model_context_window_exceeded']);
 
 /** 연결 오류, 시간 초과, 5xx(529 overloaded 포함)만 다시 보낸다. 429 는 다시 보내지 않아 스캔이 첫 429 에서 멈춘다. */
 export function isRetryableAnthropicError(error: Error): boolean {
@@ -61,9 +64,8 @@ export class AnthropicChatLlm implements ChatLlmPort {
         ),
     );
 
-    // 거절과 상한 도달은 토큰이 청구되지만 쓸 답이 없다. 실패로 세고 까닭을 남긴다.
-    const unusable =
-      response.stop_reason === 'refusal' ? 'refusal' : response.stop_reason === 'max_tokens' ? 'max_tokens' : null;
+    // JSON 은 end_turn 일 때만 읽는다. 다른 종료 까닭은 토큰이 청구되지만 쓸 답이 없어 실패로 세고 까닭을 남긴다.
+    const unusable = response.stop_reason === 'end_turn' ? null : String(response.stop_reason);
     recordLlmUsageAttempt({
       provider: this.provider,
       model: request.model,
@@ -79,6 +81,10 @@ export class AnthropicChatLlm implements ChatLlmPort {
     }
     if (unusable === 'max_tokens') {
       throw new Error(`Anthropic 응답이 출력 상한(${request.maxOutputTokens})에서 잘렸습니다(max_tokens).`);
+    }
+    if (unusable) {
+      const message = `Anthropic 응답이 정상 종료가 아닙니다(stop_reason: ${unusable}).`;
+      throw INPUT_STOP_REASONS.has(unusable) ? new ChatLlmInputError(message) : new Error(message);
     }
     const content = response.content
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
