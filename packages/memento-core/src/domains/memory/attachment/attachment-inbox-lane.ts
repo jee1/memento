@@ -1,6 +1,7 @@
 /**
  * 첨부를 붙인 remember, 기동 검사, 복사본 정리가 받는 폴더에 하는 파일 일을 프로세스 전체에서 한 번에 하나만 돌린다 (#2149, #2153).
  * 멈춘 마운트의 파일 일은 취소되지 않고 스레드를 잡는다. 여기서 잡히는 스레드는 하나를 넘지 않는다.
+ * 보관 폴더처럼 받는 폴더가 아닌 경로는 storeStep 의 줄에 선다. 다른 디스크가 멈춘 것을 받는 폴더의 멈춤으로 세면 멀쩡한 첨부를 거절한다.
  * 위치 조회의 줄(attachment-probe-lane.ts)과 따로 둔다. 합치면 느린 읽기 하나가 위치 조회의 500ms 를 다 쓴다.
  */
 import { logger } from '../../../shared/utils/logger.js';
@@ -17,43 +18,61 @@ interface Step {
   giveUp: () => void;
 }
 
-const waiting: Step[] = [];
-/** 닫기는 포기하지 않는다. 멈춘 동안 쌓였다가 폴더가 돌아오면 먼저 돈다 */
-const closing: Step[] = [];
-let busy = false;
-let stalled = false;
+interface Lane {
+  folder: string;
+  waiting: Step[];
+  /** 닫기는 포기하지 않는다. 멈춘 동안 쌓였다가 폴더가 돌아오면 먼저 돈다 */
+  closing: Step[];
+  busy: boolean;
+  stalled: boolean;
+}
 
-async function runOne(step: Step): Promise<void> {
+const createLane = (folder: string): Lane => ({ folder, waiting: [], closing: [], busy: false, stalled: false });
+const inboxLane = createLane('첨부 받는 폴더가');
+const storeLane = createLane('복사본 보관 폴더나 서버가 쓰는 폴더가');
+
+async function runOne(lane: Lane, step: Step): Promise<void> {
   let settled = false;
   const timer = setTimeout(() => {
     // 이벤트 루프가 막혔다 풀리면 이미 끝난 일보다 타이머가 먼저 온다. 끝난 일을 받을 차례를 한 번 준 뒤 판정한다
     setImmediate(() => {
       if (settled) return;
-      stalled = true;
-      logger.warn('첨부 받는 폴더가 응답하지 않아 기다리던 파일 일을 포기한다', { limitMs: STALL_MS });
-      for (const given of [step, ...waiting.splice(0)]) given.giveUp();
+      lane.stalled = true;
+      logger.warn(`${lane.folder} 응답하지 않아 기다리던 파일 일을 포기한다`, { limitMs: STALL_MS });
+      for (const given of [step, ...lane.waiting.splice(0)]) given.giveUp();
     });
   }, STALL_MS);
   await step.run();
   settled = true;
-  stalled = false;
+  lane.stalled = false;
   clearTimeout(timer);
 }
 
-async function drain(): Promise<void> {
-  if (busy) return;
-  busy = true;
-  for (let next = closing.shift() ?? waiting.shift(); next; next = closing.shift() ?? waiting.shift()) await runOne(next);
-  busy = false;
+async function drain(lane: Lane): Promise<void> {
+  if (lane.busy) return;
+  lane.busy = true;
+  const take = (): Step | undefined => lane.closing.shift() ?? lane.waiting.shift();
+  for (let next = take(); next; next = take()) await runOne(lane, next);
+  lane.busy = false;
+}
+
+/** 받는 폴더의 파일 일. 규칙은 laneStep */
+export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
+  return laneStep(inboxLane, op, late, signal);
+}
+
+/** 복사본 정리가 보관 폴더, DB 옆 폴더, 정적 경로를 확인할 때 쓴다. 규칙은 laneStep */
+export function storeStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
+  return laneStep(storeLane, op, late, signal);
 }
 
 /**
  * 줄에 서서 파일 일 하나를 돌린다. 폴더가 멈췄으면 attachment_inbox_not_responding 이고, 멈춘 동안의 새 일은 파일에 닿지 않고 바로 거절한다.
  * 호출 전체 상한(signal)이 지나면 기다리던 차례나 도는 일을 두고 바로 attachment_conversion_timeout 으로 끝낸다
  */
-export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
+function laneStep<T>(lane: Lane, op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) return Promise.reject(new AttachmentError('attachment_conversion_timeout'));
-  if (stalled) return Promise.reject(new AttachmentError('attachment_inbox_not_responding'));
+  if (lane.stalled) return Promise.reject(new AttachmentError('attachment_inbox_not_responding'));
   return new Promise((resolve, reject) => {
     let given = false;
     const give = (code: AttachmentErrorCode): void => {
@@ -63,7 +82,7 @@ export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) =>
     };
     const onAbort = (): void => give('attachment_conversion_timeout');
     signal?.addEventListener('abort', onAbort);
-    waiting.push({
+    lane.waiting.push({
       run: async () => {
         if (given) return;
         try {
@@ -78,7 +97,7 @@ export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) =>
       },
       giveUp: () => give('attachment_inbox_not_responding'),
     });
-    void drain();
+    void drain(lane);
   });
 }
 
@@ -87,6 +106,6 @@ export function closeInboxHandle(handle: { close(): Promise<void> }): void {
   const run = async (): Promise<void> => {
     await handle.close().catch(() => undefined);
   };
-  closing.push({ run, giveUp: () => undefined });
-  void drain();
+  inboxLane.closing.push({ run, giveUp: () => undefined });
+  void drain(inboxLane);
 }

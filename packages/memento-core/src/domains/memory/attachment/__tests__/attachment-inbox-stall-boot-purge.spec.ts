@@ -264,6 +264,29 @@ describe.skipIf(process.platform === 'win32')('멈춘 받는 폴더: 복사본 �
     expect([copy.root, copy.dir].map(modeOf)).toEqual([0o755, 0o755]);
     if (db.open) db.exec('ROLLBACK');
   });
+
+  it('DB 옆 폴더에 들어가지 못해도 받는 폴더와 보관 폴더를 확인했으면 지운다', async () => {
+    const copy = await deadCopy();
+    inboxFs.root = path.join(sb.base, 'data', 'backups');
+    inboxFs.gate = () => Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    expect(await runAttachmentPurge(db)).toBe('clean');
+    expect(inboxFs.calls).toBeGreaterThan(0);
+    expect(existsSync(copy.file)).toBe(false);
+  });
+
+  it('보관을 끈 설치에서 옛 보관 폴더가 멈추면 정리만 미루고 받는 폴더의 첨부는 연다', async () => {
+    const copy = await deadCopy();
+    const before = copy.state();
+    mementoConfig.attachmentStoreMaxBytes = 0;
+    inboxFs.root = copy.root;
+    stall();
+    expect(await within(runAttachmentPurge(db), LIMIT_MS)).toBe('deferred');
+    expect(copy.state()).toEqual(before);
+    const opened = await openInboxAttachment('a.png');
+    await opened.handle.close();
+    await returned();
+    expect(await runAttachmentPurge(db)).toBe('clean');
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('멈춘 받는 폴더: 종료와 wipe_memory', () => {

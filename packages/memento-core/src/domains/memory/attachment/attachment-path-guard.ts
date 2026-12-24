@@ -314,22 +314,22 @@ async function canonicalize(target: string, step: FileStep): Promise<string> {
 
 /**
  * 복사본 보관 폴더가 받는 폴더나 서버가 쓰는 폴더(DB_SIBLING_DIRS)와 겹치거나(어느 쪽이 품든) 정적 경로 안에 들면 그 까닭, 아니면 null (spec 10.3).
- * 기동 검사는 이것으로 멈추고, 정리는 지우기 전에 같은 검사를 한다. 첨부를 끈 설치는 기동 검사가 돌지 않아 정적 경로를 환경 변수에서 읽는다
+ * 기동 검사는 이것으로 멈추고, 정리는 지우기 전에 같은 검사를 한다. 정리는 stepFor 로 폴더마다 다른 줄에 세운다. 첨부를 끈 설치는 기동 검사가 돌지 않아 정적 경로를 환경 변수에서 읽는다
  */
-export async function attachmentStoreConflict(input: { storeDir: string; dbPath: string; inboxDir?: string; staticRoot?: string }, step: FileStep = inboxStep): Promise<string | null> {
-  const store = await canonicalize(input.storeDir, step);
-  const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir, step);
+export async function attachmentStoreConflict(input: { storeDir: string; dbPath: string; inboxDir?: string; staticRoot?: string }, stepFor: (folder: 'inbox' | 'store' | 'other') => FileStep = () => inboxStep): Promise<string | null> {
+  const store = await canonicalize(input.storeDir, stepFor('store'));
+  const inbox = await canonicalize(input.inboxDir ?? mementoConfig.attachmentInboxDir, stepFor('inbox'));
   if (isInside(inbox, store) || isInside(store, inbox)) {
     return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})와 첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR=${inbox})가 겹칩니다. 둘을 떼어 놓으십시오.`;
   }
   for (const name of DB_SIBLING_DIRS) {
-    const sibling = await canonicalize(path.join(path.dirname(path.resolve(input.dbPath)), name), step);
+    const sibling = await canonicalize(path.join(path.dirname(path.resolve(input.dbPath)), name), stepFor('other'));
     if (isInside(store, sibling) || isInside(sibling, store)) {
       return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})가 DB 폴더의 ${name} 폴더(${sibling})를 품거나 그 안에 있습니다. 보관 폴더를 다른 곳으로 옮기십시오.`;
     }
   }
   const staticRoot = input.staticRoot ?? bootStaticRoot ?? process.env.MEMENTO_STATIC_ROOT?.trim();
-  if (staticRoot && isInside(await canonicalize(staticRoot, step), store)) {
+  if (staticRoot && isInside(await canonicalize(staticRoot, stepFor('other')), store)) {
     return `복사본 보관 폴더(MEMENTO_ATTACHMENT_STORE_DIR=${store})가 정적 경로(MEMENTO_STATIC_ROOT) 안에 있습니다. 보관 폴더를 다른 곳으로 옮기십시오.`;
   }
   return null;
@@ -381,7 +381,7 @@ export async function assertAttachmentInboxSafe(input: InboxSafetyInput = {}, st
     }
   }
   const storeDir = input.storeDir !== undefined ? input.storeDir : mementoConfig.attachmentStoreMaxBytes > 0 ? resolveStoreRoot(dbPath) : null;
-  const conflict = storeDir ? await attachmentStoreConflict({ storeDir, dbPath, inboxDir: inbox, staticRoot: input.staticRoot }, step) : null;
+  const conflict = storeDir ? await attachmentStoreConflict({ storeDir, dbPath, inboxDir: inbox, staticRoot: input.staticRoot }, () => step) : null;
   if (conflict) throw new AttachmentInboxUnsafeError(conflict);
   if (input.staticRoot && isInside(await canonicalize(input.staticRoot, step), inbox)) {
     throw new AttachmentInboxUnsafeError(
