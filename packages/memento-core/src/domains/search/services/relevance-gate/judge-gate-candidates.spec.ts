@@ -102,7 +102,7 @@ describe('judgeGateCandidates', () => {
     ['그림 설명 머리', '그림 설명(모델이 씀, 장소는 틀리기도 함): 회의실'],
     ['원본 지문', `원본 sha256: ${'a'.repeat(64)}`],
   ])('질의에 첨부 줄(%s)이 있으면 묻지 않고 앞자리를 로컬 점수로 정한다', async (_name, query) => {
-    mementoConfig.searchRejectionGateOnError = 'pass';
+    mementoConfig.searchRejectionGateOnError = 'open';
     const g = gate(0.9);
     const items = [candidate('near'), candidate('far', { relevance: 0.2 }), candidate('photo', { attachment: true }), candidate('below')];
 
@@ -125,7 +125,8 @@ describe('judgeGateCandidates', () => {
   ])('%s는 그대로 한 번 묻는다', async (_name, query, egress) => {
     mementoConfig.attachmentTextEgress = egress;
     const g = gate(0.9);
-    await judgeGateCandidates(g, db, query, [candidate('plain')]);
+    const judged = await judgeGateCandidates(g, db, query, [candidate('plain')]);
     expect(g.score.mock.calls).toEqual([[query, ['본문 plain']]]);
+    expect(judged).toMatchObject({ outcome: 'passed', judgeVerdict: 'passed', withheld: 0, scores: [0.9] });
   });
 });
