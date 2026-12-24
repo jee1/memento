@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import type { ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
+import { AnthropicStopReasonError } from '../../../shared/services/chat-llm/anthropic-chat-llm.js';
 
 export type SupersedeVerdict = 'confirmed' | 'partial' | 'pending' | 'compatible';
 
@@ -254,6 +255,9 @@ export async function judgeSupersedePair(
     });
     content = result.content;
   } catch (error) {
+    if (error instanceof AnthropicStopReasonError) {
+      return { kind: 'failed', reason: 'parse_failed' };
+    }
     return classifyLlmAttemptOutcome(error) === 'rate_limited'
       ? { kind: 'rate_limited' }
       : { kind: 'failed', reason: 'llm_failed' };

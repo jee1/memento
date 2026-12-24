@@ -10,6 +10,9 @@ import { retryChatLlmCall } from './chat-llm-retry.js';
 /** #1840: 판정과 추출은 짧은 배치 호출이다. SDK 기본 10분 대신 짧게 끊는다. */
 const ANTHROPIC_TIMEOUT_MS = 30_000;
 
+/** end_turn, refusal, max_tokens 가 아닌 종료. 같은 입력이면 되풀이되므로 supersede 판정은 parse_failed 처럼 센다. */
+export class AnthropicStopReasonError extends Error {}
+
 /** 연결 오류, 시간 초과, 5xx(529 overloaded 포함)만 다시 보낸다. 429 는 다시 보내지 않아 스캔이 첫 429 에서 멈춘다. */
 export function isRetryableAnthropicError(error: Error): boolean {
   if (error instanceof Anthropic.APIConnectionError) {
@@ -80,7 +83,7 @@ export class AnthropicChatLlm implements ChatLlmPort {
       throw new Error(`Anthropic 응답이 출력 상한(${request.maxOutputTokens})에서 잘렸습니다(max_tokens).`);
     }
     if (unusable) {
-      throw new Error(`Anthropic 응답이 정상 종료가 아닙니다(stop_reason: ${unusable}).`);
+      throw new AnthropicStopReasonError(`Anthropic 응답이 정상 종료가 아닙니다(stop_reason: ${unusable}).`);
     }
     const content = response.content
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
