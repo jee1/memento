@@ -288,19 +288,6 @@ export function fitRelatedToBudget(
   return items.length > 0 ? { ...related, items } : undefined;
 }
 
-/** 시각(#2159)을 붙여도 실리는 건수가 같으면 붙이고, 줄면 시각을 빼고 싣는다 */
-export function fitRelatedSection(
-  related: RelatedMemories | undefined,
-  tokensLeft: number,
-  dates?: ReadonlyMap<string, string>,
-): { related?: RelatedMemories; section: string } {
-  const plain = fitRelatedToBudget(related, tokensLeft);
-  const dated = fitRelatedToBudget(related, tokensLeft, dates);
-  const keep = plain?.items.length === dated?.items.length;
-  const fitted = keep ? dated : plain;
-  return { related: fitted, section: fitted ? formatRelatedMemoriesSection(fitted, keep ? dates : undefined) : '' };
-}
-
 /** 유사도 이웃 조회 상한. 시간이 넘으면 유사도 몫만 빈다 (recall include_neighbors 와 같은 2초) */
 const SIMILAR_TIMEOUT_MS = 2000;
 

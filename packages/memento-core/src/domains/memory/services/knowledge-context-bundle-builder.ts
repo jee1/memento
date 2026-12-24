@@ -23,7 +23,7 @@ import {
   buildItemFilterMeta,
   type ItemFilterMeta,
 } from './injection-item-filter.js';
-import { memoryDateLabels } from '../repositories/memory-item-dates.js';
+import { memoryDateLabels } from '../repositories/memory-item-repository.js';
 
 import {
   renderSummary,
@@ -179,15 +179,15 @@ function dedupeByContent(memories: HybridSearchResult[]): {
   return { unique, excluded: memories.length - unique.length };
 }
 
-/**
- * memory_injection과 동일한 검색·요약·포맷 경로로 컨텍스트 번들을 생성합니다.
- */
 function undatedBody(fitted: FittedSummary | undefined): Pick<KnowledgeContextBundle, 'undated'> {
   if (!fitted) return {};
   const { formattedPrompt, tokenEstimate } = renderSummary(fitted.rows, true);
   return { undated: { promptText: formattedPrompt, tokenEstimate, serverNoteLines: fitted.notes } };
 }
 
+/**
+ * memory_injection과 동일한 검색·요약·포맷 경로로 컨텍스트 번들을 생성합니다.
+ */
 export async function buildKnowledgeContextBundle(
   deps: KnowledgeContextBundleBuilderDeps,
   params: KnowledgeContextBundleParams,

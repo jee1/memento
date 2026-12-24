@@ -20,11 +20,11 @@ import {
 import { normalizeMemoryTypesForHybridItemSearch } from '../utils/normalize-memory-types-for-item-search.js';
 import {
   buildResponseRelatedMemories,
-  fitRelatedSection,
   fitRelatedToBudget,
+  formatRelatedMemoriesSection,
   type RelatedMemories,
 } from '../related/related-memories.js';
-import { memoryDateLabels } from '../repositories/memory-item-dates.js';
+import { memoryDateLabels } from '../repositories/memory-item-repository.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import { addRelatedLocations, briefLocationLines, createServerNotesLoader } from './memory-injection-server-notes.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
@@ -128,20 +128,30 @@ function relatedDateLabels(db: Database.Database, related: RelatedMemories | und
   return memoryDateLabels(db, related?.items.map((item) => item.memory_id) ?? []);
 }
 
-/** 연관 기억은 본문이 쓰고 남은 예산만 쓴다. 본문의 시각 때문에 덜 실리면 시각 없는 본문을 쓴다 (#2159) */
+/**
+ * 연관 기억과 그 첨부 위치 줄은 본문이 쓰고 남은 예산만 쓴다. 시각(#2159)은 연관 기억 건수와 위치 줄 수가
+ * 시각이 없을 때보다 줄지 않아야 붙인다. 줄면 연관 절의 시각부터 빼고, 그래도 줄면 본문 시각도 뺀다.
+ */
 function fitBodyAndRelated(
   bundle: KnowledgeContextBundle,
   candidates: RelatedMemories | undefined,
   tokenBudget: number,
   dates: ReadonlyMap<string, string>,
 ) {
-  // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
-  const left = (body: NonNullable<KnowledgeContextBundle['undated']>) =>
-    tokenBudget - body.tokenEstimate - sectionTokens(fenceServerNotes(body.serverNoteLines)) - 1;
-  const count = (body: NonNullable<KnowledgeContextBundle['undated']>) =>
-    fitRelatedToBudget(candidates, left(body))?.items.length ?? 0;
-  const body = bundle.undated && count(bundle.undated) > count(bundle) ? { ...bundle, ...bundle.undated } : bundle;
-  return { body, ...fitRelatedSection(candidates, left(body), dates) };
+  const fit = (body: NonNullable<KnowledgeContextBundle['undated']>, relatedDates?: ReadonlyMap<string, string>) => {
+    // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
+    const left = tokenBudget - body.tokenEstimate - sectionTokens(fenceServerNotes(body.serverNoteLines)) - 1;
+    const related = fitRelatedToBudget(candidates, left, relatedDates);
+    const section = related ? formatRelatedMemoriesSection(related, relatedDates) : '';
+    const notes = addRelatedLocations(body.serverNoteLines, related, tokenBudget - body.tokenEstimate - sectionTokens(section));
+    return { body, related, section, notes, locations: notes.lines.length - body.serverNoteLines.length };
+  };
+  // bundle.undated 가 있으면 본문에 시각이 실렸다
+  if (!bundle.undated) return fit(bundle);
+  const plain = fit(bundle.undated);
+  const keeps = (tried: typeof plain) =>
+    (tried.related?.items.length ?? 0) >= (plain.related?.items.length ?? 0) && tried.locations >= plain.locations;
+  return [fit(bundle, dates), fit(bundle)].find(keeps) ?? plain;
 }
 
 const MemoryInjectionSchema = z.object({
@@ -340,17 +350,13 @@ export class MemoryInjectionPrompt extends BaseTool {
         ownerId: owner_id,
         projectId: project_id,
       });
-      const { body, related, section: relatedSection } = fitBodyAndRelated(
+      const { body, related, section: relatedSection, notes } = fitBodyAndRelated(
         bundle,
         candidates,
         token_budget,
         relatedDateLabels(context.db, candidates),
       );
-      const { lines: noteLines, tokens: noteTokens } = addRelatedLocations(
-        body.serverNoteLines,
-        related,
-        token_budget - body.tokenEstimate - sectionTokens(relatedSection),
-      );
+      const { lines: noteLines, tokens: noteTokens } = notes;
 
       // 브리프 프로젝트는 인자 → X-Memento-Project-Id 순. 검색 필터에는 쓰지 않는다 (기존 결과 불변).
       const briefProjectId = project_id || context.projectId;

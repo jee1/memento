@@ -1183,7 +1183,7 @@ Injected memories that have a partial supersede verdict (same conditions as reca
 - Content changed outside `remember` (attachment transcription and image description jobs, automatic procedural updates, and so on) does not show as `갱신`.
 - Imported memories keep the source's `created_at` and `origin_source`.
 
-The time text counts toward `token_budget` and `token_estimate` (about 6 tokens per memory for the saved time, about 11 with the updated time, at 4 characters per token). If it would change which memories are in the body, or reduce the related memories or server note lines, the times are left out of that response. A response on a tight budget may have no times, and fitting them can shorten summaries further. The text the personal knowledge Agent sends to a model does not carry them.
+The time text counts toward `token_budget` and `token_estimate` (about 6 tokens per memory for the saved time, about 11 with the updated time, at 4 characters per token). If it would change which memories are in the body, or reduce the related memories or server note lines (attachment location lines included), the times are left out. For related memories and location lines, the related-memory section loses its times first, and the body loses them only if that is not enough. The project brief, like its body, does not count toward `token_budget`, and its label always carries the times. A response on a tight budget may have no times, and fitting them can shorten summaries further. The text the personal knowledge Agent sends to a model does not carry them.
 
 #### Parameters
 

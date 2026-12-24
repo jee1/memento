@@ -228,10 +228,28 @@ describe('memory_injection 첨부 줄 (#1937 9.2)', () => {
     const hidden = await inject({}, { boundProjectId: 'proj-a' });
     expect(hidden.message).not.toContain(path.join(inbox, 'ok.png'));
 
-    const tight = await inject({ token_budget: wide.token_estimate - 1 });
-    expect(tight.related_count).toBe(1);
-    expect(tight.message).not.toContain(line);
-    expect(tight.message).toMatch(/- photo \(semantic, FOLLOWS, 저장 [^)]+\): \[사진 있음\]/);
+    // 시각 때문에 위치 줄이 빠지게 되면 연관 절의 시각부터 뺀다 (#2159)
+    const narrow = await inject({ token_budget: wide.token_estimate - 1 });
+    expect(narrow.message).toContain(line);
+    expect(narrow.message).toContain('- photo (semantic, FOLLOWS): [사진 있음]');
+    expect(narrow.message).toMatch(/^## 1\. .*\(저장 /m);
+
+    const sweep = async () => {
+      const results: boolean[] = [];
+      for (let budget = 40; budget <= wide.token_estimate; budget += 1) {
+        results.push((await inject({ token_budget: budget })).message.includes(line));
+      }
+      return results;
+    };
+    const dated = await sweep();
+    // created_at 을 읽을 수 없으면 시각이 붙지 않는다: 시각이 없던 때의 결과
+    db.prepare("UPDATE memory_item SET created_at = 'x'").run();
+    const baseline = await sweep();
+    expect(baseline).toContain(true);
+    expect(baseline).toContain(false);
+    baseline.forEach((had, i) => {
+      if (had) expect(dated[i], `예산 ${40 + i}`).toBe(true);
+    });
   });
 
   it('소유자가 아닌 호출자와 읽기 권한이 없는 호출자에게는 줄이 없다', async () => {

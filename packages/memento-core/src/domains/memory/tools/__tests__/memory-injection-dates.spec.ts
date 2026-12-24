@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import { MemoryInjectionPrompt } from '../memory-injection-prompt.js';
 import { RememberTool } from '../../remember/remember-tool.js';
-import { memoryDateLabels } from '../../repositories/memory-item-dates.js';
+import { memoryDateLabels } from '../../repositories/memory-item-repository.js';
 import { buildKnowledgeContextBundle } from '../../services/knowledge-context-bundle-builder.js';
 import { setupTestDatabase, cleanupTestDatabase } from '../../../../test/helpers/test-database.js';
 import { createHybridSearchEngine } from '../../../search/algorithms/hybrid-search-engine.js';
@@ -135,6 +135,10 @@ describe('memory_injection 저장, 갱신 시각 (#2159)', () => {
         expect(data.memories_used, `예산 ${budget}`).toBe(plain.memories_used);
         expect(data.related_count ?? 0, `예산 ${budget}`).toBeGreaterThanOrEqual(plain.related_count ?? 0);
         expect(data.token_estimate, `예산 ${budget}`).toBeLessThanOrEqual(budget);
+        // 연관 기억 줄에 시각이 있으면 본문 항목에도 있다
+        if (/^- \S+ \(.*저장 \d{4}-/m.test(data.message)) {
+          expect(data.message, `예산 ${budget}`).toMatch(/^## \d+\. .*\(저장 /m);
+        }
       }
       expect(before.some(({ data }) => data.message.includes('저장 2026'))).toBe(false);
       expect(after.at(-1)!.data.message).toContain('저장 2026-12-01 09:12Z, 갱신 2026-12-20 10:48Z');
