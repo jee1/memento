@@ -139,7 +139,7 @@ interface SourceState {
 // 뒤: 더 긴 수(#123456, 색 #333333)나 영문이 이어진 식별자(issue1932x)의 일부를 번호로 읽지 않는다. 한글 조사(#1932가)는 받는다
 const ISSUE_REF = /(?:#|이슈\s*|(?<![A-Za-z])(?:issue|PR)\s*)(\d{3,5})(?![\dA-Za-z])/gi;
 
-function issueNumbers(content: string): string[] {
+export function issueNumbers(content: string): string[] {
   return [...new Set([...content.matchAll(ISSUE_REF)].map((match) => match[1]!))];
 }
 
