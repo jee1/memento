@@ -4,7 +4,7 @@
  * 위치 조회의 줄(attachment-probe-lane.ts)과 따로 둔다. 합치면 느린 읽기 하나가 위치 조회의 500ms 를 다 쓴다.
  */
 import { logger } from '../../../shared/utils/logger.js';
-import { AttachmentError } from './attachment-errors.js';
+import { AttachmentError, type AttachmentErrorCode } from './attachment-errors.js';
 
 /** 파일 일 하나가 이 시간 안에 돌아오지 않으면 폴더가 멈춘 것으로 본다. 줄에서 기다린 시간은 세지 않는다. 값의 근거는 spec 682 의 4.3 */
 const STALL_MS = 10_000;
@@ -49,31 +49,34 @@ async function drain(): Promise<void> {
 
 /**
  * 줄에 서서 파일 일 하나를 돌린다. 폴더가 멈췄으면 attachment_inbox_not_responding 이고, 멈춘 동안의 새 일은 파일에 닿지 않고 바로 거절한다.
- * 차례가 왔을 때 호출 전체 상한(signal)이 지났으면 돌리지 않고 attachment_conversion_timeout 이다
+ * 호출 전체 상한(signal)이 지나면 기다리던 차례나 도는 일을 두고 바로 attachment_conversion_timeout 으로 끝낸다
  */
 export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
-  const notResponding = (): AttachmentError => new AttachmentError('attachment_inbox_not_responding');
-  if (stalled) return Promise.reject(notResponding());
+  if (signal?.aborted) return Promise.reject(new AttachmentError('attachment_conversion_timeout'));
+  if (stalled) return Promise.reject(new AttachmentError('attachment_inbox_not_responding'));
   return new Promise((resolve, reject) => {
     let given = false;
+    const give = (code: AttachmentErrorCode): void => {
+      given = true;
+      signal?.removeEventListener('abort', onAbort);
+      reject(new AttachmentError(code));
+    };
+    const onAbort = (): void => give('attachment_conversion_timeout');
+    signal?.addEventListener('abort', onAbort);
     waiting.push({
       run: async () => {
-        if (signal?.aborted) {
-          reject(new AttachmentError('attachment_conversion_timeout'));
-          return;
-        }
+        if (given) return;
         try {
           const value = await op();
           if (given) late?.(value);
           else resolve(value);
         } catch (error) {
           reject(error);
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
         }
       },
-      giveUp: () => {
-        given = true;
-        reject(notResponding());
-      },
+      giveUp: () => give('attachment_inbox_not_responding'),
     });
     void drain();
   });

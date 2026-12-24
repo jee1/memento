@@ -202,10 +202,9 @@ export async function openInboxAttachment(rawPath: string, opts: InboxOptions = 
   }
 }
 
-/** 받는 폴더의 핸들에서 한 조각을 읽는다. 한 번에 READ_CHUNK_BYTES 까지만 읽어 느린 폴더의 큰 읽기를 멈춤으로 보지 않게 한다 */
-export async function readInboxChunk(handle: FileHandle, buffer: Buffer, offset: number, position: number | null, signal?: AbortSignal): Promise<number> {
-  const length = Math.min(READ_CHUNK_BYTES, buffer.length - offset);
-  return (await inboxStep(() => handle.read(buffer, offset, length, position), undefined, signal)).bytesRead;
+/** 받는 폴더의 핸들에서 chunk 를 채울 만큼 한 번 읽는다. 큰 조각은 느린 폴더에서 멈춤으로 보이니 READ_CHUNK_BYTES 로 시작한다 */
+export async function readInboxChunk(handle: FileHandle, chunk: Buffer, position: number | null, signal?: AbortSignal): Promise<number> {
+  return (await inboxStep(() => handle.read(chunk, 0, chunk.length, position), undefined, signal)).bytesRead;
 }
 
 /**
@@ -225,7 +224,7 @@ export async function readAttachmentBytes(
     buffer = Buffer.allocUnsafe(Math.min(Math.max(expected, 0), maxBytes) + 1);
     for (;;) {
       if (total === buffer.length) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
-      const bytesRead = await readInboxChunk(handle, buffer, total, null, signal);
+      const bytesRead = await readInboxChunk(handle, buffer.subarray(total, total + READ_CHUNK_BYTES), null, signal);
       if (bytesRead === 0) break;
       hash.update(buffer.subarray(total, total + bytesRead));
       total += bytesRead;
@@ -243,7 +242,7 @@ export async function readAttachmentBytes(
 export async function readAttachmentHead(handle: FileHandle, length = 16): Promise<Uint8Array> {
   const buffer = Buffer.alloc(length);
   try {
-    const bytesRead = await readInboxChunk(handle, buffer, 0, 0);
+    const bytesRead = await readInboxChunk(handle, buffer, 0);
     return buffer.subarray(0, bytesRead);
   } catch (error) {
     throw mapFsError(error);

@@ -78,6 +78,24 @@ describe('inboxStep', () => {
     expect(await Promise.all(calls)).toEqual(['ok', 'ok', 'ok']);
   });
 
+  it('줄에서 기다리거나 도는 가운데 호출 상한이 지나면 바로 끝나고, 늦게 돌아온 값은 치운다', async () => {
+    const controller = new AbortController();
+    const late = vi.fn();
+    let finish!: (value: string) => void;
+    const running = code(lane.inboxStep(() => new Promise<string>((resolve) => { finish = resolve; }), late, controller.signal));
+    const op = vi.fn(async () => 1);
+    const queued = code(lane.inboxStep(op, undefined, controller.signal));
+    const other = lane.inboxStep(async () => 'other');
+
+    controller.abort();
+    expect(await Promise.all([running, queued])).toEqual(Array(2).fill('attachment_conversion_timeout'));
+
+    finish('late');
+    expect(await other).toBe('other');
+    expect(late).toHaveBeenCalledWith('late');
+    expect(op).not.toHaveBeenCalled();
+  });
+
   it('이벤트 루프가 막힌 사이 끝난 일은 멈춤으로 보지 않는다', async () => {
     vi.useRealTimers();
     const realSetTimeout = setTimeout;

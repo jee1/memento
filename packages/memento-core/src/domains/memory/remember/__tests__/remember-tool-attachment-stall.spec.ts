@@ -23,6 +23,8 @@ const fsLog = vi.hoisted(() => ({
   inbox: '',
   ops: [] as string[],
   running: 0,
+  /** gate 에 걸려 아직 진짜로 돌지 않은 일 */
+  gated: 0,
   maxRunning: 0,
   opened: 0,
   closed: 0,
@@ -36,7 +38,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     fsLog.running += 1;
     fsLog.maxRunning = Math.max(fsLog.maxRunning, fsLog.running);
     try {
-      await fsLog.gate?.(name, fsLog.ops.length);
+      fsLog.gated += 1;
+      await Promise.resolve(fsLog.gate?.(name, fsLog.ops.length)).finally(() => { fsLog.gated -= 1; });
       return await run();
     } finally {
       fsLog.running -= 1;
@@ -108,6 +111,7 @@ let base: string;
 let inbox: string;
 let db: Database.Database;
 let releases: Array<() => void>;
+let calls: Call[];
 
 /** 받는 폴더를 새로 만든다. 안전 검사 판정이 폴더마다 5초 남아, 새 폴더여야 그 검사의 파일 일까지 돈다 */
 function newInbox(): void {
@@ -129,6 +133,7 @@ beforeEach(async () => {
   Object.assign(mementoConfig, { attachmentsEnabled: true, sttCommand: ['/opt/stt/python', '/opt/stt/stt.py'] });
   db = await openFileDb(process.env.DB_PATH);
   releases = [];
+  calls = [];
   convertAttachment.mockReset();
   convertAttachment.mockResolvedValue({ text: '그림 속 글', converter: 'ocr:fake' });
   newInbox();
@@ -137,7 +142,9 @@ beforeEach(async () => {
 afterEach(async () => {
   fsLog.gate = null;
   releases.forEach((release) => release());
-  await settle();
+  // 줄은 모듈 하나를 함께 쓴다. 남은 파일 일을 돌려보내야 다음 시험의 줄이 비어 있다
+  await vi.advanceTimersByTimeAsync(LIMIT_MS);
+  await until(() => fsLog.running === 0 && calls.every((call) => call.done));
   vi.useRealTimers();
   Object.assign(mementoConfig, saved);
   if (savedDbPath === undefined) delete process.env.DB_PATH;
@@ -168,6 +175,13 @@ function hangWhen(match: (name: string, nth: number) => boolean): { hung: () => 
   return { hung: () => hung, release };
 }
 
+/** 가짜 시계를 1초 넘기고, 풀린 파일 일이 진짜로 끝나기를 기다린다. PC 가 바빠도 느린 디스크가 멈춤으로 보이지 않는다 */
+async function tick(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(1000);
+  await settle(3);
+  await until(() => fsLog.running === fsLog.gated);
+}
+
 const nthRead = (n: number) => {
   let reads = 0;
   return (name: string) => name === 'read' && (reads += 1) === n;
@@ -179,6 +193,7 @@ interface Call { done: boolean; error?: string; attachmentIndex?: unknown }
 function remember(paths: string[], worker: boolean): Call {
   const context = { db, services: worker ? { attachmentTranscription: { wake: vi.fn(), stop: async () => undefined } } : {} } as unknown as ToolContext;
   const call: Call = { done: false };
+  calls.push(call);
   void new RememberTool()
     .handle({ type: 'semantic', content: '본문', attachments: paths.map((p) => ({ path: p })) } as never, context)
     .then((result) => {
@@ -291,8 +306,7 @@ describe.each(WAYS)('멈춘 받는 폴더: $way', ({ worker }) => {
     const call = remember(['a.png'], worker);
     let waited = 0;
     for (; waited < 200_000 && !call.done; waited += 1000) {
-      await vi.advanceTimersByTimeAsync(1000);
-      await settle(3);
+      await tick();
     }
     await until(() => call.done);
     expect(call).toMatchObject({ done: true, error: undefined });
@@ -305,8 +319,7 @@ describe.each(WAYS)('멈춘 받는 폴더: $way', ({ worker }) => {
     const call = remember(Array(5).fill('link/b.png'), worker);
     let waited = 0;
     for (; waited < 400_000 && !call.done; waited += 1000) {
-      await vi.advanceTimersByTimeAsync(1000);
-      await settle(3);
+      await tick();
     }
     expect(call).toMatchObject({ done: true, error: 'attachment_conversion_timeout' });
     // 도구 상한(호출 상한 + 30초)보다 먼저 까닭이 있는 오류로 끝나야 한다
@@ -326,6 +339,15 @@ describe.each(WAYS)('멈춘 받는 폴더: $way', ({ worker }) => {
 });
 
 describe('멈춘 받는 폴더: 소리', () => {
+  it('빨리 읽히는 큰 녹음은 큰 조각으로 읽는다', async () => {
+    writeFileSync(path.join(inbox, 'long.wav'), wav(600));
+    const call = remember(['long.wav'], true);
+    await until(() => call.done);
+    expect(call.error).toBeUndefined();
+    // 9.2MB 를 64KB 씩 읽으면 146번이다
+    expect(fsLog.ops.filter((name) => name === 'read').length).toBeLessThan(20);
+  });
+
   it('사본을 뜨는 가운데 멈추면 사본도 작업도 기억도 남지 않는다', async () => {
     const stuck = hangWhen(nthRead(3));
     const call = remember(['c.wav'], true);
@@ -341,8 +363,7 @@ describe('멈춘 받는 폴더: 소리', () => {
     fsLog.gate = (name) => (name === 'read' ? new Promise((resolve) => setTimeout(resolve, LIMIT_MS / 2)) : undefined);
     const call = remember(['c.wav'], true);
     for (let waited = 0; waited < 200_000 && !call.done; waited += 1000) {
-      await vi.advanceTimersByTimeAsync(1000);
-      await settle(3);
+      await tick();
     }
     await until(() => call.done);
     expect(call).toMatchObject({ done: true, error: undefined });

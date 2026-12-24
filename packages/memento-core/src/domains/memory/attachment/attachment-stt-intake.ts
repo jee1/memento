@@ -16,6 +16,8 @@ import { ensureSpoolRoot, removeJobFiles, resolveSpoolRoot, spoolPathFor } from 
 import { SPOOL_EXTENSIONS, TRANSCRIPTION_QUEUE_LIMIT, type SpoolExt } from './attachment-transcription-job.js';
 
 const CHUNK_BYTES = 1024 * 1024;
+/** 한 조각이 이보다 빨리 돌아오면 다음 조각을 두 배로 읽는다. 두 배가 되어도 줄의 멈춤 상한(10초)에 한참 못 미친다 */
+const FAST_READ_MS = 1000;
 const SPOOL_FILE_MODE = 0o600;
 
 export interface SpooledAudio {
@@ -38,11 +40,15 @@ export interface SpoolLimits {
 async function copyCounted(source: FileHandle, target: string, limits: SpoolLimits): Promise<{ sha256: string; sizeBytes: number }> {
   const out = await open(target, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, SPOOL_FILE_MODE);
   const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+  const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
+  let want = READ_CHUNK_BYTES;
   let total = 0;
   try {
     for (;;) {
-      const bytesRead = await readInboxChunk(source, buffer, 0, total, limits.signal);
+      const started = performance.now();
+      const bytesRead = await readInboxChunk(source, buffer.subarray(0, want), total, limits.signal);
+      // 왕복이 긴 폴더에서 작은 조각만 읽으면 큰 녹음이 호출 전체 상한을 넘긴다
+      want = performance.now() - started < FAST_READ_MS ? Math.min(want * 2, CHUNK_BYTES) : READ_CHUNK_BYTES;
       if (bytesRead === 0) break;
       total += bytesRead;
       if (total > limits.maxBytes) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
