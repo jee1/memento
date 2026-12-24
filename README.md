@@ -36,7 +36,7 @@ Pick **one default path** for your role. Docker, source builds, multi-agent HTTP
 ```
 
 The memory DB lives at `${CLAUDE_PLUGIN_DATA}/memory.db` so it survives plugin updates. Confirm the `memento` MCP server is connected in the `/plugin` panel.
-To turn off lifecycle capture in `memento hook claude-code` and keep only directive injection, set `MEMENTO_CAPTURE=0` (default: 1).
+If you registered the `memento hook claude-code` hook with `memento connect claude-code`, set `MEMENTO_CAPTURE=0` to turn off lifecycle capture (default: 1). Directive injection is a separate setting and is off by default; see the [guide](docs/guides/en/case-directive-injection.md).
 
 ### Cursor and other MCP hosts → npx + mcp.json
 
