@@ -13,12 +13,16 @@ const MIXED_SCRIPT_WORD = /(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Common
 // 섞인 낱말에서 뽑는 토막: 라틴, 한글 글자나 숫자가 이어진 덩어리. 결합 문자는 글자 뒤에만 붙는다.
 const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 
-/** 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고, 조사만인 것(「東京에서는」의 「에서는」)은 뺀다 */
+/**
+ * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이다.
+ * 조사만인 것(「東京에서는」의 「에서는」)과 조사를 떼면 FTS5 연산자가 되는 것(「日OR를本」의 「OR를」)은 뺀다.
+ */
 function scriptFragments(word: string): string[] {
   if (!MIXED_SCRIPT_WORD.test(word)) return [];
   return [...word.matchAll(SCRIPT_FRAGMENT)]
     .map(m => m[0])
-    .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word && !KOREAN_ATTACHED_PARTICLES.includes(f));
+    .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word && !KOREAN_ATTACHED_PARTICLES.includes(f))
+    .filter(f => !/^(?:AND|OR|NOT)$/.test(stripParticle(f) ?? f));
 }
 
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).

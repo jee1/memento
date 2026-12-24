@@ -113,6 +113,10 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(preprocessQuery('東京에서는 東京처럼')).toBe('東京에서는 東京처럼');
   });
 
+  it.each(['日OR를本', '日NOT는本 배포', '東京AND를'])('토막에서 조사를 떼면 연산자가 되는 검색어 %s 는 FTS5 오류를 내지 않는다', (query) => {
+    expect(buildFTSQuery(query)).not.toMatch(/(^| OR )(AND|OR|NOT)\*/);
+  });
+
   it('라틴, 한글 밖의 글자가 없는 낱말은 나누지 않는다', () => {
     expect(preprocessQuery('Docker를 10m² 버전① x²y')).toBe('Docker를 10m² 버전① x²y');
   });
