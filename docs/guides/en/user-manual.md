@@ -136,6 +136,8 @@ Memento distinguishes four memory types that govern storage purpose and automati
 
 Memories tagged `user-directive` (the owner's standing instructions) are never removed by the automatic cleanup, whatever their type.
 
+While a semantic memory that summarizes episodic memories (for example from sleep consolidation) still exists, the automatic cleanup also keeps those source episodes. Once the summary is deleted, the sources follow the rules above again. Deleting them yourself with `forget` still works.
+
 ```bash
 # Working memory — short-lived context
 memento remember --content "Bug fix in progress: null check on auth middleware" --type working

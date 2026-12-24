@@ -46,6 +46,8 @@ interface PolicyMemoryRow {
   importance: number;
   pinned: boolean;
   type: string;
+  /** 살아 있는 semantic 이 extracted_from 으로 가리키는 episodic 이면 1 (#2162) */
+  backs_live_summary: number;
 }
 
 const WORKING_TTL_REASON = 'working TTL 만료';
@@ -169,6 +171,11 @@ export class ForgettingPolicyService {
     const rows = (await DatabaseUtils.all(db, `
       SELECT
         m.id, m.created_at, m.importance, m.pinned, m.type,
+        (m.type = 'episodic' AND EXISTS (
+          SELECT 1 FROM memory_relation r JOIN memory_item summary ON summary.id = r.source_id
+          WHERE r.target_id = m.id AND r.relation_type = 'extracted_from'
+            AND summary.type = 'semantic' AND COALESCE(summary.is_deleted, 0) = 0
+        )) AS backs_live_summary,
         COALESCE(s.recall_count, 0) AS recall_count,
         s.last_recalled_at,
         m.last_mentioned_at
@@ -227,10 +234,11 @@ export class ForgettingPolicyService {
    *
    * working 은 ttlSoft 가 지나면 점수와 관계없이 지운다 (#1743).
    * 망각 점수 상한(0.35 + 0.25 + 0.20 x 유형 비중 - 0.15 x 중요도)이 working 에서는 중요도가 거의 0 이 아니면 0.6 에 닿지 않는다.
+   * 살아 있는 요약의 원본 일화는 후보가 아니다. 지우면 요약이 맞는지 맞춰 볼 근거가 사라진다 (#2162).
    */
   private isSoftDeleteCandidate(memory: PolicyMemoryRow, candidate: ForgettingResult): boolean {
     const ttl = this.config.ttlSoft[memory.type as keyof typeof this.config.ttlSoft];
-    if (memory.pinned || ttl === undefined) return false;
+    if (memory.pinned || memory.backs_live_summary || ttl === undefined) return false;
     if (memory.type === 'working') return daysBetween(new Date(), new Date(memory.created_at)) >= ttl;
     // #1751: 나머지 유형은 ttlSoft 동안 쓰이지 않아야 후보가 된다
     if (daysBetween(new Date(), new Date(memory.last_used_at)) < ttl) return false;

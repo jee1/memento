@@ -229,7 +229,7 @@ Sleep consolidation의 후보 episodic은 아래 쿼리로 결정된다:
 
 TTL은 “시간이 지나면 무조건 삭제”가 아니라, **망각 점수(forget_score) + 임계값**을 만족할 때만 실행된다(working 만 예외):
 - cleanup job은 BatchScheduler에서 주기적으로 실행됨 (`packages/memento-core/src/infrastructure/scheduler/batch-scheduler.ts`)
-- 소프트 삭제 조건: `ageDays >= ttlSoft(type)` AND (`type = working` OR `forget_score >= softDeleteThreshold(0.6)`) AND `!pinned` AND `user-directive` 태그 아님. episodic 의 `ttlSoft` 는 30일 (`packages/memento-core/src/domains/forgetting/services/forgetting-policy-service.ts`)
+- 소프트 삭제 조건: `ageDays >= ttlSoft(type)` AND (`type = working` OR `forget_score >= softDeleteThreshold(0.6)`) AND `!pinned` AND `user-directive` 태그 아님 AND 살아 있는 요약(semantic `extracted_from`)의 원본 episodic 아님(#2162). episodic 의 `ttlSoft` 는 30일 (`packages/memento-core/src/domains/forgetting/services/forgetting-policy-service.ts`)
 - 하드 삭제는 점수로 하지 않는다. 소프트 삭제 뒤 `SOFT_DELETE_GRACE_PERIOD_DAYS`(기본 30일)가 지난 행만 `DELETE FROM memory_item` 으로 지운다.
 
 따라서 **lookback 을 늘려도**, 오래된 episodic 이 이미 소프트 삭제됐는지에 따라 효과가 달라진다:
