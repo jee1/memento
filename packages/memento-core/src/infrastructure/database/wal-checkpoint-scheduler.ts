@@ -117,6 +117,7 @@ export interface PerformanceMonitor {
 import { MAX_TIMER_MS } from '../../shared/utils/timer-delay.js';
 import Database from 'better-sqlite3';
 import type { RuntimeDiagnosticsLogger } from '../../domains/monitoring/services/runtime-diagnostics-logger.js';
+import { writeDiagnosticsEvent } from '../../domains/monitoring/services/write-diagnostics-event.js';
 
 /**
  * WAL 체크포인트 스케줄러 클래스
@@ -156,7 +157,7 @@ export class WalCheckpointScheduler {
       intervalMs: this.config.intervalMs,
       useDedicatedConnection: this.config.useDedicatedConnection
     });
-    void this.writeDiagnosticsEvent({
+    void writeDiagnosticsEvent(this.diagnosticsLogger, {
       type: 'wal_checkpoint_scheduler_start',
       intervalMs: this.config.intervalMs,
       useDedicatedConnection: this.config.useDedicatedConnection
@@ -184,7 +185,7 @@ export class WalCheckpointScheduler {
 
     this.isRunning = false;
     this.logger?.info('WAL 체크포인트 스케줄러 중지됨');
-    await this.writeDiagnosticsEvent({
+    await writeDiagnosticsEvent(this.diagnosticsLogger, {
       type: 'wal_checkpoint_scheduler_stop'
     });
   }
@@ -250,7 +251,7 @@ export class WalCheckpointScheduler {
               busy: result.busy || 1,
               error: lastError
             };
-            await this.writeDiagnosticsEvent({
+            await writeDiagnosticsEvent(this.diagnosticsLogger, {
               type: 'wal_checkpoint_failure',
               mode,
               log: failureResult.log,
@@ -281,7 +282,7 @@ export class WalCheckpointScheduler {
               const finalWalSize = await this.getWalFileSize();
               this.performanceMonitor.recordMetric('wal_file_size', finalWalSize);
             }
-            await this.writeDiagnosticsEvent({
+            await writeDiagnosticsEvent(this.diagnosticsLogger, {
               type: 'wal_checkpoint_success',
               mode: CheckpointMode.TRUNCATE,
               log: truncateResult.log,
@@ -305,7 +306,7 @@ export class WalCheckpointScheduler {
           this.performanceMonitor.recordMetric('wal_checkpoint_duration', duration);
           this.performanceMonitor.recordMetric('wal_file_size', walSize);
         }
-        await this.writeDiagnosticsEvent({
+        await writeDiagnosticsEvent(this.diagnosticsLogger, {
           type: 'wal_checkpoint_success',
           mode,
           log: result.log,
@@ -336,7 +337,7 @@ export class WalCheckpointScheduler {
         busy: 1,
         error: lastError
       };
-      await this.writeDiagnosticsEvent({
+      await writeDiagnosticsEvent(this.diagnosticsLogger, {
         type: 'wal_checkpoint_failure',
         mode,
         log: failureResult.log,
@@ -423,21 +424,6 @@ export class WalCheckpointScheduler {
     } catch (error) {
       // 파일이 없거나 접근할 수 없는 경우 0 반환
       return 0;
-    }
-  }
-
-  private async writeDiagnosticsEvent(event: Record<string, unknown>): Promise<void> {
-    if (!this.diagnosticsLogger) {
-      return;
-    }
-
-    try {
-      await this.diagnosticsLogger.writeEvent({
-        timestamp: new Date().toISOString(),
-        ...event
-      });
-    } catch {
-      return;
     }
   }
 }

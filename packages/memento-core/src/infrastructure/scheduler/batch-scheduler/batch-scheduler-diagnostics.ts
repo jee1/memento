@@ -2,24 +2,9 @@ import type { RuntimeDiagnosticsLogger } from '../../../domains/monitoring/servi
 import type { BatchJobResult } from './batch-scheduler-types.js';
 import { buildMemoryReviewCandidatesRunDiagnosticsPayload } from '../memory-review-candidates-run-diagnostics.js';
 import type { BatchSchedulerLogMethod } from '../handlers/batch-scheduler-run-context.js';
+import { writeDiagnosticsEvent } from '../../../domains/monitoring/services/write-diagnostics-event.js';
 
-export async function writeBatchSchedulerDiagnosticsEvent(
-  diagnosticsLogger: Pick<RuntimeDiagnosticsLogger, 'writeEvent'> | undefined,
-  event: Record<string, unknown>
-): Promise<void> {
-  if (!diagnosticsLogger) {
-    return;
-  }
-
-  try {
-    await diagnosticsLogger.writeEvent({
-      timestamp: new Date().toISOString(),
-      ...event
-    });
-  } catch {
-    return;
-  }
-}
+export { writeDiagnosticsEvent as writeBatchSchedulerDiagnosticsEvent };
 
 /**
  * Issue 293: memory_review_candidates 실행 메타(고정 키)를 diagnostics에 기록한다.
