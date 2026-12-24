@@ -26,6 +26,7 @@ import {
 import { attachReviewCandidatesSse } from '../../review-candidates-sse-hub.js';
 import { broadcastReviewCandidatesChanged } from '../../review-candidates-changed-fanout.js';
 import { respondInternalError } from '../../utils/respond-internal-error.js';
+import { parseQueryString } from './admin-query-string.js';
 
 const MEMORY_REVIEW_STATUSES: MemoryReviewCandidateStatus[] = [
   'pending',
@@ -48,19 +49,6 @@ function parseReviewCandidateStatusQuery(
     return { error: 'Invalid status query', status: 400 };
   }
   return { status: raw as MemoryReviewCandidateStatus };
-}
-
-function parseQueryString(
-  raw: unknown,
-  field: string,
-): string | undefined | { error: string; status: number } {
-  if (raw === undefined || raw === '') {
-    return undefined;
-  }
-  if (Array.isArray(raw) || typeof raw !== 'string') {
-    return { error: `Invalid ${field} query`, status: 400 };
-  }
-  return raw;
 }
 
 function parseBoundedUnitInterval(raw: unknown, field: string): number | { error: string; status: number } {

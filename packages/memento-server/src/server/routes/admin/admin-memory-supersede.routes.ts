@@ -20,6 +20,7 @@ import {
   type SupersedeCandidateLifecycleStatus,
 } from '@memento/core';
 import { dashboardSessionIdentity } from '../../middleware/session-auth.middleware.js';
+import { parseQueryString } from './admin-query-string.js';
 
 const MAX_REASON_CHARS = 1000;
 const NOT_FOUND_REASONS = new Set(['candidate_not_found', 'memory_not_found']);
@@ -68,19 +69,6 @@ function requireSession(_req: Request, res: Response): string | null {
     return null;
   }
   return actor;
-}
-
-function parseQueryString(
-  raw: unknown,
-  field: string,
-): string | undefined | { error: string; status: number } {
-  if (raw === undefined || raw === '') {
-    return undefined;
-  }
-  if (Array.isArray(raw) || typeof raw !== 'string') {
-    return { error: `Invalid ${field} query`, status: 400 };
-  }
-  return raw;
 }
 
 function parsePositiveInt(raw: unknown, field: string): number | { error: string; status: number } {
