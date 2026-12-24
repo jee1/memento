@@ -8,7 +8,7 @@ export function normalizeQuery(query: string): string {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
-    .replace(/[^\w\s가-힣]/g, '');
+    .replace(/[^\p{L}\p{M}\p{N}_\s]/gu, '');
 }
 
 /**
