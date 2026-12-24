@@ -86,31 +86,31 @@ describe('buildFTSQuery 모든 언어의 글자 (#2165)', () => {
 });
 
 describe('orderForCap 상한 순서', () => {
-  it('토막 없는 낱말을 앞, 있는 낱말을 뒤, 각각 원래 순서대로 limit 개 둔다', () => {
+  it('rank 0 낱말을 앞, rank 1, rank 2 낱말을 뒤, 각각 원래 순서대로 limit 개 둔다', () => {
     const words = ['a1', 'b2', 'c3', 'd4', 'e5', 'f6'];
-    const hasFragments = (w: string) => w.startsWith('m');
-    expect(orderForCap(words, 3, hasFragments)).toEqual(['a1', 'b2', 'c3']);
-    expect(orderForCap(['m1', 'a', 'm2', 'b', 'c', 'd'], 4, (w) => w.startsWith('m')))
+    const rankOf = (w: string): 0 | 1 | 2 => (w.startsWith('m') ? 2 : 0);
+    expect(orderForCap(words, 3, rankOf)).toEqual(['a1', 'b2', 'c3']);
+    expect(orderForCap(['m1', 'a', 'm2', 'b', 'c', 'd'], 4, (w) => (w.startsWith('m') ? 2 : 0)))
       .toEqual(['a', 'b', 'c', 'd']);
-    expect(orderForCap(['a', 'm1', 'b', 'm2', 'c'], 4, (w) => w.startsWith('m')))
+    expect(orderForCap(['a', 'm1', 'b', 'm2', 'c'], 4, (w) => (w.startsWith('m') ? 2 : 0)))
       .toEqual(['a', 'b', 'c', 'm1']);
   });
 
-  it('hasFragments 는 낱말마다 많아야 한 번 부르고 다른 낱말은 두 번 부르지 않는다', () => {
+  it('rankOf 는 낱말마다 많아야 한 번 부르고 다른 낱말은 두 번 부르지 않는다', () => {
     const words = ['a', 'b', 'c', 'd', 'e'];
-    const hasFragments = vi.fn((w: string) => w === 'c' || w === 'e');
-    orderForCap(words, 3, hasFragments);
-    expect(hasFragments.mock.calls.length).toBeLessThanOrEqual(words.length);
-    const called = hasFragments.mock.calls.map((args) => args[0]);
+    const rankOf = vi.fn((w: string): 0 | 1 | 2 => (w === 'c' || w === 'e' ? 2 : 0));
+    orderForCap(words, 3, rankOf);
+    expect(rankOf.mock.calls.length).toBeLessThanOrEqual(words.length);
+    const called = rankOf.mock.calls.map((args) => args[0]);
     expect(new Set(called).size).toBe(called.length);
   });
 
-  it('토막 없는 낱말로 limit 이 차면 뒤 낱말은 부르지 않는다', () => {
+  it('rank 0 낱말로 limit 이 차면 뒤 낱말은 부르지 않는다', () => {
     const words = ['a', 'b', 'c', 'm1', 'm2'];
-    const hasFragments = vi.fn((w: string) => w.startsWith('m'));
-    expect(orderForCap(words, 3, hasFragments)).toEqual(['a', 'b', 'c']);
-    expect(hasFragments).not.toHaveBeenCalledWith('m1');
-    expect(hasFragments).not.toHaveBeenCalledWith('m2');
+    const rankOf = vi.fn((w: string): 0 | 1 | 2 => (w.startsWith('m') ? 2 : 0));
+    expect(orderForCap(words, 3, rankOf)).toEqual(['a', 'b', 'c']);
+    expect(rankOf).not.toHaveBeenCalledWith('m1');
+    expect(rankOf).not.toHaveBeenCalledWith('m2');
   });
 });
 
@@ -148,5 +148,11 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
 
   it('라틴, 한글 밖의 글자가 없는 낱말은 나누지 않는다', () => {
     expect(preprocessQuery('Docker를 10m² 버전① x²y')).toBe('Docker를 10m² 버전① x²y');
+  });
+
+  it('상한에 걸려도 뒤쪽 영문 낱말은 남는다', () => {
+    const q = buildFTSQuery('東京 大阪 京都 奈良 神戸 札幌 仙台 広島 deploy');
+    expect(q).toContain('deploy*');
+    expect(q).not.toContain('広島');
   });
 });

@@ -26,21 +26,31 @@ function scriptFragments(word: string): string[] {
 }
 
 /**
- * 상한 순서: 토막 없는 낱말을 원래 순서대로 앞에, 있는 낱말을 원래 순서대로 뒤에 놓고 앞에서 limit 개.
- * hasFragments 는 낱말마다 많아야 한 번 부르고, 앞이 limit 개가 되면 남은 낱말은 보지 않는다.
+ * 상한 순서: rank 0 낱말을 원래 순서대로 앞에, rank 1, rank 2 낱말을 뒤쪽에 놓고 앞에서 limit 개.
+ * rankOf 는 낱말마다 많아야 한 번 부르고, rank 0 낱말이 limit 개가 되면 남은 낱말은 보지 않는다.
  */
-export function orderForCap(words: string[], limit: number, hasFragments: (word: string) => boolean): string[] {
+export function orderForCap(words: string[], limit: number, rankOf: (word: string) => 0 | 1 | 2): string[] {
   const front: string[] = [];
+  const middle: string[] = [];
   const back: string[] = [];
   for (const word of words) {
     if (front.length >= limit) return front;
-    if (hasFragments(word)) {
-      if (back.length < limit) back.push(word);
-    } else {
+    const rank = rankOf(word);
+    if (rank === 0) {
       front.push(word);
+    } else if (rank === 1) {
+      if (middle.length < limit) middle.push(word);
+    } else {
+      if (back.length < limit) back.push(word);
     }
   }
-  return front.concat(back).slice(0, limit);
+  return front.concat(middle, back).slice(0, limit);
+}
+
+function capRank(word: string): 0 | 1 | 2 {
+  if (!MIXED_SCRIPT_WORD.test(word)) return 0;
+  if (scriptFragments(word).length > 0) return 2;
+  return 1;
 }
 
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).
@@ -70,10 +80,11 @@ export function buildFTSQuery(query: string): string {
   const maxTokens = HYBRID_SEARCH.FTS_MAX_TOKENS_FOR_OR;
   const minStem = HYBRID_SEARCH.FTS_MIN_PREFIX_STEM_LENGTH;
 
-  // 상한에 걸리면 토막을 낸 섞인 낱말부터 뺀다. 뜻은 토막에 남고, 붙여 쓴 꼴은 첫머리가 같은 글에만 맞는다 (#2165)
+  // 상한에 걸리면 라틴/한글/숫자만인 낱말, 그 밖의 글자 낱말, 토막을 낸 섞인 낱말 순서로 남긴다.
+  // 섞인 낱말의 뜻은 토막에 남고, 붙여 쓴 꼴은 첫머리가 같은 글에만 맞는다 (#2165)
   const capped =
     words.length > maxTokens
-      ? orderForCap(words, maxTokens, w => scriptFragments(w).length > 0)
+      ? orderForCap(words, maxTokens, capRank)
       : words.length > orThreshold ? words.slice(0, maxTokens) : words;
   const terms = new Set<string>();
   for (const word of capped) {
