@@ -61,9 +61,8 @@ export class AnthropicChatLlm implements ChatLlmPort {
         ),
     );
 
-    // 거절과 상한 도달은 토큰이 청구되지만 쓸 답이 없다. 실패로 세고 까닭을 남긴다.
-    const unusable =
-      response.stop_reason === 'refusal' ? 'refusal' : response.stop_reason === 'max_tokens' ? 'max_tokens' : null;
+    // JSON 은 end_turn 일 때만 읽는다. 다른 종료 까닭은 토큰이 청구되지만 쓸 답이 없어 실패로 세고 까닭을 남긴다.
+    const unusable = response.stop_reason === 'end_turn' ? null : String(response.stop_reason);
     recordLlmUsageAttempt({
       provider: this.provider,
       model: request.model,
@@ -79,6 +78,9 @@ export class AnthropicChatLlm implements ChatLlmPort {
     }
     if (unusable === 'max_tokens') {
       throw new Error(`Anthropic 응답이 출력 상한(${request.maxOutputTokens})에서 잘렸습니다(max_tokens).`);
+    }
+    if (unusable) {
+      throw new Error(`Anthropic 응답이 정상 종료가 아닙니다(stop_reason: ${unusable}).`);
     }
     const content = response.content
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))

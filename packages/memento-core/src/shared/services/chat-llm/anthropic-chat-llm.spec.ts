@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IRetryManager } from '../../interfaces/retry-manager.interface.js';
 import { mementoConfig } from '../../config/index.js';
 import { AnthropicChatLlm, createAnthropicChatLlm, isRetryableAnthropicError } from './anthropic-chat-llm.js';
+import { classifyLlmAttemptOutcome } from '../llm-usage/llm-usage-classify.js';
+
+const record = vi.hoisted(() => vi.fn());
+vi.mock('../llm-usage/llm-usage-recorder.js', () => ({ recordLlmUsageAttempt: record }));
 
 const retryManager: IRetryManager = { retry: (fn) => fn() };
 
@@ -107,5 +111,37 @@ describe('AnthropicChatLlm (#1840)', () => {
 
     await expect(refusal.complete(request)).rejects.toThrow('refusal');
     await expect(empty.complete(request)).rejects.toThrow('비었습니다');
+  });
+
+  it.each([
+    ['schema_enforcement_failed', reply()],
+    ['schema_enforcement_failed', reply({ content: [] })],
+    ['model_context_window_exceeded', reply()],
+  ] as const)('stop_reason %s 은 실패로 세고 까닭을 남긴다', async (stopReason, response) => {
+    record.mockClear();
+    const llm = new AnthropicChatLlm(clientWith(vi.fn().mockResolvedValue({ ...response, stop_reason: stopReason })), retryManager);
+
+    const error = await llm.complete(request).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(`stop_reason: ${stopReason}`);
+    expect(classifyLlmAttemptOutcome(error)).toBe('failure');
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0]).toMatchObject({
+      outcome: 'failure',
+      failureReason: stopReason,
+      inputTokens: 120,
+      outputTokens: 30,
+    });
+  });
+
+  it('end_turn 이면 성공으로 세고 failureReason 을 남기지 않는다', async () => {
+    record.mockClear();
+    const llm = new AnthropicChatLlm(clientWith(vi.fn().mockResolvedValue(reply())), retryManager);
+
+    await llm.complete(request);
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'success', inputTokens: 120, outputTokens: 30 });
+    expect(record.mock.calls[0]![0]).not.toHaveProperty('failureReason');
   });
 });
