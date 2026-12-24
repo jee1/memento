@@ -1,4 +1,5 @@
 import { CaptureRuntime } from '../runtime.js';
+import { isCaptureEnabled } from '../shared/capture-flag.js';
 import type { CaptureResult } from '../types.js';
 import { runDirectives } from '../claude-code/directives/engine.js';
 import { normalizeCodexHook } from './adapter.js';
@@ -6,18 +7,6 @@ import type { CodexHookRunOptions, CodexHookRunResult } from './types.js';
 
 function invalid(reason: CaptureResult['reason']): CaptureResult {
   return { status: 'INVALID', reason };
-}
-
-function isCaptureEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-  explicit?: boolean,
-): boolean {
-  if (typeof explicit === 'boolean') return explicit;
-  const flag = env.MEMENTO_CAPTURE?.trim().toLowerCase();
-  if (flag === '0' || flag === 'false' || flag === 'off' || flag === 'no') {
-    return false;
-  }
-  return true;
 }
 
 export async function runCodexHook(

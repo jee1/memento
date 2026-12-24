@@ -67,6 +67,7 @@ import Database from 'better-sqlite3';
 import type { Logger, PerformanceMonitor } from './wal-checkpoint-scheduler.js';
 import type { WalCheckpointScheduler } from './wal-checkpoint-scheduler.js';
 import type { RuntimeDiagnosticsLogger } from '../../domains/monitoring/services/runtime-diagnostics-logger.js';
+import { writeDiagnosticsEvent } from '../../domains/monitoring/services/write-diagnostics-event.js';
 
 /**
  * 데이터베이스 락 모니터 클래스
@@ -102,7 +103,7 @@ export class DatabaseLockMonitor {
     this.logger?.info('데이터베이스 락 모니터 시작됨', {
       intervalMs: this.config.intervalMs
     });
-    void this.writeDiagnosticsEvent({
+    void writeDiagnosticsEvent(this.diagnosticsLogger, {
       type: 'database_lock_monitor_start',
       intervalMs: this.config.intervalMs
     });
@@ -123,7 +124,7 @@ export class DatabaseLockMonitor {
     this.statsResetTime = Date.now() + 3600000;
 
     this.logger?.info('데이터베이스 락 모니터 중지됨');
-    void this.writeDiagnosticsEvent({
+    void writeDiagnosticsEvent(this.diagnosticsLogger, {
       type: 'database_lock_monitor_stop'
     });
   }
@@ -139,7 +140,7 @@ export class DatabaseLockMonitor {
       return status;
     } catch (error) {
       this.logger?.error('락 모니터링 실패', { error });
-      await this.writeDiagnosticsEvent({
+      await writeDiagnosticsEvent(this.diagnosticsLogger, {
         type: 'database_lock_monitor_error',
         error: error instanceof Error ? error.message : String(error)
       });
@@ -291,7 +292,7 @@ export class DatabaseLockMonitor {
     }
 
     const { lockDuration } = status;
-    await this.writeDiagnosticsEvent({
+    await writeDiagnosticsEvent(this.diagnosticsLogger, {
       type: 'database_lock_detected',
       lockDuration,
       detectionMethod: status.detectionMethod,
@@ -367,20 +368,5 @@ export class DatabaseLockMonitor {
     }
 
     // 임계값 미만이면 로그 출력하지 않음
-  }
-
-  private async writeDiagnosticsEvent(event: Record<string, unknown>): Promise<void> {
-    if (!this.diagnosticsLogger) {
-      return;
-    }
-
-    try {
-      await this.diagnosticsLogger.writeEvent({
-        timestamp: new Date().toISOString(),
-        ...event
-      });
-    } catch {
-      return;
-    }
   }
 }

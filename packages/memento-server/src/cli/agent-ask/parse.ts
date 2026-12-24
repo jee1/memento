@@ -1,5 +1,7 @@
 import { expandHomeDirPath, mementoConfig } from '@memento/core';
-import { parseArgvToParams } from '../option-map.js';
+import { parseArgvToParams, stripGlobalCliArgs } from '../option-map.js';
+
+export { stripGlobalCliArgs };
 
 export type PreCliOptions = {
   dbPath?: string;
@@ -20,20 +22,6 @@ type ParsedAgentAsk =
       jsonImplicitNoSave: boolean;
       forceLlmMock: boolean;
     };
-
-export function stripGlobalCliArgs(argv: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 2; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === undefined) continue;
-    if (arg === '--db-path' || arg === '--env-file' || arg === '--config-dir') {
-      if (argv[i + 1]) i++;
-      continue;
-    }
-    out.push(arg);
-  }
-  return out;
-}
 
 export function parseAgentAskInvocation(argv: string[]): ParsedAgentAsk {
   const rest = stripGlobalCliArgs(argv);

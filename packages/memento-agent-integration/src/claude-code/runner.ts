@@ -1,23 +1,14 @@
 import { CaptureRuntime } from '../runtime.js';
+import { isCaptureEnabled } from '../shared/capture-flag.js';
 import type { CaptureResult } from '../types.js';
 import { normalizeClaudeCodeHook } from './adapter.js';
 import { runDirectives } from './directives/engine.js';
 import type { ClaudeHookRunOptions, ClaudeHookRunResult } from './types.js';
 
+export { isCaptureEnabled };
+
 function invalid(reason: CaptureResult['reason']): CaptureResult {
   return { status: 'INVALID', reason };
-}
-
-export function isCaptureEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-  explicit?: boolean,
-): boolean {
-  if (typeof explicit === 'boolean') return explicit;
-  const flag = env.MEMENTO_CAPTURE?.trim().toLowerCase();
-  if (flag === '0' || flag === 'false' || flag === 'off' || flag === 'no') {
-    return false;
-  }
-  return true;
 }
 
 export async function runClaudeCodeHook(

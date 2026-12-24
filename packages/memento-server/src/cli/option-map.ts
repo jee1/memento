@@ -5,6 +5,21 @@
 
 import { readFileSync } from 'fs';
 
+/** argv[2..]에서 글로벌 옵션 쌍 제거. */
+export function stripGlobalCliArgs(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined) continue;
+    if (arg === '--db-path' || arg === '--env-file' || arg === '--config-dir') {
+      if (argv[i + 1]) i++;
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+}
+
 /** argv[3..] 구간에서 --key value 쌍 파싱. 쉼표 구분 문자열은 배열로 변환. */
 export function parseArgvToParams(argv: string[]): Record<string, unknown> {
   const params: Record<string, unknown> = {};
