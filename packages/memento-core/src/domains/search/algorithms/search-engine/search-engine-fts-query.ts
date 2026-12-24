@@ -59,7 +59,7 @@ export function orderForCap(words: string[], limit: number, rankOf: (word: strin
 
 function capRank(word: string): 0 | 1 | 2 {
   if (!MIXED_SCRIPT_WORD.test(word)) return 0;
-  if (scriptFragments(word).fragments.length > 0) return 2;
+  if (scriptFragments(word).fragments.some(f => /\p{L}/u.test(f))) return 2;
   return 1;
 }
 
@@ -131,11 +131,13 @@ export function preprocessQuery(query: string): string {
   // 토막을 낱말 뒤에 함께 넣는다. 불용어 거르기 앞에서 해 토막도 걸러진다(#2165).
   if (MIXED_SCRIPT_WORD.test(processed)) {
     let budget = MAX_FRAGMENT_SCAN;
+    const added = new Set<string>(processed.split(' '));
     processed = processed.split(' ').map(word => {
       if (budget === 0) return word;
       const { fragments, scanned } = scriptFragments(word, budget);
       budget -= scanned;
-      return fragments.length > 0 ? `${word} ${fragments.join(' ')}` : word;
+      const fresh = fragments.filter(f => !added.has(f) && added.add(f));
+      return fresh.length > 0 ? `${word} ${fresh.join(' ')}` : word;
     }).join(' ');
   }
 

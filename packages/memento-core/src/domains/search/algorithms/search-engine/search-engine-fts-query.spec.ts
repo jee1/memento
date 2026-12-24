@@ -163,6 +163,15 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(q).toContain('deploy*');
     expect(q).not.toContain('広島');
   });
+
+  it('같은 토막은 한 번만 더한다', () => {
+    expect(preprocessQuery('Dockerの設定 Dockerの削除')).toBe('Dockerの設定 Docker Dockerの削除');
+    expect(preprocessQuery('Docker Dockerの設定')).toBe('Docker Dockerの設定');
+  });
+
+  it('숫자 토막만 있는 낱말은 맨 뒤로 밀지 않는다', () => {
+    expect(buildFTSQuery('10月の売上 大阪 京都 奈良 神戸 札幌 仙台 広島 deploy')).toContain('10月の売上*');
+  });
 });
 
 // packages/memento-client/src/client/search-utils.spec.ts 와 같은 표
