@@ -1,13 +1,15 @@
 /**
  * 복사본 정리 (#1937 단계 3, spec 10.6). 기동 때 한 번, 10분마다, wipe_memory 커밋 직후 돈다. 보관을 껐어도 행이 남았으면 돈다.
  * 그 파일을 쓰는 살아 있는 기억이 없으면 파일과 행을 지운다. 남은 행에서 다시 계산하므로 어디서 끊겨도 다음 차례가 잇는다.
- * 폴더와 표지를 만들지 않는다. 받는 폴더와 겹치면 아무것도 지우지 않고, 표지가 이 DB 의 것이 아닌 하위 폴더에서는 지우지 않고 알린다.
+ * 폴더와 표지를 만들지 않는다. 받는 폴더와 겹치거나 겹치는지 확인하지 못하면 아무것도 지우지 않고, 표지가 이 DB 의 것이 아닌 하위 폴더에서는 지우지 않고 알린다.
  */
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { attachmentRowsOfFile, findDeadAttachmentFiles } from '../repositories/memory-item-repository.js';
 import { workerWrite } from './attachment-job-cleanup.js';
+import { AttachmentError } from './attachment-errors.js';
+import { inboxStep, storeStep, type FileStep } from './attachment-inbox-lane.js';
 import { narrowOwnedDir } from './attachment-owned-dir.js';
 import { attachmentStoreConflict } from './attachment-path-guard.js';
 import { listStoredFileShas, markValueFor, pathExists, readStoreMark, removeStoredFile, resolveStoreRoot, storeDirFor, storeFolderFor, sweepStaleStages } from './attachment-store.js';
@@ -17,7 +19,7 @@ import { deleteStoredRows, hasStoreTable, storedFolders, storedShas } from './at
 const STALE_STAGE_MS = 60 * 60_000;
 const WARN_EVERY_MS = 24 * 60 * 60_000;
 
-/** clean 은 지울 것을 다 봤다. deferred 는 열린 트랜잭션이나 잠금으로 미뤘다. 나머지는 지우지 않고 알린 까닭이다 */
+/** clean 은 지울 것을 다 봤다. deferred 는 열린 트랜잭션, 잠금, 종료, 확인하지 못한 폴더 때문에 미뤘다. 나머지는 지우지 않고 알린 까닭이다 */
 export type PurgeOutcome = 'inactive' | 'clean' | 'deferred' | 'undeletable' | 'overlap' | 'unsafe_dir' | 'mark';
 
 const lastWarned = new Map<string, number>();
@@ -84,12 +86,38 @@ function warnRowlessFiles(db: Database.Database, root: string): void {
 
 const UNSAFE_DIR = '복사본 보관 폴더나 그 안의 이 DB 폴더가 링크이거나 서버 사용자의 0700 폴더가 아니어서 복사본을 쓰지도 지우지도 않습니다. 소유자와 권한(0700)을 확인하십시오.';
 
+/**
+ * 겹치면 그 까닭, 떨어졌으면 null, 확인하지 못했으면 undefined (#2153).
+ * 받는 폴더와 보관 폴더는 멈춤뿐 아니라 EIO, ENOTCONN, EACCES 도 「겹치지 않음」 이 아니다: 틀리면 받는 폴더의 원본을 지운다.
+ * 나머지 폴더의 오류는 적힌 경로로 견준다. 들어가지 못하는 backups 하나 때문에 지운 기억의 복사본이 남지 않게 한다
+ */
+async function overlapOf(storeDir: string, dbPath: string, signal?: AbortSignal): Promise<string | null | undefined> {
+  const other: FileStep = (op, late) => storeStep(op, late, signal);
+  const known = (step: FileStep): FileStep => (op, late) => step(op, late).catch((error: unknown) => {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    throw code === 'ENOENT' || code === 'ENOTDIR' ? error : new AttachmentError('attachment_unreadable');
+  });
+  const steps = { inbox: known((op, late) => inboxStep(op, late, signal)), store: known(other), other };
+  try {
+    return await attachmentStoreConflict({ storeDir, dbPath }, (folder) => steps[folder]);
+  } catch (error) {
+    if (error instanceof AttachmentError) return undefined;
+    throw error;
+  }
+}
+
 export async function runAttachmentPurge(db: Database.Database, opts: { now?: number; signal?: AbortSignal; reportRowless?: boolean } = {}): Promise<PurgeOutcome> {
   if (db.inTransaction) return 'deferred';
   const root = activeStoreRoot(db);
   if (!root) return 'inactive';
   const now = opts.now ?? Date.now();
-  const conflict = await attachmentStoreConflict({ storeDir: root, dbPath: db.name });
+  const conflict = await overlapOf(root, db.name, opts.signal);
+  // 기다리는 사이 종료가 DB 를 닫았거나 다른 요청이 트랜잭션을 열었기도 하다
+  if (opts.signal?.aborted || !db.open || db.inTransaction) return 'deferred';
+  if (conflict === undefined) {
+    warnDaily(root, 'deferred', now, '첨부 받는 폴더(MEMENTO_ATTACHMENT_INBOX_DIR)와 복사본 보관 폴더가 겹치는지 확인하지 못해 복사본 정리를 다음 차례로 미룹니다. 두 폴더의 연결과 권한을 확인하십시오.');
+    return 'deferred';
+  }
   if (conflict) {
     warnDaily(root, 'overlap', now, `${conflict} 그동안 복사본을 지우지 않습니다.`);
     return 'overlap';

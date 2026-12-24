@@ -119,9 +119,12 @@ export class WipeMemoryTool extends BaseTool {
       });
     }
 
+    const countCopies = () => (hasStoreTable(context.db) ? countStoredRowsOf(context.db, eradicated) : 0);
+    const copiesBefore = countCopies();
     await this.cleanupAttachments(context);
-    const copiesLeft = hasStoreTable(context.db) ? countStoredRowsOf(context.db, eradicated) : 0;
-    const walCheckpoint = zero_fill ? this.checkpointWal(context) : 'skipped';
+    // 정리가 받는 폴더를 기다리는 사이 종료가 DB 를 닫기도 한다. 지우기는 이미 커밋됐으니 아는 만큼 답한다 (#2153)
+    const copiesLeft = context.db.open ? countCopies() : copiesBefore;
+    const walCheckpoint = zero_fill && context.db.open ? this.checkpointWal(context) : 'skipped';
 
     // vacuum 은 DB 전체 작업이라 묶인 호출자에게는 하지 않는다
     if (vacuum && Object.keys(scope).length === 0) {

@@ -553,7 +553,8 @@ export async function closeHttpServer(): Promise<void> {
 export async function startServer(deps?: HttpServerDependencies): Promise<Server> {
   // DB·스케줄러 기동 전에 설정·보안 정책을 검사해 실패 시 리소스가 남지 않게 한다.
   validateConfig();
-  await initAttachmentsAtBoot({ staticRoot: () => staticRoot });
+  // sidecar 는 stdio 기동이 같은 정적 경로로 이미 검사했다. 또 하면 그 사이 멈춘 받는 폴더를 종료가 기다린다 (#2153)
+  if (!deps) await initAttachmentsAtBoot({ staticRoot: () => staticRoot });
 
   const PORT = mementoConfig.port;
   const bindHostRaw = (mementoConfig.httpListenHost || '127.0.0.1').trim();
