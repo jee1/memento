@@ -86,7 +86,7 @@ _Avoid_: PDF OCR(글 추출과 섞임), 스캔 변환
 _Avoid_: hint, caption
 
 **Attachment egress (첨부 글 내보내기)**:
-첨부가 붙은 기억의 본문을 Memento 가 부르는 밖의 모델(검색 게이트, 관계, 군집, 대체, 절차 판정, 개인 지식 Agent)로 보내는 일(#1937). 기본은 보내지 않음이고 `MEMENTO_ATTACHMENT_TEXT_EGRESS` 로 켠다. 보내지 않은 기억은 withheld 로 센다. `recall` 을 부른 AI 도구가 읽는 것은 이 말에 들지 않는다.
+첨부가 붙은 기억의 본문을 Memento 가 부르는 밖의 모델(검색 게이트, 관계, 군집, 대체, 절차 판정, 개인 지식 Agent)로 보내는 일(#1937). 기본은 보내지 않음이고 `MEMENTO_ATTACHMENT_TEXT_EGRESS` 로 켠다. 첨부 덩어리 줄이 든 검색 질의도 검색 게이트에 보내지 않는다(#2157). 보내지 않은 기억은 withheld 로 센다. `recall` 을 부른 AI 도구가 읽는 것은 이 말에 들지 않는다.
 _Avoid_: export(JSONL 내보내기와 섞임), 유출
 
 **Automatic attachment (자동으로 붙는 기억)**:

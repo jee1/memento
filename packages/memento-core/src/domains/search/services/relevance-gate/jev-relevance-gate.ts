@@ -39,7 +39,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
   /**
    * 절대 예외를 던지지 않는다. 실패는 Number.NaN 배열이다 (fail-open).
    */
-  async score(query: string, docs: OutboundText[]): Promise<number[]> {
+  async score(query: OutboundText, docs: OutboundText[]): Promise<number[]> {
     if (docs.length === 0) {
       return [];
     }
