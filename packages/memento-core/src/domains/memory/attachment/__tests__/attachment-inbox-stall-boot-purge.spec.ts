@@ -1,6 +1,6 @@
 /**
  * 받는 폴더가 멈췄을 때 기동 검사, 복사본 정리, 종료, wipe_memory (#2153).
- * 실제 폴더와 파일 DB 를 쓰고, 받는 폴더에 닿는 realpath 와 stat 만 가로채 돌아오지 않게 하거나 오류를 낸다.
+ * 실제 폴더와 파일 DB 를 쓰고, 받는 폴더에 닿는 realpath 와 stat 만 가로채 돌아오지 않게 하거나 오류를 낸다. 그림 변환은 가짜다.
  */
 import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -43,6 +43,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
   return { ...real, realpath: gated('realpath'), stat: gated('stat') };
 });
+
+vi.mock('../attachment-converter.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../attachment-converter.js')>()),
+  convertAttachment: async () => ({ text: '그림 속 글', converter: 'ocr:fake' }),
+}));
 
 const realSetTimeout = globalThis.setTimeout;
 const LIMIT_MS = 10_000;
@@ -160,6 +165,7 @@ describe.skipIf(process.platform === 'win32')('멈춘 받는 폴더: 기동', ()
     await held();
     stopping.abort();
     expect(await within(boot, 0)).toBeUndefined();
+    expect(bootLines()).toEqual([]);
   });
 
   it.each([
@@ -206,6 +212,23 @@ describe.skipIf(process.platform === 'win32')('멈춘 받는 폴더: 기동', ()
     const result = await new RememberTool().handle({ type: 'semantic', content: '본문', attachments: [{ path: 'a.png' }] } as never, context);
     expect(result.error).toBe('attachment_inbox_missing');
     expect(existsSync(original)).toBe(true);
+  });
+
+  it('확인하지 못한 기동 뒤 첫 첨부가 성공하면 그때 임시 폴더의 옛 항목을 지운다', async () => {
+    put(path.join(sb.inbox, 'a.png'), Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(1024, 7)]));
+    const stale = await createJobDir();
+    writeFileSync(path.join(stale, 'x'), 'x');
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    utimesSync(stale, old, old);
+    stall();
+    expect(await within(initAttachmentsAtBoot(), LIMIT_MS)).toBeUndefined();
+    expect(existsSync(stale)).toBe(true);
+    await returned();
+
+    const context = { db, services: {}, agentId: 'admin' } as unknown as ToolContext;
+    const result = await new RememberTool().handle({ type: 'semantic', content: '본문', attachments: [{ path: 'a.png' }] } as never, context);
+    expect(result.error).toBeUndefined();
+    expect(existsSync(stale)).toBe(false);
   });
 });
 
