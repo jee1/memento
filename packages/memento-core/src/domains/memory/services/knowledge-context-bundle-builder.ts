@@ -23,8 +23,14 @@ import {
   buildItemFilterMeta,
   type ItemFilterMeta,
 } from './injection-item-filter.js';
+import { memoryDateLabels } from '../repositories/memory-item-repository.js';
 
-import { renderSummary, summarizeWithinBudget, type ServerNoteLines } from './knowledge-context-bundle-text.js';
+import {
+  renderSummary,
+  summarizeWithinBudget,
+  type FittedSummary,
+  type ServerNoteLines,
+} from './knowledge-context-bundle-text.js';
 
 export type { ItemFilterMeta } from './injection-item-filter.js';
 export { sectionTokens, type ServerNoteLines } from './knowledge-context-bundle-text.js';
@@ -56,6 +62,8 @@ export interface KnowledgeContextBundleParams {
    * 줄은 저장 자료 경계 밖에 붙지만 응답 상한은 같아서, 본문과 합쳐 tokenBudget 을 넘지 않게 맞춘다.
    */
   loadServerNotes?: (candidateIds: string[]) => Promise<(keptIds: string[]) => ServerNoteLines>;
+  /** memory_injection 전용. 개인 지식 Agent 경로는 밖의 모델로 가므로 넘기지 않는다. */
+  showDates?: boolean;
 }
 
 export interface KnowledgeContextBundle {
@@ -68,6 +76,10 @@ export interface KnowledgeContextBundle {
   tokenEstimate: number;
   /** 서버 표시 줄. 부르는 쪽이 `fenceServerNotes` 로 감싸 저장 자료 경계 밖에 붙이고, tokenEstimate 에는 들어 있지 않다 */
   serverNoteLines: string[];
+  /** 같은 기억을 시각 없이 맞춘 본문. 시각이 연관 기억을 밀어내면 memory_injection 이 이것을 쓴다 (#2159) */
+  undated?: Pick<KnowledgeContextBundle, 'promptText' | 'tokenEstimate' | 'serverNoteLines'>;
+  /** 시각을 붙이되 undated 의 토큰 안에 맞춘 본문 */
+  tight?: Pick<KnowledgeContextBundle, 'promptText' | 'tokenEstimate' | 'serverNoteLines'>;
   /** Agent Loop 메타용 한 줄 요약 */
   contextSummary: string;
   query: string;
@@ -167,6 +179,18 @@ function dedupeByContent(memories: HybridSearchResult[]): {
 
   const unique = memories.filter((memory) => representatives.get(dedupeKey(memory.content)) === memory);
   return { unique, excluded: memories.length - unique.length };
+}
+
+function undatedBody(fitted: FittedSummary | undefined): Pick<KnowledgeContextBundle, 'undated'> {
+  if (!fitted) return {};
+  const { formattedPrompt, tokenEstimate } = renderSummary(fitted.rows, true);
+  return { undated: { promptText: formattedPrompt, tokenEstimate, serverNoteLines: fitted.notes } };
+}
+
+function tightBody(fitted: FittedSummary | undefined): Pick<KnowledgeContextBundle, 'tight'> {
+  if (!fitted) return {};
+  const { formattedPrompt, tokenEstimate } = renderSummary(fitted.rows, true, fitted.dates);
+  return { tight: { promptText: formattedPrompt, tokenEstimate, serverNoteLines: fitted.notes } };
 }
 
 /**
@@ -297,14 +321,20 @@ export async function buildKnowledgeContextBundle(
     };
   }
 
+  const dates = params.showDates
+    ? memoryDateLabels(deps.db, memories.slice(0, maxMemories).map((m) => m.id))
+    : undefined;
+
   const renderServerNotes = await params.loadServerNotes?.(memories.slice(0, maxMemories).map((memory) => memory.id));
-  const { rows: summary, notes: serverNoteLines } = summarizeWithinBudget(
+  const fitted = summarizeWithinBudget(
     hideAttachmentText(deps.db, overlayWorkRecordDisplay(deps.db, memories)),
     tokenBudget,
     maxMemories,
     renderServerNotes,
+    dates,
   );
-  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.loadServerNotes !== undefined);
+  const { rows: summary, notes: serverNoteLines } = fitted;
+  const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.loadServerNotes !== undefined, fitted.dates);
 
   const typeCounts = summary.reduce<Record<string, number>>((acc, row) => {
     acc[row.type] = (acc[row.type] ?? 0) + 1;
@@ -331,6 +361,8 @@ export async function buildKnowledgeContextBundle(
   });
 
   return {
+    ...undatedBody(fitted.undated),
+    ...tightBody(fitted.tight),
     promptText: formattedPrompt,
     itemCount: summary.length,
     memoryIds: summary.map((row) => row.id),

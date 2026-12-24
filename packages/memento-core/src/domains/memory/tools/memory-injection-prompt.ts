@@ -22,7 +22,9 @@ import {
   buildResponseRelatedMemories,
   fitRelatedToBudget,
   formatRelatedMemoriesSection,
+  type RelatedMemories,
 } from '../related/related-memories.js';
+import { memoryDateLabels } from '../repositories/memory-item-repository.js';
 import { hideAttachmentText } from '../attachment/attachment-auto-text.js';
 import { addRelatedLocations, briefLocationLines, createServerNotesLoader } from './memory-injection-server-notes.js';
 import { handleAutoSetAnchor } from '../recall/recall-tool-anchor-rotation.js';
@@ -109,11 +111,50 @@ function findProjectBrief(
 }
 
 /** 싣는 호출이면 저장 자료 경계 안에 넣을 본문, 아니면 있다고 알리는 한 줄 */
-function projectBriefText(brief: ProjectBriefRow, projectId: string | undefined, include: boolean): { body?: string; hint?: string } {
-  const label = `project-brief v${brief.version ?? 1} (${projectId}, memory_id ${brief.id})`;
+function projectBriefText(
+  db: Database.Database,
+  brief: ProjectBriefRow,
+  projectId: string | undefined,
+  include: boolean,
+): { body?: string; hint?: string } {
+  const date = memoryDateLabels(db, [brief.id]).get(brief.id);
+  const label = `project-brief v${brief.version ?? 1} (${projectId}, memory_id ${brief.id}${date ? `, ${date}` : ''})`;
   return include
     ? { body: `# 프로젝트 브리프 — ${label}\n\n${brief.content}` }
     : { hint: `> ${label} 있음 — 필요 시 memory_injection(include_project_brief: true) 또는 recall` };
+}
+
+function relatedDateLabels(db: Database.Database, related: RelatedMemories | undefined): ReadonlyMap<string, string> {
+  return memoryDateLabels(db, related?.items.map((item) => item.memory_id) ?? []);
+}
+
+/**
+ * 연관 기억과 그 첨부 위치 줄은 본문이 쓰고 남은 예산만 쓴다. 시각(#2159)은 연관 기억 건수와 위치 줄 수가
+ * 시각이 없을 때보다 줄지 않아야 붙인다. 줄면 연관 절의 시각부터 빼고, 그래도 줄면 본문 요약을 더 줄인 것(tight)을 쓰고,
+ * 그래도 줄면 시각을 모두 뺀다. tight 에서는 연관 절의 시각을 다시 붙여 먼저 시도한다.
+ */
+function fitBodyAndRelated(
+  bundle: KnowledgeContextBundle,
+  candidates: RelatedMemories | undefined,
+  tokenBudget: number,
+  dates: ReadonlyMap<string, string>,
+) {
+  const fit = (body: NonNullable<KnowledgeContextBundle['undated']>, relatedDates?: ReadonlyMap<string, string>) => {
+    // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
+    const left = tokenBudget - body.tokenEstimate - sectionTokens(fenceServerNotes(body.serverNoteLines)) - 1;
+    const related = fitRelatedToBudget(candidates, left, relatedDates);
+    const section = related ? formatRelatedMemoriesSection(related, relatedDates) : '';
+    const notes = addRelatedLocations(body.serverNoteLines, related, tokenBudget - body.tokenEstimate - sectionTokens(section));
+    return { body, related, section, notes, locations: notes.lines.length - body.serverNoteLines.length };
+  };
+  // bundle.undated 가 있으면 본문에 시각이 실렸다
+  if (!bundle.undated) return fit(bundle);
+  const plain = fit(bundle.undated);
+  const keeps = (tried: typeof plain) =>
+    (tried.related?.items.length ?? 0) >= (plain.related?.items.length ?? 0) && tried.locations >= plain.locations;
+  const tries = [fit(bundle, dates), fit(bundle)];
+  if (bundle.tight) tries.push(fit(bundle.tight, dates), fit(bundle.tight));
+  return tries.find(keeps) ?? plain;
 }
 
 const MemoryInjectionSchema = z.object({
@@ -252,6 +293,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           ownerId: owner_id,
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
           loadServerNotes: createServerNotesLoader(context, partialNotes),
+          showDates: true,
         },
       );
 
@@ -305,31 +347,28 @@ export class MemoryInjectionPrompt extends BaseTool {
       });
       // 번들이 서버 표시 경계까지 합쳐 예산을 맞췄다. 연관 기억은 그 나머지만 쓴다.
       const partialCount = partialSupersedeLines(bundle.memoryIds, partialNotes(bundle.memoryIds)).length;
-      const related = fitRelatedToBudget(
-        await buildResponseRelatedMemories(context, {
-          resultIds: bundle.memoryIds,
-          callerScope: callerMemoryScope(context),
-          ownerId: owner_id,
-          projectId: project_id,
-        }),
-        // 앞 절과 잇는 빈 줄 몫(2글자)을 한 토큰으로 뺀다.
-        token_budget - bundle.tokenEstimate - sectionTokens(fenceServerNotes(bundle.serverNoteLines)) - 1,
+      const candidates = await buildResponseRelatedMemories(context, {
+        resultIds: bundle.memoryIds,
+        callerScope: callerMemoryScope(context),
+        ownerId: owner_id,
+        projectId: project_id,
+      });
+      const { body, related, section: relatedSection, notes } = fitBodyAndRelated(
+        bundle,
+        candidates,
+        token_budget,
+        relatedDateLabels(context.db, candidates),
       );
-      const relatedSection = related ? formatRelatedMemoriesSection(related) : '';
-      const { lines: noteLines, tokens: noteTokens } = addRelatedLocations(
-        bundle.serverNoteLines,
-        related,
-        token_budget - bundle.tokenEstimate - sectionTokens(relatedSection),
-      );
+      const { lines: noteLines, tokens: noteTokens } = notes;
 
       // 브리프 프로젝트는 인자 → X-Memento-Project-Id 순. 검색 필터에는 쓰지 않는다 (기존 결과 불변).
       const briefProjectId = project_id || context.projectId;
       const brief = briefProjectId ? findProjectBrief(context.db, briefProjectId, owner_id) : undefined;
-      const briefText = brief && projectBriefText(brief, briefProjectId, include_project_brief);
+      const briefText = brief && projectBriefText(context.db, brief, briefProjectId, include_project_brief);
       const briefLocations = include_project_brief ? await briefLocationLines(context, brief?.id) : [];
       const material = [
         briefText?.body,
-        bundle.itemCount > 0 ? [bundle.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
+        bundle.itemCount > 0 ? [body.promptText, relatedSection].filter(Boolean).join('\n\n') : '',
       ].filter(Boolean);
       const message = [
         material.length > 0 ? fenceStoredMaterial(material.join('\n\n---\n\n')) : '',
@@ -343,7 +382,7 @@ export class MemoryInjectionPrompt extends BaseTool {
         message,
         memories_used: bundle.itemCount,
         // 번들과 같은 셈(4글자 1토큰)으로 서버 표시 경계와 연관 기억 절까지 센다
-        token_estimate: bundle.tokenEstimate + noteTokens + sectionTokens(relatedSection),
+        token_estimate: body.tokenEstimate + noteTokens + sectionTokens(relatedSection),
         query: bundle.query,
         item_filter: itemFilter,
         ...(related ? { related_count: related.items.length } : {}),

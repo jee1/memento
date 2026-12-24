@@ -1176,6 +1176,15 @@ When the rejection gate is enabled, the tool keeps only gate top-10 item scores 
 
 Injected memories that have a partial supersede verdict (same conditions as recall's `partially_superseded_by`, #1943) get one line each in the server note fence: 「1번 기억은 일부 값이 바뀜: <new memory id>」, where the number is the memory's number in the injected text. It is there so an injected stale value is not used as is, so when the body plus the server note fence would exceed `token_budget`, body items are dropped from the end until it fits; a dropped item's lines go with it. The related-memories section only gets what is left. The top-level `partially_superseded_count` is the number of lines included (absent when none), and `token_estimate` includes the server note fence.
 
+**Saved and updated times (#2159)**: each injected memory carries its saved time on the item heading (`## 1. 📚 SEMANTIC 기억 (저장 2026-12-01 09:12Z, 갱신 2026-12-20 10:48Z)`; `저장` = saved, `갱신` = updated). Related-memory lines and the project brief label carry the same text. All times are UTC to the minute; the trailing `Z` marks UTC.
+
+- `저장` is the row's `created_at`. A versioned update creates a new row, so the new version's saved time is the day it was updated.
+- `갱신` appears only when the time `remember` last overwrote the row (`origin_source.timestamp`) is later than the saved time. It moves when the row is overwritten even if the content did not change. Re-saving identical text, which only raises the count, does not move it.
+- Content changed outside `remember` (attachment transcription and image description jobs, automatic procedural updates, sleep-consolidation summary merges, and so on) does not show as `갱신`.
+- Imported memories keep the source's `created_at` and `origin_source`.
+
+The time text counts toward `token_budget` and `token_estimate` (about 6 tokens per memory for the saved time, about 11 with the updated time, at 4 characters per token). The body memories and server note lines (attachment location lines included) stay as they are without times; room for the times comes from shortening body summaries. If a summary would have to drop below half of its undated length, or lose its attachment mark, the times are left out. If the times would reduce the related memories or location lines, the related-memory section loses its times first, then body summaries are shortened further (the related section is first tried with its times again), and the body loses its times only if that is still not enough. The project brief, like its body, does not count toward `token_budget`, and its label always carries the times. A response on a tight budget may have no times, and fitting them can shorten summaries further. The text the personal knowledge Agent sends to a model does not carry them.
+
 #### Parameters
 
 Prompt arguments are strings, as the MCP spec requires.

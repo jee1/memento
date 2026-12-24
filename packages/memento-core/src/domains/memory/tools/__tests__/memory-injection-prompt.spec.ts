@@ -524,7 +524,7 @@ describe('MemoryInjectionPrompt', () => {
     it('미지정이면 전문 없이 포인터 한 줄만 붙인다', async () => {
       const out = parse(await tool.handle({ query: '전혀 무관한 질의', project_id: 'proj-b' }, context));
       expect(out.message).not.toContain(BRIEF);
-      expect(out.message).toContain('project-brief v3 (proj-b, memory_id brief_new) 있음');
+      expect(out.message).toMatch(/project-brief v3 \(proj-b, memory_id brief_new, 저장 [^)]+\) 있음/);
       expect(out.project_brief.included).toBe(false);
     });
 
