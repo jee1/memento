@@ -16,3 +16,16 @@ describe('selectPassage 다른 언어의 검색어 (#2165)', () => {
     expect(selectPassage('नी', doc, 300)).not.toContain('पानी');
   });
 });
+
+describe('selectPassage 섞인 낱말과 긴 낱말 (#2165)', () => {
+  const filler = (answer: string): string => `${'앞쪽 기록. '.repeat(60)}${answer}. ${'뒤쪽 기록. '.repeat(60)}`;
+
+  it('다른 글자와 붙여 쓴 영문 낱말이 뒤에만 있으면 그 구간을 함께 넘긴다', () => {
+    expect(selectPassage('Dockerの再起動方法', filler('Docker 재시작 절차'), 300)).toContain('Docker 재시작 절차');
+  });
+
+  it('낱말 길이에 상한을 두고 대리쌍은 가운데서 자르지 않는다', () => {
+    const kept = `a${'𠮷'.repeat(63)}`;
+    expect(selectPassage(`${kept}${'𠮷'.repeat(20)}`, filler(kept), 400)).toContain(kept);
+  });
+});

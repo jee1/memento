@@ -8,6 +8,11 @@ import { getStopWords, KOREAN_ATTACHED_PARTICLES } from '../../../../shared/util
 
 const MIN_STEM_AFTER_STRIP = 2;
 
+// 섞인 낱말 판정: 라틴, 한글, Common, Inherited 밖의 글자(\p{L})가 하나라도 있으면 후보 (#2165).
+const MIXED_SCRIPT_WORD = /(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
+// 섞인 낱말에서 뽑는 토막: 라틴, 한글 글자나 숫자가 이어진 덩어리. 결합 문자는 글자 뒤에만 붙는다.
+const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
+
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).
 export function stripParticle(word: string): string | null {
   if (!/[가-힣]$/.test(word)) return null;
@@ -67,6 +72,19 @@ export function preprocessQuery(query: string): string {
   processed = processed.replace(/(?<![\p{L}\p{M}])\p{M}+/gu, ' ');
 
   processed = processed.replace(/\s+/g, ' ');
+
+  // 색인과 검색이 낱말 첫머리만 맞춰 붙여 쓴 영문을 못 찾는다. 섞인 낱말의 라틴/한글/숫자
+  // 토막을 낱말 뒤에 함께 넣는다. 불용어 거르기 앞에서 해 토막도 걸러진다(#2165).
+  processed = processed
+    .split(' ')
+    .map(word => {
+      if (!MIXED_SCRIPT_WORD.test(word)) return word;
+      const fragments = [...word.matchAll(SCRIPT_FRAGMENT)]
+        .map(m => m[0])
+        .filter(f => f.replace(/\p{M}/gu, '').length >= 2 && f !== word);
+      return fragments.length > 0 ? `${word} ${fragments.join(' ')}` : word;
+    })
+    .join(' ');
 
   const stopWords = getStopWords();
   const words = processed.split(' ').filter(word =>

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, it, expect } from 'vitest';
-import { buildFTSQuery } from './search-engine-fts-query.js';
+import { buildFTSQuery, preprocessQuery } from './search-engine-fts-query.js';
 
 describe('buildFTSQuery 조사 떼기 (#1821)', () => {
   it('붙은 조사 낱말은 원래 꼴과 뗀 꼴을 모두 OR 로 넣는다', () => {
@@ -82,5 +82,29 @@ describe('buildFTSQuery 모든 언어의 글자 (#2165)', () => {
 
   it('한글 낱자(ㅋㅋ, ㅠㅠ)는 전처럼 검색어에서 뺀다', () => {
     expect(buildFTSQuery('배포 ㅋㅋ ㅠㅠ')).toBe('배포*');
+  });
+});
+
+describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
+  const OTHER = '배포 기록 deploy note';
+
+  it.each([
+    ['일본어', 'Docker の再起動は systemd が맡는다', 'Dockerの再起動方法'],
+    ['중국어', 'Redis 키의 만료 시간 설정', 'Redis的过期时间是多少'],
+    ['태국어', 'Docker 재시작 절차', 'วิธีรีสตาร์ทDockerใหม่'],
+  ])('%s 글에 붙여 쓴 영문 낱말로도 찾는다', (_language, content, query) => {
+    expect(matched([content, OTHER], query)).toEqual([content]);
+  });
+
+  it('토막은 섞인 낱말 바로 뒤에 더하고 한 글자 토막과 불용어는 뺀다', () => {
+    expect(preprocessQuery('Dockerを再起動 第3回 theの')).toBe('Dockerを再起動 Docker 第3回 theの');
+  });
+
+  it('토막이 한글로 끝나면 조사를 뗀 꼴도 함께 넣는다', () => {
+    expect(buildFTSQuery('서버를再起動').split(' OR ')).toEqual(expect.arrayContaining(['서버를*', '서버*']));
+  });
+
+  it('라틴, 한글 밖의 글자가 없는 낱말은 나누지 않는다', () => {
+    expect(preprocessQuery('Docker를 10m² 버전① x²y')).toBe('Docker를 10m² 버전① x²y');
   });
 });

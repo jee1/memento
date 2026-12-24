@@ -12,6 +12,8 @@ const GAP = ' … ';
 // 채점은 검색 중에 동기로 돈다. 긴 기억이나 긴 발화에도 일이 늘지 않게 묶는다
 const MAX_TERMS = 32;
 const MAX_HITS_PER_TERM = 20;
+// 낱말 길이에 상한을 둔다. 접두 일치라 앞부분만으로 같은 자리를 찾는다. 코드 포인트로 세어 대리쌍을 자르지 않는다
+const TERM_HEAD = /^.{0,64}/u;
 
 interface TermHits {
   length: number;
@@ -45,7 +47,8 @@ export function selectPassage(query: string, doc: string, maxChars: number): str
   const size = maxChars - headEnd - GAP.length;
   if (text.length <= maxChars || size <= 0) return head;
 
-  const words = preprocessQuery(toNfc(query)).split(' ').map(w => (stripParticle(w) ?? w).toLowerCase());
+  const words = preprocessQuery(toNfc(query)).split(' ')
+    .map(w => (stripParticle(w) ?? w).toLowerCase().match(TERM_HEAD)![0]);
   const hits = [...new Set(words)]
     .filter(term => term.length >= 2)
     .slice(0, MAX_TERMS)
