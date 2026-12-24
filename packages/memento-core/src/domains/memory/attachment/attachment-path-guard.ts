@@ -220,7 +220,7 @@ export async function readAttachmentBytes(
   let total = 0;
   let buffer: Buffer;
   try {
-    const expected = Number((await inboxStep(() => handle.stat())).size);
+    const expected = Number((await inboxStep(() => handle.stat(), undefined, signal)).size);
     buffer = Buffer.allocUnsafe(Math.min(Math.max(expected, 0), maxBytes) + 1);
     for (;;) {
       if (total === buffer.length) throw new AttachmentError('attachment_too_large', { limit: 'bytes' });
@@ -239,10 +239,10 @@ export async function readAttachmentBytes(
 }
 
 /** 갈래(그림, PDF, 소리)를 고를 앞 바이트. 위치를 지정해 읽어 뒤의 흘려 읽기 위치를 옮기지 않는다. 핸들은 닫지 않는다 */
-export async function readAttachmentHead(handle: FileHandle, length = 16): Promise<Uint8Array> {
-  const buffer = Buffer.alloc(length);
+export async function readAttachmentHead(handle: FileHandle, signal?: AbortSignal): Promise<Uint8Array> {
+  const buffer = Buffer.alloc(16);
   try {
-    const bytesRead = await readInboxChunk(handle, buffer, 0);
+    const bytesRead = await readInboxChunk(handle, buffer, 0, signal);
     return buffer.subarray(0, bytesRead);
   } catch (error) {
     throw mapFsError(error);

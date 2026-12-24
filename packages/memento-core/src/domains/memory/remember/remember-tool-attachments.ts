@@ -260,7 +260,7 @@ interface ClassifiedInput {
 async function openClassified(input: AttachmentInput, signal: AbortSignal): Promise<ClassifiedInput> {
   const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes), signal });
   try {
-    const head = await readAttachmentHead(opened.handle);
+    const head = await readAttachmentHead(opened.handle, signal);
     const image = detectAttachmentKind(head);
     const audio = image ? null : detectAudioFormat(head);
     const limit = audio ? mementoConfig.sttMaxBytes : mementoConfig.attachmentMaxBytes;
