@@ -136,7 +136,7 @@ Memento distinguishes four memory types that govern storage purpose and automati
 
 Memories tagged `user-directive` (the owner's standing instructions) are never removed by the automatic cleanup, whatever their type.
 
-While a semantic memory that summarizes episodic memories (for example from sleep consolidation) still exists, the automatic cleanup also keeps those source episodes. Once the summary is deleted, the sources follow the rules above again. Deleting them yourself with `forget` still works.
+While a semantic memory that summarizes episodic memories (for example from sleep consolidation) still exists, the automatic cleanup also keeps those source episodes. Once the summary is deleted, the sources follow the rules above again. With default settings the summaries written by sleep consolidation (importance 0.55) are never removed by the automatic cleanup, so their sources stay until you delete the summary. Deleting a source yourself with `forget` still works.
 
 ```bash
 # Working memory — short-lived context
@@ -311,7 +311,7 @@ docker compose -f docker/docker-compose.dev.yml ps
 
 **Are memories automatically deleted?**
 
-It depends on the type. Working memory is soft-deleted after 48 hours. Episodic memory unused by recall or injection for 30 days, procedural for 90 days, and semantic for 180 days are soft-deleted when their forget score (age, no use, low importance) reaches 0.6. In practice this is mostly low-importance episodic memory. Cleanup runs every cleanup interval (a day by default), and after a restart the first run waits until that interval has passed since the last successful run (a restart alone does not trigger it; with no success on record it runs at startup), and each run soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) memories, not counting working memory. Later runs delete the rest. Soft-deleted memories are permanently deleted after 30 days (`SOFT_DELETE_GRACE_PERIOD_DAYS`). Pinned memories are never deleted automatically, whatever their type.
+It depends on the type. Working memory is soft-deleted after 48 hours. Episodic memory unused by recall or injection for 30 days, procedural for 90 days, and semantic for 180 days are soft-deleted when their forget score (age, no use, low importance) reaches 0.6. In practice this is mostly low-importance episodic memory. Cleanup runs every cleanup interval (a day by default), and after a restart the first run waits until that interval has passed since the last successful run (a restart alone does not trigger it; with no success on record it runs at startup), and each run soft-deletes at most `FORGETTING_MAX_SOFT_DELETES_PER_RUN` (default 100) memories, not counting working memory. Later runs delete the rest. Soft-deleted memories are permanently deleted after 30 days (`SOFT_DELETE_GRACE_PERIOD_DAYS`). Pinned memories are never deleted automatically, whatever their type. The source episodes of a summary are not deleted automatically until that summary is deleted.
 
 **How do I keep a memory permanently?**
 
