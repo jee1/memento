@@ -36,6 +36,7 @@ Pick **one default path** for your role. Docker, source builds, multi-agent HTTP
 ```
 
 The memory DB lives at `${CLAUDE_PLUGIN_DATA}/memory.db` so it survives plugin updates. Confirm the `memento` MCP server is connected in the `/plugin` panel.
+To turn off lifecycle capture in `memento hook claude-code` and keep only directive injection, set `MEMENTO_CAPTURE=0` (default: 1).
 
 ### Cursor and other MCP hosts → npx + mcp.json
 
@@ -58,6 +59,8 @@ npx memento-mcp-server@latest
 ```
 
 Config locations: Cursor uses `.cursor/mcp.json` or `~/.cursor/mcp.json`; Claude Desktop and Claude Code — see [INSTALL.en.md](INSTALL.en.md) and the [Cursor MCP setup guide](docs/guides/en/cursor-mcp-setup.md).
+
+If your agent uses only the `memento` CLI in a terminal, without MCP, see the [CLI agent skill](docs/skills/memento-cli-for-ai/SKILL.md) (the recall and remember workflow before and after a task) and the [CLI for AI guide](docs/guides/en/memento-cli-for-ai.md).
 
 For frequent use, prefer `npm i -g memento-mcp-server`. Official MCP registry name: `io.github.jee1/memento-mcp-server` (`server.json`).
 
@@ -133,7 +136,7 @@ More connection paths (MCP SDK, `@jee1/memento-client`, external-assistant SDK):
 - **Case directive injection**: inject only the directives relevant to each Claude Code, Codex, or Cursor prompt, within a fixed budget, from server `case` memories or a markdown folder (`MEMENTO_DIRECTIVES_CASES_DIR`) ([guide](docs/guides/en/case-directive-injection.md))
 - **Usage skill**: clients that support the MCP Skills extension get `memento-usage`, a skill on when to read and write memory ([guide](docs/guides/en/mcp-server-instructions.md))
 - **Attachments and image descriptions (off by default)**: attach images, PDFs, and audio to a memory. Photo and audio analysis is not included; you connect a program for it. What you need and where your photos go: [guide](docs/guides/en/attachments.md)
-- **Graph and dashboard**: after the HTTP server starts, `/dashboard` is the preferred entry point for the full admin flow, and the first screen after sign-in is the Status tab with three zone cards; opening `/graph` directly now offers the same `/auth/session` re-auth path for session recovery.
+- **Graph and dashboard**: after the HTTP server starts, `/dashboard` is the preferred entry point for the full admin flow, and the first screen after sign-in is the Status tab with three zone cards; opening `/graph` directly now offers the same `/auth/session` re-auth path for session recovery. The memory graph fits itself to the screen twice during the simulation (at tick 100 and when the simulation ends), and the fit-all button (「전체 보기」) brings the bounding box of the nodes into view. Labels are hidden at low zoom.
 
 Forgetting TTLs, embeddings, and security settings are not restated as numbers here. [env.example](env.example) is the source of truth.
 
@@ -177,6 +180,10 @@ Assumptions: about 350 new pairs a day, about 0.0005 USD per pair, 30 days a mon
 
 - **M1 personal (current)**: local SQLite, MCP + HTTP admin API. **Authentication**: Split browser-session and header-based trust model (`/auth/session` cookie flow, `/admin`·`/api` require browser session, `/tools`·`/mcp` require Bearer/API-Key).
 - The M2 team and M3 org plans (shared backend, PostgreSQL + pgvector, JWT) were dropped by the 2026-11-13 direction decision ([docs/DIRECTION.md](docs/DIRECTION.md), Korean only). The earlier plan stays as history in [Memento-Milestones](docs/reference/en/Memento-Milestones.md).
+
+## When something goes wrong
+
+If installing or running fails, or Memento behaves oddly, run `memento doctor --report`. It builds a link to a GitHub issue draft from your environment (Memento version, Node major version, OS, install method, embedding provider, memory count range) and a summary of the errors on this machine over the last 7 days. Add `--print` to see the full text that would be pasted. The draft contains no memory content, search queries, paths, tokens, host names, or user names, and nothing is sent automatically. Check the content, then open the link yourself.
 
 ## Contributing · license · support
 
