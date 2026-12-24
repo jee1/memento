@@ -25,6 +25,24 @@ function scriptFragments(word: string): string[] {
     .filter(f => !/^(?:AND|OR|NOT)$/.test(stripParticle(f) ?? f));
 }
 
+/**
+ * 상한 순서: 토막 없는 낱말을 원래 순서대로 앞에, 있는 낱말을 원래 순서대로 뒤에 놓고 앞에서 limit 개.
+ * hasFragments 는 낱말마다 많아야 한 번 부르고, 앞이 limit 개가 되면 남은 낱말은 보지 않는다.
+ */
+export function orderForCap(words: string[], limit: number, hasFragments: (word: string) => boolean): string[] {
+  const front: string[] = [];
+  const back: string[] = [];
+  for (const word of words) {
+    if (front.length >= limit) return front;
+    if (hasFragments(word)) {
+      if (back.length < limit) back.push(word);
+    } else {
+      front.push(word);
+    }
+  }
+  return front.concat(back).slice(0, limit);
+}
+
 // 색인이 unicode61 이라 「객체를*」은 「객체」와 안 맞는다. 조사를 뗀 꼴을 함께 OR 한다 (#1821).
 export function stripParticle(word: string): string | null {
   if (!/[가-힣]$/.test(word)) return null;
@@ -53,11 +71,10 @@ export function buildFTSQuery(query: string): string {
   const minStem = HYBRID_SEARCH.FTS_MIN_PREFIX_STEM_LENGTH;
 
   // 상한에 걸리면 토막을 낸 섞인 낱말부터 뺀다. 뜻은 토막에 남고, 붙여 쓴 꼴은 첫머리가 같은 글에만 맞는다 (#2165)
-  const ordered = words.length > maxTokens
-    ? [...words].sort((a, b) => Number(scriptFragments(a).length > 0) - Number(scriptFragments(b).length > 0))
-    : words;
   const capped =
-    ordered.length > orThreshold ? ordered.slice(0, maxTokens) : ordered;
+    words.length > maxTokens
+      ? orderForCap(words, maxTokens, w => scriptFragments(w).length > 0)
+      : words.length > orThreshold ? words.slice(0, maxTokens) : words;
   const terms = new Set<string>();
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {

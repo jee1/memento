@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
-import { describe, it, expect } from 'vitest';
-import { buildFTSQuery, preprocessQuery } from './search-engine-fts-query.js';
+import { describe, it, expect, vi } from 'vitest';
+import { buildFTSQuery, preprocessQuery, orderForCap } from './search-engine-fts-query.js';
 
 describe('buildFTSQuery 조사 떼기 (#1821)', () => {
   it('붙은 조사 낱말은 원래 꼴과 뗀 꼴을 모두 OR 로 넣는다', () => {
@@ -82,6 +82,35 @@ describe('buildFTSQuery 모든 언어의 글자 (#2165)', () => {
 
   it('한글 낱자(ㅋㅋ, ㅠㅠ)는 전처럼 검색어에서 뺀다', () => {
     expect(buildFTSQuery('배포 ㅋㅋ ㅠㅠ')).toBe('배포*');
+  });
+});
+
+describe('orderForCap 상한 순서', () => {
+  it('토막 없는 낱말을 앞, 있는 낱말을 뒤, 각각 원래 순서대로 limit 개 둔다', () => {
+    const words = ['a1', 'b2', 'c3', 'd4', 'e5', 'f6'];
+    const hasFragments = (w: string) => w.startsWith('m');
+    expect(orderForCap(words, 3, hasFragments)).toEqual(['a1', 'b2', 'c3']);
+    expect(orderForCap(['m1', 'a', 'm2', 'b', 'c', 'd'], 4, (w) => w.startsWith('m')))
+      .toEqual(['a', 'b', 'c', 'd']);
+    expect(orderForCap(['a', 'm1', 'b', 'm2', 'c'], 4, (w) => w.startsWith('m')))
+      .toEqual(['a', 'b', 'c', 'm1']);
+  });
+
+  it('hasFragments 는 낱말마다 많아야 한 번 부르고 다른 낱말은 두 번 부르지 않는다', () => {
+    const words = ['a', 'b', 'c', 'd', 'e'];
+    const hasFragments = vi.fn((w: string) => w === 'c' || w === 'e');
+    orderForCap(words, 3, hasFragments);
+    expect(hasFragments.mock.calls.length).toBeLessThanOrEqual(words.length);
+    const called = hasFragments.mock.calls.map((args) => args[0]);
+    expect(new Set(called).size).toBe(called.length);
+  });
+
+  it('토막 없는 낱말로 limit 이 차면 뒤 낱말은 부르지 않는다', () => {
+    const words = ['a', 'b', 'c', 'm1', 'm2'];
+    const hasFragments = vi.fn((w: string) => w.startsWith('m'));
+    expect(orderForCap(words, 3, hasFragments)).toEqual(['a', 'b', 'c']);
+    expect(hasFragments).not.toHaveBeenCalledWith('m1');
+    expect(hasFragments).not.toHaveBeenCalledWith('m2');
   });
 });
 
