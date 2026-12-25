@@ -20,11 +20,10 @@ const MAX_FRAGMENT_SCAN = 256;
 const ATTACHED_PARTICLES = new Set<string>([...KOREAN_ATTACHED_PARTICLES.filter(p => p !== '이란'), '에도', '로의', '로는', '로도', '와의', '과의', '만의', '에만', '로만', '와도', '과도', '만은', '만을', '만이']);
 
 // 색인(unicode61)은 낱말을 결합 문자와 SQLite 글자 표에 없던 글자에서 끊고, 끊긴 조각은 순서를 맞추는 구(phrase)가 된다.
-// 조각이 많을수록 MATCH 가 느려 낱말 하나는 앞 8조각까지만 쓴다. 흡수되는 결합 문자까지 끊는 글자로 넉넉히 세므로
-// 흡수되는 것과 끊는 것이 번갈아 오면 덜 센다. 그래서 끊는 글자가 든 낱말은 길이도 자른다(#2165).
+// 어느 글자에서 끊는지는 유니코드 판마다 달라 조각을 세지 않는다. 그런 글자가 든 낱말은 앞 16자만 써서
+// 어디서 끊기든 조각이 8개를 넘지 않게 한다(#2165).
 const SPLITTER = /[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]/u;
-const SPLIT_HEAD = /^.{0,64}/u;
-const OVER_PIECES = /^([\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]*(?:[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+){7}[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+)(?=[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3])/u;
+const SPLIT_HEAD = /^.{0,16}/u;
 
 /**
  * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고 `scan` 개까지만 살펴본다.
@@ -112,7 +111,7 @@ export function buildFTSQuery(query: string): string {
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
       if (w === null) continue;
-      const head = SPLITTER.test(w) ? (OVER_PIECES.exec(w)?.[1] ?? w).match(SPLIT_HEAD)![0] : w;
+      const head = SPLITTER.test(w) ? w.match(SPLIT_HEAD)![0] : w;
       // 색인은 데바나가리, 태국어 낱말을 결합 문자에서 끊는다. 결합 문자는 접두 길이에 넣지 않는다
       terms.add(head.replace(/\p{M}/gu, '').length >= minStem ? `${head}*` : head);
     }

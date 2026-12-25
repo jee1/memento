@@ -223,6 +223,8 @@ describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', (
     ['색인이 끊는 글자', 'q\u19B0'.repeat(100)],
     ['끊는 글자로 시작', '\u19B0q'.repeat(100)],
     ['조사가 붙은 긴 낱말', `${'कि'.repeat(100)}서버는`],
+    ['흡수되는 결합 문자와 끊는 결합 문자가 번갈아', `a${'\u07FD\u20E3'.repeat(100)}`],
+    ['끊는 글자 뒤에 번갈아', `\u19B0${'\u07FD\u20E3'.repeat(32)}`],
   ])('%s: 검색어 항 하나는 8조각 이하다', (_name, query) => {
     const terms = buildFTSQuery(query).split(' OR ');
     expect(Math.max(...pieces(terms))).toBeLessThanOrEqual(8);
@@ -243,15 +245,10 @@ describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', (
     expect(uncounted).toEqual([]);
   });
 
-  it('8조각인 낱말은 그대로 두고 9조각부터 앞 8조각만 쓴다', () => {
+  it('끊는 글자가 든 낱말은 16자까지 그대로 두고 넘으면 앞 16자만 쓴다', () => {
     const piece = 'a\u20E3';
     expect(buildFTSQuery(piece.repeat(8))).toBe(`${piece.repeat(8)}*`);
-    expect(buildFTSQuery(piece.repeat(9))).toBe(`${piece.repeat(7)}a*`);
-  });
-
-  it('색인이 흡수하는 결합 문자와 끊는 결합 문자가 번갈아 와도 항 하나는 64자 이하다', () => {
-    const terms = buildFTSQuery(`a\u20E3${'\u07FD\u20E3'.repeat(300)}`).split(' OR ');
-    expect(Math.max(...terms.map(term => [...term.replace(/\*$/, '')].length))).toBeLessThanOrEqual(64);
+    expect(buildFTSQuery(piece.repeat(9))).toBe(`${piece.repeat(8)}*`);
   });
 
   it('결합 문자가 없는 긴 낱말은 자르지 않는다', () => {
