@@ -333,6 +333,8 @@ export function getRankingVersionPayload(configPath?: string): {
   lane_backfill: 'text_and_vector';
   /** FTS 질의에 낱말마다 조사를 뗀 꼴을 OR 로 더한다. 후보 집합이 바뀌어 점수 분포가 달라진다 (#1821). */
   fts_query_particles: 'original_or_stripped';
+  /** FTS 질의가 모든 언어의 글자를 남기고, 다른 글자와 붙여 쓴 낱말의 라틴/한글/숫자 토막을 더한다. 후보 집합이 달라진다 (#2165). */
+  fts_query_scripts: 'all_letters_with_segments';
   /**
    * FTS 질의가 보는 글자 꼴. #2026 은 NFD 항을 더했고(nfc_and_nfd), #2028 은 옛 행을 NFC 로 고쳐 쓰고 그 항을 지웠다.
    * #2026 전과 값이 같아도 옛 NFD 행의 보임이 달라 같은 버전으로 섞지 않는다.
@@ -354,6 +356,7 @@ export function getRankingVersionPayload(configPath?: string): {
     text_lane_score: 'relevance_only',
     lane_backfill: 'text_and_vector',
     fts_query_particles: 'original_or_stripped',
+    fts_query_scripts: 'all_letters_with_segments',
     fts_query_unicode_forms: 'nfc_only',
     local_embedding_model: LOCAL_EMBEDDING_MODEL.storedName,
     query_score_mapping: { ...LOCAL_EMBEDDING_MODEL.queryScoreMapping },

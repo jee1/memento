@@ -1,12 +1,22 @@
 import type { MemoryType, PrivacyScope } from '../types.js';
 
+// 태그 글자 한 단위: 글자와 그 뒤의 결합 문자, 또는 숫자와 _. 숫자에는 결합 문자를 붙이지 않아
+// 키캡 이모지가 태그가 되지 않는다. 한글 낱자(ㅋㅋ)는 서버 검색어처럼 뺀다(#2165).
+const TAG_CHAR = String.raw`(?:(?![\u3130-\u318F])\p{L}\p{M}*|[\p{N}_])`;
+/* eslint-disable security/detect-non-literal-regexp -- 위 상수로만 만든다 */
+const HASHTAG = new RegExp(`#${TAG_CHAR}+`, 'gu');
+const MENTION = new RegExp(`@${TAG_CHAR}+`, 'gu');
+// 낱말 첫머리에서만 시작한다. 콜론 없는 긴 글에서 제곱 시간이 되지 않게
+const BEFORE_COLON = new RegExp(String.raw`(?=[\p{L}\p{N}_])(?<!${TAG_CHAR})${TAG_CHAR}+:`, 'gu');
+/* eslint-enable security/detect-non-literal-regexp */
+
 /**
  * 메모리 내용에서 태그 추출
  */
 export function extractTagsFromContent(content: string): string[] {
-  const hashtags = content.match(/#[\w가-힣]+/g) || [];
-  const mentions = content.match(/@[\w가-힣]+/g) || [];
-  const tagPatterns = content.match(/[\w가-힣]+:/g) || [];
+  const hashtags = content.match(HASHTAG) || [];
+  const mentions = content.match(MENTION) || [];
+  const tagPatterns = content.match(BEFORE_COLON) || [];
 
   return [
     ...hashtags.map(tag => tag.substring(1)),

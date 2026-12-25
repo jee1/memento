@@ -8,7 +8,9 @@ export function normalizeQuery(query: string): string {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
-    .replace(/[^\w\s가-힣]/g, '');
+    // 모든 언어의 글자를 남긴다. 기호와 한글 낱자는 붙은 결합 문자까지, 글자에 붙지 않은 결합 문자는 서버처럼 뺀다(#2165).
+    .replace(/(?:[^\p{L}\p{M}\p{N}_\s]|[\u3130-\u318F])\p{M}*/gu, '')
+    .replace(/(?<![\p{L}\p{M}])\p{M}+/gu, '');
 }
 
 /**

@@ -304,6 +304,17 @@ alpha = 0.45
       expect(getRankingVersion()).toBe(`ranking-sha256:${withKey}`);
     });
 
+    it('includes fts_query_scripts all_letters_with_segments and hash is sensitive to it (#2165)', () => {
+      const payload = getRankingVersionPayload();
+      expect(payload.fts_query_scripts).toBe('all_letters_with_segments');
+      const versionOf = (value: unknown) => `ranking-sha256:${createHash('sha256')
+        .update(JSON.stringify({ ...payload, fts_query_scripts: value }))
+        .digest('hex')
+        .slice(0, 12)}`;
+      expect(getRankingVersion()).toBe(versionOf('all_letters_with_segments'));
+      expect(getRankingVersion()).not.toBe(versionOf(undefined));
+    });
+
     it('includes fts_query_unicode_forms nfc_only so the hash differs from before #2026 and from #2026 (#2028)', () => {
       const payload = getRankingVersionPayload();
       expect(payload.fts_query_unicode_forms).toBe('nfc_only');
