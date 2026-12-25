@@ -9,6 +9,7 @@ export type { ConsolidationMode };
 export interface ConsolidationCluster {
   ownerId: string | null;
   episodicIds: string[];
+  /** 묶기의 기준이 된 일화. 유사도와 판정기가 구성원과 견준 상대라, link 모드는 관계도 이 일화에만 건다 */
   representativeId: string;
   averageSimilarity: number;
 }
