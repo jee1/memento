@@ -15,15 +15,19 @@ const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 
 // 검색어 하나에서 살펴보는 토막 수. 낱말 검색은 8개, 구간 고르기는 32개만 쓴다.
 const MAX_FRAGMENT_SCAN = 256;
-const ATTACHED_PARTICLES = new Set<string>(KOREAN_ATTACHED_PARTICLES);
+// 토막 거르기 전용. 떼고 남는 글자가 1자라 stripParticle 이 손대지 않는 겹친 조사를 더한다.
+const ATTACHED_PARTICLES = new Set<string>([...KOREAN_ATTACHED_PARTICLES, '에도', '로의', '로는', '로도', '와의', '과의', '만의']);
 
 // 색인(unicode61)은 낱말을 결합 문자와 SQLite 글자 표에 없던 글자에서 끊고, 끊긴 조각은 순서를 맞추는 구(phrase)가 된다.
-// 조각이 많을수록 MATCH 가 느려 낱말 하나는 앞 8조각까지만 쓴다. 흡수되는 결합 문자까지 끊는 글자로 넉넉히 센다(#2165).
+// 조각이 많을수록 MATCH 가 느려 낱말 하나는 앞 8조각까지만 쓴다. 흡수되는 결합 문자까지 끊는 글자로 넉넉히 세므로
+// 흡수되는 것과 끊는 것이 번갈아 오면 덜 센다. 그래서 끊는 글자가 든 낱말은 길이도 자른다(#2165).
+const SPLITTER = /[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]/u;
+const SPLIT_HEAD = /^.{0,64}/u;
 const OVER_PIECES = /^([\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]*(?:[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+){7}[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+)(?=[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3])/u;
 
 /**
  * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고 `scan` 개까지만 살펴본다.
- * 조사만인 것(「東京에서는」의 「에서는」)과 조사를 떼면 FTS5 연산자가 되는 것(「日OR를本」의 「OR를」)은 뺀다.
+ * 조사만인 것(「東京에서는」의 「에서는」, 겹친 「에서의」)과 조사를 떼면 FTS5 연산자가 되는 것(「日OR를本」의 「OR를」)은 뺀다.
  */
 function scriptFragments(word: string, scan = MAX_FRAGMENT_SCAN): { fragments: string[]; scanned: number } {
   const fragments: string[] = [];
@@ -32,8 +36,9 @@ function scriptFragments(word: string, scan = MAX_FRAGMENT_SCAN): { fragments: s
   for (const [f] of word.matchAll(SCRIPT_FRAGMENT)) {
     if (scanned === scan) break;
     scanned++;
-    if (f === word || ATTACHED_PARTICLES.has(f) || f.replace(/\p{M}/gu, '').length < 2) continue;
-    if (/^(?:AND|OR|NOT)$/.test(stripParticle(f) ?? f)) continue;
+    if (f === word || f.replace(/\p{M}/gu, '').length < 2) continue;
+    const stem = stripParticle(f) ?? f;
+    if (ATTACHED_PARTICLES.has(f) || ATTACHED_PARTICLES.has(stem) || /^(?:AND|OR|NOT)$/.test(stem)) continue;
     fragments.push(f);
   }
   return { fragments, scanned };
@@ -106,7 +111,7 @@ export function buildFTSQuery(query: string): string {
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
       if (w === null) continue;
-      const head = OVER_PIECES.exec(w)?.[1] ?? w;
+      const head = SPLITTER.test(w) ? (OVER_PIECES.exec(w)?.[1] ?? w).match(SPLIT_HEAD)![0] : w;
       // 색인은 데바나가리, 태국어 낱말을 결합 문자에서 끊는다. 결합 문자는 접두 길이에 넣지 않는다
       terms.add(head.replace(/\p{M}/gu, '').length >= minStem ? `${head}*` : head);
     }

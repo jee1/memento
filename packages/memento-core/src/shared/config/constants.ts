@@ -155,7 +155,7 @@ export const HYBRID_SEARCH = {
   },
 
   /**
-   * FTS 짧은/긴 분류 경계 — 이 값을 초과하면 앞 FTS_MAX_TOKENS_FOR_OR개만 OR에 포함 (#807: 짧은·긴 모두 OR)
+   * FTS 짧은/긴 분류 경계 — 이 값을 초과하면 FTS_MAX_TOKENS_FOR_OR개만 OR에 포함(고르는 순서는 orderForCap) (#807: 짧은·긴 모두 OR)
    */
   FTS_OR_ABOVE_TOKEN_COUNT: 5,
 

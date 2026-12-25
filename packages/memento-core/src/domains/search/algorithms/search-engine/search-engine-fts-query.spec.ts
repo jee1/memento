@@ -142,6 +142,10 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(preprocessQuery('東京에서는 東京처럼')).toBe('東京에서는 東京처럼');
   });
 
+  it('겹쳐 붙은 조사만으로 된 토막도 넣지 않는다', () => {
+    expect(preprocessQuery('東京에서의 東京으로의 東京에도 東京와의 東京로도')).toBe('東京에서의 東京으로의 東京에도 東京와의 東京로도');
+  });
+
   it.each(['日OR를本', '日NOT는本 배포', '東京AND를'])('토막에서 조사를 떼면 연산자가 되는 검색어 %s 는 FTS5 오류를 내지 않는다', (query) => {
     expect(buildFTSQuery(query)).not.toMatch(/(^| OR )(AND|OR|NOT)\*/);
   });
@@ -239,7 +243,19 @@ describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', (
     expect(uncounted).toEqual([]);
   });
 
-  it('8조각 이하인 낱말은 그대로 둔다', () => {
-    expect(buildFTSQuery('अंतर्राष्ट्रीय')).toBe('अंतर्राष्ट्रीय*');
+  it('8조각인 낱말은 그대로 두고 9조각부터 앞 8조각만 쓴다', () => {
+    const piece = 'a\u20E3';
+    expect(buildFTSQuery(piece.repeat(8))).toBe(`${piece.repeat(8)}*`);
+    expect(buildFTSQuery(piece.repeat(9))).toBe(`${piece.repeat(7)}a*`);
+  });
+
+  it('색인이 흡수하는 결합 문자와 끊는 결합 문자가 번갈아 와도 항 하나는 64자 이하다', () => {
+    const terms = buildFTSQuery(`a\u20E3${'\u07FD\u20E3'.repeat(300)}`).split(' OR ');
+    expect(Math.max(...terms.map(term => [...term.replace(/\*$/, '')].length))).toBeLessThanOrEqual(64);
+  });
+
+  it('결합 문자가 없는 긴 낱말은 자르지 않는다', () => {
+    const word = 'ab'.repeat(100);
+    expect(buildFTSQuery(word)).toBe(`${word}*`);
   });
 });
