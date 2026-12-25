@@ -66,7 +66,7 @@ When changing providers, either start with a fresh database or regenerate the em
 
 ## Troubleshooting
 
-**The local model is slow on first use.** Nothing is downloaded; the first call loads the model from the installed package into memory. Subsequent calls reuse the loaded model and are fast.
+**The local model is slow on first use.** Nothing is downloaded; the time goes into loading the model from the installed package into memory. The HTTP server loads it before accepting requests (waiting up to 10 seconds), and the stdio server loads it on the first call. Subsequent calls reuse the loaded model and are fast.
 
 **OpenAI or Gemini API errors.** Verify your API key is set correctly and that you have sufficient quota. HTTP 429 indicates quota exceeded; 401 indicates an invalid key. Automatic fallback will activate when errors occur.
 
