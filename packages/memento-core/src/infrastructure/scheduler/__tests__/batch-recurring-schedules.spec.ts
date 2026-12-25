@@ -239,7 +239,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
   it('수면 정리는 유료 판정이 켜져 있을 때만 기동 게이트를 건다 (#1944)', () => {
     vi.useFakeTimers({ now: new Date('2026-12-04T00:00:00Z') });
     const recent = new Date(Date.now() - 60_000);
-    const optionsFor = (env: { judge: string; mode: string }) => {
+    const optionsFor = (env: { judge: string; mode: string | undefined }) => {
       vi.stubEnv('CONSOLIDATION_JUDGE', env.judge);
       vi.stubEnv('CONSOLIDATION_MODE', env.mode);
       const scheduleJob = vi.fn();
@@ -251,6 +251,7 @@ describe('batch-recurring-schedules wrappers (#1264)', () => {
     expect(optionsFor({ judge: 'typesafe', mode: 'link' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
     expect(optionsFor({ judge: 'off', mode: 'summarize' })).toEqual({ firstRunDelayMs: 3_600_000 - 60_000 });
     expect(optionsFor({ judge: 'off', mode: 'link' })).toBeUndefined();
+    expect(optionsFor({ judge: 'off', mode: undefined })).toBeUndefined();
     vi.unstubAllEnvs();
     vi.useRealTimers();
   });

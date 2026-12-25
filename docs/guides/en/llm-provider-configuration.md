@@ -95,6 +95,8 @@ LLM_MODEL_PROCEDURAL=            # procedural memory processing
 LLM_MODEL_CONSOLIDATION=         # episodic → semantic consolidation
 ```
 
+Consolidation calls an LLM only with `CONSOLIDATION_MODE=summarize`. The default, `link`, only links similar memories and does not use `LLM_MODEL_CONSOLIDATION`.
+
 When set, these values take precedence over the provider's default model (`OPENAI_LLM_MODEL`, `GEMINI_LLM_MODEL`, or `OLLAMA_MODEL`) — **only while the runtime provider still equals the bound provider** (see binding rule below). The resolution order for any given LLM call is:
 
 1. The corresponding `LLM_MODEL_*` variable (if set and bound provider matches runtime)

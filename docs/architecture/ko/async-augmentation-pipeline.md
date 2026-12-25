@@ -22,7 +22,7 @@
 | 작업 | 트리거 | 역할 |
 |------|--------|------|
 | Per-item 관계 추출 | JobQueue (`addJob` from remember-tool) | episodic 저장 직후 작업 등록 |
-| `sleep_consolidation_batch` | 1시간 주기 | 에피소드 → 시맨틱 증류 (`SleepConsolidationService`) |
+| `sleep_consolidation_batch` | 1시간 주기 | 비슷한 에피소드 잇기(기본), `CONSOLIDATION_MODE=summarize`이면 시맨틱 증류 (`SleepConsolidationService`) |
 | `quality_measurement_batch` | 24시간 | 메모리 품질 측정 |
 | `cleanup` | 24시간 | TTL 만료 기억 정리 |
 | `memory_review_candidates` | 24시간 | 복습 후보 갱신 |

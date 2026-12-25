@@ -49,7 +49,7 @@ AI 에이전트는 기본적으로 무상태(stateless)다. 대화가 끝나면 
 | `semantic` | 180일 동안 안 쓰이면 망각 점수로 판정 | 지식, 사실, 규칙 |
 | `procedural` | 90일 동안 안 쓰이면 망각 점수로 판정 | 반복 가능한 절차, 워크플로우 |
 
-에피소드 기억이 쌓이면 Triple 추출과 Sleep Consolidation이 시맨틱 기억으로 증류한다. 기억은 소프트 삭제(`is_deleted = true`) 후 일정 기간 뒤 하드 삭제된다.
+에피소드 기억이 쌓이면 Triple 추출이 시맨틱 기억으로 증류하고, Sleep Consolidation이 비슷한 기억끼리 잇는다(`CONSOLIDATION_MODE=summarize`이면 요약한 시맨틱 기억을 만든다). 기억은 소프트 삭제(`is_deleted = true`) 후 일정 기간 뒤 하드 삭제된다.
 
 ### search
 
@@ -100,7 +100,7 @@ A/B/C 세 슬롯의 컨텍스트 앵커. 현재 작업과 밀접한 기억을 �
 
 ### consolidation
 
-에피소드 기억을 시맨틱 기억으로 증류하는 **Sleep Consolidation** 서비스. `SleepConsolidationService`가 1시간마다 실행되어 에피소드 기억에서 핵심 사실을 시맨틱 메모리로 응축한다. 이름이 "수면 통합"인 것은, 인간이 자는 동안 단기 기억이 장기 기억으로 전환되는 기제를 모사하기 때문이다.
+비슷한 에피소드 기억을 묶는 **Sleep Consolidation** 서비스. `SleepConsolidationService`가 1시간마다 실행된다. 기본(`CONSOLIDATION_MODE=link`)은 비슷한 에피소드 기억을 `REFERENCES` 관계로 잇기만 하고 요약을 만들지 않는다. `CONSOLIDATION_MODE=summarize`이면 LLM으로 핵심 사실을 요약해 시맨틱 메모리로 응축한다. 이름이 "수면 통합"인 것은, 인간이 자는 동안 단기 기억이 장기 기억으로 전환되는 기제를 모사하기 때문이다.
 
 ### monitoring
 
@@ -141,7 +141,7 @@ A/B/C 세 슬롯의 컨텍스트 앵커. 현재 작업과 밀접한 기억을 �
 | `cleanup` | 24시간 | TTL 만료 기억 정리 (망각 정책) |
 | `monitoring` | 5분 | 성능 지표 수집 |
 | `healthcheck` | 5분 | 스케줄러·DB 상태 점검 |
-| `sleep_consolidation_batch` | 1시간 | 에피소드 → 시맨틱 증류 |
+| `sleep_consolidation_batch` | 1시간 | 비슷한 에피소드 잇기(기본), `summarize`이면 시맨틱 증류 |
 | `quality_measurement_batch` | 24시간 | 메모리 품질 측정 |
 | `memory_review_candidates` | 24시간 | 복습 후보 갱신 |
 | `meta_memory_introspection` | 6시간 | 신뢰도 낮은 기억 식별 |

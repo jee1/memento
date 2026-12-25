@@ -95,6 +95,8 @@ LLM_MODEL_PROCEDURAL=            # 절차 기억 처리
 LLM_MODEL_CONSOLIDATION=         # episodic → semantic 공고화
 ```
 
+공고화는 `CONSOLIDATION_MODE=summarize`일 때만 LLM을 부릅니다. 기본값 `link`는 비슷한 기억을 잇기만 하므로 `LLM_MODEL_CONSOLIDATION`을 쓰지 않습니다.
+
 이 값들은 설정 시 해당 용도에서 제공자 기본 모델(`OPENAI_LLM_MODEL`, `GEMINI_LLM_MODEL`, `OLLAMA_MODEL`)보다 우선합니다. 설정하지 않으면 제공자 기본 모델이 사용됩니다.
 
 모델 선택 순서를 정리하면 다음과 같습니다.

@@ -1,5 +1,5 @@
 /**
- * Sleep consolidation 출력 모드. summarize=LLM 시맨틱(D), link=원본 REFERENCES 묶기(B).
+ * Sleep consolidation 출력 모드. link(기본)=원본 REFERENCES 묶기(B), summarize=LLM 시맨틱(D).
  */
 
 export type ConsolidationMode = 'summarize' | 'link';
@@ -8,19 +8,19 @@ let warnedInvalid = false;
 
 export function getConsolidationMode(): ConsolidationMode {
   const raw = process.env.CONSOLIDATION_MODE?.trim();
-  if (!raw || raw === 'summarize') {
-    return 'summarize';
-  }
-  if (raw === 'link') {
+  if (!raw || raw === 'link') {
     return 'link';
+  }
+  if (raw === 'summarize') {
+    return 'summarize';
   }
   if (!warnedInvalid) {
     warnedInvalid = true;
     process.stderr.write(
-      `[CONFIG WARN] Invalid CONSOLIDATION_MODE="${raw}"; using summarize.\n`
+      `[CONFIG WARN] Invalid CONSOLIDATION_MODE="${raw}"; using link.\n`
     );
   }
-  return 'summarize';
+  return 'link';
 }
 
 /** 테스트에서 경고 1회 상태를 초기화한다. */
