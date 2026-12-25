@@ -17,6 +17,10 @@ const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 const MAX_FRAGMENT_SCAN = 256;
 const ATTACHED_PARTICLES = new Set<string>(KOREAN_ATTACHED_PARTICLES);
 
+// 색인(unicode61)은 낱말을 결합 문자와 SQLite 글자 표에 없던 글자에서 끊고, 끊긴 조각은 순서를 맞추는 구(phrase)가 된다.
+// 조각이 많을수록 MATCH 가 느려 낱말 하나는 앞 8조각까지만 쓴다. 흡수되는 결합 문자까지 끊는 글자로 넉넉히 센다(#2165).
+const OVER_PIECES = /^([\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]*(?:[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+){7}[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+)(?=[\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3]+[^\p{M}\u19B0-\u19C0\u19C8\u19C9\u1CF2\u1CF3])/u;
+
 /**
  * 섞인 낱말에서 검색어로 더할 토막. 2자 이상이고 `scan` 개까지만 살펴본다.
  * 조사만인 것(「東京에서는」의 「에서는」)과 조사를 떼면 FTS5 연산자가 되는 것(「日OR를本」의 「OR를」)은 뺀다.
@@ -101,8 +105,10 @@ export function buildFTSQuery(query: string): string {
   const terms = new Set<string>();
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
+      if (w === null) continue;
+      const head = OVER_PIECES.exec(w)?.[1] ?? w;
       // 색인은 데바나가리, 태국어 낱말을 결합 문자에서 끊는다. 결합 문자는 접두 길이에 넣지 않는다
-      if (w !== null) terms.add(w.replace(/\p{M}/gu, '').length >= minStem ? `${w}*` : w);
+      terms.add(head.replace(/\p{M}/gu, '').length >= minStem ? `${head}*` : head);
     }
   }
   const ftsQueryString = [...terms].join(' OR ');

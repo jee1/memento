@@ -196,3 +196,50 @@ describe('preprocessQuery 와 client normalizeQuery 가 같은 표를 쓴다', (
     expect(preprocessQuery(input).replace(/\s/g, '').toLowerCase()).toBe(expected);
   });
 });
+
+describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', () => {
+  /** 색인 토크나이저가 글 하나를 몇 조각으로 나누는지 */
+  const pieces = (texts: string[]): number[] => {
+    const db = new Database(':memory:');
+    db.exec("CREATE VIRTUAL TABLE f USING fts5(c); CREATE VIRTUAL TABLE v USING fts5vocab(f, 'instance')");
+    const insert = db.prepare('INSERT INTO f(rowid, c) VALUES (?, ?)');
+    db.transaction(() => texts.forEach((text, i) => insert.run(i + 1, text)))();
+    const counts = new Array<number>(texts.length).fill(0);
+    for (const row of db.prepare('SELECT doc, count(*) AS n FROM v GROUP BY doc').all() as { doc: number; n: number }[]) {
+      counts[row.doc - 1] = row.n;
+    }
+    db.close();
+    return counts;
+  };
+
+  it.each([
+    ['이모지 변형 선택자', 'a\uFE0F'.repeat(100)],
+    ['감싸는 결합 문자', 'a\u20E3'.repeat(100)],
+    ['데바나가리 모음 기호', 'कि'.repeat(100)],
+    ['색인이 끊는 글자', 'q\u19B0'.repeat(100)],
+    ['끊는 글자로 시작', '\u19B0q'.repeat(100)],
+    ['조사가 붙은 긴 낱말', `${'कि'.repeat(100)}서버는`],
+  ])('%s: 검색어 항 하나는 8조각 이하다', (_name, query) => {
+    const terms = buildFTSQuery(query).split(' OR ');
+    expect(Math.max(...pieces(terms))).toBeLessThanOrEqual(8);
+  });
+
+  it('색인이 끊는 글자는 모두 조각으로 센다', () => {
+    const kept: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      const ch = String.fromCodePoint(cp);
+      if (/[\p{L}\p{N}\p{M}]/u.test(ch)) kept.push(ch);
+    }
+    const splitting = pieces(kept.map(ch => `xx${ch}yy`)).flatMap((n, i) => (n > 1 ? [kept[i]!] : []));
+    expect(splitting.length).toBeGreaterThan(1000);
+    const uncounted = splitting.filter(ch => {
+      const word = `xx${`${ch}xx`.repeat(20)}`;
+      return buildFTSQuery(word).includes(word);
+    });
+    expect(uncounted).toEqual([]);
+  });
+
+  it('8조각 이하인 낱말은 그대로 둔다', () => {
+    expect(buildFTSQuery('अंतर्राष्ट्रीय')).toBe('अंतर्राष्ट्रीय*');
+  });
+});
