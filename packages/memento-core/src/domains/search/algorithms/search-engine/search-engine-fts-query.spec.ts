@@ -251,6 +251,11 @@ describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', (
     expect(buildFTSQuery(piece.repeat(9))).toBe(`${piece.repeat(8)}*`);
   });
 
+  it('16자는 코드 포인트로 세어 서로게이트 쌍을 반으로 자르지 않는다', () => {
+    const terms = buildFTSQuery(`ab\u20E3${'𠮷'.repeat(20)}`).split(' OR ');
+    expect(terms).toContain(`ab\u20E3${'𠮷'.repeat(13)}*`);
+  });
+
   it('결합 문자가 없는 긴 낱말은 자르지 않는다', () => {
     const word = 'ab'.repeat(100);
     expect(buildFTSQuery(word)).toBe(`${word}*`);
