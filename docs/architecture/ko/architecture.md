@@ -49,7 +49,7 @@ AI 에이전트는 기본적으로 무상태(stateless)다. 대화가 끝나면 
 | `semantic` | 180일 동안 안 쓰이면 망각 점수로 판정 | 지식, 사실, 규칙 |
 | `procedural` | 90일 동안 안 쓰이면 망각 점수로 판정 | 반복 가능한 절차, 워크플로우 |
 
-에피소드 기억이 쌓이면 Triple 추출이 시맨틱 기억으로 증류하고, Sleep Consolidation이 비슷한 기억끼리 잇는다(`CONSOLIDATION_MODE=summarize`이면 요약한 시맨틱 기억을 만든다). 기억은 소프트 삭제(`is_deleted = true`) 후 일정 기간 뒤 하드 삭제된다.
+에피소드 기억이 쌓이면 Sleep Consolidation이 비슷한 기억끼리 잇는다(`CONSOLIDATION_MODE=summarize`이면 요약한 시맨틱 기억을 만든다). 기억은 소프트 삭제(`is_deleted = true`) 후 일정 기간 뒤 하드 삭제된다.
 
 ### search
 

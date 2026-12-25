@@ -64,7 +64,7 @@ Memento의 아키텍처는 "Functional Core, Structured Shell" 원칙을 따릅�
 | forgetting/ | TTL 과 망각 점수 정책 |
 | anchor/ | A/B/C 슬롯 앵커 기반 컨텍스트 검색 |
 | relation/ | 관계 추출 (LLM + 규칙 기반) + 트리플 추출 |
-| consolidation/ | sleep consolidation (episodic → semantic 증류) |
+| consolidation/ | sleep consolidation (비슷한 episodic 잇기, `summarize`이면 semantic 증류) |
 | telemetry/ | 텔레메트리 수집 |
 | monitoring/ | 성능 모니터링·품질 보증 |
 | personal-agent/ | personal knowledge agent CLI |

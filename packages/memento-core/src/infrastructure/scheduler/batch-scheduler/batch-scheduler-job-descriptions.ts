@@ -14,7 +14,7 @@ export const BATCH_SCHEDULER_JOB_DESCRIPTIONS: Readonly<Record<string, string>> 
   meta_memory_introspection: '저신뢰·고실패 기억 후보를 찾아 점검 목록에 올립니다',
   memory_review_candidates: '검토 대기열에 올릴 후보를 고르고 행을 갱신합니다',
   sleep_consolidation_batch:
-    '최근 일화 기억을 묶어 요약하고, 의미 기억으로 올리며 관계를 잇습니다',
+    '최근의 비슷한 일화 기억을 관계로 잇습니다. CONSOLIDATION_MODE=summarize 이면 요약한 의미 기억도 만듭니다',
   telemetry_cleanup_batch: '만료된 검색·피드백 품질 측정 기록을 지웁니다',
   forgetting_event_cleanup_batch: '보존 기간이 지난 망각 감사 로그를 지웁니다',
   job_run_cleanup_batch: '오래된 배치 실행 이력과 실행 로그를 지웁니다',

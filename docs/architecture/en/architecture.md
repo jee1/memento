@@ -47,7 +47,7 @@ Four memory types, with different TTLs:
 | `semantic` | Forget score decides after 180 days unused | Knowledge, facts, rules |
 | `procedural` | Forget score decides after 90 days unused | Repeatable workflows |
 
-As episodic memories accumulate, triple extraction distills them into semantic memories and sleep consolidation links similar ones (or, with `CONSOLIDATION_MODE=summarize`, summarizes them into semantic memories). Deletion follows a soft-delete (`is_deleted = true`) then hard-delete cycle.
+As episodic memories accumulate, sleep consolidation links similar ones (with `CONSOLIDATION_MODE=summarize`, it summarizes them into semantic memories instead). Deletion follows a soft-delete (`is_deleted = true`) then hard-delete cycle.
 
 ### search
 

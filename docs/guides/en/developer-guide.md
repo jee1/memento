@@ -64,7 +64,7 @@ Memento follows the "Functional Core, Structured Shell" principle. Domain logic 
 | forgetting/ | TTL and forget-score policy |
 | anchor/ | A/B/C slot anchor-based context search |
 | relation/ | relation extraction (LLM + rule-based) + triple extraction |
-| consolidation/ | sleep consolidation (episodic → semantic distillation) |
+| consolidation/ | sleep consolidation (links similar episodic memories; semantic distillation with `summarize`) |
 | telemetry/ | telemetry collection |
 | monitoring/ | performance monitoring and quality assurance |
 | personal-agent/ | personal knowledge agent CLI |

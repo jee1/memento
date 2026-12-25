@@ -2,7 +2,7 @@
 
 ## LLM이 필요한 이유
 
-Memento는 기억을 단순히 저장하고 꺼내는 것 이상을 수행합니다. 새로운 기억을 저장할 때 기존 기억들과의 관계를 추출하고, 장기 보관 가치가 있는 지식을 episodic에서 semantic으로 공고화하며, 절차 기억의 내용을 분석합니다. 이 모든 지능형 처리에 LLM이 사용됩니다.
+Memento는 기억을 단순히 저장하고 꺼내는 것 이상을 수행합니다. 새로운 기억을 저장할 때 기존 기억들과의 관계를 추출하고, 설정에 따라 episodic 기억을 semantic으로 공고화하며, 절차 기억의 내용을 분석합니다. 이 모든 지능형 처리에 LLM이 사용됩니다.
 
 임베딩 제공자(텍스트를 벡터로 변환)와 LLM 제공자(추론 및 텍스트 생성)는 독립적으로 설정됩니다. 예를 들어 임베딩은 로컬 minilm을 사용하면서 관계 추출에는 Ollama를 쓰는 조합이 가능합니다.
 
@@ -95,7 +95,7 @@ LLM_MODEL_PROCEDURAL=            # 절차 기억 처리
 LLM_MODEL_CONSOLIDATION=         # episodic → semantic 공고화
 ```
 
-공고화는 `CONSOLIDATION_MODE=summarize`일 때만 LLM을 부릅니다. 기본값 `link`는 비슷한 기억을 잇기만 하므로 `LLM_MODEL_CONSOLIDATION`을 쓰지 않습니다.
+공고화의 요약 LLM은 `CONSOLIDATION_MODE=summarize`일 때만 부릅니다. 기본값 `link`는 비슷한 기억을 잇기만 하므로 `LLM_MODEL_CONSOLIDATION`을 쓰지 않습니다. 묶음을 심사하는 `CONSOLIDATION_JUDGE=typesafe`는 별도 설정이고, 켜면 `link`에서도 외부 판정 모델을 부릅니다.
 
 이 값들은 설정 시 해당 용도에서 제공자 기본 모델(`OPENAI_LLM_MODEL`, `GEMINI_LLM_MODEL`, `OLLAMA_MODEL`)보다 우선합니다. 설정하지 않으면 제공자 기본 모델이 사용됩니다.
 
