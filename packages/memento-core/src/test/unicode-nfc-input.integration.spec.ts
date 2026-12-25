@@ -15,7 +15,7 @@ import { NfcRewriteLegacyNfdMigration } from '../infrastructure/database/sqlite/
  */
 const SCRIPTS = [
   { name: '한글', text: '사과나무 정원 물주기 기록', word: '사과나무', legacy: '배나무 가지치기 일지', legacyWord: '배나무' },
-  // preprocessQuery 는 [a-zA-Z0-9가-힣] 밖 글자를 지운다(é 포함, 이 변경과 무관). 지우고도 접두가 남는 낱말을 쓴다
+  // preprocessQuery 는 모든 언어의 글자(\p{L}), 숫자, 결합 문자를 남긴다. é 는 그대로 검색어에 남는다
   { name: 'latin', text: 'crème brûlée façade naïve', word: 'façade', legacy: 'déjà façonné', legacyWord: 'façonné' },
 ] as const;
 

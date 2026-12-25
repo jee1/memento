@@ -186,7 +186,7 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
   });
 });
 
-// packages/memento-client/src/client/search-utils.spec.ts 와 같은 표
+// tests/query-normalize-parity.spec.ts 와 같은 표
 describe('preprocessQuery 와 client normalizeQuery 가 같은 표를 쓴다', () => {
   it.each([
     ['x!\u0301', 'x'],
@@ -257,5 +257,21 @@ describe('buildFTSQuery 낱말 하나가 만드는 색인 조각 수 (#2165)', (
   it('결합 문자가 없는 긴 낱말은 자르지 않는다', () => {
     const word = 'ab'.repeat(100);
     expect(buildFTSQuery(word)).toBe(`${word}*`);
+  });
+});
+
+describe('buildFTSQuery 「이란」 (#2165)', () => {
+  it('「이란」은 나라 이름이라 토막으로 남긴다', () => {
+    const terms = buildFTSQuery('對이란 제재').split(' OR ');
+    expect(terms).toContain('이란*');
+    expect(terms).toContain('제재*');
+  });
+});
+
+describe('preprocessQuery 토막 상한이 낱말들에 걸쳐 합산된다', () => {
+  it('낱말 120개 × 서로 다른 토막 3개에서 추가된 토막은 256개다', () => {
+    const words = Array.from({ length: 120 }, (_, i) => `日aa${i}日bb${i}日cc${i}`).join(' ');
+    const parts = preprocessQuery(words).split(' ');
+    expect(parts.length - 120).toBe(256);
   });
 });

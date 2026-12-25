@@ -16,7 +16,8 @@ const SCRIPT_FRAGMENT = /(?:[\p{Script=Latin}\p{Script=Hangul}\p{N}]\p{M}*)+/gu;
 // 검색어 하나에서 살펴보는 토막 수. 낱말 검색은 8개, 구간 고르기는 32개만 쓴다.
 const MAX_FRAGMENT_SCAN = 256;
 // 토막 거르기 전용. 떼고 남는 글자가 1자라 stripParticle 이 손대지 않는 겹친 조사를 더한다.
-const ATTACHED_PARTICLES = new Set<string>([...KOREAN_ATTACHED_PARTICLES, '에도', '로의', '로는', '로도', '와의', '과의', '만의', '에만', '로만', '와도', '과도', '만은', '만을', '만이']);
+// 「이란」은 나라 이름이기도 해 토막으로 남긴다(「對이란 제재」).
+const ATTACHED_PARTICLES = new Set<string>([...KOREAN_ATTACHED_PARTICLES.filter(p => p !== '이란'), '에도', '로의', '로는', '로도', '와의', '과의', '만의', '에만', '로만', '와도', '과도', '만은', '만을', '만이']);
 
 // 색인(unicode61)은 낱말을 결합 문자와 SQLite 글자 표에 없던 글자에서 끊고, 끊긴 조각은 순서를 맞추는 구(phrase)가 된다.
 // 조각이 많을수록 MATCH 가 느려 낱말 하나는 앞 8조각까지만 쓴다. 흡수되는 결합 문자까지 끊는 글자로 넉넉히 세므로
