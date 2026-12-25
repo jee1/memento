@@ -39,7 +39,7 @@ function parseTags(tagsJson: string | null): string[] {
 }
 
 /** 표기(`#`, 이슈, issue, PR)가 붙은 번호만 센다. 맨 숫자 태그 `1234` 는 날짜나 다른 수이기도 해서 번호로 보지 않는다 */
-export function linkIssueNumbers(head: string, tagsJson: string | null): string[] {
+function linkIssueNumbers(head: string, tagsJson: string | null): string[] {
   const numbers = new Set([head, ...parseTags(tagsJson)].flatMap(issueNumbers));
   return [...numbers].slice(0, ISSUES_PER_MEMORY_MAX);
 }
