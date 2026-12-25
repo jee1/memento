@@ -202,6 +202,7 @@ export { getVectorSearchEngine } from './domains/search/algorithms/vector-search
 export { HybridSearchEngine } from './domains/search/algorithms/hybrid-search-engine.js';
 export { getSlowSearchStats } from './domains/search/algorithms/search-engine/slow-search-monitor.js';
 export { MemoryEmbeddingService } from './domains/embedding/services/memory-embedding-service.js';
+export { warmUpLocalEmbeddingModel } from './domains/embedding/services/local-model-warm-up.js';
 export { MemoryNeighborService, MemoryNotFoundError } from './domains/memory/services/memory-neighbor-service.js';
 export { callerErrorKind, clientSafeReason, INTERNAL_ERROR_TEXT } from './shared/errors/caller-error.js';
 export { boundOwnerArgumentMismatch, callerHasAgentSlots, callerMemoryScope, callerRecordOwnerId, pinnedBoundValue, projectWriteBinding } from './tools/caller-scope.js';

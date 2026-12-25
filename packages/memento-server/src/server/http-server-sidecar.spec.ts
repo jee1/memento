@@ -3,13 +3,18 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import { createMementoCore, initAttachmentsAtBoot, logger, mementoConfig } from '@memento/core';
+import { createMementoCore, initAttachmentsAtBoot, logger, mementoConfig, warmUpLocalEmbeddingModel } from '@memento/core';
 import { cleanupTestDatabase, setupTestDatabase, type TestDatabaseContext } from './test/helpers/test-database.js';
 import { writeServerInfo } from './server-info.js';
 
 vi.mock('@memento/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@memento/core')>();
-  return { ...actual, createMementoCore: vi.fn(actual.createMementoCore), initAttachmentsAtBoot: vi.fn(actual.initAttachmentsAtBoot) };
+  return {
+    ...actual,
+    createMementoCore: vi.fn(actual.createMementoCore),
+    initAttachmentsAtBoot: vi.fn(actual.initAttachmentsAtBoot),
+    warmUpLocalEmbeddingModel: vi.fn().mockResolvedValue(undefined),
+  };
 });
 vi.mock('./server-info.js', () => ({
   resolveServerInfoConfigDir: () => '/test-config',
@@ -122,6 +127,55 @@ describe('HTTP sidecar lifecycle', () => {
     vi.mocked(createMementoCore).mockResolvedValueOnce({ db: ctx.db, services: ctx.services } as Awaited<ReturnType<typeof createMementoCore>>);
     await http.startServer();
     expect(initAttachmentsAtBoot).toHaveBeenCalledOnce();
+  });
+
+  async function mockStandaloneCore(): Promise<void> {
+    const lifecycle = await import('./http-server-lifecycle.js');
+    vi.spyOn(lifecycle, 'registerCleanupHandlers').mockImplementation(() => {});
+    vi.mocked(createMementoCore).mockResolvedValueOnce({ db: ctx.db, services: ctx.services } as Awaited<ReturnType<typeof createMementoCore>>);
+  }
+
+  it('does not listen until the embedding model is loaded', async () => {
+    await mockStandaloneCore();
+    let release!: () => void;
+    vi.mocked(warmUpLocalEmbeddingModel).mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const startup = http.startServer();
+    await vi.waitFor(() => expect(createMementoCore).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(http.__test.getServer().listening).toBe(false);
+    release();
+    expect((await startup).listening).toBe(true);
+  });
+
+  it('listens with a warning when loading the embedding model fails', async () => {
+    await mockStandaloneCore();
+    const { logger: serverLogger } = await import('@memento/core');
+    const warn = vi.spyOn(serverLogger, 'warn');
+    vi.mocked(warmUpLocalEmbeddingModel).mockRejectedValueOnce(new Error('no model'));
+    expect((await http.startServer()).listening).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('미리 올리지 못했습니다'), { error: 'no model' });
+  });
+
+  it('listens after the wait limit while the embedding model is still loading', async () => {
+    await mockStandaloneCore();
+    vi.mocked(warmUpLocalEmbeddingModel).mockImplementationOnce(() => new Promise<void>(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let server: Awaited<ReturnType<typeof http.startServer>> | undefined;
+      const startup = http.startServer().then((started) => { server = started; });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(server).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await startup;
+      expect(server!.listening).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the embedding model to the first call when it runs as a sidecar', async () => {
+    await http.startServer({ database: ctx.db, serverServices: ctx.services });
+    expect(warmUpLocalEmbeddingModel).not.toHaveBeenCalled();
   });
 
   it('closes active WebSocket and SSE connections while preserving the core', async () => {
