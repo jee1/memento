@@ -75,7 +75,8 @@ FROM runtime-base AS production
 # Install SQLite (FTS5 is included in SQLite)
 # sqlite3 CLI: start-container.sh 의 WAL 체크포인트가 쓴다.
 # ca-certificates: 전에 다른 패키지에 딸려 들어오던 것을 그대로 둔다.
-RUN apt-get update && apt-get install -y sqlite3 ca-certificates && rm -rf /var/lib/apt/lists/*
+# git: 이미지에 든 `memento connect project` 와 agent-integration 의 git-scope 가 부른다.
+RUN apt-get update && apt-get install -y sqlite3 ca-certificates git && rm -rf /var/lib/apt/lists/*
 
 # Create group and user
 RUN groupadd -g 1001 nodejs
