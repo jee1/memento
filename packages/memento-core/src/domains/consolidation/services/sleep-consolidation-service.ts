@@ -11,6 +11,7 @@ import type {
 import type { RelationType } from '../../../shared/types/relation.js';
 import type { MemoryType } from '../../../shared/types/memory.types.js';
 import { DatabaseUtils } from '../../../shared/utils/database.js';
+import { SLEEP_CONSOLIDATION_TOOL } from '../../../shared/utils/memory-filter-sql.js';
 import { type Outbound, type OutboundText, outboundTextFrom, splitOutbound } from '../../../shared/utils/attachment-egress.js';
 import { cosineSimilarity } from '../../../shared/utils/vector-math.js';
 import { mcpLogger } from '../../../shared/utils/mcp-logger.js';
@@ -86,7 +87,7 @@ function mergeOriginSourceJson(existingJson: string, clusterIds: string[]): stri
   const mergedIds = [...new Set([...prev, ...clusterIds])];
   return JSON.stringify({
     ...o,
-    tool: o.tool ?? 'sleep-consolidation',
+    tool: o.tool ?? SLEEP_CONSOLIDATION_TOOL,
     context: {
       ...ctx,
       source_episodic_ids: mergedIds,
@@ -442,7 +443,7 @@ export class SleepConsolidationService {
     const semanticId = newSemanticId();
     const threshold = this.clustering.getSimilarityThreshold();
     const originSource = {
-      tool: 'sleep-consolidation',
+      tool: SLEEP_CONSOLIDATION_TOOL,
       caller: 'system',
       timestamp: new Date().toISOString(),
       context: {

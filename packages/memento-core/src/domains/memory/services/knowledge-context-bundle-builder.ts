@@ -64,6 +64,8 @@ export interface KnowledgeContextBundleParams {
   loadServerNotes?: (candidateIds: string[]) => Promise<(keptIds: string[]) => ServerNoteLines>;
   /** memory_injection 전용. 개인 지식 Agent 경로는 밖의 모델로 가므로 넘기지 않는다. */
   showDates?: boolean;
+  /** 수면 통합 요약을 후보에서 뺀다. memory_injection 경로만 켠다. */
+  excludeConsolidationSummaries?: boolean;
 }
 
 export interface KnowledgeContextBundle {
@@ -209,6 +211,7 @@ export async function buildKnowledgeContextBundle(
     ownerId,
     itemScoreMin,
     outbound,
+    excludeConsolidationSummaries,
   } = params;
 
   const finalMemoryTypes: MemoryType[] | undefined =
@@ -232,6 +235,7 @@ export async function buildKnowledgeContextBundle(
     type: finalMemoryTypes,
     ...(projectId && projectId.length > 0 ? { project_id: projectId } : {}),
     ...(ownerId !== undefined && ownerId !== null ? { owner_id: ownerId } : {}),
+    ...(excludeConsolidationSummaries ? { exclude_consolidation_summaries: true as const } : {}),
   };
 
   let memories: HybridSearchResult[];

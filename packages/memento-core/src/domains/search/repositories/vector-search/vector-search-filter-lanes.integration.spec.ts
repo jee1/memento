@@ -344,6 +344,21 @@ describe.skipIf(!vecAvailable)('#998 벡터 레인 필터 적용', () => {
     expect(hybridIds).toEqual(['high']);
   });
 
+  it('수면 정리 요약은 후보 LIMIT 전에 빠져 다음 기억이 벡터 후보를 채운다', async () => {
+    const database = await openDb();
+    for (let i = 0; i < 12; i += 1) {
+      insertMemory(database, `summary-${i}`, `요약 ${i}`, unitVector(0));
+    }
+    database.prepare('UPDATE memory_item SET origin_source = ?').run(JSON.stringify({ tool: 'sleep-consolidation' }));
+    insertMemory(database, 'next-a', '다음 A', weaklyAlignedVector(0));
+    insertMemory(database, 'next-b', '다음 B', weaklyAlignedVector(1));
+
+    const { knnIds, hybridIds } = runBothLanes(database, { exclude_consolidation_summaries: true }, 3);
+
+    expect(knnIds.sort()).toEqual(['next-a', 'next-b']);
+    expect(hybridIds.sort()).toEqual(['next-a', 'next-b']);
+  });
+
   it('후보 LIMIT 이전에 필터를 적용한다 (#736 회귀 가드)', async () => {
     const database = await openDb();
     for (let i = 0; i < 12; i += 1) {

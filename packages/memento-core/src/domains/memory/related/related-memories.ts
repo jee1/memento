@@ -345,6 +345,8 @@ export interface ResponseRelatedInput {
   projectId?: string | undefined;
   /** 결과 말고도 응답에 이미 실린 기억(recall include_neighbors 의 이웃). 다시 싣지 않는다 */
   alsoShownIds?: readonly string[];
+  /** 수면 통합 요약을 후보에서 뺀다. memory_injection 경로만 켠다. */
+  excludeConsolidationSummaries?: true;
 }
 
 /** 유사도 이웃 조회 범위. 토큰 스코프가 먼저이고, 비어 있는 칸만 요청 필터(값 하나일 때)로 채운다 */
@@ -373,6 +375,7 @@ export async function buildResponseRelatedMemories(
       caller: input.callerScope,
       ownerIds: asList(input.ownerId),
       projectIds: asList(input.projectId),
+      ...(input.excludeConsolidationSummaries ? { excludeConsolidationSummaries: true as const } : {}),
     };
     const selected = await selectRelatedMemories(
       {

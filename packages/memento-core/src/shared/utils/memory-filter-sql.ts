@@ -24,6 +24,17 @@ export function supersedeByActiveTargetSql(a: MemoryItemSqlAlias | 'm_old'): str
   ))`;
 }
 
+/** 수면 통합이 만든 요약의 출처 도구 이름. 저장·필터가 같은 이름을 쓴다. */
+export const SLEEP_CONSOLIDATION_TOOL = 'sleep-consolidation';
+
+/**
+ * 수면 통합 요약 행을 가리는 SQL. IS 를 써서 NULL·깨진 JSON·도구 없음은 요약이 아니다.
+ * 상수를 그대로 끼우므로 바인딩 파라미터를 추가하지 않는다.
+ */
+export function consolidationSummarySql(a: string): string {
+  return `${a}type = 'semantic' AND CASE WHEN json_valid(${a}origin_source) THEN json_extract(${a}origin_source, '$.tool') END IS '${SLEEP_CONSOLIDATION_TOOL}'`;
+}
+
 /** The partial index is empty before the first approval; do not cache pointer state. */
 export function hasActiveSupersedePointers(db: Database.Database): boolean {
   return db.prepare(`SELECT 1 FROM memory_item mi
@@ -163,6 +174,9 @@ function appendScopeClauses(out: FilterSql, filters: MemorySearchFilters, a: str
   }
   if (filters.project_absent === true) {
     out.clauses.push(`(${a}.project_id IS NULL OR ${a}.project_id = '')`);
+  }
+  if (filters.exclude_consolidation_summaries === true) {
+    out.clauses.push(`NOT (${consolidationSummarySql(`${a}.`)})`);
   }
 }
 

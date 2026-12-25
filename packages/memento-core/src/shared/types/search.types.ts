@@ -66,6 +66,11 @@ export interface MemorySearchFilters {
    * 도구 입력은 이 칸을 만들지 않는다(recall 은 받은 인자에서 칸을 골라 필터를 만든다).
    */
   project_absent?: true | undefined;
+  /**
+   * 수면 통합 요약(semantic + tool=sleep-consolidation)을 후보에서 뺀다. 서버 안에서만 쓴다.
+   * 도구 입력은 이 칸을 만들지 않는다.
+   */
+  exclude_consolidation_summaries?: true | undefined;
   process_id?: string | string[] | undefined;
   session_id?: string | string[] | undefined;
   project_id?: string | undefined;
