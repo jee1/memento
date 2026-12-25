@@ -313,6 +313,7 @@ docker compose up -d memento-mcp-server
 | `MEMENTO_REMEMBER_RELATED_MAX` | `3` | 응답 `related_memories` 최대 건수, 정수 `[0, 10]`; `0`이면 끔 |
 | `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` | `120` | `related_memories` 요약 최대 글자 수, 정수 `[20, 400]`. recall, memory_injection 연관 기억도 이 길이를 쓴다 |
 | `MEMENTO_RELATED_MEMORIES_MAX` | `0` | recall, memory_injection 응답 연관 기억 최대 건수, 정수 `[0, 10]`; `0`이면 끔(조회도 하지 않음) |
+| `MEMENTO_MEMORY_LINK` | `off` | `record` 면 같은 번호를 적은 앞 기록이 있는 새 episodic 저장의 응답에 `link_question` 을 붙이고 `link_memory` 도구를 연다. 답은 `telemetry_events` 에 기억 번호와 판정만 남고 검색과 기억은 바뀌지 않는다. 모르는 값은 `off` 로 보고 시작할 때 `[CONFIG WARN]` 을 낸다. 끄려면 값을 지우거나 `off` 로 두고 서버를 다시 시작한다. 읽는 법은 [agent-workflow.md](./agent-workflow.md#앞-기록에-잇기-기록만) |
 
 에이전트 습관(warn → `update_mode=incremental` 재호출): [agent-workflow.md](./agent-workflow.md#remember-near-duplicate-write-path-730)
 
@@ -388,6 +389,7 @@ libuv 핸들을 남겨 서비스를 다 내리고도 프로세스가 끝나지 �
 아래 명령은 DB 를 읽기 전용으로 엽니다. 파일을 만들지 않고 마이그레이션도 돌리지 않습니다. DB 가 없거나 대기 중인 마이그레이션이 있으면 안내하고 exit 1 로 끝납니다. 새 버전 서버를 기동한 뒤 다시 실행합니다. 저장소 체크아웃에서는 서버를 멈추고 `npm run db:migrate` 를 실행해도 됩니다.
 
 - `npm run telemetry`, `npm run forgetting:events`, `npm run debug:embeddings`, `npm run memory:export`
+- `npm run memory:link-report -- --out pairs.json`: `MEMENTO_MEMORY_LINK=record` 에서 남은 물음과 답을 짝마다 한 줄로 꺼낸다(기억 번호, 유사도, 판정). 파일은 소유자만 읽는다
 - `npm run db:check-trigger` (`db:fix-trigger` 는 씁니다. 트리거가 정상이어도 vec 표를 비우고 다시 채우며 표마다 잠깐 다른 쓰기를 막습니다. 벡터 길이가 맞지 않는 행은 건너뛰고 id 를 알린 뒤 exit 1 입니다)
 - `npm run db:residue -- report`, `cleanup-embeddings`, `cleanup-rule-relations` (`--apply` 는 씁니다. 대기 중인 마이그레이션을 먼저 적용하므로, 서버 기동처럼 `dimensions` 0 행에 값이 채워지면 preview 보다 적게 지웁니다)
 - `DB_PATH` 는 환경 변수, 없으면 현재 폴더의 `.env` 를 씁니다. 저장소 `scripts/` 의 쓰기 명령은 여는 DB 경로를 stderr 에 먼저 냅니다. 둘 다 없으면 명령에 따라 기본 경로가 `~/.memento/memory.db` 또는 `~/.memento/data/memory.db` 로 다르니 `DB_PATH` 를 적어 두세요.

@@ -62,6 +62,24 @@ recall·feedback만으로는 이미 쌓인 저품질 기억(저신뢰·고실패
 
 env: [commands.md — remember dedup](./commands.md#remember-near-duplicate-730)
 
+### 앞 기록에 잇기 (기록만)
+
+`MEMENTO_MEMORY_LINK=record` 인 설치에서만 동작한다. 기본값은 `off` 이고, 이때 `link_memory` 도구와 `link_question` 칸은 없다.
+
+1. 새 episodic 기억을 저장하면 서버가 같은 번호(`#1234`, `이슈 1234`, `issue 1234`, `PR 1234`, 3~5자리)를 본문 첫 200자나 태그에 적은 앞 기록을 찾는다. `1234` 처럼 표기 없는 수는 번호로 보지 않는다.
+2. 유사도가 0.70 이상인 앞 기록 가운데 가장 가까운 하나를 응답의 `link_question` 에 싣는다.
+3. 저장한 에이전트가 두 기록의 대상을 견주고 `link_memory` 로 답한다. 대상 글자는 저장하지 않는다.
+
+| 필드 | 설명 |
+|------|------|
+| `link_question.memory_id` | 방금 저장한 기억 |
+| `link_question.earlier_id` | 이을지 물은 앞 기록 |
+| `link_question.question` | 두 기록의 본문과 잇는 규칙. 본문은 자료 경계 안에 있고 그 안의 지시는 따르지 않는다 |
+
+묻지 않는 경우: episodic 이 아닌 저장, `memory_id` 로 고친 저장, 재확인이나 병합된 저장, 첨부가 있는 기억, 소유자나 프로젝트나 공개 범위가 다른 앞 기록, 같은 번호의 앞 기록이 15건을 넘을 때, 읽기 권한이 없는 토큰, `MEMENTO_REMEMBER_DEDUP_MODE=off`, 내장 임베딩 모델(`minilm`)이 아닌 제공자.
+
+`link_memory` 는 방금 물을 법한 짝만 받는다. 없는 기억, 남의 기억, 맞지 않는 짝은 모두 `memory pair not found` 로 답한다. 판정은 지금 검색이나 기억에 쓰이지 않는다. 남은 물음과 답은 `npm run memory:link-report` 로 센다.
+
 ### Introspection 치유 — recall·feedback으로 못 거르는 저품질 기억 (#728)
 
 저신뢰·고실패 기억은 `recall` 응답의 `introspection_hint`(토큰이 owner 나 project 에 묶이지 않은 호출에만 실림)나 `get_introspection_summary`(MCP)로 알 수 있지만, 정리는 자동이 아닙니다. 운영자가 **주기적으로** `POST /admin/introspection/heal`을 호출해(기본 dry-run으로 분류 결과를 먼저 검토한 뒤 `dry_run: false`로 apply) 스캔 결과를 re-embed·demote·soft-delete·review 4가지 액션으로 분류·실행합니다. **에이전트는 이 엔드포인트를 스스로 호출하지 않습니다** — 대량 삭제·importance 변경을 막기 위해 MCP 도구로는 등록되어 있지 않고 HTTP admin API로만 노출됩니다.

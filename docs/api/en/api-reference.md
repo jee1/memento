@@ -82,6 +82,8 @@ interface RememberResult {
 
 The count and summary length of `related_memories` are set by `MEMENTO_REMEMBER_RELATED_MAX` (default 3, 0 disables) and `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` (default 120).
 
+With `MEMENTO_MEMORY_LINK=record`, the response also carries `link_question: { memory_id, earlier_id, question }` when an earlier memory mentions the same issue number. Answer it with the `link_memory` tool; its input schema describes the answer. Only the memory ids and the verdict are recorded, and search does not use them. With the default `off`, neither the field nor the tool exists.
+
 #### Usage Example
 
 ```typescript
