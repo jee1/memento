@@ -63,6 +63,7 @@
     "memory:export": "tsx scripts/memory-export.ts",
     "memory:import": "tsx scripts/memory-import.ts",
     "forgetting:events": "tsx scripts/forgetting-events-query.ts",
+    "memory:link-report": "tsx scripts/memory-link-report.ts",
     "db:residue": "node scripts/check-built.mjs packages/memento-server/dist/scripts/db-residue-cleanup.js && node packages/memento-server/dist/scripts/db-residue-cleanup.js",
     "db:backfill-relations-jev": "sh scripts/backfill-relations-jev.sh",
     "db:vacuum": "node scripts/check-built.mjs packages/memento-server/dist/scripts/db-vacuum.js && node packages/memento-server/dist/scripts/db-vacuum.js",
