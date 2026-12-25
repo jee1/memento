@@ -63,17 +63,19 @@ describe('warmUpLocalEmbeddingModel', () => {
     expect(outcome.results).toHaveLength(1);
   });
 
-  it.each(['openai', 'gemini', 'tfidf'] as const)('sends nothing when the provider is %s', async (provider) => {
+  it.each(['openai', 'gemini', 'tfidf'] as const)('loads only the local model when configured for %s', async (provider) => {
     Object.assign(mementoConfig, { embeddingProvider: provider, openaiApiKey: 'test-key', geminiApiKey: 'test-key' });
     factory.reset();
     const openai = vi.spyOn(factory.getProvider('openai')!, 'generateEmbedding');
     const gemini = vi.spyOn(factory.getProvider('gemini')!, 'generateEmbedding');
 
-    await warmUpLocalEmbeddingModel();
+    const warmUp = warmUpLocalEmbeddingModel();
+    await vi.advanceTimersByTimeAsync(LOAD_MS);
+    await warmUp;
 
+    expect(pipeline).toHaveBeenCalledOnce();
     expect(openai).not.toHaveBeenCalled();
     expect(gemini).not.toHaveBeenCalled();
-    expect(pipeline).not.toHaveBeenCalled();
   });
 
   it('rejects when loading fails and loads again on the next call', async () => {

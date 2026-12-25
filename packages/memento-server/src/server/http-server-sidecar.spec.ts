@@ -129,20 +129,22 @@ describe('HTTP sidecar lifecycle', () => {
     expect(initAttachmentsAtBoot).toHaveBeenCalledOnce();
   });
 
-  async function mockStandaloneCore(): Promise<void> {
+  async function mockStandaloneCore() {
     const lifecycle = await import('./http-server-lifecycle.js');
-    vi.spyOn(lifecycle, 'registerCleanupHandlers').mockImplementation(() => {});
+    const register = vi.spyOn(lifecycle, 'registerCleanupHandlers').mockImplementation(() => {});
     vi.mocked(createMementoCore).mockResolvedValueOnce({ db: ctx.db, services: ctx.services } as Awaited<ReturnType<typeof createMementoCore>>);
+    return register;
   }
 
   it('does not listen until the embedding model is loaded', async () => {
-    await mockStandaloneCore();
+    const register = await mockStandaloneCore();
     let release!: () => void;
     vi.mocked(warmUpLocalEmbeddingModel).mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
     const startup = http.startServer();
     await vi.waitFor(() => expect(createMementoCore).toHaveBeenCalledOnce());
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(http.__test.getServer().listening).toBe(false);
+    expect(register).toHaveBeenCalled();
     release();
     expect((await startup).listening).toBe(true);
   });

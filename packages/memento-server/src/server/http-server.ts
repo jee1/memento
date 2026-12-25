@@ -642,6 +642,8 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
       });
     }
 
+    // 모델을 기다리는 동안 온 종료 신호도 정리를 거치게 먼저 등록한다.
+    if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
     await waitForEmbeddingModel?.();
 
     await new Promise<void>((resolve, reject) => {
@@ -679,7 +681,6 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
         });
       });
     }
-    if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
     // 모델 이주 반복(#1729)은 HTTP 서버를 띄운 프로세스만 돈다. stdio 는 sidecar 잠금을 얻었을 때만 여기 온다.
     getBatchScheduler().startModelMigration();
     return server;
