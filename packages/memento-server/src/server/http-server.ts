@@ -78,6 +78,7 @@ import {
 } from './middleware/index.js';
 import {
   createRuntimeDiagnosticsWriter,
+  isShutdownStarted,
   performCleanup,
   registerCleanupHandlers,
 } from './http-server-lifecycle.js';
@@ -629,7 +630,7 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
 
   try {
     // sidecar(stdio 가 띄운 HTTP)는 올리지 않는다. stdio 서버의 동작은 그대로 둔다.
-    const waitForEmbeddingModel = ownsCore ? startEmbeddingWarmUp() : undefined;
+    const waitForEmbeddingModel = ownsCore && mementoConfig.embeddingWarmUpEnabled ? startEmbeddingWarmUp() : undefined;
     await initializeServer();
 
     // 이미 리스닝 중이면 먼저 종료
@@ -645,6 +646,8 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
     // 모델을 기다리는 동안 온 종료 신호도 정리를 거치게 먼저 등록한다.
     if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
     await waitForEmbeddingModel?.();
+    // 기다리는 동안 종료가 시작됐으면 listen 하지 않는다. 열면 지운 server.json 이 다시 써진다.
+    if (isShutdownStarted()) return server;
 
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {

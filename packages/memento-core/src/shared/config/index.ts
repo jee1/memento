@@ -346,6 +346,7 @@ export const mementoConfig: MementoConfig = {
   projectScopeEnabled: resolveBoolean('MEMENTO_PROJECT_SCOPE_ENABLED', { defaultValue: true }),
   granularToolScopesEnabled: resolveBoolean('MEMENTO_GRANULAR_TOOL_SCOPES_ENABLED', { defaultValue: true }),
   wipeMemoryEnabled: resolveBoolean('MEMENTO_WIPE_MEMORY_ENABLED', { defaultValue: true }),
+  embeddingWarmUpEnabled: resolveBoolean('MEMENTO_EMBEDDING_WARMUP_ENABLED', { defaultValue: true }),
 
   // #1937 첨부 (기본 꺼짐)
   ...resolveAttachmentConfig(),

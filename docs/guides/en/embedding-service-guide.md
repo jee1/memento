@@ -66,7 +66,9 @@ When changing providers, either start with a fresh database or regenerate the em
 
 ## Troubleshooting
 
-**The local model is slow on first use.** Nothing is downloaded; the time goes into loading the model from the installed package into memory. The HTTP server loads it before accepting requests (waiting up to 10 seconds), and the stdio server loads it on the first call. Subsequent calls reuse the loaded model and are fast.
+**The local model is slow on first use.** Nothing is downloaded; the time goes into loading the model from the installed package into memory. The HTTP server loads it before accepting requests (usually waiting up to 10 seconds; it can take longer while the model file is being read), and the stdio server loads it on the first call. Subsequent calls reuse the loaded model and are fast.
+
+**The HTTP server uses about 450 MiB more memory right after startup.** It loads the model at startup, including when `EMBEDDING_PROVIDER` is `tfidf`, `openai`, or `gemini`. A container with a small memory limit that used to run out at the first embedding now runs out at startup. Set `MEMENTO_EMBEDDING_WARMUP_ENABLED=false` to load the model on the first embedding call instead. The first `recall` after a restart may then answer without vector results.
 
 **OpenAI or Gemini API errors.** Verify your API key is set correctly and that you have sufficient quota. HTTP 429 indicates quota exceeded; 401 indicates an invalid key. Automatic fallback will activate when errors occur.
 

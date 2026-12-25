@@ -140,13 +140,59 @@ describe('HTTP sidecar lifecycle', () => {
     const register = await mockStandaloneCore();
     let release!: () => void;
     vi.mocked(warmUpLocalEmbeddingModel).mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const listen = vi.spyOn(http.__test.getServer(), 'listen');
     const startup = http.startServer();
-    await vi.waitFor(() => expect(createMementoCore).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => expect(register).toHaveBeenCalled());
+    expect(listen).not.toHaveBeenCalled();
     expect(http.__test.getServer().listening).toBe(false);
-    expect(register).toHaveBeenCalled();
     release();
     expect((await startup).listening).toBe(true);
+  });
+
+  it('loads nothing before listening when warm-up is turned off', async () => {
+    await mockStandaloneCore();
+    mementoConfig.embeddingWarmUpEnabled = false;
+    const server = await http.startServer();
+    expect(server.listening).toBe(true);
+    expect(warmUpLocalEmbeddingModel).not.toHaveBeenCalled();
+  });
+
+  it('does not listen or publish server.json when SIGTERM arrives while the model is loading', async () => {
+    // mockStandaloneCore 는 registerCleanupHandlers 를 가짜로 바꾼다. 실제 핸들러가 필요하므로 쓰지 않는다.
+    vi.mocked(createMementoCore).mockResolvedValueOnce({ db: ctx.db, services: ctx.services } as Awaited<ReturnType<typeof createMementoCore>>);
+    const lifecycle = await import('./http-server-lifecycle.js');
+    // 공유 ctx 의 서비스와 DB 를 닫지 않도록 performCleanup 을 가짜로 바꾼다.
+    vi.spyOn(lifecycle, 'performCleanup').mockResolvedValue(undefined);
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const events = ['SIGINT', 'SIGTERM', 'uncaughtException'] as const;
+    const originalListeners = events.map((event) => process.listeners(event));
+    let release!: () => void;
+    vi.mocked(warmUpLocalEmbeddingModel).mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const listen = vi.spyOn(http.__test.getServer(), 'listen');
+    try {
+      const startup = http.startServer();
+      let sigtermHandler: (() => Promise<void>) | undefined;
+      await vi.waitFor(() => {
+        const added = process.listeners('SIGTERM').filter((listener) => !originalListeners[1].includes(listener));
+        expect(added).toHaveLength(1);
+        sigtermHandler = added[0] as unknown as () => Promise<void>;
+      });
+      const handlerPromise = sigtermHandler!();
+      release();
+      await startup;
+      await handlerPromise;
+      expect(listen).not.toHaveBeenCalled();
+      expect(http.__test.getServer().listening).toBe(false);
+      expect(writeServerInfo).not.toHaveBeenCalled();
+    } finally {
+      events.forEach((event, index) => {
+        for (const listener of process.listeners(event)) {
+          if (!originalListeners[index].includes(listener)) {
+            process.removeListener(event, listener);
+          }
+        }
+      });
+    }
   });
 
   it('listens with a warning when loading the embedding model fails', async () => {

@@ -18,6 +18,16 @@ EMBEDDING_PROVIDER=minilm   # default
 
 If this variable is not set, `minilm` is used as the default.
 
+## MEMENTO_EMBEDDING_WARMUP_ENABLED
+
+Controls whether the HTTP server loads the local embedding model before accepting requests. The default is `true`.
+
+```bash
+MEMENTO_EMBEDDING_WARMUP_ENABLED=false   # load on the first embedding call
+```
+
+When it is on, memory right after startup is about 450 MiB higher, including when `EMBEDDING_PROVIDER` is `tfidf`, `openai`, or `gemini`. A container with a small memory limit that used to run out at the first embedding now runs out at startup. The server usually waits up to 10 seconds; it can take longer while the model file is being read. The setting does not apply to the stdio server.
+
 ## Provider-Specific Settings
 
 ### tfidf / lightweight / minilm
