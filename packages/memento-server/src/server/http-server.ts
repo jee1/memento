@@ -43,7 +43,7 @@ import {
 } from './review-queue-dashboard-boot.js';
 import { WebSocketServer } from 'ws';
 import packageJson from '../../package.json' with { type: 'json' };
-import { resolveServerInfoConfigDir,writeServerInfo } from './server-info.js';
+import { deleteServerInfo, readServerInfo, resolveServerInfoConfigDir,writeServerInfo } from './server-info.js';
 import { resolveStaticRoot } from './static-root.js';
 import { createSessionStore,type SessionStore } from './auth/session-store.js';
 import { createAdminRouter } from './routes/admin.routes.js';
@@ -646,6 +646,8 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
     // 모델을 기다리는 동안 온 종료 신호도 정리를 거치게 먼저 등록한다.
     if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
     await waitForEmbeddingModel?.();
+    // 모델 로딩이 끝날 무렵 온 신호의 처리기는 아직 돌지 않았다. 한 번 양보해 먼저 돌게 한다.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     // 기다리는 동안 종료가 시작됐으면 listen 하지 않는다. 열면 지운 server.json 이 다시 써진다.
     if (isShutdownStarted()) return server;
 
@@ -683,6 +685,11 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
           configDir,
         });
       });
+      // 쓰는 동안 종료가 시작되면 정리의 삭제가 먼저 끝나 파일이 남는다. 이 프로세스가 쓴 것만 지운다.
+      if (isShutdownStarted()) {
+        const info = await readServerInfo(configDir);
+        if (info?.pid === process.pid && info.port === address.port) await deleteServerInfo(configDir);
+      }
     }
     // 모델 이주 반복(#1729)은 HTTP 서버를 띄운 프로세스만 돈다. stdio 는 sidecar 잠금을 얻었을 때만 여기 온다.
     getBatchScheduler().startModelMigration();
