@@ -18,6 +18,8 @@ describe('test-sleep-consolidation', () => {
   beforeEach(async () => {
     vi.unstubAllEnvs();
     vi.stubEnv('CONSOLIDATION_SIMILARITY_THRESHOLD', '0.75');
+    // 요약(summarize) 시나리오 시험이다. 기본값은 link 라 명시한다.
+    vi.stubEnv('CONSOLIDATION_MODE', 'summarize');
     delete process.env.OPENAI_API_KEY;
     delete process.env.GEMINI_API_KEY;
     db = await initializeDatabase(':memory:');
@@ -31,6 +33,7 @@ describe('test-sleep-consolidation', () => {
       /* ignore */
     }
     await cleanupTestDatabase(db);
+    vi.unstubAllEnvs();
   });
 
   function seedCluster(

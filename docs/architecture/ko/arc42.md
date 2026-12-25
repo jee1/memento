@@ -291,7 +291,7 @@ rateLimit → programmaticAuth → resolveCaller → ownerScope → httpAudit �
 
 | Job | 주기 | 역할 |
 |-----|------|------|
-| `sleep_consolidation_batch` | 1h | 에피소드 → 시맨틱 |
+| `sleep_consolidation_batch` | 1h | 비슷한 에피소드 잇기(기본), `summarize`이면 시맨틱 증류 |
 | `cleanup` | 24h | TTL 만료 정리 |
 | `meta_memory_introspection` | 6h | 저신뢰 기억 식별 |
 | `quality_measurement_batch` | 24h | 검색 품질 측정 |

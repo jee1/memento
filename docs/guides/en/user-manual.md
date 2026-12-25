@@ -136,7 +136,7 @@ Memento distinguishes four memory types that govern storage purpose and automati
 
 Memories tagged `user-directive` (the owner's standing instructions) are never removed by the automatic cleanup, whatever their type.
 
-While a semantic memory that summarizes episodic memories (for example from sleep consolidation) still exists, the automatic cleanup also keeps those source episodes. Once the summary is deleted, the sources follow the rules above again. With default settings the summaries written by sleep consolidation (importance 0.55) are never removed by the automatic cleanup, so their sources stay until you delete the summary. Deleting a source yourself with `forget` still works.
+While a semantic memory that summarizes episodic memories (for example from sleep consolidation) still exists, the automatic cleanup also keeps those source episodes. Once the summary is deleted, the sources follow the rules above again. By default sleep consolidation only links similar episodic memories and writes no summary (set `CONSOLIDATION_MODE=summarize` to write them). With default settings the summaries it has written (importance 0.55) are never removed by the automatic cleanup, so their sources stay until you delete the summary. Deleting a source yourself with `forget` still works.
 
 ```bash
 # Working memory — short-lived context

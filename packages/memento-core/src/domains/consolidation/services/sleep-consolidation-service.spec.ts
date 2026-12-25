@@ -67,12 +67,15 @@ describe('SleepConsolidationService', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     vi.stubEnv('CONSOLIDATION_SIMILARITY_THRESHOLD', '0.75');
+    // 이 파일의 시험은 대부분 요약 동작을 본다. 기본값(link)은 #1627 describe 가 따로 본다.
+    vi.stubEnv('CONSOLIDATION_MODE', 'summarize');
     db = new Database(':memory:');
     applyConsolidationTestSchema(db);
   });
 
   afterEach(() => {
     db.close();
+    vi.unstubAllEnvs();
   });
 
   it('creates semantic, relations, and marks episodics consolidated when LLM summary succeeds', async () => {
@@ -1307,8 +1310,8 @@ describe('SleepConsolidationService', () => {
       };
     }
 
-    it('links cluster with REFERENCES, preserves importance and memory count, no LLM', async () => {
-      vi.stubEnv('CONSOLIDATION_MODE', 'link');
+    it.each(['link', undefined])('links cluster with REFERENCES, preserves importance and memory count, no LLM (mode=%s)', async mode => {
+      vi.stubEnv('CONSOLIDATION_MODE', mode);
       insertEpisodic(db, 'e_high', { owner: 'agent-x', importance: 0.9, content: 'alpha' });
       insertEpisodic(db, 'e_low', { owner: 'agent-x', importance: 0.4, content: 'beta' });
       insertEmbedding(db, 'e_high', emb);

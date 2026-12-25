@@ -1,5 +1,5 @@
 /**
- * Sleep consolidation 배치 — 오프라인 에피소딕→시맨틱 증류
+ * Sleep consolidation 배치 — 비슷한 에피소딕 잇기(기본 link), summarize 이면 시맨틱 증류
  */
 
 import type { SleepConsolidationService } from '../../../domains/consolidation/services/sleep-consolidation-service.js';

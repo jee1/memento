@@ -2,7 +2,7 @@
 
 ## Why Memento Needs an LLM
 
-Memento does more than store and retrieve memories. When a new memory is saved, the system extracts semantic relationships with existing memories. Over time, episodic memories are consolidated into semantic knowledge. Procedural memories are analyzed when versions change. All of this intelligent processing relies on an LLM.
+Memento does more than store and retrieve memories. When a new memory is saved, the system extracts semantic relationships with existing memories. If configured, episodic memories are consolidated into semantic knowledge over time. Procedural memories are analyzed when versions change. All of this intelligent processing relies on an LLM.
 
 The LLM provider (used for reasoning and text generation) is configured independently from the embedding provider (used to convert text into vectors). You can, for example, use local minilm for embeddings while relying on Ollama for relation extraction and consolidation.
 
@@ -94,6 +94,8 @@ LLM_MODEL_RELATION_EXTRACTION=   # relation extraction between memories
 LLM_MODEL_PROCEDURAL=            # procedural memory processing
 LLM_MODEL_CONSOLIDATION=         # episodic → semantic consolidation
 ```
+
+Consolidation calls the summary LLM only with `CONSOLIDATION_MODE=summarize`. The default, `link`, only links similar memories and does not use `LLM_MODEL_CONSOLIDATION`. The cluster judge, `CONSOLIDATION_JUDGE=typesafe`, is a separate setting: when it is on, `link` also calls the external judge model.
 
 When set, these values take precedence over the provider's default model (`OPENAI_LLM_MODEL`, `GEMINI_LLM_MODEL`, or `OLLAMA_MODEL`) — **only while the runtime provider still equals the bound provider** (see binding rule below). The resolution order for any given LLM call is:
 

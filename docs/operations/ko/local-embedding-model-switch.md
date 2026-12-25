@@ -7,7 +7,7 @@
 - 새 버전이 기동하면 HTTP 서버를 띄운 프로세스가 옛 모델 벡터를 다시 만든다(모델 이주). 이주 중 벡터 검색은 새 모델 행만 비교한다. 의미 레인이 덜 찰 뿐 틀린 결과가 섞이지 않는다.
 - 운영 DB 사본 리허설(2026-11-15, 활성 기억 13,510건, 1GiB cgroup): 실행 14회, 580초, 최대 RSS 903MB, 실행 하나 최대 96초. 끝난 뒤 옛 모델 native 행 1건이 남았고 지운 기억의 행이다(이주 대상 아님).
 - 기억끼리 기준값의 척도가 바뀐다(CHANGELOG #1729 PR 8). `.env` 에 `CONSOLIDATION_SIMILARITY_THRESHOLD`, `CONSOLIDATION_MERGE_SIMILARITY_THRESHOLD`, `MEMENTO_REMEMBER_DEDUP_THRESHOLD` 를 앞 모델 값으로 적어 두었으면 배포 전에 지운다.
-- `CONSOLIDATION_JUDGE` 를 확인한다. `typesafe` 가 아니면 Sleep consolidation 은 코사인 군집만으로 요약한다. agent_panel 판정에서 군집 기준값 띠의 쌍은 두 모델 모두 합칠 쌍이 0% 였고, 사본에서 새 기준값의 군집은 93개에서 153개, 군집에 든 episodic 은 775건에서 964건으로 는다.
+- `CONSOLIDATION_JUDGE` 를 확인한다. `typesafe` 가 아니면 Sleep consolidation 은 코사인 군집만으로 잇는다(`CONSOLIDATION_MODE=summarize` 이면 요약한다). agent_panel 판정에서 군집 기준값 띠의 쌍은 두 모델 모두 합칠 쌍이 0% 였고, 사본에서 새 기준값의 군집은 93개에서 153개, 군집에 든 episodic 은 775건에서 964건으로 는다.
 
 ## 집 PC (Docker)
 

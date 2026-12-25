@@ -47,7 +47,7 @@ Four memory types, with different TTLs:
 | `semantic` | Forget score decides after 180 days unused | Knowledge, facts, rules |
 | `procedural` | Forget score decides after 90 days unused | Repeatable workflows |
 
-As episodic memories accumulate, triple extraction and sleep consolidation distill them into semantic memories. Deletion follows a soft-delete (`is_deleted = true`) then hard-delete cycle.
+As episodic memories accumulate, sleep consolidation links similar ones (with `CONSOLIDATION_MODE=summarize`, it summarizes them into semantic memories instead). Deletion follows a soft-delete (`is_deleted = true`) then hard-delete cycle.
 
 ### search
 
@@ -98,7 +98,7 @@ Versioned procedural memory. Multiple versions of the same workflow share a `ver
 
 ### consolidation
 
-The **Sleep Consolidation** service distills episodic memories into semantic ones. `SleepConsolidationService` runs every hour, condensing key facts from episodic records into semantic memory — named after the human mechanism by which short-term memories consolidate into long-term ones during sleep.
+The **Sleep Consolidation** service groups similar episodic memories. `SleepConsolidationService` runs every hour. By default (`CONSOLIDATION_MODE=link`) it only links similar episodic memories with `REFERENCES` relations and writes no summary. With `CONSOLIDATION_MODE=summarize` it uses an LLM to condense key facts into semantic memory. It is named after the human mechanism by which short-term memories consolidate into long-term ones during sleep.
 
 ### monitoring
 
@@ -139,7 +139,7 @@ Do not hard-code tool counts here. Canonical registration and default exposure (
 | `cleanup` | 24 hours | Delete TTL-expired memories (forgetting policy) |
 | `monitoring` | 5 minutes | Collect performance metrics |
 | `healthcheck` | 5 minutes | Check scheduler and DB health |
-| `sleep_consolidation_batch` | 1 hour | Distill episodic → semantic memories |
+| `sleep_consolidation_batch` | 1 hour | Link similar episodic memories (default); distill into semantic memories with `summarize` |
 | `quality_measurement_batch` | 24 hours | Measure memory quality metrics |
 | `memory_review_candidates` | 24 hours | Refresh spaced-repetition review queue |
 | `meta_memory_introspection` | 6 hours | Identify low-confidence memories |

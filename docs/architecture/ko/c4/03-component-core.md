@@ -33,7 +33,7 @@ C4Component
         Component(embedding, "Embedding Service", "domains/embedding/", "MemoryEmbeddingService + ProviderFactory (tfidf/minilm/openai/gemini)")
         Component(anchor, "Anchor Manager", "domains/anchor/", "A/B/C 슬롯 앵커·search_local 그래프 탐색")
         Component(relation, "Relation Graph", "domains/relation/", "memory_link, Triple 추출·관계 그래프")
-        Component(consolidation, "Sleep Consolidation", "domains/consolidation/", "에피소드→시맨틱 증류 + ConsolidationScore")
+        Component(consolidation, "Sleep Consolidation", "domains/consolidation/", "비슷한 에피소드 잇기(summarize 이면 시맨틱 증류) + ConsolidationScore")
         Component(forgetting, "Forgetting Policy", "domains/forgetting/", "TTL·Forget Score 기반 정리")
         Component(metaMem, "Meta Memory / Introspection", "introspection/", "MetaMemoryService, IntrospectionScanCache, heal 후보")
         Component(telemetry, "Telemetry Service", "domains/telemetry/", "owner/agent 컨텍스트·search/feedback 품질 텔레메트리")
@@ -163,7 +163,7 @@ S = α·relevance + β·recency + γ·importance
 |----------|------|
 | **Anchor Manager** | A/B/C 슬롯, `search_local` 그래프 탐색, `owner_id`별 독립 앵커맵 |
 | **Relation Graph** | `memory_link`, Triple 추출(`TripleExtractionService`), LLM 관계 추출 |
-| **Sleep Consolidation** | 에피소드→시맨틱 증류, `ConsolidationScoreService` |
+| **Sleep Consolidation** | 비슷한 에피소드 잇기(기본), `summarize`이면 시맨틱 증류, `ConsolidationScoreService` |
 | **Forgetting Policy** | TTL·Forget Score, pinned 제외, 24h 배치 정리 |
 
 ---

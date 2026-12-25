@@ -22,7 +22,7 @@ These jobs run through **BatchScheduler** (queue and/or cron):
 | Job | Trigger | Role |
 |-----|---------|------|
 | Per-item relation extraction | JobQueue (`addJob` from remember-tool) | Enqueued right after episodic save |
-| `sleep_consolidation_batch` | Every hour | Episodic → semantic distillation (`SleepConsolidationService`) |
+| `sleep_consolidation_batch` | Every hour | Link similar episodic memories (default); episodic → semantic distillation with `CONSOLIDATION_MODE=summarize` (`SleepConsolidationService`) |
 | `quality_measurement_batch` | Every 24h | Memory quality measurement |
 | `cleanup` | Every 24h | TTL-expired memory cleanup |
 | `memory_review_candidates` | Every 24h | Spaced-repetition review queue refresh |
