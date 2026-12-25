@@ -14,6 +14,37 @@ import type { ServerServices } from '../../bootstrap.js';
 import { TELEMETRY_PERIODS, effectiveTelemetryPeriod } from './admin-telemetry-utils.js';
 import { respondInternalError } from '../../utils/respond-internal-error.js';
 
+/** 거르기에 쓸 이벤트 종류. 새 종류를 빠뜨리면 거르기가 조용히 풀리므로 타입 검사가 잡게 한다 */
+const EVENT_TYPES: Record<EventType, true> = {
+  'memory.search.requested': true,
+  'memory.search.candidates_retrieved': true,
+  'memory.search.reranked': true,
+  'memory.search.selected': true,
+  'memory.search.empty': true,
+  'memory.search.failed': true,
+  'memory.search.gate_drift': true,
+  'memory.injection.item_filtered': true,
+  'memory.attachment.failed': true,
+  'memory.write.requested': true,
+  'memory.write.completed': true,
+  'memory.write.inplace_updated': true,
+  'memory.link.asked': true,
+  'memory.link.judged': true,
+  'memory.feedback.positive': true,
+  'memory.feedback.negative': true,
+  'consolidation.performed': true,
+  'telemetry.cleanup.performed': true,
+  'agent.summary.completed': true,
+  'agent.summary.failed': true,
+  'agent.summary.skipped': true,
+  'agent.injection.completed': true,
+  'agent.injection.used': true,
+  'agent.promotion.extracted': true,
+  'agent.promotion.approved': true,
+  'agent.promotion.rejected': true,
+  'agent.promotion.usage': true,
+};
+
 function telemetryUnavailable(res: Response) {
   return res.status(503).json({ error: 'DB unavailable' });
 }
@@ -146,25 +177,8 @@ function getTelemetryEvents(db: Database.Database | null, serverServices: Server
         return res.status(400).json({ error: 'Invalid outcome' });
       }
       const etRaw = req.query.event_type as string | undefined;
-      const known: EventType[] = [
-        'memory.search.requested',
-        'memory.search.candidates_retrieved',
-        'memory.search.reranked',
-        'memory.search.selected',
-        'memory.search.empty',
-        'memory.search.failed',
-        'memory.search.gate_drift',
-        'memory.attachment.failed',
-        'memory.write.requested',
-        'memory.write.completed',
-        'memory.write.inplace_updated',
-        'memory.feedback.positive',
-        'memory.feedback.negative',
-        'consolidation.performed',
-        'telemetry.cleanup.performed'
-      ];
       const eventType =
-        etRaw && known.includes(etRaw as EventType) ? (etRaw as EventType) : undefined;
+        etRaw && Object.hasOwn(EVENT_TYPES, etRaw) ? (etRaw as EventType) : undefined;
 
       const data = serverServices.telemetryService.getEvents({
         event_type: eventType,

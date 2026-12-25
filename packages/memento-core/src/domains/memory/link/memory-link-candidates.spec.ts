@@ -183,6 +183,29 @@ describe('findLinkCandidates', () => {
     expect(query('mem-newer')).toEqual([]);
   });
 
+  it.each([
+    ['경계에 걸치면', 196, false],
+    ['200자에서 딱 끝나면', 195, true],
+  ])('번호가 %s 잘린 번호로 읽지 않는다', (_label, before, shouldFind) => {
+    const content = `${'가'.repeat(before)}#2175 창고 이전`;
+    insertMemory('mem-truncated', { content: '#217 다른 일', createdAt: minutesAgo(40) });
+    insertMemory('mem-older', { content: '#2175 창고 이전', createdAt: minutesAgo(30) });
+    insertMemory('mem-newer', { content, createdAt: minutesAgo(5) });
+    expect(query('mem-newer').map((c) => c.id)).toEqual(shouldFind ? ['mem-older'] : []);
+  });
+
+  it('더 긴 번호와 본문 뒤쪽의 언급이 300건을 넘어도 드문 번호의 앞 기록을 찾는다', () => {
+    insertMemory('mem-older', { content: '#193 창고 이전', createdAt: minutesAgo(1000) });
+    core.db.transaction(() => {
+      for (let i = 0; i < 310; i++) {
+        const content = i % 2 === 0 ? `#193${i % 10} 다른 일` : `${'가'.repeat(210)}#193`;
+        insertMemory(`mem-noise-${i}`, { content, vector: null, createdAt: minutesAgo(900 - i) });
+      }
+    })();
+    insertMemory('mem-newer', { content: '#193 창고 이전 둘째', createdAt: minutesAgo(5) });
+    expect(query('mem-newer').map((c) => c.id)).toEqual(['mem-older']);
+  });
+
   it('다른 owner 의 행 16건이 같은 번호를 가져도 결과가 달라지지 않는다', () => {
     for (let i = 0; i < 16; i++) {
       insertMemory(`mem-other-${i}`, { ownerId: 'owner-b', createdAt: minutesAgo(120 - i) });

@@ -168,7 +168,8 @@ describe('link_memory', () => {
     ['지워진 앞 기억', { rows: { older: { isDeleted: 1 } } }],
     ['대체된 앞 기억', { rows: { older: { supersededBy: 'mem_live-target' }, extraLive: ['mem_live-target'] } }],
     ['코사인이 모자란 앞 기억', { rows: { newer: { vector: vectorWithCosine(1) }, older: { vector: vectorWithCosine(0.69) } } }],
-    ['벡터 없는 새 기억', { rows: { newer: { vector: null } } }],
+    ['벡터가 아직 없는 새 기억과 번호가 다른 앞 기억', { rows: { newer: { vector: null }, older: { content: '#5678 창고 이전 기록' } } }],
+    ['벡터가 아직 없는 남의 새 기억', { rows: { newer: { vector: null, ownerId: 'owner-b' }, older: { ownerId: 'owner-b' } } }],
     ['첨부 있는 앞 기억', { rows: { older: { originSource: ATTACHED } } }],
     ['번호가 다른 앞 기억', { rows: { older: { content: '#5678 창고 이전 기록' } } }],
     ['읽기 권한 없는 호출자', { context: { canReadMemories: false } }],
@@ -178,6 +179,14 @@ describe('link_memory', () => {
     const result = await tool.handle({ memory_id: newerId, earlier_id: olderId, ...ANSWER, ...args }, context);
     expect(result).toEqual(REJECTION);
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it('새 기억의 벡터가 아직 저장되지 않아도 답을 받는다', async () => {
+    const { olderId, newerId } = seed({ newer: { vector: null } });
+    const { context, record } = makeContext();
+    const result = await tool.handle({ memory_id: newerId, earlier_id: olderId, ...ANSWER }, context);
+    expect(JSON.parse(result.content[0]!.text!)).toMatchObject({ success: true });
+    expect(record).toHaveBeenCalledTimes(1);
   });
 
   it('기록이 실패해도 같은 오류를 주고 경고에 대상 글이 없다', async () => {

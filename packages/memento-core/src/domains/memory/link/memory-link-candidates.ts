@@ -39,9 +39,37 @@ function parseTags(tagsJson: string | null): string[] {
 }
 
 /** 표기(`#`, 이슈, issue, PR)가 붙은 번호만 센다. 맨 숫자 태그 `1234` 는 날짜나 다른 수이기도 해서 번호로 보지 않는다 */
-function linkIssueNumbers(head: string, tagsJson: string | null): string[] {
+function linkIssueNumbers(headAndNext: string, tagsJson: string | null): string[] {
+  // 앞 글자 수를 넘으면 한 글자를 더 읽은 것이다. 경계에 걸친 #2175 를 217 로 읽지 않게 걸친 낱말을 버린다
+  const head = [...headAndNext].length > HEAD_CHARS ? headAndNext.replace(/[\dA-Za-z]+$/, '') : headAndNext;
   const numbers = new Set([head, ...parseTags(tagsJson)].flatMap(issueNumbers));
   return [...numbers].slice(0, ISSUES_PER_MEMORY_MAX);
+}
+
+/** 유사도를 뺀 나머지 규칙(번호, 범위, 순서, 첨부)에 맞는 앞 기록 */
+export function findSameIssueEarlier(
+  db: Database.Database,
+  memoryId: string,
+  scope: CallerMemoryScope,
+): Map<string, LinkRow> {
+  const none = new Map<string, LinkRow>();
+  const newer = findCurrentLinkRow(db, memoryId, scope, HEAD_CHARS + 1);
+  if (!newer || newer.type !== 'episodic') return none;
+
+  const collected = new Map<string, LinkRow>();
+  for (const issue of linkIssueNumbers(newer.head, newer.tags)) {
+    const rows = findEarlierLinkRowsMentioningIssue(db, issue, newer, HEAD_CHARS + 1, ISSUE_SCAN_LIMIT);
+    const same = rows.filter((row) => linkIssueNumbers(row.head, row.tags).includes(issue));
+    if (rows.length >= ISSUE_SCAN_LIMIT || same.length > ISSUE_GROUP_MAX) continue;
+    for (const row of same) collected.set(row.id, row);
+  }
+  if (collected.size === 0) return none;
+
+  // 첨부 글(사진 설명, 받아쓰기)은 recall 로 직접 찾을 때만 보여 준다
+  const attachmentIds = attachmentMemoriesAmong(db, [memoryId, ...collected.keys()]);
+  if (attachmentIds.has(memoryId)) return none;
+  for (const id of attachmentIds) collected.delete(id);
+  return collected;
 }
 
 /** 유사도 큰 순, 같으면 늦게 저장한 순 */
@@ -52,28 +80,12 @@ export function findLinkCandidates(
   scope: CallerMemoryScope,
   minSimilarity: number,
 ): LinkCandidate[] {
-  const newer = findCurrentLinkRow(db, memoryId, scope, HEAD_CHARS);
-  if (!newer || newer.type !== 'episodic') return [];
+  const earlier = findSameIssueEarlier(db, memoryId, scope);
+  if (earlier.size === 0) return [];
 
-  const collected = new Map<string, LinkRow>();
-  for (const issue of linkIssueNumbers(newer.head, newer.tags)) {
-    const rows = findEarlierLinkRowsMentioningIssue(db, issue, newer, HEAD_CHARS, ISSUE_SCAN_LIMIT);
-    const same = rows.filter((row) => linkIssueNumbers(row.head, row.tags).includes(issue));
-    if (rows.length >= ISSUE_SCAN_LIMIT || same.length > ISSUE_GROUP_MAX) continue;
-    for (const row of same) collected.set(row.id, row);
-  }
-  if (collected.size === 0) return [];
-
-  // 첨부 글(사진 설명, 받아쓰기)은 recall 로 직접 찾을 때만 보여 준다
-  const ids = [...collected.keys()];
-  const attachmentIds = attachmentMemoriesAmong(db, [memoryId, ...ids]);
-  if (attachmentIds.has(memoryId)) return [];
-  const candidates = ids.filter((id) => !attachmentIds.has(id));
-  if (candidates.length === 0) return [];
-
-  const vectors = loadCurrentNativeVectors(db, candidates, 'minilm');
+  const vectors = loadCurrentNativeVectors(db, [...earlier.keys()], 'minilm');
   const scored: LinkCandidate[] = [];
-  for (const id of candidates) {
+  for (const id of earlier.keys()) {
     const stored = vectors.get(id)?.embedding;
     if (!stored) continue;
     const similarity = cosineSimilarity(vector, stored);
@@ -81,8 +93,8 @@ export function findLinkCandidates(
   }
   scored.sort((a, b) => {
     if (b.similarity !== a.similarity) return b.similarity - a.similarity;
-    const rowA = collected.get(a.id)!;
-    const rowB = collected.get(b.id)!;
+    const rowA = earlier.get(a.id)!;
+    const rowB = earlier.get(b.id)!;
     if (rowA.created_at !== rowB.created_at) return rowB.created_at.localeCompare(rowA.created_at);
     return rowB.row_no - rowA.row_no;
   });

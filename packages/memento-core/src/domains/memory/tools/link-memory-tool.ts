@@ -11,7 +11,7 @@ import { callerMemoryScope, callerRecordOwnerId } from '../../../tools/caller-sc
 import { logger } from '../../../shared/utils/logger.js';
 import { LOCAL_EMBEDDING_MODEL } from '../../../shared/config/embedding-models.js';
 import { loadCurrentNativeVector } from '../../../shared/utils/current-native-embedding.js';
-import { findLinkCandidates } from '../link/memory-link-candidates.js';
+import { findLinkCandidates, findSameIssueEarlier } from '../link/memory-link-candidates.js';
 import {
   LINK_ANSWER_PROPERTIES,
   LINK_ANSWER_SHAPE,
@@ -63,7 +63,8 @@ export class LinkMemoryTool extends BaseTool {
   private wasAskable(context: ToolContext, memoryId: string, earlierId: string): boolean {
     if (context.canReadMemories === false) return false;
     const vector = loadCurrentNativeVector(context.db, memoryId, 'minilm');
-    if (!vector) return false;
+    // 벡터는 저장 응답이 나간 뒤에 써진다. 바로 온 답이나 임베딩이 실패한 기억의 답은 유사도만 빼고 확인한다
+    if (!vector) return findSameIssueEarlier(context.db, memoryId, callerMemoryScope(context)).has(earlierId);
     // 저장된 벡터는 float32 라 물을 때 쓴 벡터와 끝자리가 다르다
     const minSimilarity = LOCAL_EMBEDDING_MODEL.memorySimilarity.memoryLink - 1e-6;
     return findLinkCandidates(context.db, memoryId, vector.embedding, callerMemoryScope(context), minSimilarity)

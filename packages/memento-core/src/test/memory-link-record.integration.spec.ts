@@ -147,6 +147,18 @@ describe('앞 기록에 이을지 묻는 기능을 켠 설치', () => {
     }
   });
 
+  it('임베딩이 저장되기 전에 물음에 바로 답해도 받는다', async () => {
+    const first = await remember(FIRST);
+    const second = await call<RememberResponse>('remember', SECOND);
+    core.db.prepare('DELETE FROM memory_embedding WHERE memory_id = ?').run(second.memory_id);
+    expect(second.link_question?.earlier_id).toBe(first.memory_id);
+
+    const answered = await call<{ success: boolean }>('link_memory', {
+      memory_id: second.memory_id, earlier_id: first.memory_id, ...ANSWER,
+    });
+    expect(answered.success).toBe(true);
+  });
+
   it.each([
     ['type 이 semantic', { ...SECOND, type: 'semantic' }, {}],
     ['본문과 태그에 번호가 없음', { ...SECOND, content: '창고 이전 둘째 기록. 남은 짐을 모두 옮겼다.', tags: [] }, {}],

@@ -656,6 +656,23 @@ describe('admin.routes telemetry', () => {
     }
   });
 
+  it.each(['memory.link.judged', 'agent.injection.completed'])(
+    'GET /admin/telemetry/events 는 event_type=%s 로 거른다',
+    async (eventType) => {
+      const getEvents = vi.fn(() => ({ events: [], total: 0 }));
+      const app = express();
+      app.use('/admin', createAdminRouter(db, { telemetryService: { getEvents } } as unknown as ServerServices));
+      const { server, port } = await listen(app);
+      try {
+        const res = await getAdmin(port, `/admin/telemetry/events?event_type=${eventType}`);
+        expect(res.statusCode).toBe(200);
+        expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ event_type: eventType }));
+      } finally {
+        await new Promise<void>(r => server.close(() => r()));
+      }
+    }
+  );
+
   it('GET /admin/telemetry/events from>to 이면 400', async () => {
     const app = express();
     app.use(
