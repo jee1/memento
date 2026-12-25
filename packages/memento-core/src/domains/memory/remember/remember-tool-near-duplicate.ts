@@ -40,11 +40,13 @@ export interface SimilarityWarning {
   truncated?: boolean;
 }
 
-interface NearDuplicateSearchResult {
+export interface NearDuplicateSearchResult {
   candidates: NearDuplicateCandidate[];
   truncated: boolean;
   /** 후보 id 별 본문. 병합 판정이 쓴다. 이미 읽은 값이라 조회가 늘지 않는다 */
   contents: Map<string, string>;
+  /** 저장할 글의 벡터. 벡터를 만들지 못했으면 없다 */
+  queryVector?: { embedding: number[]; provider: string };
 }
 
 export function buildRelatedMemories(
@@ -231,6 +233,7 @@ export async function findNearDuplicateCandidates(
     }
 
     const prov = unified.getCurrentProviderName() ?? 'tfidf';
+    const queryVector = { embedding: qEmb.embedding, provider: prov };
     const hits = await vecEng.search(
       qEmb.embedding,
       {
@@ -246,12 +249,12 @@ export async function findNearDuplicateCandidates(
     const truncated = hits.length >= NEAR_DUP_VECTOR_LIMIT;
     const scopedHits = hits.filter((hit) => hit.similarity >= threshold && scopeMatchesHit(scope, hit));
     if (scopedHits.length === 0) {
-      return { candidates: [], truncated, contents: new Map() };
+      return { candidates: [], truncated, contents: new Map(), queryVector };
     }
 
     const contentById = await loadCandidateContents(db, scopedHits.map((hit) => hit.memory_id), host);
     if (!contentById) {
-      return { candidates: [], truncated, contents: new Map() };
+      return { candidates: [], truncated, contents: new Map(), queryVector };
     }
 
     const lexicalFloor = mementoConfig.rememberDedupLexicalFloor;
@@ -267,7 +270,7 @@ export async function findNearDuplicateCandidates(
       })
       .filter((candidate) => lexicalFloor === 0 || candidate.lexical_overlap >= lexicalFloor);
 
-    return { candidates, truncated, contents: new Map(candidates.map((c) => [c.id, contentById.get(c.id) ?? ''])) };
+    return { candidates, truncated, contents: new Map(candidates.map((c) => [c.id, contentById.get(c.id) ?? ''])), queryVector };
   } catch (error) {
     host?.logWarning('near-dup candidate search failed (fail-open)', {
       error: error instanceof Error ? error.message : String(error),

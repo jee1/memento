@@ -9,7 +9,6 @@ import type { ToolContext, ToolResult } from '../../../tools/types.js';
 import { CommonSchemas } from '../../../tools/types.js';
 import { callerMemoryScope, callerRecordOwnerId } from '../../../tools/caller-scope.js';
 import { logger } from '../../../shared/utils/logger.js';
-import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import { LOCAL_EMBEDDING_MODEL } from '../../../shared/config/embedding-models.js';
 import { loadCurrentNativeVector } from '../../../shared/utils/current-native-embedding.js';
 import { findLinkCandidates } from '../link/memory-link-candidates.js';
@@ -30,16 +29,9 @@ export class LinkMemoryTool extends BaseTool {
     super('link_memory', LINK_MEMORY_DESCRIPTION, {
       type: 'object',
       properties: {
-        memory_id: {
-          type: 'string',
-          pattern: MEMORY_ID_PATTERN,
-          description: '새 기록',
-        },
-        earlier_id: {
-          type: 'string',
-          pattern: MEMORY_ID_PATTERN,
-          description: '앞 기록',
-        },
+        // 꼴은 zod 가 검사한다. pattern 을 적으면 첨부를 켠 설치의 정의 합계가 8,000자를 넘는다
+        memory_id: { type: 'string', description: '새 기록' },
+        earlier_id: { type: 'string', description: '앞 기록' },
         ...LINK_ANSWER_PROPERTIES,
       },
       required: ['memory_id', 'earlier_id', ...Object.keys(LINK_ANSWER_PROPERTIES)],

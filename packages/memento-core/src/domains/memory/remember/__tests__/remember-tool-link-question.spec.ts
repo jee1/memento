@@ -2,18 +2,18 @@
  * 물음 글의 자료 경계와, 저장 뒤에 불리는 askMemoryLink 가 던지지 않는지를 확인한다.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDatabase, createMementoCore, type MementoCoreInstance } from '../../../index.js';
-import { encodeFloat32Embedding } from '../../../shared/utils/embedding-serialization.js';
-import { LOCAL_EMBEDDING_MODEL } from '../../../shared/config/embedding-models.js';
-import type { ToolContext } from '../../../tools/types.js';
-import { askMemoryLink, renderLinkQuestion } from './memory-link-question.js';
+import { closeDatabase, createMementoCore, type MementoCoreInstance } from '../../../../index.js';
+import { encodeFloat32Embedding } from '../../../../shared/utils/embedding-serialization.js';
+import { LOCAL_EMBEDDING_MODEL } from '../../../../shared/config/embedding-models.js';
+import type { ToolContext } from '../../../../tools/types.js';
+import { askMemoryLink, renderLinkQuestion } from '../remember-tool-link-question.js';
 import {
   LINK_EARLIER_LABEL,
   LINK_NEWER_LABEL,
   LINK_QUESTION_CLOSING,
   LINK_QUESTION_INTRO,
   LINK_QUESTION_RULES,
-} from './memory-link-text.js';
+} from '../../link/memory-link-text.js';
 
 let core: MementoCoreInstance;
 

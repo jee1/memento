@@ -804,6 +804,17 @@ export function findEarlierLinkRowsMentioningIssue(
       newer.created_at, newer.created_at, newer.row_no, limit) as LinkRow[];
 }
 
+export interface LinkTextRow {
+  id: string;
+  content: string;
+  created_at: string;
+}
+
+/** 물음에 실을 본문. 읽을 수 있는 짝인지는 부르는 쪽이 먼저 확인한다 */
+export function findLinkText(db: Database.Database, id: string): LinkTextRow | undefined {
+  return db.prepare('SELECT id, content, created_at FROM memory_item WHERE id = ?').get(id) as LinkTextRow | undefined;
+}
+
 export interface RelationEdgeRow {
   source_id: string;
   target_id: string;

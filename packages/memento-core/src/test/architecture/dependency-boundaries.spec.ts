@@ -145,6 +145,7 @@ const TOOLS_TO_DOMAIN_ALLOWLIST = [
     'domains/memory/procedural/remember-procedure-tool.ts',
     'domains/memory/introspection/get-introspection-summary-tool.ts',
     'domains/memory/tools/feedback-tool.ts',
+    'domains/memory/tools/link-memory-tool.ts',
     'domains/telemetry/tools/get-telemetry-summary-tool.ts',
     'domains/relation/tools/add-relation-tool.ts',
     'domains/relation/tools/get-relations-tool.ts',
@@ -153,7 +154,7 @@ const TOOLS_TO_DOMAIN_ALLOWLIST = [
     'domains/memory/tools/wipe-memory-tool.ts',
   ] },
 ] as const;
-const FROZEN_TOOLS_TO_DOMAIN_EDGE_COUNT = 38;
+const FROZEN_TOOLS_TO_DOMAIN_EDGE_COUNT = 39;
 const TOOL_CONTRACT_FILES = new Set(['tools/types.ts', 'tools/base-tool.ts', 'tools/caller-scope.ts']);
 
 /**

@@ -6,15 +6,16 @@ import { randomBytes } from 'node:crypto';
 import { LOCAL_EMBEDDING_MODEL } from '../../../shared/config/embedding-models.js';
 import { callerMemoryScope } from '../../../tools/caller-scope.js';
 import type { ToolContext } from '../../../tools/types.js';
-import type { RememberToolHost } from '../remember/remember-tool-host.js';
-import { findLinkCandidates } from './memory-link-candidates.js';
+import type { RememberToolHost } from './remember-tool-host.js';
+import { findLinkText, type LinkTextRow } from '../repositories/memory-item-repository.js';
+import { findLinkCandidates } from '../link/memory-link-candidates.js';
 import {
   LINK_EARLIER_LABEL,
   LINK_NEWER_LABEL,
   LINK_QUESTION_CLOSING,
   LINK_QUESTION_INTRO,
   LINK_QUESTION_RULES,
-} from './memory-link-text.js';
+} from '../link/memory-link-text.js';
 
 export interface LinkQuestion {
   memory_id: string;
@@ -22,19 +23,13 @@ export interface LinkQuestion {
   question: string;
 }
 
-interface LinkMemory {
-  id: string;
-  content: string;
-  created_at: string;
-}
-
 /** 본문은 저장된 자료라 경계 표시를 흉내 낼 수 있다 */
-function renderRecord(label: string, memory: LinkMemory, marker: string): string {
+function renderRecord(label: string, memory: LinkTextRow, marker: string): string {
   const content = memory.content.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
   return [`[${label}] 저장 ${memory.created_at}`, `<<<${label} ${marker}`, content, `${label} ${marker}>>>`].join('\n');
 }
 
-export function renderLinkQuestion(newer: LinkMemory, earlier: LinkMemory): LinkQuestion {
+export function renderLinkQuestion(newer: LinkTextRow, earlier: LinkTextRow): LinkQuestion {
   const marker = randomBytes(4).toString('hex');
   const question = [
     LINK_QUESTION_INTRO,
@@ -66,11 +61,8 @@ export function askMemoryLink(
     const best = candidates[0];
     if (!best) return undefined;
 
-    const rows = context.db
-      .prepare('SELECT id, content, created_at FROM memory_item WHERE id IN (?, ?)')
-      .all(memoryId, best.id) as LinkMemory[];
-    const newer = rows.find((row) => row.id === memoryId);
-    const earlier = rows.find((row) => row.id === best.id);
+    const newer = findLinkText(context.db, memoryId);
+    const earlier = findLinkText(context.db, best.id);
     if (!newer || !earlier) return undefined;
 
     context.services.telemetryService?.record({

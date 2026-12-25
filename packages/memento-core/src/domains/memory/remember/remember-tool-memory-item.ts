@@ -40,9 +40,11 @@ import {
   selectMergeTarget,
   type MergeTarget,
   type NearDuplicateCandidate,
+  type NearDuplicateSearchResult,
   type SimilarityWarning,
 } from './remember-tool-near-duplicate.js';
 import { RELATED_MEMORIES_NOTE, relatedMemoriesLimit } from '../related/related-memories.js';
+import { askMemoryLink, type LinkQuestion } from './remember-tool-link-question.js';
 import {
   reconfirmSameContentMemory,
   type MemoryReconfirmIncoming,
@@ -423,6 +425,7 @@ interface WriteDraft {
   nearDupPreviews: Map<string, string>;
   nearDupMerged: boolean;
   importanceGiven: boolean;
+  queryVector: NearDuplicateSearchResult['queryVector'];
 }
 
 /** memory_id 로 지정한 갱신 대상을 검증해 draft 에 싣는다 (#1000) */
@@ -500,6 +503,7 @@ async function resolveWriteTarget(
     nearDupPreviews: new Map(),
     nearDupMerged: false,
     importanceGiven: ctx.importanceGiven !== false,
+    queryVector: undefined,
   };
 
   if (params.memory_id) {
@@ -580,6 +584,7 @@ async function resolveNearDuplicates(
     draft.nearDupCandidates = nearDupResult.candidates;
     draft.nearDupTruncated = nearDupResult.truncated;
     draft.nearDupContents = nearDupResult.contents;
+    draft.queryVector = nearDupResult.queryVector;
     draft.nearDupPreviews = buildRelatedPreviews(nearDupResult.candidates, nearDupResult.contents, context);
     if (isNearDupMergeType(type) && nearDupResult.candidates.length > 0) {
       // 받아쓰거나 그림을 설명하는 중인 기억에 병합하면 그 사이 본문과 첨부 기록이 바뀐다(#1937 spec 19.1 규칙 1, 21.2)
@@ -717,6 +722,21 @@ async function storeWithJobs(
   return stored;
 }
 
+/** 첨부가 없는 새 episodic 기록에만 묻는다 (MEMENTO_MEMORY_LINK=record) */
+function linkQuestionField(
+  id: string,
+  draft: WriteDraft,
+  ctx: MemoryItemContext,
+  context: ToolContext,
+  host: RememberToolHost,
+): { link_question?: LinkQuestion } {
+  if (mementoConfig.memoryLink !== 'record' || ctx.type !== 'episodic') return {};
+  if (draft.existingMemoryId || draft.nearDupMerged) return {};
+  if (ctx.audioJob || ctx.descriptionJobs || ctx.attachmentSummaries || ctx.attachmentBody) return {};
+  const link_question = askMemoryLink(context, { memoryId: id, ownerId: ctx.ownerId, queryVector: draft.queryVector }, host);
+  return link_question ? { link_question } : {};
+}
+
 export async function handleMemoryItem(
   params: RememberParams,
   context: ToolContext,
@@ -845,5 +865,6 @@ export async function handleMemoryItem(
     ...(related_memories
       ? { related_memories: { ...related_memories, items: await withAttachmentLocations(context, related_memories.items, (item) => item.memory_id) } }
       : {}),
+    ...linkQuestionField(id, draft, ctx, context, host),
   });
 }
