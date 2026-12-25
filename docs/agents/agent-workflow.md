@@ -78,7 +78,7 @@ env: [commands.md — remember dedup](./commands.md#remember-near-duplicate-730)
 
 묻지 않는 경우: episodic 이 아닌 저장, `memory_id` 로 고친 저장, 재확인이나 병합된 저장, 첨부가 있는 기억, 소유자나 프로젝트나 공개 범위가 다른 앞 기록, 같은 번호의 앞 기록이 15건을 넘을 때, 읽기 권한이 없는 토큰, `MEMENTO_REMEMBER_DEDUP_MODE=off`, 내장 임베딩 모델(`minilm`)이 아닌 제공자.
 
-`link_memory` 는 방금 물을 법한 짝만 받는다. 없는 기억, 남의 기억, 맞지 않는 짝은 모두 `memory pair not found` 로 답한다. 판정은 지금 검색이나 기억에 쓰이지 않는다. 남은 물음과 답은 `npm run memory:link-report` 로 센다.
+`link_memory` 는 위 규칙에 맞는 짝만 받는다. 새 기억의 `minilm` 벡터가 아직 없으면 유사도는 보지 않는다. 없는 기억, 남의 기억, 맞지 않는 짝은 모두 `memory pair not found` 로 답한다. 판정은 지금 검색이나 기억에 쓰이지 않는다. 남은 물음과 답은 `npm run memory:link-report` 로 센다.
 
 ### Introspection 치유 — recall·feedback으로 못 거르는 저품질 기억 (#728)
 
