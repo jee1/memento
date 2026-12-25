@@ -26,6 +26,12 @@ function dropLoneSurrogates(text: string): string {
 }
 
 /**
+ * findHits 가 거슬러 보며 지나가는 결합 문자 하나. 대소문자 무시에서도 글자에 맞지 않아야 한다.
+ * @public 시험이 이 조건을 확인한다
+ */
+export const WALKED_MARK = '(?:(?!\\u0345)\\p{M})';
+
+/**
  * FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다. 이모지의 변형 선택자와 키캡(U+20E3) 뒤는 낱말 첫머리다.
  * 결합 문자 뒤의 글자, 숫자에서만 결합 문자를 거슬러 본다. 그 밖의 자리는 앞 글자 하나로 가르고, 결합 문자 자리에서는 거슬러 보지 않는다.
  * 거슬러 볼 때 U+0345 는 뺀다. 대소문자 무시에서는 ι 가 그 짝이라 `\p{M}` 에 맞아, ι 가 든 글에서 글 앞까지 거슬러 간다.
@@ -33,7 +39,7 @@ function dropLoneSurrogates(text: string): string {
 function findHits(text: string, term: string): TermHits {
   const at: number[] = [];
   // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 글자, 숫자, 결합 문자만 남긴다(정규식 문법 글자 없음)
-  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:(?<!\\p{M})|(?<=\\u20E3)|(?=[\\p{L}\\p{N}])(?<![\\p{L}\\p{N}](?:(?!\\u0345)\\p{M})+))${term}`, 'giu'))) {
+  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:(?<!\\p{M})|(?<=\\u20E3)|(?=[\\p{L}\\p{N}])(?<![\\p{L}\\p{N}]${WALKED_MARK}+))${term}`, 'giu'))) {
     at.push(match.index);
     if (at.length === MAX_HITS_PER_TERM) break;
   }

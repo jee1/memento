@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectPassage } from './select-passage.js';
+import { WALKED_MARK, selectPassage } from './select-passage.js';
 
 describe('selectPassage 다른 언어의 검색어 (#2165)', () => {
   it.each([
@@ -32,11 +32,20 @@ describe('selectPassage 섞인 낱말과 긴 낱말 (#2165)', () => {
     expect(selectPassage('배포', filler('1️⃣배포 순서는 여기'), 300)).toContain('1️⃣배포 순서는 여기');
   });
 
-  // 대소문자 무시에서 ι 는 결합 문자(U+0345)의 짝이다. 거슬러 보는 거리가 글 길이를 따라 늘면 제한 시간을 넘긴다
-  it('ι 와 결합 문자가 번갈아 나오는 긴 글에서도 낱말마다 거슬러 보는 거리가 늘지 않는다', () => {
-    const doc = 'ι\uFE0F'.repeat(60_000);
-    expect(selectPassage('ι\uFE0Fι', doc, 300)).toContain('ι');
-  }, 5_000);
+  // 대소문자 무시에서 ι 는 결합 문자(U+0345)의 짝이라 `\p{M}` 에 맞는다. 거슬러 볼 때 글자를 지나가면 안 된다
+  it('거슬러 보는 결합 문자는 대소문자 무시에서도 글자와 숫자에 맞지 않는다', () => {
+    let letters = '';
+    for (let code = 0; code <= 0x10ffff; code++) {
+      const char = String.fromCodePoint(code);
+      if (/[\p{L}\p{N}]/u.test(char)) letters += char;
+    }
+    expect(letters.match(new RegExp(WALKED_MARK, 'giu'))).toBeNull();
+    expect(new RegExp(WALKED_MARK, 'iu').test('\u0316')).toBe(true);
+  });
+
+  it('ι 와 결합 문자가 섞인 글에서도 낱말을 찾는다', () => {
+    expect(selectPassage('ι\uFE0Fι', filler('ι\uFE0Fι 설명'), 300)).toContain('ι\uFE0Fι 설명');
+  });
 
   it('낱말 길이에 상한을 두고 대리쌍은 가운데서 자르지 않는다', () => {
     const kept = `a${'𠮷'.repeat(63)}`;
