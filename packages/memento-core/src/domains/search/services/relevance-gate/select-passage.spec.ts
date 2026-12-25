@@ -24,6 +24,10 @@ describe('selectPassage 섞인 낱말과 긴 낱말 (#2165)', () => {
     expect(selectPassage('Dockerの再起動方法', filler('Docker 재시작 절차'), 300)).toContain('Docker 재시작 절차');
   });
 
+  it('이모지 변형 선택자 바로 뒤의 낱말도 찾는다', () => {
+    expect(selectPassage('주의', filler('⚠️주의 사항은 여기'), 300)).toContain('⚠️주의 사항은 여기');
+  });
+
   it('낱말 길이에 상한을 두고 대리쌍은 가운데서 자르지 않는다', () => {
     const kept = `a${'𠮷'.repeat(63)}`;
     expect(selectPassage(`${kept}${'𠮷'.repeat(20)}`, filler(kept), 400)).toContain(kept);

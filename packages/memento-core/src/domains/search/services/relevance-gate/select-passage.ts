@@ -25,11 +25,14 @@ function dropLoneSurrogates(text: string): string {
   return text.replace(/\p{Surrogate}/gu, '');
 }
 
-/** FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다 */
+/**
+ * FTS 접두 일치와 같게 낱말 첫머리에서만 찾는다. 이모지의 변형 선택자 뒤는 낱말 첫머리다.
+ * lookbehind 를 낱말 뒤에 둔다. 앞에 두면 결합 문자만 긴 글에서 자리마다 뒤로 훑는다.
+ */
 function findHits(text: string, term: string): TermHits {
   const at: number[] = [];
   // eslint-disable-next-line security/detect-non-literal-regexp -- preprocessQuery 가 글자, 숫자, 결합 문자만 남긴다(정규식 문법 글자 없음)
-  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${term}`, 'giu'))) {
+  for (const match of text.matchAll(new RegExp(`${term}(?<![\\p{L}\\p{N}]\\p{M}*${term})`, 'giu'))) {
     at.push(match.index);
     if (at.length === MAX_HITS_PER_TERM) break;
   }

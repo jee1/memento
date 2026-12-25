@@ -169,6 +169,14 @@ describe('buildFTSQuery 다른 글자와 붙여 쓴 낱말 (#2165)', () => {
     expect(preprocessQuery('Docker Dockerの設定')).toBe('Docker Dockerの設定');
   });
 
+  it('대소문자만 다른 토막은 더하지 않는다', () => {
+    expect(preprocessQuery('docker Dockerの設定')).toBe('docker Dockerの設定');
+  });
+
+  it('불용어뿐인 토막은 뒤로 밀지 않는다', () => {
+    expect(buildFTSQuery('theの 大阪 京都 奈良 神戸 札幌 仙台 広島 名古屋 deploy')).toContain('theの*');
+  });
+
   it('숫자 토막만 있는 낱말은 맨 뒤로 밀지 않는다', () => {
     expect(buildFTSQuery('10月の売上 大阪 京都 奈良 神戸 札幌 仙台 広島 deploy')).toContain('10月の売上*');
   });

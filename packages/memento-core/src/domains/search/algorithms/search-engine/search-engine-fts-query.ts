@@ -57,9 +57,10 @@ export function orderForCap(words: string[], limit: number, rankOf: (word: strin
   return front.concat(middle, back).slice(0, limit);
 }
 
-function capRank(word: string): 0 | 1 | 2 {
+// 토막이 검색어(kept)에 남지 않은 낱말은 뜻을 그 낱말만 들고 있어 뒤로 밀지 않는다.
+function capRank(word: string, kept: Set<string>): 0 | 1 | 2 {
   if (!MIXED_SCRIPT_WORD.test(word)) return 0;
-  if (scriptFragments(word).fragments.some(f => /\p{L}/u.test(f))) return 2;
+  if (scriptFragments(word).fragments.some(f => /\p{L}/u.test(f) && kept.has(f.toLowerCase()))) return 2;
   return 1;
 }
 
@@ -92,10 +93,11 @@ export function buildFTSQuery(query: string): string {
 
   // 상한에 걸리면 라틴/한글/숫자만인 낱말, 그 밖의 글자 낱말, 토막을 낸 섞인 낱말 순서로 남긴다.
   // 섞인 낱말의 뜻은 토막에 남고, 붙여 쓴 꼴은 첫머리가 같은 글에만 맞는다 (#2165)
-  const capped =
-    words.length > maxTokens
-      ? orderForCap(words, maxTokens, capRank)
-      : words.length > orThreshold ? words.slice(0, maxTokens) : words;
+  let capped = words.length > orThreshold ? words.slice(0, maxTokens) : words;
+  if (words.length > maxTokens) {
+    const kept = new Set(words.map(w => w.toLowerCase()));
+    capped = orderForCap(words, maxTokens, w => capRank(w, kept));
+  }
   const terms = new Set<string>();
   for (const word of capped) {
     for (const w of [word, stripParticle(word)]) {
@@ -131,12 +133,12 @@ export function preprocessQuery(query: string): string {
   // 토막을 낱말 뒤에 함께 넣는다. 불용어 거르기 앞에서 해 토막도 걸러진다(#2165).
   if (MIXED_SCRIPT_WORD.test(processed)) {
     let budget = MAX_FRAGMENT_SCAN;
-    const added = new Set<string>(processed.split(' '));
+    const added = new Set<string>(processed.toLowerCase().split(' '));
     processed = processed.split(' ').map(word => {
       if (budget === 0) return word;
       const { fragments, scanned } = scriptFragments(word, budget);
       budget -= scanned;
-      const fresh = fragments.filter(f => !added.has(f) && added.add(f));
+      const fresh = fragments.filter(f => !added.has(f.toLowerCase()) && added.add(f.toLowerCase()));
       return fresh.length > 0 ? `${word} ${fresh.join(' ')}` : word;
     }).join(' ');
   }
