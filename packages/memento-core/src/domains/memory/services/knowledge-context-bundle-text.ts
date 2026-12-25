@@ -2,6 +2,7 @@
  * 컨텍스트 번들의 글: 요약, token_budget 맞추기, 항목 모양. 검색과 거르기는 knowledge-context-bundle-builder.ts 가 한다.
  */
 import { fenceServerNotes } from '../../../shared/utils/stored-material-fence.js';
+import { normalizeText } from '../../../shared/utils/unicode-nfc.js';
 import type { HybridSearchResult } from '../../search/index.js';
 import { keepsAttachmentMark } from '../attachment/attachment-auto-text.js';
 
@@ -267,7 +268,7 @@ function quoteItemHeadings(text: string): string {
   return text
     .replace(OTHER_LINE_BREAKS, '\n')
     .split('\n')
-    .map((line) => (ITEM_HEADING.test(line.normalize('NFKC')) ? `> ${line}` : line))
+    .map((line) => (ITEM_HEADING.test(normalizeText(line, 'NFKC')) ? `> ${line}` : line))
     .join('\n');
 }
 

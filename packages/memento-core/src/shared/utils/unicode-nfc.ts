@@ -8,7 +8,51 @@
  */
 const KEPT_AS_GIVEN = /([\u{2000}-\u{2FFF}\u{F900}-\u{FAFF}\u{2F800}-\u{2FAFF}]+)/u;
 
+/**
+ * 한 글자에 이어 붙는 결합 문자의 상한. 유니코드 Stream-Safe Text Format(UAX #15)의 30개를 따른다. 실제 언어의 글은 넘지 않는다.
+ * 부류는 정규화가 앞 글자에 붙이는 글자 전부다. 반각 탁점과 반탁점(U+FF9E, U+FF9F)은 NFKC 에서만 결합 문자가 된다.
+ */
+const MAX_MARK_RUN = 30;
+/** 구간의 첫 글자부터 31개. 수는 MAX_MARK_RUN + 1 이다 */
+const LONG_MARK_RUN = /(?<![\p{M}\u{FF9E}\u{FF9F}])[\p{M}\u{FF9E}\u{FF9F}]{31}/u;
+const NOT_MARK = /[^\p{M}\u{FF9E}\u{FF9F}]/u;
+
+/** 상한을 넘는 결합 문자 구간은 onRun 이, 그 사이 글은 onText 가 맡는다. */
+function mapAroundLongMarkRuns(text: string, onText: (part: string) => string, onRun: (run: string) => string): string {
+  if (!LONG_MARK_RUN.test(text)) return onText(text);
+  const runStart = new RegExp(LONG_MARK_RUN, 'gu');
+  const notMark = new RegExp(NOT_MARK, 'gu');
+  const parts: string[] = [];
+  let done = 0;
+  for (let run = runStart.exec(text); run !== null; run = runStart.exec(text)) {
+    notMark.lastIndex = runStart.lastIndex;
+    const end = notMark.exec(text)?.index ?? text.length;
+    parts.push(onText(text.slice(done, run.index)), onRun(text.slice(run.index, end)));
+    done = end;
+    runStart.lastIndex = end;
+  }
+  parts.push(onText(text.slice(done)));
+  return parts.join('');
+}
+
+/**
+ * `String.prototype.normalize` 대신 쓴다. 결합 문자가 상한을 넘게 이어진 구간은 받은 그대로 두고 나머지를 맞춘다.
+ * 저장된 글도 다시 이리로 오므로, 글을 비교하거나 찾는 자리는 normalize 를 직접 부르지 않는다.
+ */
+export function normalizeText(text: string, form: 'NFC' | 'NFKC'): string {
+  return mapAroundLongMarkRuns(text, (part) => part.normalize(form), (run) => run);
+}
+
+/** 이어진 결합 문자를 상한까지만 남긴다. 안에서 정규화하는 라이브러리에 넘길 사본에만 쓰고 저장할 글에는 쓰지 않는다 */
+export function clipMarkRuns(text: string): string {
+  return mapAroundLongMarkRuns(text, (part) => part, (run) => Array.from(run.slice(0, MAX_MARK_RUN * 2)).slice(0, MAX_MARK_RUN).join(''));
+}
+
 export function toNfc(text: string): string {
+  return mapAroundLongMarkRuns(text, nfcKeepingGiven, (run) => run);
+}
+
+function nfcKeepingGiven(text: string): string {
   const whole = text.normalize('NFC');
   // 이미 그 꼴이면(대부분) 통째로 맞춘 결과가 같다. 그대로 두는 구간이 없을 때도 통째 결과를 쓴다
   if (whole === text || !KEPT_AS_GIVEN.test(text)) return whole;

@@ -7,6 +7,8 @@
  * 수와 그 앞 항목 이름의 짝이 서로 바뀐 글도 덮지 않는다(#1928).
  */
 
+import { normalizeText } from '../../../shared/utils/unicode-nfc.js';
+
 export interface MergeJudgeThresholds {
   /** 옛 글의 사실 토큰 중 새 글에 있는 비율의 하한 */
   readonly factFloor: number;
@@ -32,7 +34,7 @@ const HANGUL_RUN = /\p{Script=Hangul}{2,}/gu;
 const UNSPACED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]{2,}/gu;
 const OTHER_RUN = /(?:(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}])\p{L}\p{M}*){2,}/gu;
 
-const trimEdge = (token: string): string => token.replace(/[._-]+$/u, '');
+const trimEdge = (token: string): string => token.replace(/(?<![._-])[._-]+$/u, '');
 
 // 한자어 수사(#1928). 「삼일」을 「3일」로 본다. 한 글자 수사는 삼, 육, 칠, 팔만 받는다.
 // 일, 이, 사, 오, 구, 십, 백, 천 한 글자는 「일일(매일), 이번, 사건, 구분, 십분, 천장」 같은 낱말과 겹친다(653쌍 말뭉치 19개 모두 오탐).
@@ -82,7 +84,7 @@ function isIdentifierLike(token: string): boolean {
 
 /** 숫자, 한자어 수사, 날짜, 번호, 해시, 영문 식별자. 글자 종류와 상관없이 숫자와 해시는 같은 방식으로 뽑는다 */
 export function extractFactTokens(text: string): Set<string> {
-  const normalized = text.normalize('NFKC');
+  const normalized = normalizeText(text, 'NFKC');
   const facts = new Set<string>();
   for (const m of normalized.matchAll(NUMBER)) facts.add(m[0].toLowerCase());
   for (const n of sinoNumerals(normalized)) facts.add(n.token);
@@ -100,7 +102,7 @@ export function extractFactTokens(text: string): Set<string> {
  * 글자 두 개씩 이은 조각, 그 밖의 글(키릴, 그리스, 아랍 등)은 소문자 낱말이다.
  */
 function extractWordForms(text: string): string[][] {
-  const normalized = text.normalize('NFKC');
+  const normalized = normalizeText(text, 'NFKC');
   const words: string[][] = [];
   for (const m of normalized.matchAll(LATIN_TOKEN)) {
     const token = trimEdge(m[0]);
@@ -124,24 +126,24 @@ export function extractWords(text: string): Set<string> {
 /** 새 글 쪽에서 옛 글의 사실을 찾을 때는 영문 낱말 전부를 본다. 대소문자만 다른 글이 거절되지 않게 한다 */
 function extractFactCandidates(text: string): Set<string> {
   const candidates = extractFactTokens(text);
-  for (const m of text.normalize('NFKC').matchAll(LATIN_TOKEN)) {
+  for (const m of normalizeText(text, 'NFKC').matchAll(LATIN_TOKEN)) {
     const token = trimEdge(m[0]);
     if (token.length >= 3) candidates.add(token.toLowerCase());
   }
   return candidates;
 }
 
-/** 수와 그 바로 앞 낱말의 짝. 낱말은 extractWordForms 처럼 끝 글자를 뗀 꼴도 함께 둔다 */
+/** 낱말 하나와 그 뒤에 이어진 수들. 낱말은 extractWordForms 처럼 끝 글자를 뗀 꼴도 함께 둔다 */
 interface NumberBinding {
-  readonly number: string;
   readonly forms: readonly string[];
+  readonly numbers: readonly string[];
 }
 
 // 짝의 항목 이름은 짧은 것(PR, A안, v1)도 받는다. 사실, 낱말 추출과 달리 길이 하한이 없다
 const BINDING_WORD = /[\p{Script=Latin}\p{Script=Hangul}][\p{Script=Latin}\p{Script=Hangul}\p{Nd}_.-]*/gu;
 
 function numberBindings(text: string): NumberBinding[] {
-  const normalized = text.normalize('NFKC');
+  const normalized = normalizeText(text, 'NFKC');
   const sino = sinoNumerals(normalized);
   // 수사는 앞이 한글이 아닐 때만 잡히므로 항상 낱말의 첫 글자에서 시작한다
   const sinoStarts = new Set(sino.map((n) => n.at));
@@ -155,42 +157,38 @@ function numberBindings(text: string): NumberBinding[] {
         return { at: m.index, end: m.index + m[0].length, number: '', forms: word.length > 2 && /^\p{Script=Hangul}+$/u.test(word) ? [word, word.slice(0, -1)] : [word] };
       }),
   ].sort((a, b) => a.at - b.at);
-  const bindings: NumberBinding[] = [];
-  let forms: string[] = [];
+  const bindings: { forms: string[]; numbers: string[] }[] = [];
   let wordEnd = -1;
   for (const token of tokens) {
     if (!token.number) {
-      forms = token.forms;
+      bindings.push({ forms: token.forms, numbers: [] });
       wordEnd = token.end;
-    } else if (forms.length > 0 && token.at >= wordEnd) {
+    } else if (token.at >= wordEnd) {
       // 낱말 안의 숫자(v1 의 1, us2 의 2)는 그 낱말의 짝이 아니다
-      bindings.push({ number: token.number, forms });
+      bindings.at(-1)?.numbers.push(token.number);
     }
   }
-  return bindings;
+  return bindings.filter((binding) => binding.numbers.length > 0);
 }
 
 /** 새 글의 짝을 수와 낱말 꼴로 찾는 색인. 옛 글 하나를 볼 때 짝마다 상수 시간이다 */
 interface BindingIndex {
-  readonly pairs: ReadonlySet<string>;
   readonly numbers: ReadonlySet<string>;
   readonly numbersByForm: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 function indexBindings(bindings: readonly NumberBinding[]): BindingIndex {
-  const pairs = new Set<string>();
   const numbers = new Set<string>();
   const numbersByForm = new Map<string, Set<string>>();
-  for (const { number, forms } of bindings) {
-    numbers.add(number);
-    for (const form of forms) {
-      pairs.add(`${form}\u0000${number}`);
+  for (const binding of bindings) {
+    for (const number of binding.numbers) numbers.add(number);
+    for (const form of binding.forms) {
       let set = numbersByForm.get(form);
       if (!set) numbersByForm.set(form, (set = new Set()));
-      set.add(number);
+      for (const number of binding.numbers) set.add(number);
     }
   }
-  return { pairs, numbers, numbersByForm };
+  return { numbers, numbersByForm };
 }
 
 /**
@@ -198,12 +196,10 @@ function indexBindings(bindings: readonly NumberBinding[]): BindingIndex {
  * 「파티션 12 동시 40」과 「파티션 40 동시 12」는 수와 낱말이 모두 같아 포함 비율로는 못 가른다.
  */
 function hasSwappedBinding(oldBindings: readonly NumberBinding[], next: BindingIndex): boolean {
-  return oldBindings.some(
-    ({ number, forms }) =>
-      next.numbers.has(number) &&
-      !forms.some((form) => next.pairs.has(`${form}\u0000${number}`)) &&
-      forms.some((form) => [...(next.numbersByForm.get(form) ?? [])].some((n) => n !== number)),
-  );
+  return oldBindings.some(({ forms, numbers }) => {
+    const nextSets = forms.flatMap((form) => next.numbersByForm.get(form) ?? []);
+    return nextSets.length > 0 && numbers.some((number) => next.numbers.has(number) && !nextSets.some((set) => set.has(number)));
+  });
 }
 
 function containment(oldSet: ReadonlySet<string>, newSet: ReadonlySet<string>): number {

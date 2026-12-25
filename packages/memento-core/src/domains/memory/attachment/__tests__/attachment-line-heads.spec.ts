@@ -105,6 +105,14 @@ describe('남이 쓴 글 속 가짜 서버 줄', () => {
   });
 });
 
+describe('결합 문자가 붙은 머리 줄', () => {
+  it.each([1, 30, 31])('결합 문자가 %i개 붙어도 서버 줄로 본다', (count) => {
+    for (const mark of ['\uFF9E', '\uFF9F', '\u0301', '\u0301\uFF9E']) {
+      expect(guarded(`호출자${mark.repeat(count)} 설명:`), JSON.stringify(mark)).toBe(true);
+    }
+  });
+});
+
 describe('짝 없는 대리 글자', () => {
   it('파일 이름에서 거절하고 비교할 때는 대체 문자로 본다', () => {
     expect(hasUnsafePathChar('a\uD800b.png')).toBe(true);

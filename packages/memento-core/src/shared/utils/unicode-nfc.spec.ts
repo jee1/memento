@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toNfc, toNfcInput, toNfcJson, toNfcJsonText } from './unicode-nfc.js';
+import { clipMarkRuns, normalizeText, toNfc, toNfcInput, toNfcJson, toNfcJsonText } from './unicode-nfc.js';
 import { comparablePromotionContent } from './promotion-content-normalize.js';
 
 const nfd = (s: string) => s.normalize('NFD');
@@ -8,6 +8,53 @@ describe('toNfc', () => {
   it('turns decomposed Hangul and Latin into NFC and leaves compatibility characters alone', () => {
     expect(toNfc(nfd('한글 café'))).toBe('한글 café');
     expect(toNfc('㈜ＡＢ²')).toBe('㈜ＡＢ²');
+  });
+});
+
+describe('결합 문자 상한(30)', () => {
+  const marks = (count: number) => '\u0301'.repeat(count);
+
+  it.each([1, 29, 30])('%i개까지는 normalize 와 같다', (count) => {
+    const text = `한글 e${marks(count)} ①`;
+    expect(toNfc(text)).toBe(text.normalize('NFC'));
+    expect(normalizeText(text, 'NFC')).toBe(text.normalize('NFC'));
+    expect(normalizeText(text, 'NFKC')).toBe(text.normalize('NFKC'));
+    expect(clipMarkRuns(text)).toBe(text);
+  });
+
+  it('상한을 넘는 구간은 받은 그대로 두고 앞뒤 글은 맞춘다', () => {
+    const run = `e${marks(31)}`;
+    const text = `${nfd('앞 é')} ${run}${nfd('사이')}${run}① ${nfd('뒤')}`;
+    expect(toNfc(text)).toBe(`앞 é ${run}사이${run}① 뒤`);
+    expect(normalizeText(text, 'NFC')).toBe(`앞 é ${run}사이${run}① 뒤`);
+    expect(normalizeText(text, 'NFKC')).toBe(`앞 é ${run}사이${run}1 뒤`);
+    expect(toNfcInput({ content: text, steps: JSON.stringify([text]) })).toEqual({ content: toNfc(text), steps: JSON.stringify([toNfc(text)]) });
+  });
+
+  it('한 번 맞춘 글은 다시 맞춰도 같다', () => {
+    // U+0344 와 U+0958 은 맞추면 결합 문자가 늘어난다
+    for (const base of ['e', '\u0958', '\u0CC6\u0CD5', '가', '\u2126']) {
+      for (const mark of ['\u0301', '\u0344', '\u20D0', '\uFF9E', '\u{1D165}']) {
+        for (const count of [15, 29, 30, 31, 32]) {
+          const once = toNfc(base + mark.repeat(count) + nfd('각'));
+          expect(toNfc(once)).toBe(once);
+          const kept = normalizeText(once, 'NFKC');
+          expect(normalizeText(kept, 'NFKC')).toBe(kept);
+        }
+      }
+    }
+  });
+
+  it('여러 언어와 이모지 글은 normalize 와 같다', () => {
+    for (const text of ['훈민정음 옛한글 ᄒᆞᆫ글', 'Tiếng Việt được viết', 'हिन्दी क़लम ज़्यादा', 'ภาษาไทย น้ำ กี่', 'שָׁלוֹם', 'اَلْعَرَبِيَّةُ', 'がぎぐ ﾊﾟﾋﾟ', '👩🏽‍💻 🏴󠁧󠁢󠁥󠁮󠁧󠁿 1️⃣']) {
+      expect(toNfc(nfd(text))).toBe(nfd(text).normalize('NFC'));
+      expect(normalizeText(text, 'NFKC')).toBe(text.normalize('NFKC'));
+      expect(clipMarkRuns(nfd(text))).toBe(nfd(text));
+    }
+  });
+
+  it('clipMarkRuns 는 구간마다 앞의 30개만 남긴다', () => {
+    expect(clipMarkRuns(`e${marks(31)}가${'\u{1D165}'.repeat(40)}나`)).toBe(`e${marks(30)}가${'\u{1D165}'.repeat(30)}나`);
   });
 });
 
