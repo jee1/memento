@@ -26,7 +26,9 @@ export interface LinkQuestion {
 /** 본문은 저장된 자료라 경계 표시를 흉내 낼 수 있다 */
 function renderRecord(label: string, memory: LinkTextRow, marker: string): string {
   const content = memory.content.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
-  return [`[${label}] 저장 ${memory.created_at}`, `<<<${label} ${marker}`, content, `${label} ${marker}>>>`].join('\n');
+  // 경계 밖에 나가는 칸이다. 가져온 행의 시각에는 글이 들어 있기도 해서 날짜에 쓰는 글자만 남긴다
+  const savedAt = memory.created_at.replace(/[^\dTZ:. +-]/g, '').slice(0, 30);
+  return [`[${label}] 저장 ${savedAt}`, `<<<${label} ${marker}`, content, `${label} ${marker}>>>`].join('\n');
 }
 
 export function renderLinkQuestion(newer: LinkTextRow, earlier: LinkTextRow): LinkQuestion {
