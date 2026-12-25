@@ -66,13 +66,6 @@ export class ClusteringService {
         continue;
       }
 
-      let rep = members[0]!;
-      for (const m of members) {
-        if (m.row.importance > rep.row.importance) {
-          rep = m;
-        }
-      }
-
       let simSum = 0;
       let simCount = 0;
       for (let i = 0; i < members.length; i++) {
@@ -88,7 +81,7 @@ export class ClusteringService {
       clusters.push({
         ownerId: seed.row.ownerId,
         episodicIds: members.map(m => m.row.id),
-        representativeId: rep.row.id,
+        representativeId: seed.row.id,
         averageSimilarity: simCount === 0 ? 1 : simSum / simCount
       });
     }

@@ -906,6 +906,32 @@ describe('SleepConsolidationService', () => {
       expect(Number(e2.c)).toBe(0);
     });
 
+    it('#1627: link mode links exactly the pairs the judge accepted, even when a member is more important', async () => {
+      vi.stubEnv('CONSOLIDATION_MODE', 'link');
+      const { svc, clusterJudge } = await setupTripleCluster();
+      insertEpisodic(db, 'e3', { owner: 'agent-x', content: 'topic member three' });
+      insertEmbedding(db, 'e3', emb, provider);
+      DatabaseUtils.run(db, `UPDATE memory_item SET importance = 0.95 WHERE id = 'e1'`);
+      clusterJudge.scorePairs.mockResolvedValue(judged(0.9, 0.1, 0.9));
+
+      await svc.run({ ownerIdFilter: 'agent-x' });
+
+      expect(clusterJudge.scorePairs.mock.calls[0]![0]).toEqual([
+        { a: 'topic seed body', b: 'topic member one' },
+        { a: 'topic seed body', b: 'topic member two' },
+        { a: 'topic seed body', b: 'topic member three' }
+      ]);
+      expect(
+        DatabaseUtils.all(
+          db,
+          `SELECT source_id, target_id FROM memory_relation WHERE relation_type = 'REFERENCES' ORDER BY source_id`
+        )
+      ).toEqual([
+        { source_id: 'e1', target_id: 'e0' },
+        { source_id: 'e3', target_id: 'e0' }
+      ]);
+    });
+
     it('J4: without judge all three members cluster', async () => {
       insertEpisodic(db, 'e0', { owner: 'agent-x', content: 'topic seed body' });
       insertEpisodic(db, 'e1', { owner: 'agent-x', content: 'topic member one' });
@@ -1327,7 +1353,7 @@ describe('SleepConsolidationService', () => {
       expect(second.semanticsCreated).toBe(0);
     });
 
-    it('links three-member cluster to importance-max representative', async () => {
+    it('links three-member cluster to the seed the members were compared with, not the most important one', async () => {
       vi.stubEnv('CONSOLIDATION_MODE', 'link');
       insertEpisodic(db, 'e_a', { owner: 'agent-x', importance: 0.3, content: 'a' });
       insertEpisodic(db, 'e_b', { owner: 'agent-x', importance: 0.9, content: 'b' });
@@ -1346,12 +1372,12 @@ describe('SleepConsolidationService', () => {
         `SELECT source_id, target_id FROM memory_relation WHERE relation_type = 'REFERENCES' ORDER BY source_id`
       ) as Array<{ source_id: string; target_id: string }>;
       expect(rel).toEqual([
-        { source_id: 'e_a', target_id: 'e_b' },
-        { source_id: 'e_c', target_id: 'e_b' }
+        { source_id: 'e_b', target_id: 'e_a' },
+        { source_id: 'e_c', target_id: 'e_a' }
       ]);
     });
 
-    it('picks cluster seed as representative when importance ties (members sorted by id)', async () => {
+    it('picks the first member by id as the seed the others link to', async () => {
       vi.stubEnv('CONSOLIDATION_MODE', 'link');
       insertEpisodic(db, 'e_tie_a', { owner: 'agent-x', importance: 0.6, content: 'a' });
       insertEpisodic(db, 'e_tie_b', { owner: 'agent-x', importance: 0.6, content: 'b' });

@@ -677,9 +677,10 @@ export class SleepConsolidationService {
     const contentById = new Map(candidates.map(c => [c.id, c.content]));
     const pairs: ClusterJudgePair[] = [];
     for (const cluster of clusters) {
-      const [seedId, ...memberIds] = cluster.episodicIds;
+      const seedId = cluster.representativeId;
+      const memberIds = cluster.episodicIds.filter(id => id !== seedId);
       for (const memberId of memberIds) {
-        pairs.push({ a: contentById.get(seedId!)!, b: contentById.get(memberId)! });
+        pairs.push({ a: contentById.get(seedId)!, b: contentById.get(memberId)! });
       }
     }
     const scores = await judge.scorePairs(pairs);
@@ -689,8 +690,9 @@ export class SleepConsolidationService {
     let unjudgedMembers = 0;
     let k = 0;
     for (const cluster of clusters) {
-      const [seedId, ...memberIds] = cluster.episodicIds;
-      const kept = [seedId!];
+      const seedId = cluster.representativeId;
+      const memberIds = cluster.episodicIds.filter(id => id !== seedId);
+      const kept = [seedId];
       let unjudged = 0;
       for (const memberId of memberIds) {
         const judged = scores[k++];
@@ -721,11 +723,7 @@ export class SleepConsolidationService {
       verified.push(
         kept.length === cluster.episodicIds.length
           ? cluster
-          : {
-              ...cluster,
-              episodicIds: kept,
-              representativeId: kept.includes(cluster.representativeId) ? cluster.representativeId : seedId!
-            }
+          : { ...cluster, episodicIds: kept }
       );
     }
     if (deferredClusters > 0) {
