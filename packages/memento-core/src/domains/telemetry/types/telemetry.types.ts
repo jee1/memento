@@ -15,6 +15,8 @@ export type EventType =
   | 'memory.write.requested'
   | 'memory.write.completed'
   | 'memory.write.inplace_updated'
+  | 'memory.link.asked'
+  | 'memory.link.judged'
   | 'memory.feedback.positive'
   | 'memory.feedback.negative'
   | 'consolidation.performed'
