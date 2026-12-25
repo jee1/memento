@@ -181,6 +181,10 @@ _Avoid_: 자동 병합(병합은 본문을 덮어쓰는 다른 기능)
 응답에 붙는, 호출과 이어지거나 비슷한 다른 기억 상위 몇 건(`memory_id`, `type`, 짧은 `summary`). 같은 사실이라는 뜻이 아니다. `remember` 는 저장 전 near-duplicate 검색이 찾은 앞선 기억을 싣는다. 중복 경고(`similarity_warning`)와 같은 후보에서 나오지만 다른 사실을 가리키는 경우가 많아 중복으로 읽지 않게 따로 둔다. `recall` 은 최상위 `related_memories`, `memory_injection` 은 프롬프트 끝 `## 연관 기억` 절로 싣고, 응답 결과 상위 3건에서 같은 이슈 번호, 관계(`memory_relation`) 이웃, 유사도 이웃 순으로 고르며 항목마다 고른 까닭 `why`(`same issue #1932`, `FOLLOWS`, `similar 0.86`)를 단다. `remember` 는 `why` 를 채우지 않는다. 결과에 이미 있는 기억과 호출자 스코프 밖 기억은 싣지 않는다. 건수와 요약 길이는 `remember` 가 `MEMENTO_REMEMBER_RELATED_MAX`, `recall`/`memory_injection` 이 `MEMENTO_RELATED_MEMORIES_MAX`(기본 0, 끔), 요약 길이는 둘 다 `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS` 로 정한다. 본문 통째 이웃을 싣는 `include_neighbors` 의 `neighbors` 와 다르다.
 _Avoid_: duplicates, similar memories
 
+**Memory link (앞 기록에 잇기, `link_question`, `link_memory`)**:
+새로 저장한 일화 기억이 같은 일의 앞 기록에 나중 소식으로 붙는지에 대한 판정. 저장 응답의 `link_question` 이 묻고 저장한 에이전트가 `link_memory` 로 답한다. 앞 기록이 틀렸다거나 낡았다는 뜻이 아니며 앞 기록은 그대로 남는다. `MEMENTO_MEMORY_LINK=record` 에서는 답만 텔레메트리에 남는다. 건별로 자동 판정해 앞 기억을 숨기는 supersede, 기억 사이의 관계 행인 `memory_relation`(`FOLLOWS` 포함)과 다르다.
+_Avoid_: supersede, merge, relation
+
 **저장 시각, 갱신 시각**:
 `memory_injection` 결과의 기억마다 붙는 UTC 분 단위 시각(#2159). 저장 시각은 그 행의 `created_at` 이다. 갱신 시각은 `remember` 가 그 행을 마지막으로 덮어쓴 때(`origin_source.timestamp`)가 저장 시각보다 늦을 때만 붙는다. 내용이 바뀐 때라는 뜻이 아니다. `remember` 밖에서 본문을 바꾸는 작업은 드러나지 않는다.
 _Avoid_: 최종 수정일, updated_at(`memory_item` 에 없는 열)

@@ -78,6 +78,22 @@ describe('memento doctor --report (#1769)', () => {
     }
   });
 
+  it('앞 기록에 이을지 물은 기록(memory.link.*)의 기억 id 는 보고에 나가지 않는다', async () => {
+    seedDatabase();
+    const db = new Database(dbPath);
+    db.exec('CREATE TABLE telemetry_events (id INTEGER PRIMARY KEY, event_type TEXT NOT NULL, extra_data TEXT)');
+    const insert = db.prepare('INSERT INTO telemetry_events (event_type, extra_data) VALUES (?, ?)');
+    const ids = { memory_id: 'mem_newerSecretId', earlier_id: 'mem_earlierSecretId' };
+    insert.run('memory.link.asked', JSON.stringify({ ...ids, similarity: 0.8123, candidates: 1 }));
+    insert.run('memory.link.judged', JSON.stringify({ ...ids, link: true }));
+    db.close();
+
+    expect(await run(['--report', '--print'])).toBe(0);
+    const out = decodeURIComponent(stdout.join(''));
+    expect(out).toContain('기억 수 1-99');
+    for (const value of [...Object.values(ids), '0.8123', 'memory.link']) expect(out).not.toContain(value);
+  });
+
   it('--print 없이는 링크만 보여 주고 아무것도 자동으로 열거나 보내지 않는다', async () => {
     seedDatabase();
     expect(await run(['--report'])).toBe(0);

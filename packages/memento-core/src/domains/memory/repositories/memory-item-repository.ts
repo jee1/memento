@@ -751,6 +751,72 @@ export function findCurrentRowsMentioningIssue(
     .all(match, ...params, limit) as RelatedMemoryRow[];
 }
 
+/** 같은 일의 앞 기록을 찾을 때(MEMENTO_MEMORY_LINK) 보는 칸. 본문은 첫 `headChars` 자만 읽는다 */
+export interface LinkRow {
+  id: string; type: string; head: string; tags: string | null; created_at: string;
+  row_no: number; owner_id: string | null; project_id: string | null; privacy_scope: string | null;
+}
+
+const LINK_ROW_COLUMNS = `mi.id, mi.type, substr(mi.content, 1, ?) AS head, mi.tags, mi.created_at,
+  mi.rowid AS row_no, mi.owner_id, mi.project_id, mi.privacy_scope`;
+
+export function findCurrentLinkRow(
+  db: Database.Database,
+  id: string,
+  scope: CallerMemoryScope,
+  headChars: number,
+): LinkRow | undefined {
+  const caller = callerMemoryScopeSql(scope);
+  return db
+    .prepare(
+      `SELECT ${LINK_ROW_COLUMNS} FROM memory_item mi
+       WHERE mi.id = ? AND COALESCE(mi.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}${caller.sql}`,
+    )
+    .get(headChars, id, ...caller.params) as LinkRow | undefined;
+}
+
+/** `newer` 와 같은 범위의 앞선 episodic 기억 중 본문 앞부분이나 태그에 번호가 나오는 것. 접두 질의에 섞이는 `19320` 과 뒤쪽의 언급은
+ * `limit` 을 채우지 않게 GLOB 으로 거른다. `#`, 이슈 같은 표기는 호출부가 확인한다 */
+export function findEarlierLinkRowsMentioningIssue(
+  db: Database.Database,
+  issue: string,
+  newer: LinkRow,
+  headChars: number,
+  limit: number,
+): LinkRow[] {
+  if (!/^\d+$/.test(issue)) return [];
+  const match = `{content tags} : (${[issue, `이슈${issue}`, `pr${issue}`, `issue${issue}`]
+    .map((token) => `"${token}"*`).join(' OR ')})`;
+  return db
+    .prepare(
+      `SELECT ${LINK_ROW_COLUMNS} FROM memory_item_fts f
+       CROSS JOIN memory_item mi ON mi.rowid = f.rowid
+       WHERE memory_item_fts MATCH ?
+         AND COALESCE(mi.is_deleted, 0) = 0
+         AND NOT ${supersedeByActiveTargetSql('mi')}
+         AND mi.type = 'episodic'
+         AND mi.owner_id IS ? AND mi.project_id IS ? AND mi.privacy_scope IS ?
+         AND (mi.created_at < ? OR (mi.created_at = ? AND mi.rowid < ?))
+         AND substr(mi.content, 1, ?) || ' ' || COALESCE(mi.tags, '') || ' ' GLOB ?
+       ORDER BY mi.created_at DESC, mi.rowid DESC
+       LIMIT ?`,
+    )
+    .all(headChars, match, newer.owner_id, newer.project_id, newer.privacy_scope,
+      newer.created_at, newer.created_at, newer.row_no, headChars, `*${issue}[^0-9]*`, limit) as LinkRow[];
+}
+
+export interface LinkTextRow {
+  id: string;
+  content: string;
+  created_at: string;
+}
+
+/** 물음에 실을 본문. 읽을 수 있는 짝인지는 부르는 쪽이 먼저 확인한다 */
+export function findLinkText(db: Database.Database, id: string): LinkTextRow | undefined {
+  return db.prepare('SELECT id, content, created_at FROM memory_item WHERE id = ?').get(id) as LinkTextRow | undefined;
+}
+
 export interface RelationEdgeRow {
   source_id: string;
   target_id: string;

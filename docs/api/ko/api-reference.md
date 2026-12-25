@@ -82,6 +82,8 @@ interface RememberResult {
 
 `related_memories` 건수와 요약 길이는 `MEMENTO_REMEMBER_RELATED_MAX`(기본 3, 0이면 끔)와 `MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS`(기본 120)로 정합니다.
 
+`MEMENTO_MEMORY_LINK=record` 인 설치에서는 같은 번호를 적은 앞 기록이 있을 때 `link_question: { memory_id, earlier_id, question }` 이 더 붙고, `link_memory` 도구로 답합니다(답의 칸은 도구 설명을 따릅니다). 답은 기억 번호와 판정만 기록되고 검색에는 쓰이지 않습니다. 기본값 `off` 에서는 칸과 도구가 모두 없습니다.
+
 #### 사용 예시
 
 ```typescript

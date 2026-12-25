@@ -29,6 +29,8 @@ import { GetRelationsTool } from '../domains/relation/tools/get-relations-tool.j
 import { RemoveRelationTool } from '../domains/relation/tools/remove-relation-tool.js';
 import { ExportMemoriesTool } from '../domains/memory/tools/export-memories-tool.js';
 import { WipeMemoryTool } from '../domains/memory/tools/wipe-memory-tool.js';
+import { LinkMemoryTool } from '../domains/memory/tools/link-memory-tool.js';
+import { mementoConfig } from '../shared/config/index.js';
 import { flattenNestedToolFilters } from './flatten-tool-params.js';
 import { toNfcInput } from '../shared/utils/unicode-nfc.js';
 import { callerRecordOwnerId } from './caller-scope.js';
@@ -57,6 +59,7 @@ const coreTools = [
   new RemoveRelationTool(),
   new ExportMemoriesTool(),
   new WipeMemoryTool(),
+  ...(mementoConfig.memoryLink === 'record' ? [new LinkMemoryTool()] : []),
 ];
 
 const toolRegistry = new ToolRegistry({
@@ -112,7 +115,8 @@ export function getExposedTools(mode: ToolsetMode = resolveToolsetMode()) {
   if (mode === 'full') {
     return all;
   }
-  const core = new Set<string>(CORE_TOOLSET);
+  // 끈 설치에는 link_memory 가 등록되지 않아 목록이 그대로다. 켠 설치에서 빠지면 물음을 받은 모델이 부를 도구가 없다
+  const core = new Set<string>([...CORE_TOOLSET, 'link_memory']);
   return all.filter((tool) => core.has(tool.name));
 }
 

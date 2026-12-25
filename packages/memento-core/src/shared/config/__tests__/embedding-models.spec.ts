@@ -38,6 +38,7 @@ describe('LOCAL_EMBEDDING_MODEL (#1729)', () => {
       rememberDedup: 0.794,
       supersedeCandidate: 0.668,
       neighbor: 0.745,
+      memoryLink: 0.70,
       anchorSlots: { A: 0.745, B: 0.649, C: 0.566 },
     });
   });

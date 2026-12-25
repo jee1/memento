@@ -22,6 +22,7 @@ const COMMANDS: ReadonlyArray<readonly [string, ...string[]]> = [
   ['packages/memento-server/src/telemetry-cli.ts'],
   ['packages/memento-server/src/scripts/reindex-embeddings.ts', '--dry-run'],
   ['scripts/forgetting-events-query.ts'],
+  ['scripts/memory-link-report.ts'],
   ['scripts/memory-export.ts', '--output', 'export.jsonl', '--include-relations'],
   ['scripts/debug-embeddings.js'],
   ['scripts/export-search-quality-benchmark.ts', '--dry-run'],

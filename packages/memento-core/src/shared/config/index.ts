@@ -20,6 +20,7 @@ import {
   parseRememberRelatedSummaryChars,
 } from '../utils/remember-dedup-config.js';
 import { parseMcpEraMode } from '../utils/mcp-era-mode.js';
+import { parseMemoryLinkMode } from '../utils/memory-link-mode.js';
 import { loadLlmProviderOverrideFromEnv } from './llm-provider-override.js';
 import {
   parseRelationExtractionOverride,
@@ -341,6 +342,7 @@ export const mementoConfig: MementoConfig = {
   rememberRelatedMax: parseRememberRelatedMax(getRawEnvValue('MEMENTO_REMEMBER_RELATED_MAX')),
   rememberRelatedSummaryChars: parseRememberRelatedSummaryChars(getRawEnvValue('MEMENTO_REMEMBER_RELATED_SUMMARY_CHARS')),
   relatedMemoriesMax: parseRelatedMemoriesMax(getRawEnvValue('MEMENTO_RELATED_MEMORIES_MAX')),
+  memoryLink: parseMemoryLinkMode(getRawEnvValue('MEMENTO_MEMORY_LINK')),
   mcpEra: parseMcpEraMode(getRawEnvValue('MEMENTO_MCP_ERA')),
   offlineStrict: resolveBoolean('MEMENTO_OFFLINE_STRICT', { defaultValue: false }),
   projectScopeEnabled: resolveBoolean('MEMENTO_PROJECT_SCOPE_ENABLED', { defaultValue: true }),

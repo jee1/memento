@@ -3,6 +3,8 @@
  * API 토큰 스코프 검사와 감사 기록의 action 이 이 표 하나를 따른다. 도구 이름으로 짐작하지 않는다.
  * 등록된 도구는 모두 여기 있어야 한다(tool-access.spec.ts). 선언이 없는 이름은 가장 엄한 쪽(읽기와 쓰기 둘 다 필요)이다.
  */
+import { mementoConfig } from '../shared/config/index.js';
+
 export interface ToolAccess {
   /** 응답에 저장된 자료(기억 본문, 요약, 발췌, 앵커, 관계, 통계)를 담는다. 자기가 방금 쓴 값의 되돌림과 id 만의 확인은 읽기가 아니다. */
   readonly reads: boolean;
@@ -45,11 +47,13 @@ export const TOOL_ACCESS = {
   remove_relation: DELETE,
   export: READ,
   wipe_memory: DELETE,
+  ...(mementoConfig.memoryLink === 'record' ? { link_memory: READ_WRITE } : {}),
 } as const satisfies Readonly<Record<string, ToolAccess>>;
 Object.freeze(TOOL_ACCESS);
 
 export const UNDECLARED_TOOL_ACCESS: ToolAccess = READ_WRITE;
 
 export function toolAccess(name: string): ToolAccess {
-  return Object.hasOwn(TOOL_ACCESS, name) ? TOOL_ACCESS[name as keyof typeof TOOL_ACCESS] : UNDECLARED_TOOL_ACCESS;
+  const access = Object.hasOwn(TOOL_ACCESS, name) ? TOOL_ACCESS[name as keyof typeof TOOL_ACCESS] : undefined;
+  return access ?? UNDECLARED_TOOL_ACCESS;
 }
