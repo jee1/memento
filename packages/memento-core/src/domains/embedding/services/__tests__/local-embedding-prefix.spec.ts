@@ -23,7 +23,7 @@ function installModel(service: LocalEmbeddingService, textTokens: number) {
     { decode: vi.fn((ids: number[]) => `w${ids.length}@${ids[0]}`) }
   );
   const model = Object.assign(
-    vi.fn(async () => ({ data: new Array(384).fill(0.1) })),
+    vi.fn(async (_input: string) => ({ data: new Array(384).fill(0.1) })),
     { tokenizer }
   );
   (service as unknown as { model: unknown }).model = model;
@@ -74,5 +74,29 @@ describe('LocalEmbeddingService 역할 접두 (#1729)', () => {
     const clipped = `e${'\u0301'.repeat(30)} 본문`;
     expect(tokenizer.mock.calls[0]?.[0]).toBe(clipped);
     expect(model.mock.calls.map(([input]) => input)).toEqual([`query: ${clipped}`]);
+  });
+
+  it('본문은 앞의 65,280자까지 넣고 글자 하나를 가운데서 자르지 않는다', async () => {
+    const service = new LocalEmbeddingService();
+    const { tokenizer } = installModel(service, 10);
+    const max = 510 * 16 * 8;
+
+    await service.embedQuery('가'.repeat(max));
+    await service.embedQuery('나'.repeat(max + 1));
+    await service.embedQuery(`${'다'.repeat(max - 1)}😀`);
+
+    const bodies = tokenizer.mock.calls.map(([text]) => text).filter((text) => !(text in PREFIX_TOKENS));
+    expect(bodies.map((text) => text.length)).toEqual([max, max, max - 1]);
+    expect(bodies[2]?.isWellFormed()).toBe(true);
+  });
+
+  it('토크나이저가 실패해 본문을 통째로 넣을 때도 같은 상한을 쓴다', async () => {
+    const service = new LocalEmbeddingService();
+    const { model, tokenizer } = installModel(service, 10);
+    tokenizer.mockRejectedValue(new Error('tokenizer'));
+
+    await service.embedQuery('가'.repeat(70_000));
+
+    expect(model.mock.calls.map(([input]) => input.length)).toEqual(['query: '.length + 510 * 16 * 8]);
   });
 });
