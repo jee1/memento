@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs as parseCliArgs } from './lib/cli.js';
+import { isExcluded } from './lib/exclude-pattern.js';
 /**
  * PII 마스킹 적용 여부 검사 스크립트
  * 
@@ -111,24 +112,6 @@ PII 마스킹 적용 여부 검사 스크립트
 }
 
 /**
- * 파일이 제외 패턴에 해당하는지 확인
- */
-function shouldExclude(file: string, excludePatterns: string[]): boolean {
-  for (const pattern of excludePatterns) {
-    // 간단한 패턴 매칭 (glob 패턴은 복잡하므로 기본적인 것만 지원)
-    if (pattern.includes('**')) {
-      const regex = new RegExp(pattern.replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*'));
-      if (regex.test(file)) {
-        return true;
-      }
-    } else if (file.includes(pattern)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * 재귀적으로 디렉토리 탐색
  */
 async function findFiles(
@@ -143,7 +126,7 @@ async function findFiles(
       const fullPath = join(dir, entry.name);
       const relativePath = relative(process.cwd(), fullPath);
       
-      if (shouldExclude(relativePath, excludePatterns)) {
+      if (isExcluded(relativePath, excludePatterns, entry.isDirectory())) {
         continue;
       }
       

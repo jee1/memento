@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { isMain, parseArgs as parseCliArgs } from './lib/cli.js';
+import { isExcluded } from './lib/exclude-pattern.js';
 /**
  * console.log 개수 측정 스크립트
  * 
@@ -168,37 +169,6 @@ function isCliScript(filePath: string): boolean {
 }
 
 /**
- * 패턴 매칭
- */
-function matchesPattern(path: string, pattern: string): boolean {
-  if (pattern.includes('**/node_modules/**')) {
-    return path.includes('node_modules');
-  }
-  if (pattern.includes('**/dist/**')) {
-    return path.includes('dist');
-  }
-  if (pattern.includes('**/*.spec.ts')) {
-    return path.endsWith('.spec.ts');
-  }
-  if (pattern.includes('**/*.d.ts')) {
-    return path.endsWith('.d.ts');
-  }
-  return false;
-}
-
-/**
- * 파일이 제외 패턴에 해당하는지 확인
- */
-function shouldExclude(filePath: string, exclude: string[]): boolean {
-  for (const pattern of exclude) {
-    if (matchesPattern(filePath, pattern)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * 파일 검색 (재귀적)
  */
 async function findFiles(directory: string, exclude: string[]): Promise<string[]> {
@@ -213,7 +183,7 @@ async function findFiles(directory: string, exclude: string[]): Promise<string[]
       for (const entry of entries) {
         const fullPath = join(dir, entry.name);
         
-        if (shouldExclude(fullPath, exclude)) {
+        if (isExcluded(relative(process.cwd(), fullPath), exclude, entry.isDirectory())) {
           continue;
         }
         
