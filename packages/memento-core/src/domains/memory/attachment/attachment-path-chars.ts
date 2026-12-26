@@ -3,6 +3,8 @@
  * 글자를 하나씩 목록에 더하지 않고 유니코드 범주로 본다. fs 를 쓰지 않는 모듈이라 꺼진 설치에서도 정적으로 불러와도 된다.
  */
 
+import { normalizeText } from '../../../shared/utils/unicode-nfc.js';
+
 /**
  * 보이지 않거나 폭이 없는 글자: 무시 가능(Default_Ignorable, 한글 채움 문자와 변이 선택자 포함), 서식(Cf, 방향 문자와 태그 문자 포함),
  * 제어(Cc), 결합(Mn, Me), 공백과 줄 구분(Zs, Zl, Zp), 범주로는 보이는 기호지만 빈 글리프인 것(점자 빈칸 U+2800, 음표 머리 없음 U+1D159)
@@ -13,6 +15,9 @@ const SPACE = /\p{Zs}/u;
 const COMBINING = /[\p{Mn}\p{Me}]/u;
 /** 머리 줄 비교에서는 사용자 정의(Co)와 미지정(Cn) 글자도 빈 글리프로 보고 지운다(파일 이름 판정에는 쓰지 않는다) */
 const UNRENDERED = /[\p{Co}\p{Cn}]/u;
+
+/** 반각 탁점과 반탁점. NFKC 가 결합 문자로 바꾸므로 그대로 남은 글자도 결합 문자처럼 지운다 */
+const HALFWIDTH_VOICED_MARK = /[\uFF9E\uFF9F]/;
 
 /** 짝 없는 UTF-16 대리 글자. 저장(UTF-8)에서 U+FFFD 로 바뀌어 저장 경로와 실제 이름이 어긋나므로 파일 이름에서 거절하고, 비교할 때는 U+FFFD 로 본다 */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -40,9 +45,9 @@ export function isInvisibleChar(ch: string): boolean {
  */
 export function visibleForm(text: string): string {
   let out = '';
-  for (const raw of text.replace(LONE_SURROGATES, '\uFFFD').normalize('NFKC')) {
+  for (const raw of normalizeText(text.replace(LONE_SURROGATES, '\uFFFD'), 'NFKC')) {
     const ch = CONFUSABLES[raw] ?? raw;
-    if (!INVISIBLE.test(ch) && !UNRENDERED.test(ch)) out += ch;
+    if (!INVISIBLE.test(ch) && !UNRENDERED.test(ch) && !HALFWIDTH_VOICED_MARK.test(ch)) out += ch;
   }
   return out;
 }

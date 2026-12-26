@@ -64,4 +64,15 @@ describe('LocalEmbeddingService 역할 접두 (#1729)', () => {
 
     expect(model.mock.calls.map(([input]) => input)).toEqual(['passage: hello world', 'query: hello world']);
   });
+
+  it('본문의 이어진 결합 문자는 30개까지 넣는다', async () => {
+    const service = new LocalEmbeddingService();
+    const { model, tokenizer } = installModel(service, 10);
+
+    await service.embedQuery(`e${'\u0301'.repeat(40)} 본문`);
+
+    const clipped = `e${'\u0301'.repeat(30)} 본문`;
+    expect(tokenizer.mock.calls[0]?.[0]).toBe(clipped);
+    expect(model.mock.calls.map(([input]) => input)).toEqual([`query: ${clipped}`]);
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dropLayerLines, imageCover, isOcrTarget, pickReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
+import { dropLayerLines } from '../attachment-layer-lines.js';
+import { imageCover, isOcrTarget, pickReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
 
 const CODES: PdfOps = {
   save: 10, restore: 11, transform: 12,

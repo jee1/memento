@@ -63,6 +63,17 @@ export default [
     languageOptions: { globals: globals.node },
   },
   {
+    // 글을 맞추는 규칙(그대로 두는 구간, 결합 문자 상한)은 shared/utils/unicode-nfc.ts 한 곳에 둔다.
+    files: ['packages/memento-core/src/**/*.ts'],
+    ignores: ['**/*.spec.ts', '**/__tests__/**', '**/test/**', 'packages/memento-core/src/shared/utils/unicode-nfc.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: ":matches(CallExpression[callee.property.name='normalize'], CallExpression[callee.property.value='normalize']):not(:matches([callee.object.name=/^(path|posix|win32)$/], [callee.object.property.name=/^(posix|win32)$/]):not([arguments.0.value=/^NF/]))",
+        message: 'normalize 대신 shared/utils/unicode-nfc.ts 의 toNfc 나 normalizeText 를 쓰세요.',
+      }],
+    },
+  },
+  {
     // #1835: TypeScript 파일은 500줄까지다(시험 제외).
     files: ['packages/**/*.ts', 'apps/**/*.ts', 'scripts/**/*.ts'],
     ignores: ['**/*.spec.ts', '**/*.test.ts', '**/__tests__/**', '**/test/**'],

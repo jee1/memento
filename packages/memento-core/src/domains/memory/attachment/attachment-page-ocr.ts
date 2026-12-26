@@ -9,9 +9,9 @@ import { tidyConvertedText } from './attachment-body.js';
 import { childFailureError, isChildFailure, runConvertChild } from './attachment-child-process.js';
 import type { OcrSlot } from './attachment-convert-child.js';
 import { AttachmentError } from './attachment-errors.js';
+import { dropLayerLines } from './attachment-layer-lines.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules } from './attachment-module-resolver.js';
 import { PAGE_RENDER_DPI } from './attachment-ocr.js';
-import { dropLayerLines } from './attachment-page-pick.js';
 
 /** 글이 찬 쪽 12개면 기억 하나의 글자 예산이 찬다. 전체 시간을 잰 범위도 12쪽까지다 (spec 20.6) */
 export const PAGE_OCR_MAX_PAGES = 12;

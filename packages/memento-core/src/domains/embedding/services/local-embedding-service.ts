@@ -16,6 +16,7 @@ import { pipeline, env } from '@huggingface/transformers';
 import { LOCAL_EMBEDDING_MODEL, type EmbeddingRole } from '../../../shared/config/embedding-models.js';
 import { PIIMasker } from '../../../shared/utils/pii-masker.js';
 import { isCliQuiet } from '../../../shared/utils/logger.js';
+import { clipMarkRuns } from '../../../shared/utils/unicode-nfc.js';
 import type { 
   EmbeddingServiceInterface, 
   EmbeddingResult
@@ -58,6 +59,10 @@ if (typeof process !== 'undefined' && process.env) {
     }
   }
 }
+
+/** 토크나이저가 NFKC 앞에서 지우는 제어 문자 */
+// eslint-disable-next-line no-control-regex -- @huggingface/tokenizers 의 Precompiled 정규화와 같은 목록이다
+const TOKENIZER_DROPPED = /[\u0001-\u0008\u000B\u000E-\u001F\u007F\u008F\u009F]/g;
 
 export class LocalEmbeddingService implements EmbeddingServiceInterface {
   // 상수 정의
@@ -256,10 +261,12 @@ export class LocalEmbeddingService implements EmbeddingServiceInterface {
    * 클린코드: 단일 책임 원칙 - 전처리만 담당
    */
   private preprocessText(text: string): string {
-    return text
+    const processed = text
       .trim()
       .toLowerCase()
-      .replace(/\s+/g, ' ');
+      .replace(/\s+/g, ' ')
+      .replace(TOKENIZER_DROPPED, '');
+    return clipMarkRuns(processed);
   }
 
   /**
