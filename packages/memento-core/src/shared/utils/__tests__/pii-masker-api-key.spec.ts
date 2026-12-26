@@ -3,7 +3,7 @@ import { PIIMasker } from '../pii-masker.js';
 
 describe('PIIMasker API key patterns', () => {
   const skProj =
-    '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';
+    'sk-proj-' + 'example-'.repeat(8);
 
   it('masks sk-proj OpenAI keys', () => {
     const result = PIIMasker.mask(`OPENAI_API_KEY=${skProj}`);

@@ -187,38 +187,48 @@ export function countPendingMemoryReviewCandidates(db: Database.Database): numbe
   ).count;
 }
 
+const CLOSE_PENDING_SQL = {
+  reviewed: `UPDATE memory_review_candidate SET status = 'reviewed', reviewed_at = @now, updated_at = @now WHERE id = @id AND status = 'pending'`,
+  dismissed: `UPDATE memory_review_candidate SET status = 'dismissed', dismissed_at = @now, updated_at = @now WHERE id = @id AND status = 'pending'`,
+  expired: `UPDATE memory_review_candidate SET status = 'expired', updated_at = @now WHERE id = @id AND status = 'pending'`,
+} as const;
+
+/** pending 후보를 닫고 그 후보의 memory_id 를 돌려준다. 부르는 쪽이 트랜잭션을 연다. */
+function closePendingCandidate(
+  db: Database.Database,
+  candidateId: string,
+  status: keyof typeof CLOSE_PENDING_SQL,
+  now: string,
+): string {
+  const cur = db
+    .prepare<[string], { status: string; memory_id: string }>(
+      `SELECT status, memory_id FROM memory_review_candidate WHERE id = ?`,
+    )
+    .get(candidateId);
+  if (!cur) {
+    throw MemoryReviewCandidateError.notFound(candidateId);
+  }
+  if (cur.status !== 'pending') {
+    throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
+  }
+  const info = db.prepare(CLOSE_PENDING_SQL[status]).run({ id: candidateId, now });
+  if (info.changes === 0) {
+    throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
+  }
+  return cur.memory_id;
+}
+
 export function markMemoryReviewCandidateReviewed(
   db: Database.Database,
   candidateId: string,
   now: string,
 ): void {
-  const run = db.transaction(() => {
-    const cur = db
-      .prepare<[string], { status: string }>(`SELECT status FROM memory_review_candidate WHERE id = ?`)
-      .get(candidateId);
-    if (!cur) {
-      throw MemoryReviewCandidateError.notFound(candidateId);
-    }
-    if (cur.status !== 'pending') {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-    const info = db
-      .prepare<[string, string, string]>(
-        `UPDATE memory_review_candidate SET status = 'reviewed', reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
-      )
-      .run(now, now, candidateId);
-    if (info.changes === 0) {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-    const mem = db
-      .prepare<[string], { memory_id: string }>(`SELECT memory_id FROM memory_review_candidate WHERE id = ?`)
-      .get(candidateId);
-    if (!mem) throw MemoryReviewCandidateError.notFound(candidateId);
+  db.transaction(() => {
+    const memoryId = closePendingCandidate(db, candidateId, 'reviewed', now);
     db.prepare<[string, string]>(
       `UPDATE memory_item SET last_accessed_at = ? WHERE id = ?`,
-    ).run(now, mem.memory_id);
-  });
-  run();
+    ).run(now, memoryId);
+  })();
 }
 
 export function markMemoryReviewCandidateDismissed(
@@ -226,26 +236,7 @@ export function markMemoryReviewCandidateDismissed(
   candidateId: string,
   now: string,
 ): void {
-  const run = db.transaction(() => {
-    const cur = db
-      .prepare<[string], { status: string }>(`SELECT status FROM memory_review_candidate WHERE id = ?`)
-      .get(candidateId);
-    if (!cur) {
-      throw MemoryReviewCandidateError.notFound(candidateId);
-    }
-    if (cur.status !== 'pending') {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-    const info = db
-      .prepare<[string, string, string]>(
-        `UPDATE memory_review_candidate SET status = 'dismissed', dismissed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
-      )
-      .run(now, now, candidateId);
-    if (info.changes === 0) {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-  });
-  run();
+  db.transaction(() => closePendingCandidate(db, candidateId, 'dismissed', now))();
 }
 
 export function markMemoryReviewCandidateExpired(
@@ -253,26 +244,7 @@ export function markMemoryReviewCandidateExpired(
   candidateId: string,
   now: string,
 ): void {
-  const run = db.transaction(() => {
-    const cur = db
-      .prepare<[string], { status: string }>(`SELECT status FROM memory_review_candidate WHERE id = ?`)
-      .get(candidateId);
-    if (!cur) {
-      throw MemoryReviewCandidateError.notFound(candidateId);
-    }
-    if (cur.status !== 'pending') {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-    const info = db
-      .prepare<[string, string]>(
-        `UPDATE memory_review_candidate SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'pending'`,
-      )
-      .run(now, candidateId);
-    if (info.changes === 0) {
-      throw MemoryReviewCandidateError.notActionable(candidateId, cur.status);
-    }
-  });
-  run();
+  db.transaction(() => closePendingCandidate(db, candidateId, 'expired', now))();
 }
 
 function buildPendingMemoryReviewCandidateSelector(
