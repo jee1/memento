@@ -132,7 +132,7 @@ export async function handleMcpSseConnection(
       }
     }, 30000);
 
-    transports[sessionId] = { res, sessionId, keepAliveInterval };
+    transports[sessionId] = { res, sessionId, ownerKeyId: req.programmaticAuth?.keyId, keepAliveInterval };
     registerSseCleanup(req, sessionId, keepAliveInterval, transports);
     logger.info('MCP SSE stream setup completed', { sessionId });
   } catch (error) {
@@ -349,7 +349,8 @@ export async function handleSseMessagePost(
   }
 
   const transport = transports[sessionId];
-  if (!transport) {
+  // 다른 토큰이 연 연결은 없는 연결과 똑같이 답한다
+  if (!transport || transport.ownerKeyId !== req.programmaticAuth?.keyId) {
     logger.warn('MCP message received for inactive or unknown session', {
       sessionId,
       reason: 'inactive_session',
