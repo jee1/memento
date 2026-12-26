@@ -227,6 +227,11 @@ describe('programmatic auth integration', () => {
           secret: 'integration-admin-key-012345678901',
           scopes: ['admin:destructive', 'tools:invoke'],
         },
+        {
+          id: 'integration-other',
+          secret: 'integration-other-key-012345678901',
+          scopes: ['tools:invoke'],
+        },
       ]),
     );
     vi.stubEnv('CORS_ALLOWED_ORIGINS', 'https://trusted.app');
@@ -383,6 +388,29 @@ describe('programmatic auth integration', () => {
     await mcpStreamWithApiKey.close();
     await mcpStreamWithHeader.close();
     await mcpStreamWithCookieOnly.close();
+  });
+
+  it('accepts /messages only from the token that opened the SSE stream', async () => {
+    const port = await startRealHttpServer();
+    const owner = { Authorization: 'Bearer integration-admin-key-012345678901' };
+    const other = { Authorization: 'Bearer integration-other-key-012345678901' };
+    const toolsList = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+
+    const stream = await openMcpStream(port, owner);
+    try {
+      const messagesPath = extractSessionPath(stream.body);
+
+      const fromOther = await postJson(port, messagesPath, toolsList, other);
+      const unknown = await postJson(port, '/messages?sessionId=unknown', toolsList, other);
+      expect(fromOther.statusCode).toBe(404);
+      expect(fromOther.body).toBe(unknown.body);
+
+      // 거절된 요청 뒤에도 연결은 연 토큰이 계속 쓴다
+      const fromOwner = await postJson(port, messagesPath, toolsList, owner);
+      expect(fromOwner.statusCode).toBe(200);
+    } finally {
+      await stream.close();
+    }
   });
 
   it('requires a token on MCP paths regardless of letter case', async () => {
