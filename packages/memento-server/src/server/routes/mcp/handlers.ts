@@ -116,7 +116,7 @@ export async function handleMcpSseConnection(
       ...manualCors
     });
 
-    const sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const sessionId = randomUUID();
     res.write(`event: endpoint\ndata: /messages?sessionId=${sessionId}\n\n`);
     res.write(`data: {"type": "ready"}\n\n`);
 

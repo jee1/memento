@@ -1076,6 +1076,21 @@ describe('#840 Phase 1b HTTP dual-era', () => {
     }
   });
 
+  it('SSE endpoint carries a new UUID session id for each connection', async () => {
+    const { port, close } = await listenWithMcpRouter();
+    try {
+      const ids = [];
+      for (let i = 0; i < 2; i++) {
+        const { firstChunk } = await openSse(port, '/mcp');
+        ids.push(/^data: \/messages\?sessionId=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/m.exec(firstChunk)?.[1]);
+      }
+      expect(ids).toEqual([expect.any(String), expect.any(String)]);
+      expect(ids[0]).not.toBe(ids[1]);
+    } finally {
+      await close();
+    }
+  });
+
   it('MEMENTO_MCP_ERA=legacy gate rejects modern claims with -32022/400', async () => {
     vi.stubEnv('MEMENTO_MCP_ERA', 'legacy');
     vi.resetModules();
