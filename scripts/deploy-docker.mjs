@@ -142,7 +142,7 @@ async function waitFor(label, deadline, request, { intervalMs = POLL_MS, maxAtte
 
 const getHealth = () => fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) });
 
-/** 기억 호출 한 번. 임베딩 모델은 첫 호출 때 올라오므로 /health 200 만으로는 기억 호출이 된다는 보장이 없다. */
+/** 기억 호출 한 번. 모델 미리 올리기를 껐거나 올리기가 실패하거나 늦으면 /health 200 뒤에도 모델이 없으므로 기억 호출까지 확인한다. */
 const recall = token => () =>
   fetch(`${baseUrl}/tools/recall`, {
     method: 'POST',

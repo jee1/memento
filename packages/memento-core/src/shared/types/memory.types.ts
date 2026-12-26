@@ -199,6 +199,8 @@ export interface MementoConfig {
   granularToolScopesEnabled: boolean;
   /** 영구 삭제(wipe_memory) 도구 활성화 (#1094). Env: MEMENTO_WIPE_MEMORY_ENABLED (기본 true) */
   wipeMemoryEnabled: boolean;
+  /** 시작 시 로컬 임베딩 모델 미리 올리기. Env: MEMENTO_EMBEDDING_WARMUP_ENABLED (기본 true) */
+  embeddingWarmUpEnabled: boolean;
   /** 첨부 기능 전체 (#1937). Env: MEMENTO_ATTACHMENTS_ENABLED (기본 false) */
   attachmentsEnabled: boolean;
   /** 첨부 받는 폴더, 절대 경로. Env: MEMENTO_ATTACHMENT_INBOX_DIR (기본 ~/.memento/inbox, docker 는 compose 가 /app/inbox) */

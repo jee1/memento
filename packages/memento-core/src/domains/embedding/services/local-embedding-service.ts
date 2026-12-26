@@ -191,14 +191,13 @@ export class LocalEmbeddingService implements EmbeddingServiceInterface {
       return this.model as FeatureExtractionModel;
     }
 
-    if (this.loadingPromise) {
-      return await this.loadingPromise;
-    }
-
-    this.loadingPromise = this.loadModel();
-    const model = await this.loadingPromise;
-    this.model = model;
-    return model;
+    // 실패한 promise 를 남기면 프로세스가 끝날 때까지 같은 오류만 돌려준다.
+    this.loadingPromise ??= this.loadModel().catch((error: unknown) => {
+      this.loadingPromise = null;
+      throw error;
+    });
+    this.model = await this.loadingPromise;
+    return this.model as FeatureExtractionModel;
   }
 
   /**

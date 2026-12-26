@@ -36,6 +36,12 @@ async function withDeadline(work: Promise<unknown>, ms: number, label: string): 
 
 let isCleaningUp = false;
 let cleanupRegistered = false;
+let shutdownStarted = false;
+
+/** 종료 시그널 또는 uncaughtException 핸들러가 실행을 시작했으면 true. 모델 로딩 대기 중 SIGTERM 이 오면 listen 하지 않기 위해 확인한다. */
+export function isShutdownStarted(): boolean {
+  return shutdownStarted;
+}
 
 export function createRuntimeDiagnosticsWriter(
   getServerServices: () => ServerServices | null,
@@ -102,18 +108,21 @@ export function registerCleanupHandlers(
   cleanupRegistered = true;
 
   process.on('SIGINT', async () => {
+    shutdownStarted = true;
     await writeDiagnostics('server_shutdown_signal', { signal: 'SIGINT' });
     await cleanupFn();
     process.exit(0);
   });
 
   process.on('SIGTERM', async () => {
+    shutdownStarted = true;
     await writeDiagnostics('server_shutdown_signal', { signal: 'SIGTERM' });
     await cleanupFn();
     process.exit(0);
   });
 
   process.on('uncaughtException', async (error) => {
+    shutdownStarted = true;
     logger.error('예상치 못한 오류', { error });
     await writeDiagnostics('uncaught_exception', {
       error: error instanceof Error ? error.message : String(error),

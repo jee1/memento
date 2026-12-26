@@ -24,6 +24,7 @@ import {
   MementoHttpSecurityStartupError,
   SqliteHybridAgentContextSource,
   validateConfig,
+  warmUpLocalEmbeddingModel,
   type ServerServices,
 } from '@memento/core';
 import { isDirectRun } from '@memento/core/shared/utils/is-direct-run.js';
@@ -42,7 +43,7 @@ import {
 } from './review-queue-dashboard-boot.js';
 import { WebSocketServer } from 'ws';
 import packageJson from '../../package.json' with { type: 'json' };
-import { resolveServerInfoConfigDir,writeServerInfo } from './server-info.js';
+import { deleteServerInfo, readServerInfo, resolveServerInfoConfigDir,writeServerInfo } from './server-info.js';
 import { resolveStaticRoot } from './static-root.js';
 import { createSessionStore,type SessionStore } from './auth/session-store.js';
 import { createAdminRouter } from './routes/admin.routes.js';
@@ -77,6 +78,7 @@ import {
 } from './middleware/index.js';
 import {
   createRuntimeDiagnosticsWriter,
+  isShutdownStarted,
   performCleanup,
   registerCleanupHandlers,
 } from './http-server-lifecycle.js';
@@ -465,6 +467,28 @@ function logEmbeddingProviderInfo(): void {
   logger.info('임베딩 프로바이더 설정', providerInfo);
 }
 
+const EMBEDDING_WARM_UP_WAIT_MS = 10_000;
+
+/** 모델 올리기를 바로 시작하고, 상한까지만 기다리는 함수를 돌려준다. 올리기는 상한 뒤에도 계속된다. */
+function startEmbeddingWarmUp(): () => Promise<void> {
+  const warmUp = warmUpLocalEmbeddingModel().catch((error: unknown) => {
+    logger.warn('로컬 임베딩 모델을 미리 올리지 못했습니다. 첫 임베딩 호출이 다시 시도합니다', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+  return async () => {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(`로컬 임베딩 모델 올리기가 ${EMBEDDING_WARM_UP_WAIT_MS}ms 안에 끝나지 않아 서버를 먼저 띄웁니다`);
+        resolve();
+      }, EMBEDDING_WARM_UP_WAIT_MS);
+    });
+    await Promise.race([warmUp, limit]);
+    clearTimeout(timer);
+  };
+}
+
 async function initializeServer() {
   try {
     logger.info('Memento HTTP/WebSocket MCP Server 시작', { version: packageJson.version });
@@ -605,6 +629,8 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
   }
 
   try {
+    // sidecar(stdio 가 띄운 HTTP)는 올리지 않는다. stdio 서버의 동작은 그대로 둔다.
+    const waitForEmbeddingModel = ownsCore && mementoConfig.embeddingWarmUpEnabled ? startEmbeddingWarmUp() : undefined;
     await initializeServer();
 
     // 이미 리스닝 중이면 먼저 종료
@@ -616,6 +642,14 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
         });
       });
     }
+
+    // 모델을 기다리는 동안 온 종료 신호도 정리를 거치게 먼저 등록한다.
+    if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
+    await waitForEmbeddingModel?.();
+    // 모델 로딩이 끝날 무렵 온 신호의 처리기는 아직 돌지 않았다. 한 번 양보해 먼저 돌게 한다.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // 기다리는 동안 종료가 시작됐으면 listen 하지 않는다. 열면 지운 server.json 이 다시 써진다.
+    if (isShutdownStarted()) return server;
 
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {
@@ -651,8 +685,12 @@ export async function startServer(deps?: HttpServerDependencies): Promise<Server
           configDir,
         });
       });
+      // 쓰는 동안 종료가 시작되면 정리의 삭제가 먼저 끝나 파일이 남는다. 이 프로세스가 쓴 것만 지운다.
+      if (isShutdownStarted()) {
+        const info = await readServerInfo(configDir);
+        if (info?.pid === process.pid && info.port === address.port) await deleteServerInfo(configDir);
+      }
     }
-    if (ownsCore) registerCleanupHandlers(cleanup, writeRuntimeDiagnosticsEvent);
     // 모델 이주 반복(#1729)은 HTTP 서버를 띄운 프로세스만 돈다. stdio 는 sidecar 잠금을 얻었을 때만 여기 온다.
     getBatchScheduler().startModelMigration();
     return server;

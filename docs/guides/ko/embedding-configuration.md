@@ -18,6 +18,16 @@ EMBEDDING_PROVIDER=minilm   # 기본값
 
 이 값을 설정하지 않으면 `minilm`이 기본값으로 사용됩니다.
 
+## MEMENTO_EMBEDDING_WARMUP_ENABLED
+
+HTTP 서버가 요청을 받기 전에 로컬 임베딩 모델을 올릴지 정합니다. 기본값은 `true` 입니다.
+
+```bash
+MEMENTO_EMBEDDING_WARMUP_ENABLED=false   # 첫 임베딩 호출 때 로드
+```
+
+켜면 기동 직후 메모리가 약 450MiB 늘고 `EMBEDDING_PROVIDER` 가 `tfidf`, `openai`, `gemini` 여도 같습니다. 메모리 상한이 작은 컨테이너는 전에는 첫 임베딩 때, 이제는 기동 때 메모리가 부족해집니다. 서버는 보통 10초까지 기다리며, 모델 파일을 읽는 동안은 더 걸리기도 합니다. stdio 서버에는 적용되지 않습니다.
+
 ## 제공자별 필수 설정
 
 ### tfidf / lightweight / minilm

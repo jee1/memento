@@ -25,6 +25,8 @@ export async function startTestHttpServer(): Promise<TestServer> {
       MEMENTO_API_TOKENS: JSON.stringify([{ id: 'test', secret: apiKey, scopes: ['tools:invoke', 'admin:destructive'] }]),
       MEMENTO_ALLOW_INSECURE_HTTP_ADMIN: 'true',
       MEMENTO_OWNER_SCOPE_MODE: 'off',
+      // 시험 서버는 /health 대기가 짧다. 모델 미리 올리기를 끈다.
+      MEMENTO_EMBEDDING_WARMUP_ENABLED: 'false',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
