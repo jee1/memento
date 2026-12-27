@@ -98,6 +98,11 @@ describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
     expect(fit(short, query)).toEqual(fit(short));
   });
 
+  it('질문 낱말이 든 문장이 너무 길어 안 들어가면 그대로다', () => {
+    const tooLong = ['제목.', `배포 태그 ${filler('긴')}`, filler('뒤'), '끝.'].join('\n');
+    expect(fit(tooLong, query)).toEqual(fit(tooLong));
+  });
+
   it('첨부 표시를 잃지 않는다', () => {
     const summary = fit(`[사진 있음, 거기서 읽은 글은 뺌] ${long}`, query).rows[0]!.summary;
     expect(summary.startsWith('[사진 있음')).toBe(true);
@@ -105,7 +110,7 @@ describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
   });
 
   it('고른 문장이 항목 머리 모양이면 「> 」 를 붙이고, 그 글자까지 세어 길이를 지킨다', () => {
-    const content = ['첫 문장이다.', filler('앞'), ...Array.from({ length: 20 }, (_, i) => `## ${i + 2}. 배포 태그`), filler('뒤')].join('\n');
+    const content = ['첫 문장이다.', filler('앞'), ...Array.from({ length: 20 }, (_, i) => `## ${i + 2}. 배포 태그 😀😀`), filler('뒤')].join('\n');
     const picked = fit(content, query, 60);
     const text = renderSummary(picked.rows, true).formattedPrompt;
     expect(text).toContain('\n> ## 2.');
@@ -113,6 +118,8 @@ describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
     for (let budget = 40; budget <= 120; budget += 1) {
       const lengths = [query, undefined].map((q) => renderSummary(fit(content, q, budget).rows, true).formattedPrompt.length);
       expect(lengths[0], `예산 ${budget}`).toBeLessThanOrEqual(lengths[1]!);
+      const summary = fit(content, query, budget).rows[0]?.summary ?? '...';
+      expect(summary.isWellFormed() && summary.endsWith('...'), `예산 ${budget}`).toBe(true);
     }
   });
 

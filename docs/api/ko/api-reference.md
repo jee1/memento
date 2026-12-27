@@ -1330,7 +1330,7 @@ interface SearchResource {
 
 기각 게이트가 켜진 배포에서는 도구가 게이트 top-10 항목 점수 중 `MEMORY_INJECTION_ITEM_SCORE_MIN`(기본 0.5, 0이면 끔) 이상만 주입한다(#1682). 결과 최상위 `item_filter`로 적용 여부와 kept/dropped를 본다. 빈 주입이 필터 때문인지는 `item_filter.kept === 0 && item_filter.scored > 0`으로 구분한다.
 
-`MEMORY_INJECTION_QUERY_SENTENCES=true`(기본 false)면 길어서 잘리는 기억에서 `query` 의 낱말이 많이 든 문장을 먼저 남긴다. 첫 문장은 늘 남긴다. 싣는 기억과 차례는 같고 글은 길어지지 않는다. 맞는 낱말이 없는 기억은 꺼진 때와 같다.
+`MEMORY_INJECTION_QUERY_SENTENCES=true`(기본 false)면 길어서 잘리는 기억에서 `query` 의 낱말이 많이 든 문장을 먼저 남긴다. 첫 문장은 늘 남긴다. 본문에 싣는 기억과 차례는 같고 본문은 길어지지 않는다. 본문이 짧아져 토큰이 남으면 연관 기억이 더 실리기도 한다. 맞는 낱말이 없거나 그 문장이 너무 길어 안 들어가는 기억은 꺼진 때와 같다.
 
 주입한 기억 중 부분 대체 판정이 있는 것(recall 의 `partially_superseded_by` 와 같은 조건, #1943)은 서버 표시 경계에 「1번 기억은 일부 값이 바뀜: <새 기억 id>」 한 줄씩 붙습니다. 번호는 주입 본문의 기억 번호입니다. 주입된 옛 값이 그대로 쓰이는 것을 막으려는 표시라, 본문과 서버 표시 경계를 합쳐 `token_budget` 을 넘으면 본문 항목을 뒤에서부터 빼서 맞춥니다. 항목이 빠지면 그 항목의 표시 줄도 빠집니다. 연관 기억 절은 그 나머지 예산만 씁니다. 도구 결과 최상위 `partially_superseded_count` 가 실은 줄 수이고, 없으면 칸도 없습니다. `token_estimate` 에 서버 표시 경계가 들어갑니다.
 
