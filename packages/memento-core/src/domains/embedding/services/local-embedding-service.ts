@@ -75,6 +75,9 @@ export class LocalEmbeddingService implements EmbeddingServiceInterface {
   // 모델 호출이 늘 1회였는데, 그게 사라진 자리에 명시적인 상한을 둔다 (#1013).
   // 16 윈도 = 8,160 토큰 = 한국어 약 17,000자. 운영 DB 최장 기억이 11,688자(약 11 윈도)라 실데이터는 다 들어간다.
   private static readonly MAX_WINDOWS = 16;
+  // 토크나이저와 모델에 넘기는 본문의 글자 상한(65,280자). 뒤에서 버릴 부분을 미리 뗀다.
+  // 토큰 하나가 평균 8자를 넘지 않는 글은 위 상한만큼의 토큰이 이 안에 다 들어 벡터가 같다. 한국어는 약 2자, 영어는 약 4자다.
+  private static readonly MAX_TEXT_CHARS = LocalEmbeddingService.WINDOW_TOKENS * LocalEmbeddingService.MAX_WINDOWS * 8;
   private static readonly MAX_CACHE_ENTRIES = 256;
   private static readonly MAX_WINDOW_CACHE_ENTRIES = 64;
   
@@ -265,7 +268,7 @@ export class LocalEmbeddingService implements EmbeddingServiceInterface {
       .toLowerCase()
       .replace(/\s+/g, ' ')
       .replace(TOKENIZER_DROPPED, '');
-    return clipMarkRuns(processed);
+    return sliceWholeChars(clipMarkRuns(processed), LocalEmbeddingService.MAX_TEXT_CHARS);
   }
 
   /**
@@ -418,6 +421,13 @@ function resolveModelPackageDir(): string {
 /** 결과 캐시와 창 캐시의 키. 같은 글이라도 모델과 역할이 다르면 벡터가 다르다 (#1729). */
 function cacheKeyFor(role: EmbeddingRole, text: string): string {
   return generateEmbeddingCacheKey(`${LOCAL_EMBEDDING_MODEL.storedName}:${role}`, text);
+}
+
+/** 앞에서 max 자까지 남긴다. 끝이 서로게이트 쌍 가운데면 한 자 덜 남긴다. */
+function sliceWholeChars(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
 async function tokenIds(tokenizer: FeatureExtractionTokenizer, text: string): Promise<number[]> {
