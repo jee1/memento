@@ -140,6 +140,12 @@ describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
     }
   });
 
+  it('질문 낱말은 앞에서 100개까지만 센다', () => {
+    const others = (count: number) => Array.from({ length: count }, (_, i) => `없${1000 + i}말`).join(' ');
+    expect(fit(long, `${others(99)} 배포`).rows[0]!.summary).toContain(hit);
+    expect(fit(long, `${others(100)} 배포`)).toEqual(fit(long));
+  });
+
   it('시각을 붙인 결과와 함께 내는 다른 두 결과에도 적용한다', () => {
     const memories = [memory('m1', long), memory('m2', long)];
     const dates = new Map(memories.map(({ id }) => [id, '저장 2026-12-01 09:12Z']));
