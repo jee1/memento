@@ -74,7 +74,7 @@ describe('저장, 갱신 시각과 token_budget (#2159)', () => {
 });
 
 describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
-  const filler = (name: string) => Array.from({ length: 30 }, (_, i) => `${name}${i}`).join(' ') + '.';
+  const filler = (name: string, count = 30) => Array.from({ length: count }, (_, i) => `${name}${i}`).join(' ') + '.';
   const hit = '배포 태그는 커밋 뒤에 건다.';
   const long = ['첫 문장이다.', filler('앞'), hit, filler('뒤'), '끝 문장이다.'].join('\n');
   const query = '배포 태그';
@@ -120,6 +120,23 @@ describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
       expect(lengths[0], `예산 ${budget}`).toBeLessThanOrEqual(lengths[1]!);
       const summary = fit(content, query, budget).rows[0]?.summary ?? '...';
       expect(summary.isWellFormed() && summary.endsWith('...'), `예산 ${budget}`).toBe(true);
+    }
+  });
+
+  it('말줄임표가 붙어 항목 머리 모양이 되는 줄도 세어, 예산과 꺼진 때의 길이를 넘지 않는다', () => {
+    for (const before of [11, 30]) {
+      const content = ['첫 문장이다.', filler('앞', before), '배포 태그\n## 7', filler('뒤'), '끝.'].join('\n');
+      for (let budget = 25; budget <= 90; budget += 1) {
+        const [on, off] = [query, undefined].map((q) => renderSummary(fit(content, q, budget).rows, true));
+        expect(on!.formattedPrompt.length, `앞 ${before}, 예산 ${budget}`).toBeLessThanOrEqual(off!.formattedPrompt.length);
+        expect(on!.tokenEstimate, `앞 ${before}, 예산 ${budget}`).toBeLessThanOrEqual(budget);
+      }
+    }
+  });
+
+  it('공백만 있는 긴 본문이면 그대로다', () => {
+    for (const blank of [' '.repeat(3000), '\n'.repeat(3000), ' \n'.repeat(1500)]) {
+      expect(fit(blank, query)).toEqual(fit(blank));
     }
   });
 

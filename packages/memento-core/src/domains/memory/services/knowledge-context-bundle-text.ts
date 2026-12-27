@@ -226,15 +226,19 @@ function fitDates(
   return rows && enough ? { rows, notes: undated.notes, dates, undated } : undefined;
 }
 
+/** 낱말마다 본문을 모두 훑으므로 수를 막는다. query 에는 길이 상한이 없다 */
+const MAX_QUERY_WORDS = 100;
+
 function queryWords(query: string): string[] {
   const found = query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
   // 세 글자가 넘으면 끝 글자를 떼어 조사가 붙은 꼴도 맞춘다
-  return [...new Set(found.map((word) => (word.length > 3 ? word.slice(0, -1) : word)))];
+  return [...new Set(found.map((word) => (word.length > 3 ? word.slice(0, -1) : word)))].slice(0, MAX_QUERY_WORDS);
 }
 
 /** 질문 낱말이 많은 문장부터 maxLength 글자까지 골라 원래 차례로 잇는다. 첫 문장은 늘 남긴다. 질문 낱말이 든 문장을 하나도 더 싣지 못하면 null */
 function pickQuerySentences(content: string, query: string, maxLength: number): string | null {
   const sentences = content.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
+  if (sentences.length === 0) return null;
   const words = queryWords(query);
   const rest = sentences
     .map((sentence, index) => {
@@ -258,9 +262,9 @@ function pickQuerySentences(content: string, query: string, maxLength: number): 
     .join('\n');
 }
 
-/** 예산을 다 맞춘 뒤, 잘린 기억의 요약만 같은 길이 안에서 질문에 맞는 문장으로 바꾼다. 실리는 기억, 차례, 서버 표시 줄은 그대로다 */
-function withQuerySentences(fitted: FittedSummary, query: string): FittedSummary {
-  const rows = fitted.rows.map((row) => {
+/** 잘린 기억의 요약만 같은 길이 안에서 질문에 맞는 문장으로 바꾼다 */
+function pickRowSentences(rows: MemorySummary[], query: string): MemorySummary[] {
+  return rows.map((row) => {
     const limit = quoteItemHeadings(row.summary).length;
     if (limit >= quoteItemHeadings(row.content).length) return row;
     const picked = pickQuerySentences(row.content, query, limit - 3);
@@ -268,14 +272,18 @@ function withQuerySentences(fitted: FittedSummary, query: string): FittedSummary
     // 가짜 항목 머리에 붙는 「> 」 까지 세어 길이를 지킨다
     // 이모지가 반쪽으로 잘리면 그 반쪽도 뺀다
     const body = quoteItemHeadings(picked).slice(0, limit - 3).replace(/[\uD800-\uDBFF]$/, '');
-    return { ...row, summary: `${body}...` };
+    const summary = `${body}...`;
+    // 끝 줄이 「## 7」 이면 말줄임표가 붙어 항목 머리 모양이 되고, 렌더할 때 「> 」 만큼 길어진다
+    return quoteItemHeadings(summary).length > limit ? row : { ...row, summary };
   });
-  return {
-    ...fitted,
-    rows,
-    ...(fitted.undated && { undated: withQuerySentences(fitted.undated, query) }),
-    ...(fitted.tight && { tight: withQuerySentences(fitted.tight, query) }),
-  };
+}
+
+/** 예산을 다 맞춘 뒤에 부른다. 실리는 기억, 차례, 서버 표시 줄은 그대로다 */
+function withQuerySentences(fitted: FittedSummary, query: string): FittedSummary {
+  const pick = <T extends FittedSummary>(part: T): T => ({ ...part, rows: pickRowSentences(part.rows, query) });
+  // tight 의 undated 는 fitted 의 undated 와 같은 결과다
+  const undated = fitted.undated && { undated: pick(fitted.undated) };
+  return { ...pick(fitted), ...undated, ...(fitted.tight && { tight: { ...pick(fitted.tight), ...undated } }) };
 }
 
 /**
