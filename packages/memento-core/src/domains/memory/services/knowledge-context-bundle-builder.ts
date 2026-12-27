@@ -64,6 +64,8 @@ export interface KnowledgeContextBundleParams {
   loadServerNotes?: (candidateIds: string[]) => Promise<(keptIds: string[]) => ServerNoteLines>;
   /** memory_injection 전용. 개인 지식 Agent 경로는 밖의 모델로 가므로 넘기지 않는다. */
   showDates?: boolean;
+  /** 넘기면 잘린 기억에서 이 글의 낱말이 많은 문장을 먼저 남긴다. memory_injection 전용 */
+  sentenceQuery?: string;
   /** 수면 통합 요약을 후보에서 뺀다. memory_injection 경로만 켠다. */
   excludeConsolidationSummaries?: boolean;
 }
@@ -336,6 +338,7 @@ export async function buildKnowledgeContextBundle(
     maxMemories,
     renderServerNotes,
     dates,
+    params.sentenceQuery,
   );
   const { rows: summary, notes: serverNoteLines } = fitted;
   const { formattedPrompt, tokenEstimate } = renderSummary(summary, params.loadServerNotes !== undefined, fitted.dates);

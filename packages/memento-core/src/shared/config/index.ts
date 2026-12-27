@@ -251,6 +251,7 @@ export const mementoConfig: MementoConfig = {
   searchRejectionGateDocChars: resolveNumber('SEARCH_REJECTION_GATE_DOC_CHARS'),
   searchRejectionGateOnError: resolveRejectionGateOnError(),
   memoryInjectionItemScoreMin: resolveMemoryInjectionItemScoreMin(),
+  memoryInjectionQuerySentences: resolveBoolean('MEMORY_INJECTION_QUERY_SENTENCES', { defaultValue: false }),
   typesafeApiKey: resolveOptionalString('TYPESAFE_API_KEY'),
   typesafeModel: resolveString('TYPESAFE_MODEL'),
 
