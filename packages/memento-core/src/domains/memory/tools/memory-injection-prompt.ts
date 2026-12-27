@@ -297,6 +297,7 @@ export class MemoryInjectionPrompt extends BaseTool {
           itemScoreMin: mementoConfig.memoryInjectionItemScoreMin,
           loadServerNotes: createServerNotesLoader(context, partialNotes),
           showDates: true,
+          sentenceQuery: mementoConfig.memoryInjectionQuerySentences ? query : undefined,
           ...EXCLUDE_SUMMARIES,
         },
       );

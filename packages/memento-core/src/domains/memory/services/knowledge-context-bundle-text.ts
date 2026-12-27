@@ -226,11 +226,59 @@ function fitDates(
   return rows && enough ? { rows, notes: undated.notes, dates, undated } : undefined;
 }
 
+function queryWords(query: string): string[] {
+  const found = query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+  // 세 글자가 넘으면 끝 글자를 떼어 조사가 붙은 꼴도 맞춘다
+  return [...new Set(found.map((word) => (word.length > 3 ? word.slice(0, -1) : word)))];
+}
+
+/** 질문 낱말이 많은 문장부터 maxLength 글자까지 골라 원래 차례로 잇는다. 첫 문장은 늘 남긴다. 둘째 문장부터 질문 낱말이 하나도 없으면 null */
+function pickQuerySentences(content: string, query: string, maxLength: number): string | null {
+  const sentences = content.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
+  const words = queryWords(query);
+  const rest = sentences
+    .map((sentence, index) => ({ index, hits: words.filter((word) => sentence.toLowerCase().includes(word)).length }))
+    .slice(1);
+  if (!rest.some(({ hits }) => hits > 0)) return null;
+  const keep = new Set([0]);
+  let left = maxLength - sentences[0]!.length;
+  for (const { index } of rest.sort((a, b) => b.hits - a.hits || a.index - b.index)) {
+    const cost = sentences[index]!.length + 1;
+    if (cost <= left) {
+      keep.add(index);
+      left -= cost;
+    }
+  }
+  return [...keep]
+    .sort((a, b) => a - b)
+    .map((index) => sentences[index])
+    .join('\n')
+    .slice(0, maxLength);
+}
+
+/** 예산을 다 맞춘 뒤, 잘린 기억의 요약만 같은 길이 안에서 질문에 맞는 문장으로 바꾼다. 실리는 기억, 차례, 서버 표시 줄은 그대로다 */
+function withQuerySentences(fitted: FittedSummary, query: string): FittedSummary {
+  const rows = fitted.rows.map((row) => {
+    const limit = quoteItemHeadings(row.summary).length;
+    if (limit >= quoteItemHeadings(row.content).length) return row;
+    const picked = pickQuerySentences(row.content, query, limit - 3);
+    if (!picked) return row;
+    // 가짜 항목 머리에 붙는 「> 」 까지 세어 길이를 지킨다
+    return { ...row, summary: quoteItemHeadings(`${picked}...`).slice(0, limit) };
+  });
+  return {
+    ...fitted,
+    rows,
+    ...(fitted.undated && { undated: withQuerySentences(fitted.undated, query) }),
+    ...(fitted.tight && { tight: withQuerySentences(fitted.tight, query) }),
+  };
+}
+
 /**
  * 시각(#2159)은 token_budget 에 세되, 실리는 기억과 서버 표시 줄은 시각 없이 맞춘 것 그대로다. 요약만 더 줄어든다.
  * 그렇게 맞출 수 없으면 시각을 모두 뺀다.
  */
-export function summarizeWithinBudget(
+function fitSummary(
   memories: HybridSearchResult[],
   tokenBudget: number,
   maxMemories: number,
@@ -244,6 +292,19 @@ export function summarizeWithinBudget(
   if (!dated) return undated;
   const undatedTokens = estimateTokens(formatMemoryPrompt(undated.rows)) + sectionTokens(fenceServerNotes(undated.notes));
   return { ...dated, tight: fitDates(undated, undatedTokens, perMemory, dates) };
+}
+
+/** sentenceQuery 를 넘기면 잘린 기억에서 질문 낱말이 많은 문장을 먼저 남긴다 */
+export function summarizeWithinBudget(
+  memories: HybridSearchResult[],
+  tokenBudget: number,
+  maxMemories: number,
+  renderServerNotes: ((keptIds: string[]) => ServerNoteLines) | undefined,
+  dates?: ReadonlyMap<string, string>,
+  sentenceQuery?: string,
+): FittedSummary {
+  const fitted = fitSummary(memories, tokenBudget, maxMemories, renderServerNotes, dates);
+  return sentenceQuery ? withQuerySentences(fitted, sentenceQuery) : fitted;
 }
 
 /** 예산을 맞춘 호출(budgetFitted)에서 한 건도 못 실었으면 검색 결과 없음과 다른 문구, 토큰 0. */

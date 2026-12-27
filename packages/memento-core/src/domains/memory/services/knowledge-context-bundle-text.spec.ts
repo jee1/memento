@@ -72,3 +72,56 @@ describe('저장, 갱신 시각과 token_budget (#2159)', () => {
     expect(new Set(withDates)).toEqual(new Set([true, false]));
   });
 });
+
+describe('질문 낱말이 많은 문장을 먼저 남긴다', () => {
+  const filler = (name: string) => Array.from({ length: 30 }, (_, i) => `${name}${i}`).join(' ') + '.';
+  const hit = '배포 태그는 커밋 뒤에 건다.';
+  const long = ['첫 문장이다.', filler('앞'), hit, filler('뒤'), '끝 문장이다.'].join('\n');
+  const query = '배포 태그';
+  const fit = (content: string, sentenceQuery?: string, budget = 45) =>
+    summarizeWithinBudget([memory('m1', content)], budget, 1, noLocations, undefined, sentenceQuery);
+  const tokens = (fitted: ReturnType<typeof fit>) => renderSummary(fitted.rows, true).tokenEstimate;
+
+  it('질문을 넘긴 때만 가운데 문장을 남기고, 첫 문장은 늘 남기며, 글이 길어지지 않는다', () => {
+    const plain = fit(long);
+    const picked = fit(long, query);
+    expect(plain.rows[0]!.summary).not.toContain(hit);
+    expect(picked.rows[0]!.summary).toContain(hit);
+    expect(picked.rows[0]!.summary.startsWith('첫 문장이다.')).toBe(true);
+    expect(picked.rows[0]!.summary.endsWith('...')).toBe(true);
+    expect(tokens(picked)).toBeLessThanOrEqual(tokens(plain));
+  });
+
+  it('맞는 낱말이 없거나 안 잘린 기억이면 그대로다', () => {
+    expect(fit(long, '전혀다른낱말')).toEqual(fit(long));
+    const short = `첫 문장이다. ${hit}\n`;
+    expect(fit(short, query)).toEqual(fit(short));
+  });
+
+  it('첨부 표시를 잃지 않는다', () => {
+    const summary = fit(`[사진 있음, 거기서 읽은 글은 뺌] ${long}`, query).rows[0]!.summary;
+    expect(summary.startsWith('[사진 있음')).toBe(true);
+    expect(summary).toContain(hit);
+  });
+
+  it('고른 문장이 항목 머리 모양이면 「> 」 를 붙이고, 그 글자까지 세어 길이를 지킨다', () => {
+    const content = ['첫 문장이다.', filler('앞'), ...Array.from({ length: 20 }, (_, i) => `## ${i + 2}. 배포 태그`), filler('뒤')].join('\n');
+    const picked = fit(content, query, 60);
+    const text = renderSummary(picked.rows, true).formattedPrompt;
+    expect(text).toContain('\n> ## 2.');
+    expect(text.match(/^## \d+\./gm)).toHaveLength(1);
+    for (let budget = 40; budget <= 120; budget += 1) {
+      const lengths = [query, undefined].map((q) => renderSummary(fit(content, q, budget).rows, true).formattedPrompt.length);
+      expect(lengths[0], `예산 ${budget}`).toBeLessThanOrEqual(lengths[1]!);
+    }
+  });
+
+  it('시각을 붙인 결과와 함께 내는 다른 두 결과에도 적용한다', () => {
+    const memories = [memory('m1', long), memory('m2', long)];
+    const dates = new Map(memories.map(({ id }) => [id, '저장 2026-12-01 09:12Z']));
+    const fitted = summarizeWithinBudget(memories, 90, 2, noLocations, dates, query);
+    for (const part of [fitted, fitted.undated!, fitted.tight!]) {
+      expect(part.rows.map((row) => row.summary.includes(hit))).toEqual([true, true]);
+    }
+  });
+});
