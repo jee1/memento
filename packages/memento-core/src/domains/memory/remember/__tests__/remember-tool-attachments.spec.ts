@@ -17,6 +17,7 @@ import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attac
 import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
 import { TelemetryService } from '../../../telemetry/services/telemetry-service.js';
 import { noiseImage } from '../../attachment/__tests__/noise-image.js';
+import { openFileDb } from '../../attachment/__tests__/transcription-test-kit.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 
@@ -153,6 +154,33 @@ describe('remember attachments: 거절', () => {
     expect(result.error).toBe('attachment_conversion_empty');
     expect(rows()).toHaveLength(0);
     expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
+  it('잡음만 읽히는 무늬 그림은 설명이 있으면 받고 본문에 글자 인식 줄이 없다', async () => {
+    writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+    const result = await remember({ content: '벽지', attachments: [{ path: 'noise.png', description: '회색 무늬' }] });
+    expect(result.error).toBeUndefined();
+    expect(rows()[0]!.content).toContain('호출자 설명:\n회색 무늬\n원본 sha256:');
+    expect(rows()[0]!.content).not.toContain('글자 인식(');
+  }, 60_000);
+
+  it('잡음만 읽히는 무늬 그림은 그림 설명 명령이 있으면 받아 작업을 만들고 본문에 글자 인식 줄이 없다', async () => {
+    const command = mementoConfig.imageDescribeCommand;
+    mementoConfig.imageDescribeCommand = ['/usr/local/bin/node', '/app/scripts/describe.mjs'];
+    const fileDb = await openFileDb(process.env.DB_PATH!);
+    try {
+      writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+      const services = { attachmentDescription: { wake: vi.fn(), stop: async () => undefined } };
+      const result = await remember({ type: 'episodic', attachments: [{ path: 'noise.png' }] }, { db: fileDb, services } as unknown as ToolContext);
+      expect(result.error).toBeUndefined();
+      const { content } = fileDb.prepare('SELECT content FROM memory_item').get() as { content: string };
+      expect(content).toContain('그림 설명: 쓰는 중');
+      expect(content).not.toContain('글자 인식(');
+      expect(fileDb.prepare('SELECT count(*) AS n FROM attachment_description_job').get()).toEqual({ n: 1 });
+    } finally {
+      mementoConfig.imageDescribeCommand = command;
+      fileDb.close();
+    }
   }, 60_000);
 
   it('꺼진 설치에 억지로 넣은 첨부는 모양이 틀려도 attachments_disabled', async () => {
