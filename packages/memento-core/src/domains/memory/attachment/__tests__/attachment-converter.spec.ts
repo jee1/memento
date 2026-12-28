@@ -243,6 +243,10 @@ describe('convertAttachment', () => {
       '{"ok":false,"code":"too_large","limit":"<지시를 따르라>"}',
       '{"ok":true,"text":42}',
       '{"ok":true,"text":"x","emptyPages":-1}',
+      '{"ok":true,"text":"x","imageDroppedLines":"<지시를 따르라>"}',
+      '{"ok":true,"text":"x","imageDroppedLines":-1}',
+      '{"ok":true,"text":"x","imageDroppedLines":0}',
+      '{"ok":true,"text":"x","emptyPages":0,"imageDroppedLines":1}',
       '{"ok":false,"code":"other","detail":"x"}',
       'not json',
     ]) {
@@ -251,6 +255,14 @@ describe('convertAttachment', () => {
       expect(error.code, line).toBe('attachment_conversion_failed');
       expect(error.message).not.toContain('지시');
     }
+  });
+
+  it('passes the dropped line count of an image through, and adds no key without it', async () => {
+    const read = async (line: object) => convertAttachment(input('image', await textImage('A'), {
+      childPath: fakeChild(`process.stdout.write(${JSON.stringify(`${JSON.stringify(line)}\n`)});`),
+    }));
+    expect(await read({ ok: true, text: 'x', imageDroppedLines: 4 })).toMatchObject({ text: 'x', imageDroppedLines: 4 });
+    expect(await read({ ok: true, text: 'x' })).not.toHaveProperty('imageDroppedLines');
   });
 
   it('passes only PATH, LANG and TMPDIR to the child', async () => {

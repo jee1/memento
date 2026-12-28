@@ -42,7 +42,7 @@ interface PdfPagesJob {
 }
 
 export type ChildResult =
-  | { ok: true; text: string; emptyPages?: number; ocrSlots?: OcrSlot[] }
+  | { ok: true; text: string; emptyPages?: number; ocrSlots?: OcrSlot[]; imageDroppedLines?: number }
   | ChildFailureResult;
 
 export type ChildFailureResult =
@@ -189,10 +189,13 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
   const english = await readAll(['eng']);
   const pages = korEng.map((page, k) => mergeTwoPassLines(page, english[k]!));
   // 글자 없는 그림의 잡음을 버린다. 그림 한 장 단위로 보므로 조각을 모두 모아 고른다 (spec 6.2)
-  const kept = new Set(pickImageLines(pages.flat()));
+  const read = pages.flat();
+  const kept = new Set(pickImageLines(read));
   const joined = pages.map((lines) => lines.filter((line) => kept.has(line)).map((line) => line.text).join('\n')).join('\n');
   const text = kept.size === 0 ? '' : joined;
-  return { ok: true, text: text.slice(0, job.maxChars + 1) };
+  // 버린 줄은 수만 알린다. 기호뿐인 줄은 잃은 글자가 아니라 세지 않는다 (spec 4.4)
+  const imageDroppedLines = read.filter((line) => !kept.has(line) && /[가-힣0-9A-Za-z]/.test(line.text)).length;
+  return { ok: true, text: text.slice(0, job.maxChars + 1), ...(imageDroppedLines > 0 ? { imageDroppedLines } : {}) };
 }
 
 interface PdfPage {

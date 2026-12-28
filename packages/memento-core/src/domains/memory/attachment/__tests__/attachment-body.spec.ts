@@ -48,6 +48,16 @@ describe('buildAttachmentBlocks', () => {
     expect(body).toContain('ab\n(이하 생략)');
   });
 
+  it('그림에서 버린 줄 수는 있을 때만 싣고, 안내는 호출자 설명이 없을 때만 싣는다', () => {
+    const summary = (over: Partial<ConvertedAttachment>) => buildAttachmentBlocks([item({ text: '남은 줄', ...over })], 1000).summaries[0]!;
+    expect(summary({})).not.toHaveProperty('image_dropped_lines');
+    expect(summary({})).not.toHaveProperty('image_dropped_notice');
+    expect(summary({ imageDroppedLines: 3, description: '설명' })).toMatchObject({ image_dropped_lines: 3 });
+    expect(summary({ imageDroppedLines: 3, description: '설명' })).not.toHaveProperty('image_dropped_notice');
+    expect(summary({ imageDroppedLines: 3, describe: { jobId: 'j', describer: 'node#0' } }).image_dropped_notice).toContain('description');
+    expect(buildAttachmentBlocks([item({ text: '남은 줄', imageDroppedLines: 3 })], 1000).body).toBe(buildAttachmentBlocks([item({ text: '남은 줄' })], 1000).body);
+  });
+
   it('PDF 는 글 추출 머리와 글 층 없는 쪽 수를 단다', () => {
     const { body } = buildAttachmentBlocks([item({ kind: 'pdf', converter: 'pdf-text:pdfjs-6.5.438', text: '본문', emptyPages: 2 })], 1000);
     expect(body).toBe(`[첨부 1: PDF, 원본은 받는 폴더에]\n글 추출(pdf-text:pdfjs-6.5.438):\n본문\n(글 층 없는 쪽 2개는 빠짐)\n원본 sha256: ${'a'.repeat(64)}`);
