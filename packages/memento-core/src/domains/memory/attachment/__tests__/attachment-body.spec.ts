@@ -48,13 +48,15 @@ describe('buildAttachmentBlocks', () => {
     expect(body).toContain('ab\n(이하 생략)');
   });
 
-  it('그림에서 버린 줄 수는 있을 때만 싣고, 안내는 호출자 설명이 없을 때만 싣는다', () => {
+  it('그림에서 버린 줄 수는 있을 때만 싣고, 안내는 호출자 설명도 그림 설명 작업도 없을 때만 싣는다', () => {
     const summary = (over: Partial<ConvertedAttachment>) => buildAttachmentBlocks([item({ text: '남은 줄', ...over })], 1000).summaries[0]!;
     expect(summary({})).not.toHaveProperty('image_dropped_lines');
     expect(summary({})).not.toHaveProperty('image_dropped_notice');
     expect(summary({ imageDroppedLines: 3, description: '설명' })).toMatchObject({ image_dropped_lines: 3 });
     expect(summary({ imageDroppedLines: 3, description: '설명' })).not.toHaveProperty('image_dropped_notice');
-    expect(summary({ imageDroppedLines: 3, describe: { jobId: 'j', describer: 'node#0' } }).image_dropped_notice).toContain('description');
+    expect(summary({ imageDroppedLines: 3 }).image_dropped_notice).toContain('description');
+    expect(summary({ imageDroppedLines: 3, describe: { jobId: 'j', describer: 'node#0' } })).toMatchObject({ described: 'queued', image_dropped_lines: 3 });
+    expect(summary({ imageDroppedLines: 3, describe: { jobId: 'j', describer: 'node#0' } })).not.toHaveProperty('image_dropped_notice');
     expect(buildAttachmentBlocks([item({ text: '남은 줄', imageDroppedLines: 3 })], 1000).body).toBe(buildAttachmentBlocks([item({ text: '남은 줄' })], 1000).body);
   });
 

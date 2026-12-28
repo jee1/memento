@@ -177,9 +177,10 @@ describe('remember attachments: 거절', () => {
       expect(content).toContain('그림 설명: 쓰는 중');
       expect(content).not.toContain('글자 인식(');
       expect(fileDb.prepare('SELECT count(*) AS n FROM attachment_description_job').get()).toEqual({ n: 1 });
-      // 설명은 서버가 나중에 채우고, 호출자 설명이 없어 버린 수와 안내를 함께 싣는다
+      // 설명은 서버가 나중에 채우므로 설명을 붙이라는 안내 없이 버린 수만 싣는다
       const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
-      expect(summary).toMatchObject({ described: 'queued', image_dropped_lines: expect.any(Number), image_dropped_notice: expect.any(String) });
+      expect(summary).toMatchObject({ described: 'queued', image_dropped_lines: expect.any(Number) });
+      expect(summary).not.toHaveProperty('image_dropped_notice');
     } finally {
       mementoConfig.imageDescribeCommand = command;
       fileDb.close();
@@ -313,7 +314,7 @@ describe('remember attachments: 본문과 기록', () => {
 });
 
 describe('remember attachments: 그림에서 버린 줄 알림', () => {
-  const NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 이번에 저장한 기억은 남습니다.';
+  const NOTICE = '글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 응답의 memory_id 기억은 그대로 남습니다.';
   const COMMON_KEYS = ['converter', 'description_chars', 'index', 'kind', 'sha256', 'size_bytes', 'text_chars', 'text_truncated'];
   const save = async (image: Buffer, description?: string) => {
     writeFileSync(path.join(inbox, 'n.png'), image);
@@ -331,6 +332,17 @@ describe('remember attachments: 그림에서 버린 줄 알림', () => {
     expect(summary.image_dropped_lines).toBeGreaterThan(0);
     expect(summary.image_dropped_notice).toBe(NOTICE);
   }, 90_000);
+
+  it('같은 그림을 다시 넣어 reconfirmed 가 돌아와도 버린 수와 안내를 싣는다', async () => {
+    const image = await noiseImageWithText('INVOICE 1937');
+    await save(image);
+    writeFileSync(path.join(inbox, 'n.png'), image);
+    const again = payload(await remember({ content: '알림', attachments: [{ path: 'n.png' }] }));
+    expect(again.reconfirmed).toBeDefined();
+    expect(rows()).toHaveLength(1);
+    const [summary] = again.attachments as Array<Record<string, unknown>>;
+    expect(summary).toMatchObject({ image_dropped_lines: expect.any(Number), image_dropped_notice: NOTICE });
+  }, 120_000);
 
   it('버린 줄이 없으면 새 칸이 없다', async () => {
     const summary = await save(await textImage('INVOICE 1937'));

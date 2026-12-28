@@ -76,7 +76,7 @@ export interface AttachmentSummary {
   ocr_pages?: { read: number; missing: number };
   /** ocr_pages 와 함께만. 글자 인식 줄 규칙이 버린 줄 수, 글 층과 겹쳐 뺀 줄은 세지 않는다 (spec 20.10) */
   ocr_dropped_lines?: number;
-  /** 그림에서 줄을 버렸을 때만. 안내는 호출자 설명이 없을 때만 (spec 4.4) */
+  /** 그림에서 줄을 버렸을 때만. 안내는 호출자 설명도 그림 설명 작업도 없을 때만 (spec 4.4) */
   image_dropped_lines?: number;
   image_dropped_notice?: string;
   /** 서버가 나중에 그림 설명을 채운다 (spec 21.5) */
@@ -85,7 +85,7 @@ export interface AttachmentSummary {
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
 const HEADS = SERVER_LINE_HEADS;
-const IMAGE_DROPPED_NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 이번에 저장한 기억은 남습니다.';
+const IMAGE_DROPPED_NOTICE = '글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 응답의 memory_id 기억은 그대로 남습니다.';
 /** \n 처럼 줄을 바꾸는 다른 문자. 남겨 두면 머리 줄 모양이 줄 처음에 오지 않은 척 숨는다 */
 const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
 
@@ -156,7 +156,7 @@ export function buildAttachmentBlocks(
       description_chars: item.description?.length ?? 0,
       ...(item.ocrPages ? { ocr_pages: item.ocrPages, ocr_dropped_lines: item.ocrDroppedLines ?? 0 } : {}),
       ...(item.imageDroppedLines
-        ? { image_dropped_lines: item.imageDroppedLines, ...(item.description ? {} : { image_dropped_notice: IMAGE_DROPPED_NOTICE }) }
+        ? { image_dropped_lines: item.imageDroppedLines, ...(item.description || item.describe ? {} : { image_dropped_notice: IMAGE_DROPPED_NOTICE }) }
         : {}),
       ...(item.describe ? { described: 'queued' as const } : {}),
     });
