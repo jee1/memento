@@ -139,6 +139,15 @@ describe('pickImageLines: 그림 첨부에서 읽은 줄 남기기', () => {
     expect(texts(lines)).toEqual(['배포 기록', '장보기.', 'TT', 'exit code 17']);
   });
 
+  it('낮은 줄이 정확히 70%면 모두 남기고, 하나 더 많으면 거른다', () => {
+    const lines = (low: number) => [
+      ...Array.from({ length: 90 - low }, () => line('배포 기록', 96)),
+      ...Array.from({ length: low }, () => line('zq', 10)),
+    ];
+    expect(texts(lines(63))).toHaveLength(90);
+    expect(texts(lines(64))).toHaveLength(26);
+  });
+
   it('낮은 줄이 70%를 넘는 그림에서는 믿을 근거가 있는 줄만 남긴다', () => {
     const lines = [
       line('NO PARKING', 96),

@@ -174,7 +174,7 @@ export function pickReadLine(line: ReadLine, kind: PageKind): string | null {
 // 그림 첨부의 문턱 (spec 6.2). 화면에는 신뢰도 0 인데 맞는 줄이 있어, 낮은 줄이 대부분인 그림에서만 줄마다 거른다
 const SURE_IMAGE = 90;
 const LOW_LINE = 50;
-const LOW_LINE_SHARE = 0.7;
+const LOW_LINE_PERCENT = 70;
 const WORD_LINE = 40;
 
 /** 그림 한 장에서 읽은 줄 가운데 남길 줄. 입력의 부분 목록(같은 객체, 같은 순서)으로 돌려준다 (spec 6.2) */
@@ -183,7 +183,8 @@ export function pickImageLines(lines: ReadLine[]): ReadLine[] {
   const lettered = lines.filter((line) => LETTER.test(line.text));
   const clean = lettered.length > 0 && lettered.every((line) => line.confidence >= SURE_IMAGE);
   if (!sureWord && !clean) return [];
-  if (lettered.filter((line) => line.confidence < LOW_LINE).length <= lettered.length * LOW_LINE_SHARE) return lines;
+  // 비율을 곱하면 90 * 0.7 이 63 보다 작아져 정확히 70%인 그림이 갈린다. 정수로 맞댄다
+  if (lettered.filter((line) => line.confidence < LOW_LINE).length * 100 <= lettered.length * LOW_LINE_PERCENT) return lines;
   return lines.filter((line) =>
     (LETTER.test(line.text) && line.confidence >= SURE_IMAGE)
     || (WORD.test(line.text) && line.confidence >= WORD_LINE)

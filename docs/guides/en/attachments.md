@@ -16,6 +16,7 @@ Attachments are off by default. Saving, finding, and injecting text works the sa
 
 - Images can be PNG, JPEG, or WebP. HEIC, the default photo format on iPhones, is not accepted, so convert it to JPEG.
 - Text in an image is kept when it reads clearly. An image with only a very short sign such as "3F", or only a blurry sign within a photo, may be rejected like an image with no text, so add a `description`.
+- A blurry or noisy picture of a document may be rejected as a whole, even with many lines of text. It may also be saved with some correctly read lines missing, with no notice. To avoid rejection, add a `description`, and write anything that must not be lost in `content` or `description` yourself.
 - Audio can be WAV, FLAC, OGG, MP3, or M4A.
 - PDFs whose pages are images, such as scans, need page text reading turned on separately. Set `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` to the maximum number of pages to read, from 1 to 12.
 - A server running directly on Windows does not accept attachments yet. Tools connected with a token bound to an agent or project cannot attach files either.
