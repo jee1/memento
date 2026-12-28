@@ -45,7 +45,7 @@ function minimalPdf(text, { width = 300, fontSize = 18 } = {}) {
 async function drawPng(text) {
   const { PDFiumLibrary } = createRequire('/app/attachment-modules/package.json')('@hyzyla/pdfium');
   const library = await PDFiumLibrary.init();
-  const document = await library.loadDocument(minimalPdf(text, { width: 720, fontSize: 36 }));
+  const document = await library.loadDocument(minimalPdf(text, { width: Math.max(720, text.length * 30), fontSize: 36 }));
   const bitmap = await document.getPage(0).render({ scale: 2, colorSpace: 'Gray' });
   await document.destroy();
   await library.destroy();
