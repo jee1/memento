@@ -15,6 +15,7 @@ Attachments are off by default. Saving, finding, and injecting text works the sa
 | Video | Not supported yet | The video file is rejected, even with a transcription program connected |
 
 - Images can be PNG, JPEG, or WebP. HEIC, the default photo format on iPhones, is not accepted, so convert it to JPEG.
+- Text in an image is kept when it reads clearly. An image with only a very short sign such as "3F", or only a blurry sign within a photo, may be rejected like an image with no text, so add a `description`.
 - Audio can be WAV, FLAC, OGG, MP3, or M4A.
 - PDFs whose pages are images, such as scans, need page text reading turned on separately. Set `MEMENTO_ATTACHMENT_PDF_OCR_MAX_PAGES` to the maximum number of pages to read, from 1 to 12.
 - A server running directly on Windows does not accept attachments yet. Tools connected with a token bound to an agent or project cannot attach files either.
@@ -26,7 +27,7 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 | Setup | When you attach the photo | When you search "cat sleeping by the window" |
 |---|---|---|
 | Nothing turned on | You get an error that attachments are off, and no memory is created | Not found. If your AI tool saved what it saw as plain text in `content`, that text is found |
-| Attachments only | Rejected because there is no text to read, and no memory is created. If a pattern is misread as text, the photo may be saved with meaningless text | Not found |
+| Attachments only | Rejected because there is no text to read, and no memory is created. Most text misread from patterns is discarded | Not found |
 | Attachments on, AI tool writes a description | The description and file location are saved right away | Found |
 | Attachments on, description command connected | The memory is created right away with a "description pending" line in Korean (「그림 설명: 쓰는 중」). The description is filled in when the model finishes | Found once the description is filled in |
 
