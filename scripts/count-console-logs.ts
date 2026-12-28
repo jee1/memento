@@ -132,6 +132,11 @@ function parseArgs(): CliOptions {
     }
 
     if (values.exclude) {
+      // 빈 값은 모든 경로에 걸린다
+      if (values.exclude.includes('')) {
+        console.error('❌ --exclude 값이 비었습니다.');
+        process.exit(1);
+      }
       options.exclude = [...options.exclude!, ...values.exclude];
     }
   } catch (error) {
@@ -539,8 +544,8 @@ async function main(): Promise<void> {
       process.exit(options.ci && !options.allowSoftFail ? 1 : 0);
     }
 
-    // --core-only 일 때 각 영역별 파일 수 확인
-    if (options.coreOnly) {
+    // 전체 검사에서만 본다. --directory 로 좁히면 없는 영역이 있는 것이 정상이다
+    if (options.coreOnly && !options.directory) {
       const emptyAreas = CORE_AREAS.filter(area => !result.areaCounts.has(area));
 
       if (emptyAreas.length > 0) {

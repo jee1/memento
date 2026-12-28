@@ -42,6 +42,11 @@ describe('count-console-logs.ts 의 CI 판정', () => {
     expect(result.stdout).toContain(`src/${missing}/`);
   }, 30_000);
 
+  it('--directory 로 좁힌 --core-only 는 없는 핵심 폴더를 묻지 않는다', () => {
+    const files = { 'packages/a/src/server/clean.ts': 'export {};' };
+    expect(run(files, ['--core-only', '--directory', 'packages/a/src'])).toBe(0);
+  }, 30_000);
+
   it('--core-only 는 핵심 밖의 호출, 주석 속 예시, 문자열을 세지 않는다', () => {
     const files = {
       ...clean,
@@ -103,7 +108,8 @@ describe('count-console-logs.ts 의 CI 판정', () => {
     expect(run(files, ['--target=0'])).toBe(1);
     expect(run(files, ['--target=1'])).toBe(0);
     expect(run(files, ['--directory=packages/a/src/none'])).toBe(1);
-    expect(run(files, ['--target=0', '--exclude=**/y.ts', '--directory=packages/a'])).toBe(1);
+    const withClean = { ...files, 'packages/a/src/other/z.ts': 'export {};' };
+    expect(run(withClean, ['--target=0', '--exclude=**/y.ts', '--directory=packages/a'])).toBe(0);
     expect(spawn(files, ['--format=json']).stdout).toContain('"total": 1');
   }, 30_000);
 
@@ -116,6 +122,7 @@ describe('count-console-logs.ts 의 CI 판정', () => {
     ['--target='],
     ['--format='],
     ['--exclude'],
+    ['--exclude='],
     ['--format', 'xml'],
     ['--ci=false'],
   ])('알 수 없는 인자는 오류다: %s', (...args) => {
