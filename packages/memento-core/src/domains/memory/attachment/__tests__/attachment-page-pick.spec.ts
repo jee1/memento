@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dropLayerLines } from '../attachment-layer-lines.js';
-import { imageCover, isOcrTarget, pickReadLine, type OperatorList, type PdfOps } from '../attachment-page-pick.js';
+import { imageCover, isOcrTarget, pickImageLines, pickReadLine, type OperatorList, type PdfOps, type ReadLine } from '../attachment-page-pick.js';
 
 const CODES: PdfOps = {
   save: 10, restore: 11, transform: 12,
@@ -110,6 +110,47 @@ describe('isOcrTarget: 글자 인식으로 읽을 쪽 고르기', () => {
     const seen: number[] = [];
     isOcrTarget(10, (enough) => { seen.push(enough); return 1; });
     expect(seen).toEqual([0.05]);
+  });
+});
+
+describe('pickImageLines: 그림 첨부에서 읽은 줄 남기기', () => {
+  /** 덩어리 신뢰도를 따로 주지 않으면 줄 신뢰도와 같다 */
+  const line = (text: string, confidence: number, tokens = confidence): ReadLine => ({
+    text, confidence, tokens: text.split(' ').map((part) => ({ text: part, confidence: tokens })),
+  });
+  const texts = (lines: ReadLine[]) => pickImageLines(lines).map((l) => l.text);
+
+  it('믿을 만한 낱말 덩어리가 없으면 아무 줄도 남기지 않는다', () => {
+    expect(texts([line('Ea ee 르.사이', 43, 89), line('ST 주 85000', 61, 80), line('»', 77)])).toEqual([]);
+    expect(texts([])).toEqual([]);
+  });
+
+  it('낱말 꼴이 아닌 신뢰도 높은 한 글자는 글자가 있다는 근거가 아니다', () => {
+    expect(texts([line('y', 87, 93), line('—-', 42)])).toEqual([]);
+  });
+
+  it('낱말 꼴이 없어도 글자 든 줄이 모두 믿을 만하면 남긴다', () => {
+    expect(texts([line('B2', 92), line('——', 0)])).toEqual(['B2', '——']);
+    expect(texts([line('B2', 92), line('x', 40)])).toEqual([]);
+  });
+
+  it('믿을 만한 낱말이 있고 낮은 줄이 적으면 신뢰도 0 인 줄까지 그대로 남긴다', () => {
+    const lines = [line('배포 기록', 96), line('장보기.', 0), line('TT', 32), line('exit code 17', 89)];
+    expect(texts(lines)).toEqual(['배포 기록', '장보기.', 'TT', 'exit code 17']);
+  });
+
+  it('낮은 줄이 70%를 넘는 그림에서는 믿을 근거가 있는 줄만 남긴다', () => {
+    const lines = [
+      line('NO PARKING', 96),
+      line('Ea ee rsa', 12),
+      line('~~ ㅣ /', 8),
+      line('85000 원', 39),
+      line('창고 구역', 45, 30),
+      line('EE NO PARKING ited', 20, 96),
+      line('ST 주차', 33, 79),
+      line('=r |', 22),
+    ];
+    expect(texts(lines)).toEqual(['NO PARKING', '창고 구역', 'EE NO PARKING ited']);
   });
 });
 

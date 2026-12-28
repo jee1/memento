@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
-  DECODE_MAX_PIXELS, READ_MAX_PIXELS, cropGrey, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize,
-  toGrey, upscaleFactor, type OcrWord,
+  DECODE_MAX_PIXELS, READ_MAX_PIXELS, cropGrey, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPassLines, pageRenderScale, readSize,
+  toGrey, upscaleFactor, type OcrPage, type OcrWord,
 } from '../attachment-ocr.js';
 
 const word = (text: string, x0: number, x1: number, y0 = 10, y1 = 30): OcrWord => ({ text, bbox: { x0, y0, x1, y1 } });
@@ -108,6 +108,8 @@ describe('findColumnCuts', () => {
 });
 
 describe('mergeTwoPass', () => {
+  const mergeTwoPass = (korEng: OcrPage, english: OcrPage) => mergeTwoPassLines(korEng, english).map((l) => l.text).join('\n');
+
   it('replaces a unit misread by the Korean model with the English reading inside its box', () => {
     const korEng = page([word('용량', 0, 40), word('84.668', 50, 120)]);
     const english = page([word('84.6GB', 52, 118)]);

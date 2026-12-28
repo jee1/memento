@@ -16,6 +16,7 @@ import { RememberTool } from '../remember-tool.js';
 import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attachment-errors.js';
 import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
 import { TelemetryService } from '../../../telemetry/services/telemetry-service.js';
+import { noiseImage } from '../../attachment/__tests__/noise-image.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 
@@ -146,6 +147,14 @@ describe('remember attachments: 거절', () => {
     expect(tempLeft()).toEqual([]);
   }, 60_000);
 
+  it('잡음만 읽히는 무늬 그림도 설명이 없으면 conversion_empty 이고 기억이 생기지 않는다', async () => {
+    writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+    const result = await remember({ content: '우리 집 고양이', attachments: [{ path: 'noise.png' }] });
+    expect(result.error).toBe('attachment_conversion_empty');
+    expect(rows()).toHaveLength(0);
+    expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
   it('꺼진 설치에 억지로 넣은 첨부는 모양이 틀려도 attachments_disabled', async () => {
     mementoConfig.attachmentsEnabled = false;
     for (const attachments of [[1, 2, 3, 4, 5, 6].map((n) => ({ path: `${n}.png` })), 'not-an-array']) {
@@ -230,13 +239,13 @@ describe('remember attachments: 본문과 기록', () => {
     });
     expect(result.error).toBeUndefined();
     const [row] = rows();
-    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 0123456789abcdef\n글자 인식(ocr:tesseract.js-7.0.0/kor+eng):\n')).toBe(true);
+    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 0123456789abcdef\n글자 인식(ocr:tesseract.js-7.0.0r2/kor+eng):\n')).toBe(true);
     expect(row!.content).toContain('INVOICE');
     expect(row!.content).toMatch(/\n원본 sha256: [0-9a-f]{64}$/);
     expect(row!.content).not.toContain('kim-cheolsu');
     const origin = JSON.parse(row!.origin_source) as { attachments: Array<Record<string, unknown>> };
     expect(origin.attachments).toEqual([expect.objectContaining({
-      kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0/kor+eng', caller_description: true,
+      kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0r2/kor+eng', caller_description: true,
     })]);
     const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
     expect(summary).toMatchObject({ index: 1, kind: 'image', text_truncated: false, description_chars: '청구서 화면\n원본 sha256: 0123456789abcdef'.length });

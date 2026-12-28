@@ -42,7 +42,7 @@ const CONVERTERS: Record<AttachmentKind, ConverterEntry> = {
     extraPermissions: ['--allow-worker', '--allow-addons'],
     prepare: ({ image }, filePath, maxChars) => image && {
       job: { kind: 'image', filePath, maxChars, modules: image, langSha256: LANG_DATA_SHA256 },
-      converter: `ocr:tesseract.js-${image.tesseractVersion}/kor+eng`,
+      converter: `ocr:tesseract.js-${image.tesseractVersion}r2/kor+eng`,
     },
   },
   pdf: {

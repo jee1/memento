@@ -13,9 +13,9 @@ import { pathToFileURL } from 'node:url';
 import type { ImageModules, PdfiumModules, PdfModules } from './attachment-module-resolver.js';
 import { DESCRIBE_COPY_EDGE, DESCRIBE_COPY_NAME, DESCRIBE_COPY_QUALITY } from './attachment-describe-copy.js';
 import {
-  cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPass, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
+  cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
-import { imageCover, isOcrTarget, pickReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
+import { imageCover, isOcrTarget, pickImageLines, pickReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
 
 /** 글자 인식으로 읽을 쪽 하나. 그 쪽의 글 층 글은 text 의 [from, at) 이고, 읽은 글은 at 에 들어간다. 글 층 없는 쪽은 from === at */
 export interface OcrSlot {
@@ -187,7 +187,11 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
   };
   const korEng = await readAll(['kor', 'eng']);
   const english = await readAll(['eng']);
-  const text = korEng.map((page, k) => mergeTwoPass(page, english[k]!)).join('\n');
+  const pages = korEng.map((page, k) => mergeTwoPassLines(page, english[k]!));
+  // 글자 없는 그림의 잡음을 버린다. 그림 한 장 단위로 보므로 조각을 모두 모아 고른다 (spec 6.2)
+  const kept = new Set(pickImageLines(pages.flat()));
+  const joined = pages.map((lines) => lines.filter((line) => kept.has(line)).map((line) => line.text).join('\n')).join('\n');
+  const text = kept.size === 0 ? '' : joined;
   return { ok: true, text: text.slice(0, job.maxChars + 1) };
 }
 
