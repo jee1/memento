@@ -1,0 +1,66 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const tsx = createRequire(import.meta.url).resolve('tsx/cli');
+const script = resolve('scripts', 'count-console-logs.ts');
+
+describe('count-console-logs.ts 의 CI 판정', () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+  // 폴더 이름의 test- 는 저장소 상위 경로가 제외 규칙에 걸리지 않는지도 함께 본다
+  const run = (files: Record<string, string>, args: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'test-console-gate-'));
+    dirs.push(dir);
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), content);
+    }
+    return spawnSync(process.execPath, [tsx, script, '--ci', ...args], { cwd: dir }).status;
+  };
+
+  it.each(['server', 'services', 'domains'])('--core-only 는 packages/*/src/%s 의 console 호출에서 실패한다', (area) => {
+    expect(run({ [`packages/a/src/${area}/x.ts`]: `console.log('x');` }, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it('--core-only 는 핵심 밖의 호출, 주석 속 예시, 문자열을 세지 않는다', () => {
+    const files = {
+      'packages/a/src/server/x.ts': `/**\n * console.log(\`v: \${v}\`);\n */\n// console.log(1)\nexport const s = 'console.log(2)';\n`,
+      'packages/a/src/other/y.ts': `console.log('y');`,
+    };
+    expect(run(files, ['--core-only'])).toBe(0);
+  }, 30_000);
+
+  it('따옴표가 홀수인 줄의 호출도 센다', () => {
+    const files = { 'packages/a/src/server/x.ts': `console.log("it's");` };
+    expect(run(files, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it.each([
+    ['packages 가 없다', {}],
+    ['남는 파일이 시험뿐이다', { 'packages/a/src/server/x.spec.ts': 'export {};' }],
+    ['핵심 모듈 파일이 없다', { 'packages/a/src/other/y.ts': 'export {};' }],
+  ])('검사할 파일이 0개면 실패한다: %s', (_name, files) => {
+    expect(run(files as Record<string, string>, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it('--target 0 은 0 으로 동작한다', () => {
+    const files = { 'packages/a/src/other/y.ts': `console.log('y');` };
+    expect(run(files, ['--target', '0'])).toBe(1);
+    expect(run(files, ['--target', '1'])).toBe(0);
+  }, 30_000);
+
+  it('--core-only 에서도 --target 이 적용된다', () => {
+    const files = { 'packages/a/src/server/x.ts': `console.log('x');` };
+    expect(run(files, ['--core-only', '--target', '1'])).toBe(0);
+  }, 30_000);
+
+  it.each(['abc', '-1', '1.5', ''])('--target "%s" 는 오류다', (value) => {
+    const files = { 'packages/a/src/other/y.ts': 'export {};' };
+    expect(run(files, ['--target', value])).toBe(1);
+  }, 30_000);
+});
