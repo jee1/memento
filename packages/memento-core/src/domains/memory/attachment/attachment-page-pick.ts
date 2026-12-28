@@ -148,7 +148,7 @@ const LINE_CONFIDENCE: Record<PageKind, { sure: number; min: number }> = {
   short: { sure: Infinity, min: 75 },
 };
 /** 글자나 숫자가 하나도 없는 줄(기호뿐)은 신뢰도와 상관없이 버린다 */
-const LETTER = /[가-힣0-9A-Za-z]/;
+export const LETTER = /[가-힣0-9A-Za-z]/;
 /** 낱말 꼴: 한글 두 자, 숫자 두 자, 영문 네 자, 숫자 뒤 한글 단위(5월, 3만), 구분자 낀 숫자(5/3, 3:30, 0.5) */
 const WORD = /[가-힣]{2,}|[0-9]{2,}|[A-Za-z]{4,}|[0-9][가-힣]|[0-9][./:][0-9]/;
 

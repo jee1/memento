@@ -15,7 +15,7 @@ import { DESCRIBE_COPY_EDGE, DESCRIBE_COPY_NAME, DESCRIBE_COPY_QUALITY } from '.
 import {
   cropGrey, DECODE_MAX_PIXELS, doubleGrey, findColumnCuts, greyToPgm, mergeTwoPassLines, pageRenderScale, readSize, toGrey, upscaleFactor, type OcrPage,
 } from './attachment-ocr.js';
-import { imageCover, isOcrTarget, pickImageLines, pickReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
+import { LETTER, imageCover, isOcrTarget, pickImageLines, pickReadLine, SHORT_LAYER_CHARS, type PageKind, type PdfOps } from './attachment-page-pick.js';
 
 /** 글자 인식으로 읽을 쪽 하나. 그 쪽의 글 층 글은 text 의 [from, at) 이고, 읽은 글은 at 에 들어간다. 글 층 없는 쪽은 from === at */
 export interface OcrSlot {
@@ -194,7 +194,7 @@ async function convertImage(job: Extract<ChildJob, { kind: 'image' }>): Promise<
   const joined = pages.map((lines) => lines.filter((line) => kept.has(line)).map((line) => line.text).join('\n')).join('\n');
   const text = kept.size === 0 ? '' : joined;
   // 버린 줄은 수만 알린다. 기호뿐인 줄은 잃은 글자가 아니라 세지 않는다 (spec 4.4)
-  const imageDroppedLines = read.filter((line) => !kept.has(line) && /[가-힣0-9A-Za-z]/.test(line.text)).length;
+  const imageDroppedLines = read.filter((line) => !kept.has(line) && LETTER.test(line.text)).length;
   return { ok: true, text: text.slice(0, job.maxChars + 1), ...(imageDroppedLines > 0 ? { imageDroppedLines } : {}) };
 }
 
