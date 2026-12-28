@@ -14,12 +14,15 @@ import { isExcluded } from './lib/exclude-pattern.js';
 
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import { basename, join, relative, resolve, sep } from 'path';
+import { parseArgs as parseNodeArgs } from 'node:util';
 import ts from 'typescript';
 
 /** 핵심 모듈 목표 개수 */
 const CORE_TARGET = 0;
 /** 전체 목표 개수 (현재 측정치) */
 const TOTAL_TARGET = 13;
+/** 핵심 모듈 영역 */
+const CORE_AREAS = ['src/server/', 'src/domains/'];
 
 /**
  * CLI 옵션
@@ -66,6 +69,7 @@ interface CountResult {
   byFile: Map<string, number>;
   byMethod: Map<string, number>;
   files: FileResult[];
+  areaCounts: Map<string, number>;
 }
 
 /**
@@ -77,41 +81,62 @@ function parseArgs(): CliOptions {
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.d.ts']
   };
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--ci') {
-      options.ci = true;
-    } else if (arg === '--core-only') {
-      options.coreOnly = true;
-    } else if (arg === '--directory' && args[i + 1]) {
-      options.directory = args[i + 1];
-      i++;
-    } else if (arg === '--exclude' && args[i + 1]) {
-      if (!options.exclude) {
-        options.exclude = [];
+  try {
+    const { values } = parseNodeArgs({
+      args,
+      strict: true,
+      allowPositionals: false,
+      options: {
+        ci: { type: 'boolean' },
+        'core-only': { type: 'boolean' },
+        'allow-soft-fail': { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+        directory: { type: 'string' },
+        target: { type: 'string' },
+        format: { type: 'string' },
+        exclude: { type: 'string', multiple: true }
       }
-      options.exclude.push(args[i + 1]);
-      i++;
-    } else if (arg === '--target') {
-      const raw = args[i + 1] ?? '';
-      if (!/^\d+$/.test(raw)) {
-        console.error(`❌ --target 값은 0 이상의 정수여야 합니다: ${raw}`);
-        process.exit(1);
-      }
-      options.target = parseInt(raw, 10);
-      i++;
-    } else if (arg === '--allow-soft-fail') {
-      options.allowSoftFail = true;
-    } else if (arg === '--format' && args[i + 1]) {
-      const format = args[i + 1].toLowerCase();
-      if (format === 'json' || format === 'csv' || format === 'text') {
-        options.format = format as 'json' | 'csv' | 'text';
-      }
-      i++;
-    } else if (arg === '--help' || arg === '-h') {
+    });
+
+    if (values.help) {
       printHelp();
       process.exit(0);
     }
+
+    if (values.ci) options.ci = true;
+    if (values['core-only']) options.coreOnly = true;
+    if (values['allow-soft-fail']) options.allowSoftFail = true;
+    if (values.directory !== undefined) {
+      if (values.directory === '') {
+        console.error('❌ --directory 값이 비었습니다.');
+        process.exit(1);
+      }
+      options.directory = values.directory;
+    }
+
+    if (values.target !== undefined) {
+      if (!/^\d+$/.test(values.target)) {
+        console.error(`❌ --target 값은 0 이상의 정수여야 합니다: ${values.target}`);
+        process.exit(1);
+      }
+      options.target = parseInt(values.target, 10);
+    }
+
+    if (values.format !== undefined) {
+      const format = values.format.toLowerCase();
+      if (format !== 'json' && format !== 'csv' && format !== 'text') {
+        console.error(`❌ --format 값은 json, csv, text 중 하나여야 합니다: ${values.format}`);
+        process.exit(1);
+      }
+      options.format = format as 'json' | 'csv' | 'text';
+    }
+
+    if (values.exclude) {
+      options.exclude = [...options.exclude!, ...values.exclude];
+    }
+  } catch (error) {
+    console.error(`❌ 인자 파싱 오류: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
   }
 
   return options;
@@ -129,7 +154,7 @@ console.* 호출 개수 측정 스크립트 (AST 기반)
 
 옵션:
   --ci                    CI 모드 (목표 초과 시 exit code 1 반환)
-  --core-only             핵심 모듈만 검사 (src/server/, src/services/, src/domains/)
+  --core-only             핵심 모듈만 검사 (src/server/, src/domains/)
   --directory <path>      검사할 디렉토리 (기본값: packages/*/src 전체)
   --exclude <pattern>     제외할 파일 패턴 (여러 번 사용 가능)
   --target <number>       목표 개수 (--core-only 면 핵심 모듈, 아니면 전체. 기본값: 0개, 13개)
@@ -154,9 +179,7 @@ function toRepoPath(filePath: string): string {
  * 핵심 모듈인지 확인 (process.cwd() 기준 상대 경로를 받는다)
  */
 function isCoreModule(relativePath: string): boolean {
-  return relativePath.includes('src/server/') ||
-         relativePath.includes('src/services/') ||
-         relativePath.includes('src/domains/');
+  return CORE_AREAS.some(area => relativePath.includes(area));
 }
 
 /**
@@ -228,7 +251,8 @@ function isConsole(node: ts.Expression): boolean {
   if (ts.isNonNullExpression(node) || ts.isParenthesizedExpression(node)) return isConsole(node.expression);
   if (ts.isIdentifier(node)) return node.text === 'console';
   return ts.isPropertyAccessExpression(node) && node.name.text === 'console' &&
-    ts.isIdentifier(node.expression) && node.expression.text === 'globalThis';
+    ts.isIdentifier(node.expression) &&
+    (node.expression.text === 'globalThis' || node.expression.text === 'global');
 }
 
 /**
@@ -270,6 +294,7 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
   const byMethod = new Map<string, number>();
   const fileMethods = new Map<string, Map<string, number>>();
   let scannedFiles = 0;
+  const areaCounts = new Map<string, number>();
 
   for (const file of files) {
     const relPath = toRepoPath(file);
@@ -285,6 +310,15 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
     }
 
     scannedFiles++;
+
+    if (coreOnly) {
+      for (const area of CORE_AREAS) {
+        if (relPath.includes(area)) {
+          areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
+        }
+      }
+    }
+
     const fileLocations = findConsoleLogs(file);
     locations.push(...fileLocations);
 
@@ -332,7 +366,8 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
     locations,
     byFile,
     byMethod,
-    files: fileResults
+    files: fileResults,
+    areaCounts
   };
 }
 
@@ -502,6 +537,18 @@ async function main(): Promise<void> {
     if (result.scannedFiles === 0) {
       console.log('⚠️  검사한 파일이 없습니다 (필터를 통과한 파일 0개).');
       process.exit(options.ci && !options.allowSoftFail ? 1 : 0);
+    }
+
+    // --core-only 일 때 각 영역별 파일 수 확인
+    if (options.coreOnly) {
+      const emptyAreas = CORE_AREAS.filter(area => !result.areaCounts.has(area));
+
+      if (emptyAreas.length > 0) {
+        console.log(`⚠️  다음 핵심 영역에 검사한 파일이 없습니다: ${emptyAreas.join(', ')}`);
+        if (options.ci && !options.allowSoftFail) {
+          process.exit(1);
+        }
+      }
     }
 
     // 결과 출력
