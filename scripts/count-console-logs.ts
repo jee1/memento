@@ -13,7 +13,7 @@ import { isExcluded } from './lib/exclude-pattern.js';
  */
 
 import { existsSync, readFileSync, readdirSync } from 'fs';
-import { join, relative, resolve } from 'path';
+import { basename, join, relative, resolve, sep } from 'path';
 import ts from 'typescript';
 
 /** 핵심 모듈 목표 개수 */
@@ -145,6 +145,11 @@ console.* 호출 개수 측정 스크립트 (AST 기반)
 `);
 }
 
+/** 판정에 쓰는 cwd 기준 경로. 구분자는 항상 `/` */
+function toRepoPath(filePath: string): string {
+  return relative(process.cwd(), filePath).split(sep).join('/');
+}
+
 /**
  * 핵심 모듈인지 확인 (process.cwd() 기준 상대 경로를 받는다)
  */
@@ -159,7 +164,7 @@ function isCoreModule(relativePath: string): boolean {
  */
 function isTestFile(relativePath: string): boolean {
   return relativePath.endsWith('.spec.ts') ||
-         relativePath.includes('test-') ||
+         basename(relativePath).startsWith('test-') ||
          relativePath.includes('/test/') ||
          relativePath.includes('/__tests__/');
 }
@@ -168,7 +173,7 @@ function isTestFile(relativePath: string): boolean {
  * CLI 스크립트인지 확인 (process.cwd() 기준 상대 경로를 받는다)
  */
 function isCliScript(relativePath: string): boolean {
-  return relativePath.includes('scripts/');
+  return relativePath.split('/').slice(0, -1).includes('scripts');
 }
 
 /**
@@ -219,6 +224,13 @@ function collectFiles(directory: string | undefined, exclude: string[]): string[
   return files;
 }
 
+function isConsole(node: ts.Expression): boolean {
+  if (ts.isNonNullExpression(node) || ts.isParenthesizedExpression(node)) return isConsole(node.expression);
+  if (ts.isIdentifier(node)) return node.text === 'console';
+  return ts.isPropertyAccessExpression(node) && node.name.text === 'console' &&
+    ts.isIdentifier(node.expression) && node.expression.text === 'globalThis';
+}
+
 /**
  * 파일에서 console.* 호출 찾기 (AST). 주석과 문자열 안의 내용은 AST 에서 걸러진다.
  */
@@ -231,9 +243,7 @@ function findConsoleLogs(filePath: string): ConsoleLogLocation[] {
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === 'console' &&
-      ts.isIdentifier(node.expression.name) &&
+      isConsole(node.expression.expression) &&
       ['log', 'error', 'warn', 'info', 'debug'].includes(node.expression.name.text)
     ) {
       const { line, character } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
@@ -262,7 +272,7 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
   let scannedFiles = 0;
 
   for (const file of files) {
-    const relPath = relative(process.cwd(), file);
+    const relPath = toRepoPath(file);
 
     // 테스트 파일과 CLI 스크립트는 제외
     if (isTestFile(relPath) || isCliScript(relPath)) {
@@ -294,7 +304,7 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
   }
 
   // 핵심 모듈 개수 계산
-  const coreLocations = locations.filter(loc => isCoreModule(relative(process.cwd(), loc.file)));
+  const coreLocations = locations.filter(loc => isCoreModule(toRepoPath(loc.file)));
 
   // 파일별 결과 생성 (우선순위 산출)
   const fileResults: FileResult[] = Array.from(byFile.entries())
@@ -309,7 +319,7 @@ function countConsoleLogs(files: string[], coreOnly: boolean): CountResult {
         file,
         count,
         priority: count, // 우선순위는 개수와 동일 (많을수록 높은 우선순위)
-        isCore: isCoreModule(relative(process.cwd(), file)),
+        isCore: isCoreModule(toRepoPath(file)),
         methods: methodsObj
       };
     })
@@ -422,7 +432,7 @@ function printResultsText(
 
     for (const [file, count] of sortedFiles) {
       const relativePath = relative(projectRoot, file);
-      const isCore = isCoreModule(relative(process.cwd(), file));
+      const isCore = isCoreModule(toRepoPath(file));
       const marker = isCore ? '🔴' : '  ';
       console.log(`   ${marker} ${relativePath}: ${count}개`);
     }
@@ -432,7 +442,7 @@ function printResultsText(
   // 핵심 모듈 파일 목록
   if (!coreOnly && result.coreTotal > 0) {
     const coreFiles = Array.from(result.byFile.entries())
-      .filter(([file]) => isCoreModule(relative(process.cwd(), file)))
+      .filter(([file]) => isCoreModule(toRepoPath(file)))
       .sort((a, b) => b[1] - a[1]);
 
     if (coreFiles.length > 0) {
@@ -491,7 +501,7 @@ async function main(): Promise<void> {
     // 실제로 읽은 파일 수가 0이면 종료
     if (result.scannedFiles === 0) {
       console.log('⚠️  검사한 파일이 없습니다 (필터를 통과한 파일 0개).');
-      process.exit(options.ci ? 1 : 0);
+      process.exit(options.ci && !options.allowSoftFail ? 1 : 0);
     }
 
     // 결과 출력
@@ -510,7 +520,7 @@ async function main(): Promise<void> {
         } else {
           console.log(`❌ CI 실패: 전체 ${result.total}개, 핵심 모듈 ${result.coreTotal}개로 목표를 초과했습니다.`);
         }
-        process.exit(1);
+        process.exit(options.allowSoftFail ? 0 : 1);
       } else {
         console.log(`✅ CI 통과: 목표를 달성했습니다.`);
         process.exit(0);

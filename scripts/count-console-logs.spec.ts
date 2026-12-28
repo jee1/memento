@@ -24,7 +24,10 @@ describe('count-console-logs.ts 의 CI 판정', () => {
   };
 
   it.each(['server', 'services', 'domains'])('--core-only 는 packages/*/src/%s 의 console 호출에서 실패한다', (area) => {
-    expect(run({ [`packages/a/src/${area}/x.ts`]: `console.log('x');` }, ['--core-only'])).toBe(1);
+    // 다른 핵심 폴더의 깨끗한 파일이 있어야 해당 영역이 판정에서 빠졌을 때 0 으로 끝나 드러난다
+    const other = area === 'server' ? 'services' : 'server';
+    const files = { [`packages/a/src/${area}/x.ts`]: `console.log('x');`, [`packages/a/src/${other}/clean.ts`]: 'export {};' };
+    expect(run(files, ['--core-only'])).toBe(1);
   }, 30_000);
 
   it('--core-only 는 핵심 밖의 호출, 주석 속 예시, 문자열을 세지 않는다', () => {
@@ -38,6 +41,24 @@ describe('count-console-logs.ts 의 CI 판정', () => {
   it('따옴표가 홀수인 줄의 호출도 센다', () => {
     const files = { 'packages/a/src/server/x.ts': `console.log("it's");` };
     expect(run(files, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it.each([
+    'packages/a/src/services/latest-version.ts',
+    'packages/a/src/services/typescripts/x.ts',
+  ])('제외 규칙은 이름 일부가 겹치는 일반 소스를 거르지 않는다: %s', (name) => {
+    const files = { [name]: `console.log('x');`, 'packages/a/src/server/clean.ts': 'export {};' };
+    expect(run(files, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it.each(['globalThis.console.log(1);', 'console!.warn(1);'])('%s 도 센다', (code) => {
+    expect(run({ 'packages/a/src/server/x.ts': code }, ['--core-only'])).toBe(1);
+  }, 30_000);
+
+  it('--allow-soft-fail 은 초과와 검사 파일 0개를 통과시킨다', () => {
+    const files = { 'packages/a/src/server/x.ts': `console.log('x');` };
+    expect(run(files, ['--core-only', '--allow-soft-fail'])).toBe(0);
+    expect(run({}, ['--core-only', '--allow-soft-fail'])).toBe(0);
   }, 30_000);
 
   it.each([
