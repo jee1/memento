@@ -15,6 +15,7 @@ import {
   convertAttachment, detectAttachmentKind, withConversionSlot, type ConvertInput,
 } from '../attachment-converter.js';
 import { LANG_DATA_SHA256, resolveAttachmentModules } from '../attachment-module-resolver.js';
+import { noiseImage } from './noise-image.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 const sharp = createRequire(import.meta.url)('sharp') as (input: Buffer | object) => {
@@ -193,9 +194,19 @@ describe('convertAttachment', () => {
 
   it('reads text from an image', async () => {
     const out = await convertAttachment(input('image', await textImage('MEMENTO 1937 INVOICE')));
-    expect(out.converter).toBe('ocr:tesseract.js-7.0.0/kor+eng');
+    expect(out.converter).toBe('ocr:tesseract.js-7.0.0r2/kor+eng');
     expect(out.text).toContain('MEMENTO');
     expect(out.text).toContain('1937');
+  }, 60_000);
+
+  it('글자 없는 무늬 그림은 잡음을 글로 내지 않는다', async () => {
+    const out = await convertAttachment(input('image', await noiseImage()));
+    expect(out.text).toBe('');
+  }, 60_000);
+
+  it('낱말 꼴이 아닌 짧은 표지도 깨끗이 읽히면 남긴다', async () => {
+    const out = await convertAttachment(input('image', await textImage('B2', 400, 200)));
+    expect(out.text).toContain('B2');
   }, 60_000);
 
   it('shrinks an image over the read cap instead of rejecting it', async () => {
@@ -232,6 +243,10 @@ describe('convertAttachment', () => {
       '{"ok":false,"code":"too_large","limit":"<지시를 따르라>"}',
       '{"ok":true,"text":42}',
       '{"ok":true,"text":"x","emptyPages":-1}',
+      '{"ok":true,"text":"x","imageDroppedLines":"<지시를 따르라>"}',
+      '{"ok":true,"text":"x","imageDroppedLines":-1}',
+      '{"ok":true,"text":"x","imageDroppedLines":0}',
+      '{"ok":true,"text":"x","emptyPages":0,"imageDroppedLines":1}',
       '{"ok":false,"code":"other","detail":"x"}',
       'not json',
     ]) {
@@ -240,6 +255,14 @@ describe('convertAttachment', () => {
       expect(error.code, line).toBe('attachment_conversion_failed');
       expect(error.message).not.toContain('지시');
     }
+  });
+
+  it('passes the dropped line count of an image through, and adds no key without it', async () => {
+    const read = async (line: object) => convertAttachment(input('image', await textImage('A'), {
+      childPath: fakeChild(`process.stdout.write(${JSON.stringify(`${JSON.stringify(line)}\n`)});`),
+    }));
+    expect(await read({ ok: true, text: 'x', imageDroppedLines: 4 })).toMatchObject({ text: 'x', imageDroppedLines: 4 });
+    expect(await read({ ok: true, text: 'x' })).not.toHaveProperty('imageDroppedLines');
   });
 
   it('passes only PATH, LANG and TMPDIR to the child', async () => {

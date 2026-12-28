@@ -195,6 +195,7 @@ async function convertDetected(
       emptyPages: out.emptyPages,
       ocrPages: out.ocrPages,
       ocrDroppedLines: out.ocrDroppedLines,
+      imageDroppedLines: out.imageDroppedLines,
       description,
       ...(copy ? { describe: { jobId: copy.jobId, describer: describing.describer } } : {}),
       sourceTruncated: out.truncated ?? out.text.length > childMaxChars(),

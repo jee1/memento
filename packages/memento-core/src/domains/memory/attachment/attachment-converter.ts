@@ -42,7 +42,7 @@ const CONVERTERS: Record<AttachmentKind, ConverterEntry> = {
     extraPermissions: ['--allow-worker', '--allow-addons'],
     prepare: ({ image }, filePath, maxChars) => image && {
       job: { kind: 'image', filePath, maxChars, modules: image, langSha256: LANG_DATA_SHA256 },
-      converter: `ocr:tesseract.js-${image.tesseractVersion}/kor+eng`,
+      converter: `ocr:tesseract.js-${image.tesseractVersion}r2/kor+eng`,
     },
   },
   pdf: {
@@ -80,15 +80,20 @@ export interface ConvertInput {
   describeCopy?: boolean;
 }
 
-export interface ConvertOutput extends Omit<FilledPdf, 'emptyPages'> { emptyPages?: number }
+export interface ConvertOutput extends Omit<FilledPdf, 'emptyPages'> { emptyPages?: number; imageDroppedLines?: number }
 
 const DEFAULT_CHILD_PATH = fileURLToPath(new URL('./attachment-convert-child.js', import.meta.url));
 
 /** 자식의 결과 줄이면 그 값, 아니면 undefined. 모양이 다른 줄은 결과로 치지 않는다 (spec 6.3) */
 function toChildResult(line: Record<string, unknown>): ChildResult | undefined {
   if (isChildFailure(line)) return line;
-  const { ok, text, emptyPages, ocrSlots } = line;
+  const { ok, text, emptyPages, ocrSlots, imageDroppedLines } = line;
   if (ok !== true || typeof text !== 'string') return undefined;
+  if (imageDroppedLines !== undefined) {
+    // 그림 결과에만 온다. 쪽 수와 함께 오거나 1 이상의 정수가 아니면 결과로 치지 않는다
+    const valid = emptyPages === undefined && Number.isInteger(imageDroppedLines) && (imageDroppedLines as number) > 0;
+    return valid ? { ok: true, text, imageDroppedLines: imageDroppedLines as number } : undefined;
+  }
   if (emptyPages === undefined) return { ok: true, text };
   if (!Number.isInteger(emptyPages) || (emptyPages as number) < 0) return undefined;
   if (ocrSlots === undefined) return { ok: true, text, emptyPages: emptyPages as number };
@@ -153,8 +158,10 @@ export async function convertAttachment(input: ConvertInput): Promise<ConvertOut
   });
   if (describeCopy && result.ok === true && !copied) throw new AttachmentError('attachment_conversion_failed');
   if (result.ok === true) {
-    const { text, emptyPages, ocrSlots } = result;
-    if (!input.pageOcr || !ocrSlots || (!emptyPages && ocrSlots.length === 0)) return { text, converter: prepared.converter, emptyPages };
+    const { text, emptyPages, ocrSlots, imageDroppedLines } = result;
+    if (!input.pageOcr || !ocrSlots || (!emptyPages && ocrSlots.length === 0)) {
+      return { text, converter: prepared.converter, emptyPages, ...(imageDroppedLines ? { imageDroppedLines } : {}) };
+    }
     const { filePath, jobDir, modulesDir, signal, childPath, searchServerModules } = input;
     return fillOcrSlots({ text, converter: prepared.converter, emptyPages: emptyPages ?? 0, ocrSlots, truncated: text.length > input.maxChars }, input.pageOcr, {
       filePath, jobDir, modulesDir, signal, childPath, searchServerModules,

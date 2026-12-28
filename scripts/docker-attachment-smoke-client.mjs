@@ -19,15 +19,15 @@ function fail(message) {
   process.exit(1);
 }
 
-function minimalPdf(text) {
+function minimalPdf(text, { width = 300, fontSize = 18 } = {}) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     null,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
-  const stream = `BT /F1 18 Tf 20 50 Td (${text}) Tj ET`;
+  const stream = `BT /F1 ${fontSize} Tf 20 50 Td (${text}) Tj ET`;
   objects[3] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
   let body = '%PDF-1.4\n';
   const offsets = [];
@@ -40,6 +40,18 @@ function minimalPdf(text) {
   for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`;
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(body, 'latin1');
+}
+
+async function drawPng(text) {
+  const { PDFiumLibrary } = createRequire('/app/attachment-modules/package.json')('@hyzyla/pdfium');
+  const library = await PDFiumLibrary.init();
+  const document = await library.loadDocument(minimalPdf(text, { width: Math.max(720, text.length * 30), fontSize: 36 }));
+  const bitmap = await document.getPage(0).render({ scale: 2, colorSpace: 'Gray' });
+  await document.destroy();
+  await library.destroy();
+  return appRequire('sharp')(Buffer.from(bitmap.data), { raw: { width: bitmap.width, height: bitmap.height, channels: 1 } })
+    .png()
+    .toBuffer();
 }
 
 function quietWav(seconds, seed) {
@@ -96,14 +108,21 @@ function readDb(fn) {
 
 async function round() {
   if (!/^[a-z0-9-]{1,32}$/.test(label)) fail('이름은 영소문자, 숫자, - 로');
-  const sharp = appRequire('sharp');
   // 글자가 없는 그림은 attachment_conversion_empty 라 이름을 그려 넣는다(이름마다 바이트도 달라진다).
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="120"><rect width="100%" height="100%" fill="white"/><text x="20" y="80" font-size="48" fill="black">SMOKE ${label.toUpperCase()}</text></svg>`;
-  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  // 운영 이미지에는 글꼴이 없어 SVG 글자는 빈 네모가 된다. PDFium 은 Helvetica 를 내장해 글꼴 없이 그린다.
+  const drawn = `SMOKE ${label.toUpperCase()}`;
+  const png = await drawPng(drawn);
   writeFileSync(join(inbox, `${label}.png`), png, { mode: 0o600 });
   writeFileSync(join(inbox, `${label}.pdf`), minimalPdf(`restart smoke ${label}`), { mode: 0o600 });
   writeFileSync(join(inbox, `${label}.wav`), quietWav(1, label), { mode: 0o600 });
-  await remember(`${label}.png`);
+  const imageId = await remember(`${label}.png`);
+  // 본문에는 호출자 문장에도 이름이 있어 includes 로는 확인이 안 된다. 그린 글자만 있는 줄을 찾는다.
+  const imageContent = readDb((db) => db.prepare('SELECT content FROM memory_item WHERE id = ?').get(imageId)?.content ?? '');
+  const letters = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!imageContent.split('\n').some((line) => letters(line) === letters(drawn))) {
+    fail(`${label}.png: 읽은 글에 「${drawn}」 줄이 없음 ${JSON.stringify(imageContent.slice(0, 300))}`);
+  }
+  process.stdout.write(`ok ${label} 그림 글자 「${drawn}」 읽음\n`);
   await remember(`${label}.pdf`);
   const soundId = await remember(`${label}.wav`);
   // 일꾼이 실패하면 작업 행을 지우므로 행 상태만으로는 성공을 모른다. 가짜 명령의 문장이 그 기억 본문에 들어갔는지 본다.

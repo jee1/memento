@@ -202,11 +202,6 @@ function replaceFromEnglish(word: OcrWord, english: OcrWord[]): { text: string; 
   return { text, confidence: accept ? englishMean : Math.max(englishMean, word.confidence ?? englishMean) };
 }
 
-/** kor+eng 결과의 줄 구조에 eng 결과의 영숫자 낱말을 합친다 */
-export function mergeTwoPass(korEng: OcrPage, english: OcrPage): string {
-  return mergeTwoPassLines(korEng, english).map((line) => line.text).join('\n');
-}
-
 /** kor+eng 결과의 줄마다 eng 결과의 영숫자 낱말을 합친 글과 그 줄의 신뢰도 */
 export function mergeTwoPassLines(korEng: OcrPage, english: OcrPage): ReadLine[] {
   const englishWords = pageLines(english).flatMap((line) => line.words);

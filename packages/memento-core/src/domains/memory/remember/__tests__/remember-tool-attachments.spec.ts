@@ -16,6 +16,8 @@ import { RememberTool } from '../remember-tool.js';
 import { AttachmentError, toAttachmentFailureCode } from '../../attachment/attachment-errors.js';
 import { TelemetryRepository } from '../../../telemetry/repositories/telemetry-repository.js';
 import { TelemetryService } from '../../../telemetry/services/telemetry-service.js';
+import { noiseImage, noiseImageWithText } from '../../attachment/__tests__/noise-image.js';
+import { openFileDb } from '../../attachment/__tests__/transcription-test-kit.js';
 
 const DIST_CHILD = fileURLToPath(new URL('../../../../../dist/domains/memory/attachment/attachment-convert-child.js', import.meta.url));
 
@@ -146,6 +148,45 @@ describe('remember attachments: 거절', () => {
     expect(tempLeft()).toEqual([]);
   }, 60_000);
 
+  it('잡음만 읽히는 무늬 그림도 설명이 없으면 conversion_empty 이고 기억이 생기지 않는다', async () => {
+    writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+    const result = await remember({ content: '우리 집 고양이', attachments: [{ path: 'noise.png' }] });
+    expect(result.error).toBe('attachment_conversion_empty');
+    expect(rows()).toHaveLength(0);
+    expect(tempLeft()).toEqual([]);
+  }, 60_000);
+
+  it('잡음만 읽히는 무늬 그림은 설명이 있으면 받고 본문에 글자 인식 줄이 없다', async () => {
+    writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+    const result = await remember({ content: '벽지', attachments: [{ path: 'noise.png', description: '회색 무늬' }] });
+    expect(result.error).toBeUndefined();
+    expect(rows()[0]!.content).toContain('호출자 설명:\n회색 무늬\n원본 sha256:');
+    expect(rows()[0]!.content).not.toContain('글자 인식(');
+  }, 60_000);
+
+  it('잡음만 읽히는 무늬 그림은 그림 설명 명령이 있으면 받아 작업을 만들고 본문에 글자 인식 줄이 없다', async () => {
+    const command = mementoConfig.imageDescribeCommand;
+    mementoConfig.imageDescribeCommand = ['/usr/local/bin/node', '/app/scripts/describe.mjs'];
+    const fileDb = await openFileDb(process.env.DB_PATH!);
+    try {
+      writeFileSync(path.join(inbox, 'noise.png'), await noiseImage());
+      const services = { attachmentDescription: { wake: vi.fn(), stop: async () => undefined } };
+      const result = await remember({ type: 'episodic', attachments: [{ path: 'noise.png' }] }, { db: fileDb, services } as unknown as ToolContext);
+      expect(result.error).toBeUndefined();
+      const { content } = fileDb.prepare('SELECT content FROM memory_item').get() as { content: string };
+      expect(content).toContain('그림 설명: 쓰는 중');
+      expect(content).not.toContain('글자 인식(');
+      expect(fileDb.prepare('SELECT count(*) AS n FROM attachment_description_job').get()).toEqual({ n: 1 });
+      // 설명은 서버가 나중에 채우므로 설명을 붙이라는 안내 없이 버린 수만 싣는다
+      const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
+      expect(summary).toMatchObject({ described: 'queued', image_dropped_lines: expect.any(Number) });
+      expect(summary).not.toHaveProperty('image_dropped_notice');
+    } finally {
+      mementoConfig.imageDescribeCommand = command;
+      fileDb.close();
+    }
+  }, 60_000);
+
   it('꺼진 설치에 억지로 넣은 첨부는 모양이 틀려도 attachments_disabled', async () => {
     mementoConfig.attachmentsEnabled = false;
     for (const attachments of [[1, 2, 3, 4, 5, 6].map((n) => ({ path: `${n}.png` })), 'not-an-array']) {
@@ -230,13 +271,13 @@ describe('remember attachments: 본문과 기록', () => {
     });
     expect(result.error).toBeUndefined();
     const [row] = rows();
-    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 0123456789abcdef\n글자 인식(ocr:tesseract.js-7.0.0/kor+eng):\n')).toBe(true);
+    expect(row!.content.startsWith('청구서\n\n[첨부 1: 그림, 원본은 받는 폴더에]\n호출자 설명:\n청구서 화면\n> 원본 sha256: 0123456789abcdef\n글자 인식(ocr:tesseract.js-7.0.0r2/kor+eng):\n')).toBe(true);
     expect(row!.content).toContain('INVOICE');
     expect(row!.content).toMatch(/\n원본 sha256: [0-9a-f]{64}$/);
     expect(row!.content).not.toContain('kim-cheolsu');
     const origin = JSON.parse(row!.origin_source) as { attachments: Array<Record<string, unknown>> };
     expect(origin.attachments).toEqual([expect.objectContaining({
-      kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0/kor+eng', caller_description: true,
+      kind: 'image', path: 'kim-cheolsu-passport.png', converter: 'ocr:tesseract.js-7.0.0r2/kor+eng', caller_description: true,
     })]);
     const [summary] = payload(result).attachments as Array<Record<string, unknown>>;
     expect(summary).toMatchObject({ index: 1, kind: 'image', text_truncated: false, description_chars: '청구서 화면\n원본 sha256: 0123456789abcdef'.length });
@@ -270,6 +311,50 @@ describe('remember attachments: 본문과 기록', () => {
     expect(rows()[0]!.content).toContain('(이하 생략)');
     expect((payload(result).attachments as Array<{ text_truncated: boolean }>)[0]!.text_truncated).toBe(true);
   }, 60_000);
+});
+
+describe('remember attachments: 그림에서 버린 줄 알림', () => {
+  const NOTICE = '글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 응답의 memory_id 기억은 그대로 남습니다.';
+  const COMMON_KEYS = ['converter', 'description_chars', 'index', 'kind', 'sha256', 'size_bytes', 'text_chars', 'text_truncated'];
+  const save = async (image: Buffer, description?: string) => {
+    writeFileSync(path.join(inbox, 'n.png'), image);
+    const result = await remember({ content: '알림', attachments: [{ path: 'n.png', ...(description ? { description } : {}) }] });
+    expect(result.error).toBeUndefined();
+    return (payload(result).attachments as Array<Record<string, unknown>>)[0]!;
+  };
+
+  it('일부 줄을 버리면 버린 수와 안내만 더하고 버린 글자는 싣지 않는다', async () => {
+    const summary = await save(await noiseImageWithText('INVOICE 1937'));
+    expect(rows()[0]!.content).toContain('INVOICE');
+    // 새 칸은 정수와 고정 문구뿐이라 버린 글자가 실릴 자리가 없다
+    expect(Object.keys(summary).sort()).toEqual([...COMMON_KEYS, 'image_dropped_lines', 'image_dropped_notice'].sort());
+    expect(Number.isInteger(summary.image_dropped_lines)).toBe(true);
+    expect(summary.image_dropped_lines).toBeGreaterThan(0);
+    expect(summary.image_dropped_notice).toBe(NOTICE);
+  }, 90_000);
+
+  it('같은 그림을 다시 넣어 reconfirmed 가 돌아와도 버린 수와 안내를 싣는다', async () => {
+    const image = await noiseImageWithText('INVOICE 1937');
+    await save(image);
+    writeFileSync(path.join(inbox, 'n.png'), image);
+    const again = payload(await remember({ content: '알림', attachments: [{ path: 'n.png' }] }));
+    expect(again.reconfirmed).toBeDefined();
+    expect(rows()).toHaveLength(1);
+    const [summary] = again.attachments as Array<Record<string, unknown>>;
+    expect(summary).toMatchObject({ image_dropped_lines: expect.any(Number), image_dropped_notice: NOTICE });
+  }, 120_000);
+
+  it('버린 줄이 없으면 새 칸이 없다', async () => {
+    const summary = await save(await textImage('INVOICE 1937'));
+    expect(Object.keys(summary).sort()).toEqual(COMMON_KEYS);
+  }, 60_000);
+
+  it('설명이 있고 줄이 모두 버려지면 버린 수만 알린다', async () => {
+    const summary = await save(await noiseImage(), '무늬만 있는 그림');
+    expect(rows()[0]!.content).not.toContain('글자 인식(');
+    expect(Object.keys(summary).sort()).toEqual([...COMMON_KEYS, 'image_dropped_lines'].sort());
+    expect(summary.image_dropped_lines).toBeGreaterThan(0);
+  }, 90_000);
 });
 
 describe('remember attachments: 제자리 갱신', () => {

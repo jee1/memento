@@ -1,4 +1,4 @@
-/** PDF 쪽 글자 읽기의 순수 규칙: 읽을 쪽 고르기, 읽은 줄 거르기 (#2130, spec 20.10) */
+/** PDF 쪽과 그림 첨부의 글자 읽기 순수 규칙: 읽을 쪽 고르기, 읽은 줄 거르기 (#2130, spec 20.10, 6.2) */
 
 /** 빈칸을 뺀 글 층 글자가 이 수 이하인 쪽만 「글 층이 짧은 쪽」이다 */
 export const SHORT_LAYER_CHARS = 50;
@@ -148,7 +148,7 @@ const LINE_CONFIDENCE: Record<PageKind, { sure: number; min: number }> = {
   short: { sure: Infinity, min: 75 },
 };
 /** 글자나 숫자가 하나도 없는 줄(기호뿐)은 신뢰도와 상관없이 버린다 */
-const LETTER = /[가-힣0-9A-Za-z]/;
+export const LETTER = /[가-힣0-9A-Za-z]/;
 /** 낱말 꼴: 한글 두 자, 숫자 두 자, 영문 네 자, 숫자 뒤 한글 단위(5월, 3만), 구분자 낀 숫자(5/3, 3:30, 0.5) */
 const WORD = /[가-힣]{2,}|[0-9]{2,}|[A-Za-z]{4,}|[0-9][가-힣]|[0-9][./:][0-9]/;
 
@@ -169,4 +169,25 @@ export function pickReadLine(line: ReadLine, kind: PageKind): string | null {
   if (kind === 'empty' || !line.tokens || line.confidence < RESCUE_LINE) return null;
   if (line.tokens.filter((token) => token.confidence >= SURE_TOKEN && WORD.test(token.text)).length < SURE_TOKENS) return null;
   return line.tokens.filter((token) => SYLLABLE.test(token.text) || token.confidence >= DROP_TOKEN).map((token) => token.text).join(' ');
+}
+
+// 그림 첨부의 문턱 (spec 6.2). 화면에는 신뢰도 0 인데 맞는 줄이 있어, 낮은 줄이 대부분인 그림에서만 줄마다 거른다
+const SURE_IMAGE = 90;
+const LOW_LINE = 50;
+const LOW_LINE_PERCENT = 70;
+const WORD_LINE = 40;
+
+/** 그림 한 장에서 읽은 줄 가운데 남길 줄. 입력의 부분 목록(같은 객체, 같은 순서)으로 돌려준다 (spec 6.2) */
+export function pickImageLines(lines: ReadLine[]): ReadLine[] {
+  const sureWord = lines.some((line) => line.tokens?.some((token) => token.confidence >= SURE_IMAGE && WORD.test(token.text)));
+  const lettered = lines.filter((line) => LETTER.test(line.text));
+  const clean = lettered.length > 0 && lettered.every((line) => line.confidence >= SURE_IMAGE);
+  if (!sureWord && !clean) return [];
+  // 비율을 곱하면 90 * 0.7 이 63 보다 작아져 정확히 70%인 그림이 갈린다. 정수로 맞댄다
+  if (lettered.filter((line) => line.confidence < LOW_LINE).length * 100 <= lettered.length * LOW_LINE_PERCENT) return lines;
+  return lines.filter((line) =>
+    (LETTER.test(line.text) && line.confidence >= SURE_IMAGE)
+    || (WORD.test(line.text) && line.confidence >= WORD_LINE)
+    || line.tokens?.some((token) => token.confidence >= SURE_TOKEN && WORD.test(token.text)),
+  );
 }
