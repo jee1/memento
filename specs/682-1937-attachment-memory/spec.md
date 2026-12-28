@@ -175,7 +175,7 @@ attachments: Array<{ index: number; kind: 'image' | 'pdf'; sha256: string; size_
                      image_dropped_lines?: number; image_dropped_notice?: string }>
 ```
 
-`image_dropped_lines` 와 `image_dropped_notice` 는 6.2 의 줄 거르기가 그림에서 글자나 숫자가 든 줄을 버리고 저장할 때만 싣는다(#2191). 값은 버린 줄 수이고, 버린 글자는 응답, 로그, 오류 문구 어디에도 넣지 않는다. 변환 자식도 수만 낸다. 안내 `image_dropped_notice` 는 호출자 `description` 이 없을 때만 싣는 고정 문구 「저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인해 빠진 내용은 memory_id 와 update_mode 로 본문 전체를 다시 보내 채우십시오. 설명(description)은 새로 첨부할 때만 붙일 수 있습니다.」다. 첨부는 새 기억에만 붙어(4.2) 같은 그림을 설명과 함께 다시 넣으면 기억이 둘이 되므로 고치는 길을 함께 적는다. 줄이 모두 버려지고 `description` 이 있으면 수만 싣는다. 줄이 모두 버려지고 설명이 없는 그림은 `attachment_conversion_empty` 로 거절하며 수를 싣지 않는다. 그림 설명 작업이 붙는 그림(21.2)은 거절하지 않으므로 수와 안내를 싣는다. 그 그림의 글자 인식이 시간 상한에 걸리면 수를 알 수 없어 두 칸이 없다. PDF 의 `ocr_dropped_lines`(20.5)는 그대로다.
+`image_dropped_lines` 와 `image_dropped_notice` 는 6.2 의 줄 거르기가 그림에서 글자나 숫자가 든 줄을 버리고 저장할 때만 싣는다(#2191). 값은 버린 줄 수이고, 버린 글자는 응답, 로그, 오류 문구 어디에도 넣지 않는다. 변환 자식도 수만 낸다. 안내 `image_dropped_notice` 는 호출자 `description` 이 없을 때만 싣는 고정 문구 「저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 이번에 저장한 기억은 남습니다.」다. 첨부는 새 기억에만 붙어(4.2) 같은 그림을 설명과 함께 다시 넣으면 기억이 둘이 되므로 그 사실을 안내에 함께 적는다. 줄이 모두 버려지고 `description` 이 있으면 수만 싣는다. 줄이 모두 버려지고 설명이 없는 그림은 `attachment_conversion_empty` 로 거절하며 수를 싣지 않는다. 그림 설명 작업이 붙는 그림(21.2)은 거절하지 않으므로 수와 안내를 싣는다. 그 그림의 글자 인식이 시간 상한에 걸리면 수를 알 수 없어 두 칸이 없다. PDF 의 `ocr_dropped_lines`(20.5)는 그대로다.
 
 오류는 두 갈래다.
 

@@ -85,7 +85,7 @@ export interface AttachmentSummary {
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: '그림', pdf: 'PDF' };
 const HEADS = SERVER_LINE_HEADS;
-const IMAGE_DROPPED_NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인해 빠진 내용은 memory_id 와 update_mode 로 본문 전체를 다시 보내 채우십시오. 설명(description)은 새로 첨부할 때만 붙일 수 있습니다.';
+const IMAGE_DROPPED_NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 이번에 저장한 기억은 남습니다.';
 /** \n 처럼 줄을 바꾸는 다른 문자. 남겨 두면 머리 줄 모양이 줄 처음에 오지 않은 척 숨는다 */
 const OTHER_LINE_BREAKS = /\r\n?|[\u2028\u2029\u0085]/g;
 

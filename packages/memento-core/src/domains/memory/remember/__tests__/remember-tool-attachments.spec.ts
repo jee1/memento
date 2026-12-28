@@ -313,7 +313,7 @@ describe('remember attachments: 본문과 기록', () => {
 });
 
 describe('remember attachments: 그림에서 버린 줄 알림', () => {
-  const NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인해 빠진 내용은 memory_id 와 update_mode 로 본문 전체를 다시 보내 채우십시오. 설명(description)은 새로 첨부할 때만 붙일 수 있습니다.';
+  const NOTICE = '저장했지만 글자 인식이 믿기 어려운 줄을 버렸습니다. 원문을 확인하거나 설명(description)을 붙여 주십시오. 설명은 새로 첨부할 때만 붙으며 이번에 저장한 기억은 남습니다.';
   const COMMON_KEYS = ['converter', 'description_chars', 'index', 'kind', 'sha256', 'size_bytes', 'text_chars', 'text_truncated'];
   const save = async (image: Buffer, description?: string) => {
     writeFileSync(path.join(inbox, 'n.png'), image);
