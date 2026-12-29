@@ -397,12 +397,19 @@ export function hasStoredFile(root: string, row: StoredFileRow): boolean {
 
 /**
  * 파일이 있는 첫 행. 하위 폴더 이름이 바뀐 DB 에는 폴더만 다른 행이 둘이기도 하다.
- * openStoredCopy 가 열 수 있는 파일만 있는 것으로 본다. 파일을 열지 않고 권한도 바꾸지 않는다. 비동기라 멈춘 디스크에서도 부르는 쪽이 끊는다
+ * openStoredCopy 가 열 수 있는 파일만 있는 것으로 본다. 파일을 열지 않고 권한도 바꾸지 않는다. 비동기라 멈춘 디스크에서도 부르는 쪽이 끊는다.
+ * 찾은 행이 없고 읽지 못한 행이 있으면 그 오류를 던진다: 끊긴 디스크의 EIO 나 EACCES 는 「없음」 이 아니다
  */
 export async function findStoredCopy<T extends StoredFileRow>(root: string, rows: readonly T[]): Promise<T | null> {
+  let unread: unknown;
   for (const row of rows) {
-    if (await isReadableCopy(root, row)) return row;
+    try {
+      if (await isReadableCopy(root, row)) return row;
+    } catch (error) {
+      unread ??= error;
+    }
   }
+  if (unread) throw unread;
   return null;
 }
 
@@ -416,8 +423,10 @@ async function isReadableCopy(root: string, row: StoredFileRow): Promise<boolean
     }
     const st = await lstat(target);
     return st.isFile() && st.size === row.size_bytes;
-  } catch {
-    return false;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
   }
 }
 

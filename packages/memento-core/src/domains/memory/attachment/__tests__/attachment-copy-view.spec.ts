@@ -17,8 +17,8 @@ import { forget, rows, saveCopy, shaOf } from './store-test-kit.js';
 import { createSandbox, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
 
-/** 멈춘 보관 디스크 흉내: hang 이 있으면 복사본 확인이 그것을 기다린다 */
-const disk = vi.hoisted(() => ({ hang: null as Promise<void> | null, lookups: 0 }));
+/** 멈추거나 읽지 못하는 보관 디스크 흉내: hang 은 복사본 확인이 기다리고, fail 은 행이 있는 첨부의 확인이 던진다 */
+const disk = vi.hoisted(() => ({ hang: null as Promise<void> | null, fail: null as Error | null, lookups: 0 }));
 vi.mock('../attachment-store.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../attachment-store.js')>();
   return {
@@ -26,6 +26,7 @@ vi.mock('../attachment-store.js', async (importOriginal) => {
     findStoredCopy: async (...args: Parameters<typeof original.findStoredCopy>) => {
       disk.lookups += 1;
       await disk.hang;
+      if (disk.fail && args[1].length > 0) throw disk.fail;
       return original.findStoredCopy(...args);
     },
   };
@@ -39,6 +40,7 @@ let db: Database.Database;
 let context: ToolContext;
 
 beforeEach(async () => {
+  Object.assign(disk, { hang: null, fail: null, lookups: 0 });
   sb = createSandbox();
   mkdirSync(path.join(sb.base, 'data'));
   const dbPath = path.join(sb.base, 'data', 'memory.db');
@@ -171,21 +173,33 @@ describe.skipIf(process.platform === 'win32')('recall 의 copy 칸', () => {
     expect((await recall(other)).attachments[0].copy).toEqual({ state: 'missing' });
   });
 
-  it('보관 폴더가 멈추면 상한 안에 위치 없이 답하고, 멈춘 동안 새 확인을 돌리지 않는다. 풀리면 다시 싣는다', async () => {
+  it('보관 폴더가 멈추면 상한 안에 copy 만 빼고 답하고, 멈춘 동안 새 확인을 돌리지 않는다. 풀리면 다시 싣는다', async () => {
     const { memoryId } = await storedMemory();
     let release!: () => void;
     disk.hang = new Promise<void>((resolve) => { release = resolve; });
     disk.lookups = 0;
-    expect(await recall(memoryId)).not.toHaveProperty('attachments');
     const started = performance.now();
-    expect(await inject(memoryId)).not.toContain('첨부 1');
-    expect(performance.now() - started).toBeLessThan(400);
+    const [entry] = (await recall(memoryId)).attachments;
+    expect(entry).toMatchObject({ state: 'missing', host_path: path.join(sb.inbox, 'a.png') });
+    expect(entry).not.toHaveProperty('copy');
+    expect(await inject(memoryId)).toContain('1번 기억 첨부 1 (없음)');
+    expect(performance.now() - started).toBeLessThan(2_000);
     expect(disk.lookups).toBe(1);
 
     disk.hang = null;
     release();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await recall(memoryId)).attachments[0].copy).toEqual({ state: 'stored', download: linkOf() });
+  });
+
+  it('파일을 읽지 못한 첨부는 missing 이 아니라 copy 칸이 없고, 다른 첨부의 상태는 그대로 싣는다', async () => {
+    const { memoryId } = await storedMemory();
+    setOrigin(memoryId, { path: 'a.png', bytes: 'photo', stored: true }, { path: 'b.png', bytes: 'other' });
+    disk.fail = Object.assign(new Error('EIO: i/o error, lstat'), { code: 'EIO', syscall: 'lstat' });
+    const [first, second] = (await recall(memoryId)).attachments;
+    expect(first).toMatchObject({ state: 'missing' });
+    expect(first).not.toHaveProperty('copy');
+    expect(second.copy).toEqual({ state: 'not_stored' });
   });
 
   it('본문을 읽지 못하거나 소유하지 않은 호출자에게는 싣지 않는다', async () => {

@@ -71,7 +71,7 @@ export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) =>
   return laneStep(inboxLane, op, late, signal);
 }
 
-/** 복사본 정리가 보관 폴더, DB 옆 폴더, 정적 경로를 확인할 때와 내려받기가 복사본을 읽을 때 쓴다. 규칙은 laneStep */
+/** 복사본 정리가 보관 폴더, DB 옆 폴더, 정적 경로를 확인할 때, 조회가 복사본의 상태를 볼 때, 내려받기가 복사본을 읽을 때 쓴다. 규칙은 laneStep */
 export function storeStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
   return laneStep(storeLane, op, late, signal);
 }

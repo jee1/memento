@@ -65,6 +65,23 @@ describe.skipIf(process.platform === 'win32')('복사본 찾기', () => {
     expect(await findStoredCopy(root, [there!, here!])).toBeNull();
   });
 
+  it.skipIf(process.getuid?.() === 0)('폴더를 읽지 못하면 없다고 답하지 않고 던진다. 다른 행의 파일이 있으면 그 행이다', async () => {
+    const { dir, file } = await saveCopy(db, 'photo');
+    const [here] = rows(db);
+    const other = { ...here!, id: 'other', store_folder: 'e'.repeat(32) };
+    const moved = path.join(root, other.store_folder, path.basename(path.dirname(file)));
+    chmodSync(dir, 0o000);
+    try {
+      await expect(findStoredCopy(root, [here!])).rejects.toMatchObject({ code: 'EACCES' });
+      await expect(findStoredCopy(root, [here!, other])).rejects.toMatchObject({ code: 'EACCES' });
+      mkdirSync(moved, { recursive: true, mode: 0o700 });
+      writeFileSync(path.join(moved, path.basename(file)), 'photo');
+      expect((await findStoredCopy(root, [here!, other]))?.id).toBe('other');
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+
   it('파일이나 폴더가 링크이거나 남이 쓸 수 있는 폴더면 없는 것으로 본다. 권한을 바꾸지 않는다', async () => {
     const { file, dir } = await saveCopy(db, 'photo');
     for (const target of [file, path.dirname(file), dir, root]) {

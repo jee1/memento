@@ -1,9 +1,10 @@
 /** 복사본 내려받기 (#1937 spec 10.7). 파일 DB, 실제 보관 폴더 */
-import { mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mementoConfig } from '../../../../shared/config/index.js';
+import { logger } from '../../../../shared/utils/logger.js';
 import { openAttachmentDownload, type AttachmentDownload } from '../attachment-download.js';
 import { runAttachmentPurge } from '../attachment-store-purge.js';
 import { forget, rows, saveCopy, shaOf } from './store-test-kit.js';
@@ -37,6 +38,7 @@ vi.mock('../attachment-store.js', async (importOriginal) => {
 
 const KEYS = ['attachmentsEnabled', 'attachmentInboxDir', 'attachmentStoreMaxBytes', 'attachmentStoreDir', 'dbPath'] as const;
 const saved = Object.fromEntries(KEYS.map((k) => [k, mementoConfig[k]]));
+const EIO = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO', syscall: 'read' });
 const UNKNOWN = '22222222-2222-4222-8222-222222222222';
 
 let sb: Sandbox;
@@ -51,6 +53,7 @@ beforeEach(async () => {
   Object.assign(mementoConfig, { attachmentsEnabled: true, attachmentInboxDir: sb.inbox, attachmentStoreMaxBytes: 1024 * 1024, attachmentStoreDir: undefined, dbPath });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   Object.assign(mementoConfig, saved);
   if (db.open) db.close();
   sb.cleanup();
@@ -183,6 +186,53 @@ describe.skipIf(process.platform === 'win32')('복사본 내려받기', () => {
       for await (const _chunk of got.chunks()) truncateSync(file, 10);
     })()).rejects.toThrow();
     got.close();
+  });
+
+  it('첫 조각을 읽지 못하면 ready 가 아니라 unavailable 이고 연 파일을 닫는다', async () => {
+    await saveCopy(db, 'photo');
+    hook.afterOpen = () => {
+      (hook.handle as unknown as { read: () => Promise<never> }).read = () => Promise.reject(EIO);
+    };
+    expect(await openAttachmentDownload(db, rows(db)[0]!.id)).toEqual({ kind: 'unavailable' });
+    await vi.waitFor(() => expect(hook.handle!.fd).toBe(-1));
+  });
+
+  it.skipIf(process.getuid?.() === 0)('폴더나 파일을 읽지 못하면 없는 것이 아니라 unavailable 이다', async () => {
+    const { file, dir } = await saveCopy(db, 'photo');
+    const { id } = rows(db)[0]!;
+    for (const [target, mode] of [[dir, 0o700], [file, 0o600]] as const) {
+      chmodSync(target, 0o000);
+      try {
+        expect(await openAttachmentDownload(db, id), target).toEqual({ kind: 'unavailable' });
+      } finally {
+        chmodSync(target, mode);
+      }
+    }
+  });
+
+  it('연 뒤의 재확인이 던져도 연 파일을 닫는다', async () => {
+    await saveCopy(db, 'photo');
+    const { id } = rows(db)[0]!;
+    hook.afterOpen = () => db.exec('DROP TABLE memory_attachment');
+    const got = await openAttachmentDownload(db, id).catch((error: unknown) => error);
+    expect(got).not.toMatchObject({ kind: 'ready' });
+    await vi.waitFor(() => expect(hook.handle!.fd).toBe(-1));
+  });
+
+  it.skipIf(process.getuid?.() === 0)('받는 폴더를 읽지 못해 겹침을 확인하지 못하면 열지 않고 까닭을 로그에 남긴다', async () => {
+    await saveCopy(db, 'photo');
+    const locked = path.join(sb.base, 'locked');
+    mkdirSync(path.join(locked, 'inbox'), { recursive: true });
+    mementoConfig.attachmentInboxDir = path.join(locked, 'inbox');
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    chmodSync(locked, 0o000);
+    try {
+      expect(await openAttachmentDownload(db, rows(db)[0]!.id)).toEqual({ kind: 'unavailable' });
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+    expect(hook.opened).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('겹치는지 확인하지 못해'), expect.anything());
   });
 
   it('보관 폴더가 받는 폴더와 겹치면 파일을 열지 않고 unavailable 이다', async () => {
