@@ -5,6 +5,7 @@
  * 전송 층과 절차 추출기는 아무 글이나 받는다. 모델을 부르는 파일은 `test/architecture/outbound-model-callers.spec.ts` 가 목록으로 지킨다.
  * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
  */
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
@@ -56,11 +57,40 @@ export function holdsLocationLine(text: string): boolean {
 const FILE_IN_FOLDER = /^\/(?!\s)(?:\\["\\]|[^"\\]){1,1000}?\.(?:jpe?g|jpe|jfif|png|gif|webp|bmp|tiff?|hei[cf]|avif|pdf|m4[abv]|mp[34]|mpga|mov|3gp|wav|og[ga]|opus|flac|webm|aac)(?![a-z0-9_])/i;
 
 /**
- * 도구 입력(JSON)이 받는 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
+ * 복사본 보관 폴더(attachment-store.ts 의 resolveStoreRoot 와 같은 자리). 보관을 끈 뒤에도 앞서 둔 복사본이 남아 설정과 상관없이 본다.
+ * 적힌 경로와 실제 경로를 모두 준다. DB 경로에 링크가 끼면 복사본은 실제 DB 파일 옆에 있다
+ */
+function storeFolders(): string[] {
+  const configured = mementoConfig.attachmentStoreDir;
+  if (configured) return writtenAndReal(configured);
+  return writtenAndReal(mementoConfig.dbPath).map((db) => path.join(path.dirname(db), 'attachments'));
+}
+
+/** 한 번 푼 실제 경로. 도구 기록마다 다시 풀면 보관 디스크가 멈춘 동안 이 동기 조회가 서버를 세운다 */
+const realPaths = new Map<string, string>();
+
+function writtenAndReal(target: string): string[] {
+  const written = path.resolve(target);
+  let real = realPaths.get(written);
+  if (real === undefined) {
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- 보관 폴더와 DB 경로는 env 설정에서 온다
+      real = realpathSync(written);
+    } catch {
+      // 아직 없으면 적힌 경로만 본다. 생긴 뒤에 다시 푼다
+      return [written];
+    }
+    realPaths.set(written, real);
+  }
+  return [...new Set([written, real])];
+}
+
+/**
+ * 도구 입력(JSON)이 받는 폴더나 복사본 보관 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
  * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다
  */
 export function opensInboxFile(inputJson: string): boolean {
-  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir].some((dir) => {
+  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir, ...storeFolders()].some((dir) => {
     const folder = dir ? JSON.stringify(path.normalize(dir).replace(/\/+$/, '')).slice(1, -1) : '';
     if (!folder) return false;
     for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {

@@ -59,8 +59,8 @@ function stateOf(db: Database.Database, root: string, folder: string) {
 
 type FileResult = 'done' | 'undeletable' | 'mark';
 
-/** 쓰기 트랜잭션 하나 안: 폴더, 표지, 산 행을 다시 보고, 파일을 지운 뒤 죽은 행을 지운다 */
-function purgeFile(db: Database.Database, root: string, folder: string, sha256: string): FileResult {
+/** 쓰기 트랜잭션 하나 안: 폴더, 표지, 산 행을 다시 보고, 파일을 지운 뒤 죽은 행을 지운다. 시험이 바로 부른다 */
+export function purgeFile(db: Database.Database, root: string, folder: string, sha256: string): FileResult {
   const dir = storeDirFor(root, folder);
   if (!dir || !narrowOwnedDir(root) || !narrowOwnedDir(dir) || readStoreMark(dir, db.name) !== 'match') return 'mark';
   const rows = attachmentRowsOfFile(db, folder, sha256);

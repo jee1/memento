@@ -1,9 +1,10 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 서버 전용 임시 폴더만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 import { constants as fsConstants } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { currentDbPath, isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
+import { makeOwnedDir } from './attachment-owned-dir.js';
 
 const TEMP_ROOT_MODE = 0o700;
 const TEMP_FILE_MODE = 0o600;
@@ -49,14 +50,8 @@ async function narrowOwnedDir(dir: string): Promise<boolean> {
 /** 뿌리가 없으면 만들고(umask 와 상관없이 0700), 서버 사용자의 0700 폴더가 되었는지 확인한다. */
 async function ensureTempRoot(tempRoot: string): Promise<void> {
   try {
-    await mkdir(path.dirname(tempRoot), { recursive: true, mode: TEMP_ROOT_MODE });
-    await mkdir(tempRoot, { mode: TEMP_ROOT_MODE });
-    await chmod(tempRoot, TEMP_ROOT_MODE);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw conversionFailed();
-  }
-  // 새로 만든 뿌리도 같은 확인을 지난다: chmod 가 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
-  try {
+    makeOwnedDir(tempRoot);
+    // 새로 만든 뿌리도 같은 확인을 지난다: 권한이 먹지 않는 마운트면 넓은 폴더에 쓰지 않는다.
     if (!(await narrowOwnedDir(tempRoot))) throw conversionFailed();
   } catch {
     throw conversionFailed();

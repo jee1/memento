@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { ToolInputValidationError } from '../../../shared/errors/tool-input-validation-error.js';
 import { ToolScopeForbiddenError } from '../../../shared/errors/tool-scope-forbidden-error.js';
+import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { validateSource } from '../../../shared/validation/source-uri.js';
 import { anyAttachmentMemory, memoryCarriesAttachmentText } from '../../../shared/utils/attachment-egress.js';
 import { typeParamRequiredFields, validateProceduralMemoryFields, validateTypeParam } from '../../../shared/utils/type-param-validator.js';
@@ -32,6 +33,7 @@ import type { IngestedAttachments } from './remember-tool-attachments.js';
 import { descriptionLease } from '../attachment/attachment-description-job.js';
 import { readJob } from '../attachment/attachment-transcription-job.js';
 import { sameAudioPayload } from './remember-tool-audio.js';
+import { commitFailureKind, jobPlansOf, withJobCommitLock } from './remember-tool-job-commit.js';
 
 export type { RememberParams } from './remember-tool-schema.js';
 
@@ -82,6 +84,15 @@ const DESCRIBE_SCHEMA_PATCH = {
 } as const;
 
 /**
+ * 복사본을 보관하는 설치(spec 10.7)는 원본을 보관하지 않는다는 문장을 복사본이 사라지는 때로 바꾼다.
+ * 그 자리는 칸 이름과 같은 말뿐인 tags, source 설명을 빼서 만든다
+ */
+const STORE_SCHEMA_PATCH = {
+  addNote: (description: string) =>
+    description.replace(/원본은 보관하지 않아 [^.]*깨진다\./, '복사본을 두고 기억이 지워지면(자동 정리도) 함께 지운다. 오래 둘 파일은 받는 폴더에 두라.'),
+} as const;
+
+/**
  * 실패 로그와 Reflexion 에 경로와 설명이 남지 않게 attachments 칸 전체를 가린다. 모양이 깨져 있어도 가린다 (spec 4.4).
  * task_goal 은 Reflexion 이 새 기억의 본문으로 쓴다. 첨부 글이 옮겨 적혔어도 그 기억에는 첨부 표시가 없어 함께 뺀다 (#1937).
  * 첨부 기억을 고치는 호출에는 attachments 칸이 없어 고치려던 기억을 본다
@@ -111,22 +122,10 @@ function clampToNow(iso: string | undefined): string | undefined {
   return iso !== undefined && new Date(iso).getTime() > Date.now() ? new Date().toISOString() : iso;
 }
 
-/** 기억 행과 같은 트랜잭션에서 넣을 첨부 작업들 */
-function jobPlansOf(
-  { audio, descriptions }: IngestedAttachments,
-  scope: { ownerId: string | null; projectId: string | null },
-  params: RememberParams,
-): Pick<MemoryItemContext, 'audioJob' | 'descriptionJobs'> {
-  return {
-    ...(audio ? { audioJob: { ...audio, key: { ...scope, sha256: audio.spooled.sha256 }, unsaved: sentArgNames(params) } } : {}),
-    ...(descriptions.length > 0
-      ? { descriptionJobs: { jobIds: descriptions.map((d) => d.jobId), sha256s: descriptions.map((d) => d.sha256) } }
-      : {}),
-  };
-}
-
-/** 작업 행이 커밋되지 않았으면(같은 소리, 같은 요청, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다 */
-async function discardUncommittedCopies(context: ToolContext, { audio, descriptions }: IngestedAttachments): Promise<void> {
+/** 작업 행이 커밋되지 않았으면(같은 소리, 같은 요청, 오류, 대기열 참) 사본을 지운다. 커밋됐으면 일꾼 몫이다. 보관할 복사본은 저마다 행을 보고 거둔다 */
+async function discardUncommittedCopies(context: ToolContext, { audio, descriptions, copies }: IngestedAttachments): Promise<void> {
+  const { db } = context;
+  await copies?.undo((run) => withJobCommitLock(db, () => DatabaseUtils.runTransaction(db, run))).catch(() => undefined);
   if (!audio && descriptions.length === 0) return;
   try {
     const { discardDescribeCopy, discardSpooledAudio } = await import('./remember-tool-attachments.js');
@@ -265,6 +264,11 @@ export class RememberTool extends BaseTool {
       };
       if (mementoConfig.imageDescribeCommand) {
         properties.attachments.description = DESCRIBE_SCHEMA_PATCH.addNote(properties.attachments.description!);
+        delete properties.tags!.description;
+        delete properties.source!.description;
+      }
+      if (mementoConfig.attachmentStoreMaxBytes > 0) {
+        properties.attachments.description = STORE_SCHEMA_PATCH.addNote(properties.attachments.description!);
         delete properties.tags!.description;
         delete properties.source!.description;
       }
@@ -426,7 +430,7 @@ export class RememberTool extends BaseTool {
           // 변환 모듈(자식 프로세스, 모듈 찾기)은 첨부가 든 호출에서만 불러온다. 꺼진 설치는 불러오지 않는다
           const { ingestAttachments } = await import('./remember-tool-attachments.js');
           const ingested = await ingestAttachments(parsedParams.attachments, context, scope);
-          if (ingested.kind === 'same_audio') return this.host.createSuccessResult(sameAudioPayload(ingested.hit, sentArgNames(params)));
+          if (ingested.kind === 'same_audio') return this.host.createSuccessResult(sameAudioPayload(ingested.hit, sentArgNames(params), ingested.stored));
           attachments = ingested;
         } catch (error) {
           if (!(error instanceof AttachmentError)) throw error;
@@ -461,14 +465,14 @@ export class RememberTool extends BaseTool {
           {
             ...this.buildMemoryItemContext(parsedParams, context, type, ownerId, origin_source, startTime, params.importance != null),
             ...(attachments ? { attachmentBody: attachments.body, attachmentSummaries: attachments.summaries } : {}),
-            ...(attachments ? jobPlansOf(attachments, scope, params) : {}),
+            ...(attachments ? jobPlansOf(attachments, scope, sentArgNames(params)) : {}),
           },
           this.host
         );
       } catch (error) {
-        // 넣는 트랜잭션 안에서 다시 본 대기열 상한(attachment_busy)
+        // 넣는 트랜잭션 안에서 다시 본 대기열 상한(attachment_busy)이나 복사본 놓기의 실패
         if (!(error instanceof AttachmentError)) throw error;
-        return this.attachmentErrorResult(error, context, error.kind ?? (attachments?.audio ? 'audio' : 'image'));
+        return this.attachmentErrorResult(error, context, error.kind ?? commitFailureKind(attachments));
       } finally {
         if (attachments) await discardUncommittedCopies(context, attachments);
       }

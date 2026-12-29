@@ -8,7 +8,8 @@ import { createTestMemory } from '../../../../test/helpers/test-database.js';
 import { hardDeleteMemoryItem, softDeleteMemoryItem, undeleteMemoryItem } from '../../../forgetting/index.js';
 import { ForgettingPolicyService } from '../../../forgetting/services/forgetting-policy-service.js';
 import { IntrospectionHealingService } from '../../introspection/introspection-healing-service.js';
-import { runAttachmentPurge } from '../attachment-store-purge.js';
+import { purgeFile, runAttachmentPurge } from '../attachment-store-purge.js';
+import { markValueFor, readStoreMark } from '../attachment-store.js';
 import { dirOf, filesUnder, fingerprint, forget, place, rows, saveCopy, stage } from './store-test-kit.js';
 import { createSandbox, put, type Sandbox } from './test-attachment-fs.js';
 import { openFileDb } from './transcription-test-kit.js';
@@ -370,6 +371,37 @@ describe.skipIf(process.platform === 'win32')('복사본 정리', () => {
       db.prepare("UPDATE memory_attachment SET store_folder = '../../inbox'").run();
       expect(await runAttachmentPurge(db)).toBe('mark');
       expect([existsSync(twin), rows(db).length]).toEqual([true, 1]);
+    });
+
+    it.each(['copies', 'A'.repeat(32), `${'0'.repeat(31)}g`, path.join('sub', '0'.repeat(32))])('이 모듈이 짓지 않은 이름(%s)의 폴더는 표지, 권한, 파일이 모두 맞아도 지우지 않고 알린다', async (folder) => {
+      const { memoryId, sha256, dir, root } = await save();
+      forget(db, memoryId);
+      // 이름 말고는 제 폴더와 같게 둔다: 0700, 이 DB 를 가리키는 표지, 행이 가리키는 파일
+      const odd = path.join(root, folder);
+      mkdirSync(path.dirname(odd), { recursive: true, mode: 0o700 });
+      renameSync(dir, odd);
+      writeFileSync(mark(odd), markValueFor(odd, db.name));
+      expect(readStoreMark(odd, db.name)).toBe('match');
+      db.prepare('UPDATE memory_attachment SET store_folder = ?').run(folder);
+      const file = path.join(odd, sha256.slice(0, 2), `${sha256}.png`);
+      const next = await save('sub/b.png');
+      forget(db, next.memoryId);
+      expect(await runAttachmentPurge(db)).toBe('mark');
+      expect([existsSync(file), rows(db).map((r) => r.memory_id)]).toEqual([true, [memoryId]]);
+      // 이름이 이상한 폴더는 알리고, 제 폴더의 정리는 이어 간다
+      expect(warned().join()).toContain('행의 폴더 이름을 확인하십시오');
+      expect(existsSync(next.file)).toBe(false);
+    });
+
+    it('정리가 고른 뒤 트랜잭션 안에서 다시 볼 때도 이름을 본다', async () => {
+      const { memoryId, sha256, dir, root } = await save();
+      forget(db, memoryId);
+      const odd = path.join(root, 'copies');
+      renameSync(dir, odd);
+      writeFileSync(mark(odd), markValueFor(odd, db.name));
+      db.prepare('UPDATE memory_attachment SET store_folder = ?').run('copies');
+      expect(purgeFile(db, root, 'copies', sha256)).toBe('mark');
+      expect([existsSync(path.join(odd, sha256.slice(0, 2), `${sha256}.png`)), rows(db).length]).toEqual([true, 1]);
     });
 
     it('DB 폴더를 통째로 옮기면 그대로 돈다', async () => {

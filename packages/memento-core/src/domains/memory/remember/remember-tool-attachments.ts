@@ -3,6 +3,7 @@
  * 꺼짐, 묶인 토큰, Windows 를 먼저 거절하고, 변환 뮤텍스 안에서 첨부를 하나씩 읽어 글로 바꾼다.
  * 하나라도 실패하면 기억을 만들지 않는다(전부 아니면 없음). 호출 전체 상한 300초는 뮤텍스 대기를 포함한다.
  * 받아쓰기 일꾼이 있으면 소리도 받는다: 사본을 뜨고 길이를 읽는 데까지 이 호출에서 하고(뮤텍스 밖), 받아쓰기는 일꾼이 한다.
+ * 복사본 보관을 켠 설치는 모두 연 뒤 디스크 여유를 보고, 읽은 바이트를 보관 임시 파일에도 쓴다(spec 10.5). 제자리에 놓기는 기억을 쓰는 트랜잭션이 한다.
  * 그림 설명 일꾼이 있으면 호출자 설명이 없는 그림마다 줄인 사본을 하나 남긴다(spec 21.2, 21.3). 설명은 일꾼이 한다.
  */
 
@@ -15,24 +16,40 @@ import {
   buildAttachmentBlocks,
   buildAudioBlock,
   DESCRIPTION_MAX_CHARS,
+  storedSummaryOf,
   tidyConvertedText,
   type AttachmentSummary,
   type ConvertedAttachment,
   type OriginAttachment,
   type OriginAudioAttachment,
+  type StoredSummary,
 } from '../attachment/attachment-body.js';
 import { detectAudioFormat, isCertainAudioHead } from '../attachment/attachment-audio-format.js';
-import { convertAttachment, detectAttachmentKind, withConversionSlot } from '../attachment/attachment-converter.js';
+import { convertAttachment, detectAttachmentKind, detectMediaType, withConversionSlot } from '../attachment/attachment-converter.js';
 import { discardDescribeCopy, takeDescribeCopy, type DescribeCopy } from '../attachment/attachment-describe-intake.js';
 import { assertDescriptionQueueRoom } from '../attachment/attachment-description-job.js';
 import { AttachmentError, type AttachmentFailureKind } from '../attachment/attachment-errors.js';
 import { closeInboxHandle } from '../attachment/attachment-inbox-lane.js';
 import { openInboxAttachment, readAttachmentBytes, readAttachmentHead, type OpenedInboxAttachment } from '../attachment/attachment-path-guard.js';
+import {
+  assertRoomForCopies,
+  copyCommitFor,
+  discardStagedCopies,
+  mediaTypeOfAudio,
+  openCopySink,
+  reuseHeldCopy,
+  stageBytes,
+  storedSourcesOf,
+  storePlanFor,
+  type CopyCommit,
+  type StorePlan,
+} from '../attachment/attachment-store-intake.js';
 import { commandTagOf, sttConverterOf } from '../attachment/attachment-stt-converter.js';
 import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../attachment/attachment-stt-intake.js';
 import { describeSpoolRoot } from '../attachment/attachment-stt-spool.js';
 import { createJobDir, removeJobDir, sweepStaleTemp, writeJobFile } from '../attachment/attachment-temp.js';
 import { assertQueueRoom, findSameAudio, type SameAudioHit, type SameAudioKey, type SpoolExt } from '../attachment/attachment-transcription-job.js';
+import { withStorageFullError } from './remember-tool-job-commit.js';
 
 export { discardDescribeCopy, discardSpooledAudio };
 
@@ -48,7 +65,7 @@ export interface AttachmentInput {
 }
 
 /** remember 응답의 소리 항목(19.1). 받아쓴 글은 싣지 않는다 */
-export interface AudioSummary {
+export interface AudioSummary extends StoredSummary {
   index: number;
   kind: 'audio';
   sha256: string;
@@ -74,6 +91,8 @@ export interface IngestedAttachments {
   audio?: PendingAudio;
   /** 그림 설명 작업의 사본과 원본 sha256. 부르는 쪽이 audio 와 같이 넘겨받는다 */
   descriptions: PendingDescription[];
+  /** 보관을 켠 설치에서만. 기억을 쓰는 트랜잭션이 제자리에 놓는다. 부르는 쪽이 넘겨받아 어디서 끝나든 거둔다 */
+  copies?: CopyCommit;
 }
 
 export interface PendingDescription extends DescribeCopy {
@@ -99,6 +118,8 @@ const AFTER_CONVERT_MS = 15_000;
 export interface SameAudioFound {
   kind: 'same_audio';
   hit: SameAudioHit;
+  /** 보관을 켠 설치에서만. 그 기억에 이 소리의 복사본이 있는가 */
+  stored?: boolean;
 }
 
 /** spec 4.4 의 첫 거절들. 경로를 열기 전에 끝난다 */
@@ -132,7 +153,7 @@ async function ofKind<T>(kind: AttachmentFailureKind, run: () => Promise<T>): Pr
 const imageKindOf = (kind: NonNullable<ReturnType<typeof detectAttachmentKind>>): AttachmentFailureKind => (kind === 'pdf' ? 'pdf' : 'image');
 
 /** 연 핸들을 끝까지 읽어 그림이나 PDF 로 바꾼다. 핸들은 readAttachmentBytes 가 닫는다 */
-async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, describe: DescribePlan | null, signal: AbortSignal): Promise<ConvertedAttachment> {
+async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInput, budgetChars: number, describe: DescribePlan | null, store: StorePlan | null, signal: AbortSignal): Promise<ConvertedAttachment> {
   const { bytes, sha256 } = await readAttachmentBytes(opened.handle, mementoConfig.attachmentMaxBytes, signal);
   const kind = detectAttachmentKind(bytes.subarray(0, 16));
   if (!kind) {
@@ -141,7 +162,7 @@ async function convertOpened(opened: OpenedInboxAttachment, input: AttachmentInp
       isCertainAudioHead(bytes.subarray(0, 16)) ? { detail: sttUnavailableDetail(), kind: 'audio' } : {},
     );
   }
-  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, budgetChars, describe, signal));
+  return ofKind(imageKindOf(kind), () => convertDetected(kind, bytes, sha256, opened, input, budgetChars, describe, store, signal));
 }
 
 async function convertDetected(
@@ -152,6 +173,7 @@ async function convertDetected(
   input: AttachmentInput,
   budgetChars: number,
   describe: DescribePlan | null,
+  store: StorePlan | null,
   signal: AbortSignal,
 ): Promise<ConvertedAttachment> {
   const description = describedOrUndefined(input);
@@ -184,6 +206,10 @@ async function convertDetected(
       if (out.error) throw out.error;
       if (!out.truncated) throw new AttachmentError('attachment_conversion_empty');
     }
+    const mediaType = detectMediaType(bytes)!;
+    const stored = store
+      ? reuseHeldCopy(store, opened, { sha256, sizeBytes: bytes.length }, mediaType) || (await stageBytes(store, bytes, sha256, mediaType, signal))
+      : undefined;
     return {
       kind,
       sha256,
@@ -199,6 +225,7 @@ async function convertDetected(
       description,
       ...(copy ? { describe: { jobId: copy.jobId, describer: describing.describer } } : {}),
       sourceTruncated: out.truncated ?? out.text.length > childMaxChars(),
+      ...(stored === undefined ? {} : { stored }),
     };
   } finally {
     await removeJobDir(jobDir).catch(() => undefined);
@@ -219,13 +246,14 @@ async function convertInOrder(
   items: ReadonlyArray<{ index: number; input: AttachmentInput; open: () => Promise<OpenedInboxAttachment> }>,
   budgetChars: number,
   describe: DescribePlan | null,
+  store: StorePlan | null,
   signal: AbortSignal,
 ): Promise<ConvertedAttachment[]> {
   let remaining = budgetChars - items.reduce((sum, { input }) => sum + (describedOrUndefined(input)?.length ?? 0), 0);
   const out: ConvertedAttachment[] = [];
   for (const [at, { index, input, open }] of items.entries()) {
     const plan = describe && { ...describe, timeLimitMs: Math.max(1, (describe.deadline - AFTER_CONVERT_MS - Date.now()) / (items.length - at)) };
-    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), plan, signal));
+    const item = await atIndex(index, async () => convertOpened(await open(), input, Math.max(0, remaining), plan, store, signal));
     remaining -= tidyConvertedText(item.text).length + (item.describe ? DESCRIPTION_MAX_CHARS : 0);
     out.push(item);
   }
@@ -236,7 +264,7 @@ async function convertInOrder(
 const budgetAfterDescriptions = (budgetChars: number, items: readonly ConvertedAttachment[]): number =>
   budgetChars - DESCRIPTION_MAX_CHARS * items.filter((item) => item.describe).length;
 
-/** 받아쓰기가 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
+/** 받아쓰기도 보관도 없는 설치의 길: 단계 2 그대로 하나씩 열고 바꾼다 */
 async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePlan | null, signal: AbortSignal): Promise<IngestedAttachments> {
   return withConversionSlot(async () => {
     const open = async (input: AttachmentInput, index: number) => {
@@ -249,6 +277,7 @@ async function ingestConvertOnly(inputs: AttachmentInput[], describe: DescribePl
       inputs.map((input, index) => ({ index, input, open: () => open(input, index) })),
       mementoConfig.attachmentTextMaxChars,
       describe,
+      null,
       signal,
     );
     const built = buildAttachmentBlocks(converted, budgetAfterDescriptions(mementoConfig.attachmentTextMaxChars, converted));
@@ -262,14 +291,15 @@ interface ClassifiedInput {
   audio: SpoolExt | null;
 }
 
-/** 두 상한 가운데 큰 값으로 열고 앞 바이트로 갈래를 고른 뒤 종류별 크기 상한을 건다(19.4) */
-async function openClassified(input: AttachmentInput, signal: AbortSignal): Promise<ClassifiedInput> {
-  const opened = await openInboxAttachment(input.path, { maxBytes: Math.max(mementoConfig.attachmentMaxBytes, mementoConfig.sttMaxBytes), signal });
+/** 소리를 받으면 두 상한 가운데 큰 값으로 열고, 앞 바이트로 갈래를 고른 뒤 종류별 크기 상한을 건다(19.4) */
+async function openClassified(input: AttachmentInput, acceptsAudio: boolean, signal: AbortSignal): Promise<ClassifiedInput> {
+  const { attachmentMaxBytes, sttMaxBytes } = mementoConfig;
+  const opened = await openInboxAttachment(input.path, { maxBytes: acceptsAudio ? Math.max(attachmentMaxBytes, sttMaxBytes) : attachmentMaxBytes, signal });
   try {
     const head = await readAttachmentHead(opened.handle, signal);
     const image = detectAttachmentKind(head);
-    const audio = image ? null : detectAudioFormat(head);
-    const limit = audio ? mementoConfig.sttMaxBytes : mementoConfig.attachmentMaxBytes;
+    const audio = image || !acceptsAudio ? null : detectAudioFormat(head);
+    const limit = audio ? sttMaxBytes : attachmentMaxBytes;
     if (opened.size > limit) {
       const kind = image ? imageKindOf(image) : audio ? 'audio' : undefined;
       throw new AttachmentError('attachment_too_large', { limit: 'bytes', kind });
@@ -281,7 +311,31 @@ async function openClassified(input: AttachmentInput, signal: AbortSignal): Prom
   }
 }
 
-function audioParts(index: number, input: AttachmentInput, relPath: string, spooled: SpooledAudio, converter: string) {
+interface ReceivedAudio {
+  spooled: SpooledAudio;
+  /** 복사본을 두었는가. 보관을 끈 설치에는 없다 */
+  stored?: boolean;
+}
+
+/** 받는 폴더의 소리를 한 번 읽으며 받아쓰기 사본과 보관 임시 파일에 쓴다. 두 파일은 저마다의 정리가 지운다(spec 10.5) */
+async function receiveAudio(opened: OpenedInboxAttachment, ext: SpoolExt, store: StorePlan | null, signal: AbortSignal): Promise<ReceivedAudio> {
+  const limits = { maxBytes: mementoConfig.sttMaxBytes, maxSeconds: mementoConfig.sttMaxSeconds, signal };
+  if (!store) return { spooled: await spoolInboxAudio(opened.handle, ext, limits) };
+  // 열 때 이미 보관 상한을 넘은 파일과 이미 보관한 파일은 임시 파일도 만들지 않는다
+  const sink = opened.size <= store.maxBytes && !store.held.has(opened) ? await openCopySink(store, signal) : null;
+  let spooled: SpooledAudio | undefined;
+  try {
+    spooled = await spoolInboxAudio(opened.handle, ext, { ...limits, tee: async (chunk) => sink?.write(chunk) });
+    const mediaType = mediaTypeOfAudio(ext);
+    return { spooled, stored: sink ? await sink.finish(spooled.sha256, mediaType) : reuseHeldCopy(store, opened, spooled, mediaType) };
+  } catch (error) {
+    if (spooled) discardSpooledAudio(spooled);
+    await sink?.discard();
+    throw error;
+  }
+}
+
+function audioParts(index: number, input: AttachmentInput, relPath: string, { spooled, stored }: ReceivedAudio, converter: string) {
   const description = describedOrUndefined(input);
   const block = buildAudioBlock(index, { sha256: spooled.sha256, description });
   const origin: OriginAudioAttachment = {
@@ -293,6 +347,7 @@ function audioParts(index: number, input: AttachmentInput, relPath: string, spoo
     converter,
     caller_description: !!description,
     transcription: 'queued',
+    ...(stored === undefined ? {} : { stored }),
   };
   const summary: AudioSummary = {
     index,
@@ -303,6 +358,7 @@ function audioParts(index: number, input: AttachmentInput, relPath: string, spoo
     converter,
     transcription: 'queued',
     description_chars: description?.length ?? 0,
+    ...storedSummaryOf(stored),
   };
   return { block, origin, summary, descriptionChars: description?.length ?? 0 };
 }
@@ -312,47 +368,55 @@ function byIndex<T extends { index: number }>(items: T[]): T[] {
 }
 
 /**
- * 받아쓰기 일꾼이 있는 설치의 길(19.1 규칙 2, 3). 모두 열어 갈래를 고르고, 소리는 대기열을 본 뒤 사본, sha256, 길이를 구해 같은 소리를 찾는다.
+ * 받아쓰기 일꾼이 있거나 복사본을 보관하는 설치의 길(19.1 규칙 2, 3, spec 10.5). 모두 열어 갈래를 고르고, 보관하면 디스크 여유를 본다. 소리는 대기열을 본 뒤 사본, sha256, 길이를 구해 같은 소리를 찾는다.
  * 걸리면 사본을 지우고 그림과 PDF 는 바꾸지 않는다. 소리 받기는 변환 뮤텍스를 잡지 않는다(19.4)
  */
-async function ingestWithAudio(
+async function ingestOpenedFirst(
   inputs: AttachmentInput[],
   context: ToolContext,
   scope: Omit<SameAudioKey, 'sha256'>,
-  converter: string,
+  /** 받아쓰기 변환기 값. 소리를 받지 않는 설치면 null */
+  converter: string | null,
   describe: DescribePlan | null,
+  store: StorePlan | null,
   signal: AbortSignal,
 ): Promise<IngestedAttachments | SameAudioFound> {
   const classified: ClassifiedInput[] = [];
-  let spooled: SpooledAudio | undefined;
+  let received: ReceivedAudio | undefined;
   try {
     let audioAt = -1;
     for (const [i, input] of inputs.entries()) {
-      classified.push(await atIndex(i, () => openClassified(input, signal)));
+      classified.push(await atIndex(i, () => openClassified(input, converter !== null, signal)));
       if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1, kind: 'audio' });
       if (classified[i]!.audio) audioAt = i;
     }
+    if (store) await assertRoomForCopies(store, context.db, classified.map((c) => c.opened), signal);
     if (audioAt >= 0) {
-      const ext = classified[audioAt]!.audio!;
-      spooled = await atIndex(audioAt, async () => {
+      const { opened, audio: ext } = classified[audioAt]!;
+      const sameAudioAs = async (sha256: string): Promise<SameAudioFound | null> => {
+        // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
+        const find = () => DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
+        const hit = await (store ? withStorageFullError(find) : find());
+        return hit && { kind: 'same_audio', hit, ...(store ? { stored: storedSourcesOf(context.db, hit.memoryId).has(sha256) } : {}) };
+      };
+      // 여유가 모자라 sha256 을 미리 센 소리는 받아쓰기 사본도 쓰기 전에 찾는다
+      const heldSha = store?.held.get(opened);
+      const known = heldSha === undefined ? null : await sameAudioAs(heldSha);
+      if (known) return known;
+      received = await atIndex(audioAt, async () => {
         // 대기열이 차 있으면 사본을 뜨기 전에 거절한다. 가득 찬 때 최대 200MB 를 읽고 쓰지 않으려는 순서다
         assertQueueRoom(context.db);
-        return spoolInboxAudio(classified[audioAt]!.opened.handle, ext, {
-          maxBytes: mementoConfig.sttMaxBytes,
-          maxSeconds: mementoConfig.sttMaxSeconds,
-          signal,
-        });
+        return receiveAudio(opened, ext!, store, signal);
       }, 'audio');
-      const sha256 = spooled.sha256;
-      // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
-      const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
-      if (hit) {
-        discardSpooledAudio(spooled);
-        spooled = undefined;
-        return { kind: 'same_audio', hit };
+      const found = await sameAudioAs(received.spooled.sha256);
+      if (found) {
+        discardSpooledAudio(received.spooled);
+        received = undefined;
+        await discardStagedCopies(store?.made ?? []);
+        return found;
       }
     }
-    const audio = spooled && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, spooled, converter);
+    const audio = received && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, received, converter!);
     const budget = mementoConfig.attachmentTextMaxChars - (audio?.descriptionChars ?? 0);
     const imageAt = classified.flatMap((c, i) => (c.audio ? [] : [i]));
     const converted = imageAt.length === 0 ? [] : await withConversionSlot(async () => {
@@ -361,6 +425,7 @@ async function ingestWithAudio(
         imageAt.map((i) => ({ index: i, input: inputs[i]!, open: async () => classified[i]!.opened })),
         budget,
         describe,
+        store,
         signal,
       );
     }, signal);
@@ -380,13 +445,14 @@ async function ingestWithAudio(
       body: blocks.map((b) => b.block).join('\n\n'),
       origin,
       summaries: byIndex<AttachmentSummary | AudioSummary>([...built.summaries, ...(audio ? [audio.summary] : [])]),
-      ...(spooled ? { audio: { spooled, textBudget: Math.max(0, textBudget - used) } } : {}),
+      ...(received ? { audio: { spooled: received.spooled, textBudget: Math.max(0, textBudget - used) } } : {}),
       descriptions: describe?.made ?? [],
+      ...(store ? { copies: copyCommitFor(context.db, store.made) } : {}),
     };
-    spooled = undefined;
+    received = undefined;
     return result;
   } finally {
-    if (spooled) discardSpooledAudio(spooled);
+    if (received) discardSpooledAudio(received.spooled);
     for (const { opened } of classified) closeInboxHandle(opened.handle);
   }
 }
@@ -413,13 +479,15 @@ export async function ingestAttachments(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ATTACHMENT_CALL_DEADLINE_MS);
   const describe = describePlanFor(context);
+  const store = storePlanFor(context.db.name);
   try {
     const converter = sttConverterFor(context);
-    return converter
-      ? await ingestWithAudio(inputs, context, scope, converter, describe, controller.signal)
+    return converter || store
+      ? await ingestOpenedFirst(inputs, context, scope, converter, describe, store, controller.signal)
       : await ingestConvertOnly(inputs, describe, controller.signal);
   } catch (error) {
     describe?.made.forEach(discardDescribeCopy);
+    await discardStagedCopies(store?.made ?? []);
     throw error;
   } finally {
     clearTimeout(timer);

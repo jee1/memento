@@ -15,14 +15,22 @@ export type AttachmentKind = 'image' | 'pdf';
 const PDF_MAX_PAGES = 50;
 const MAX_WAITING = 4;
 
+export type ConvertibleMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf';
+
 /** 매직 바이트로만 판별한다. 확장자는 믿지 않는다 (spec 6.1) */
-export function detectAttachmentKind(head: Uint8Array): AttachmentKind | null {
+export function detectMediaType(head: Uint8Array): ConvertibleMediaType | null {
   const ascii = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
-  if (head[0] === 0x89 && ascii(1, 8) === 'PNG\r\n\x1a\n') return 'image';
-  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image';
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image';
-  if (ascii(0, 5) === '%PDF-') return 'pdf';
+  if (head[0] === 0x89 && ascii(1, 8) === 'PNG\r\n\x1a\n') return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  if (ascii(0, 5) === '%PDF-') return 'application/pdf';
   return null;
+}
+
+export function detectAttachmentKind(head: Uint8Array): AttachmentKind | null {
+  const mediaType = detectMediaType(head);
+  if (!mediaType) return null;
+  return mediaType === 'application/pdf' ? 'pdf' : 'image';
 }
 
 interface ConverterEntry {

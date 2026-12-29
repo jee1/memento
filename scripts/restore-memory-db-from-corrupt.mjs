@@ -12,7 +12,9 @@ import { parseArgs as parseCliArgs, openDb } from './lib/cli-runtime.js';
  * - the source has a table or column the shell lacks. Those used to be dropped without a word,
  *   which is how production lost `core_memory.version` while keeping its 10.0 record (#1883).
  * With --only-tables only the selected tables' columns are checked, so a table can be merged into a
- * live DB that has migrated further. The shell keeps its own version records. After `memory_embedding` is copied, the vec tables
+ * live DB that has migrated further. `memory_attachment` rows are copied last, only after `memory_item` was copied, and
+ * only for memories that were copied: a row without its memory makes the server delete the stored copy (#1937). So
+ * --only-tables with `memory_attachment` also needs `memory_item`. The shell keeps its own version records. After `memory_embedding` is copied, the vec tables
  * are refilled and the vec triggers are rebuilt, so vector search works on the next start.
  * Check the result with `npx tsx scripts/compare-db-schema.ts <target>` before swapping it in.
  *
@@ -173,6 +175,9 @@ const srcTables = new Set(
       if (!srcTables.has(name) || !shellTables.has(name)) problems.push(`--only-tables names a table missing in ${srcTables.has(name) ? 'target' : 'source'}: ${name}`);
     }
   }
+  if (onlyTableSet?.has('memory_attachment') && !onlyTableSet.has('memory_item')) {
+    problems.push('--only-tables names memory_attachment without memory_item; the server deletes the stored copies of memories it cannot find. Name both.');
+  }
   // A full restore copies every row into a shell of the source's version. A merge (--only-tables) into a live DB
   // that migrated further is allowed; only the selected tables' columns are checked below.
   const srcVersions = onlyTableSet ? new Set() : readVersions('src');
@@ -199,6 +204,15 @@ const srcTables = new Set(
   if (problems.length) {
     tgt.close();
     refuse(problems);
+  }
+}
+
+/** Source rows left out of the copy. The copy is already committed, so a source that cannot be counted (a broken index) is 'unknown', not a failed copy. */
+function skippedRows(db, table, copied) {
+  try {
+    return db.prepare(`SELECT count(*) AS c FROM src."${table}"`).get().c - copied;
+  } catch {
+    return 'unknown';
   }
 }
 
@@ -231,27 +245,50 @@ const tablesToCopy = tableNames(tgt).filter((table) => {
   if (onlyTableSet) return onlyTableSet.has(table);
   return true;
 });
+// Attachment rows depend on the outcome of memory_item, so they go last.
+if (tablesToCopy.includes('memory_attachment')) tablesToCopy.push(...tablesToCopy.splice(tablesToCopy.indexOf('memory_attachment'), 1));
 
+let droppedAttachments = 0;
 for (const table of tablesToCopy) {
+  const isAttachment = table === 'memory_attachment';
+  // Covers a failed copy and a source without the table.
+  if (isAttachment && !results.some((r) => r.table === 'memory_item' && r.status === 'ok')) {
+    results.push({ table, status: 'error', error: 'not copied: memory_item was not copied, and rows without their memories make the server delete the stored copies' });
+    continue;
+  }
   const sourceColumns = columns(tgt, table, 'src');
   const common = columns(tgt, table).filter((col) => hasColumn(sourceColumns, col));
   if (common.length === 0) continue;
   const targetInfo = columnInfo(tgt, table);
   const colList = common.map((col) => `"${col}"`).join(', ');
   const selectList = common.map((col) => selectExpr(col, targetInfo)).join(', ');
+  const onlyWithMemory = isAttachment ? ' WHERE memory_id IN (SELECT id FROM main.memory_item)' : '';
+  // Replacing memory_item in a live DB leaves attachment rows whose memories are gone, and the server would delete their files.
+  // Without the row the file stays, and startup reports it. Dropped even when memory_attachment is copied next: that copy can fail.
+  const dropsAttachments = table === 'memory_item' && tableNames(tgt).includes('memory_attachment');
   try {
     dropVecTriggers(tgt, table);
     // One transaction per table: a failed INSERT leaves the table's old rows in place (the live DB with --only-tables).
     const info = tgt.transaction(() => {
       tgt.exec(`DELETE FROM "${table}"`);
-      return tgt.prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"`).run();
+      const inserted = tgt.prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"${onlyWithMemory}`).run();
+      if (dropsAttachments) droppedAttachments = tgt.prepare('DELETE FROM memory_attachment WHERE memory_id NOT IN (SELECT id FROM memory_item)').run().changes;
+      return inserted;
     })();
-    results.push({ table, status: 'ok', rows: info.changes });
+    const missing = isAttachment ? skippedRows(tgt, table, info.changes) : 0;
+    results.push({
+      table,
+      status: missing === 0 ? 'ok' : 'partial',
+      rows: info.changes,
+      ...(missing === 0 ? {} : { skipped_missing_memory: missing }),
+    });
+    if (droppedAttachments && dropsAttachments && !tablesToCopy.includes('memory_attachment')) results.push({ table: 'memory_attachment', status: 'partial', removed_missing_memory: droppedAttachments });
   } catch (error) {
     results.push({
       table,
       status: 'error',
       error: error instanceof Error ? error.message : String(error),
+      ...(isAttachment && droppedAttachments ? { removed_missing_memory: droppedAttachments } : {}),
     });
   }
 }

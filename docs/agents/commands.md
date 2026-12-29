@@ -256,7 +256,7 @@ docker compose up -d memento-mcp-server
 
 알아 둘 것:
 
-- Memento 는 원본을 보관하지 않는다. 기억을 지워도 원본 파일은 받는 폴더에 남는다. 받는 폴더에서 파일을 옮기거나 지우면 기억의 경로가 깨진다.
+- Memento 는 원본을 보관하지 않는다(복사본 보관을 켠 설치는 아래 「복사본 보관」). 기억을 지워도 원본 파일은 받는 폴더에 남는다. 받는 폴더에서 파일을 옮기거나 지우면 기억의 경로가 깨진다.
 - 첨부가 붙은 기억은 본문째 검색 게이트, 관계 추출, 군집 판정과 요약, 대체 판정, 절차 추출, 개인 지식 Agent 의 모델로 보내지 않는다(로컬 모델이어도 같다). 그래서 관계 연결, 묶기, 대체 후보, 개인 지식 Agent 의 답에서 빠진다. 게이트를 켠 설치는 첨부 기억을 판정 대신 로컬 검색 점수로 남긴다. 검색 질의에 첨부 덩어리 줄이 있으면 게이트에 묻지 않고 상위 10건 가운데 로컬 검색 점수가 기준을 넘는 기억만 남긴다(0건이 되기도 한다). 개인 지식 Agent 에 직접 입력한 질문은 그 모델로 그대로 간다. 머리 줄 없이 옮겨 적은 글은 질의든 본문이든 알아보지 못해 그대로 간다. 보내려면 `MEMENTO_ATTACHMENT_TEXT_EGRESS=true`. 원격 임베딩을 고른 설치에서는 본문과 검색 질의가 그 제공자로 간다. 켜도 개인 지식 Agent 에는 첨부에서 읽은 글을 빼고 첨부 표시와 함께 적은 본문만 보낸다(`memory_id` 로 고친 첨부 기억은 표시만). 원본 바이트는 이 기계 밖으로 나가지 않는다.
 - 그림을 볼 수 있는 클라이언트는 `description` 에 보이는 것, 도표의 값과 축, 화면 상태를 적는다. 글자도 설명도 없는 그림은 거절한다.
 - 서버 글자 인식만 쓸 때의 한계(1단계 측정): 화면 정답 사실 비율 약 0.82. 표(7/12), 두 단(8/12), 이슈 화면(8/12)이 약하고 단위가 붙은 숫자와 짧은 영문을 일부 틀린다. 사진 속 글자는 약 0.42, 도표의 값은 읽지 못한다(제목, 축, 범례만). 그림에 신뢰도 90 이상인 낱말이 하나도 없고 모든 글자 줄이 90 이상도 아니면 읽은 글을 모두 버린다. 「3F」, 「7」 처럼 아주 짧은 표지나 사진 속 흐린 간판만 있는 그림은 글자가 보여도 거절되기도 하니 `description` 을 함께 넣는다. 글 층이 없는 스캔 PDF 는 아래 쪽 글자 읽기를 켜야 글이 나온다.
@@ -280,12 +280,20 @@ docker compose up -d memento-mcp-server
 | `MEMENTO_STT_MAX_SECONDS` | `1800` | 소리 길이 상한(초). 60~14,400 으로 자른다. 올리면 받아쓴 글 뒤가 글자 예산에서 잘린다 |
 | `MEMENTO_STT_TIME_FACTOR` | `3` | 받아쓰기 시간 상한 배수. 상한은 소리 길이 × 배수 + 120초, 1~20 으로 자른다. 넘으면 명령 묶음을 끝내고 `attachment_conversion_timeout` |
 | `MEMENTO_IMAGE_DESCRIBE_COMMAND` | 없음 | 그림 설명 명령(#1937 단계 9). 모양은 `MEMENTO_STT_COMMAND` 와 같다. 줄인 그림 사본 경로를 맨 끝 인자로 받아 설명 글을 표준 출력에 쓴다. 그림은 이 명령에만 넘기고 실패해도 다른 제공자로 넘기지 않는다. 없거나 틀리면 설명을 쓰지 않는다 |
-| `MEMENTO_ATTACHMENT_STORE_MAX_BYTES` | `0` | 복사본을 만드는 파일 크기 상한(#1937 단계 3). 0 은 보관하지 않음, 켜면 1MiB~1GiB 로 자르고 밖이면 `[CONFIG WARN]`. 권하는 값은 `209715200`(200MB). 넘는 파일은 복사본 없이 저장한다. 아직 `remember` 가 복사본을 만들지 않는다(다음 PR 에서 연결). |
+| `MEMENTO_ATTACHMENT_STORE_MAX_BYTES` | `0` | 복사본을 만드는 파일 크기 상한(#1937 단계 3). 0 은 보관하지 않음, 켜면 1MiB~1GiB 로 자르고 밖이면 `[CONFIG WARN]`. 권하는 값은 `209715200`(200MB). 넘는 파일은 복사본 없이 저장한다. 아래 「복사본 보관」 |
 | `MEMENTO_ATTACHMENT_STORE_DIR` | DB 파일 옆 `attachments/` | 복사본 보관 폴더. 그 아래에 DB 마다 하위 폴더가 생긴다. 받는 폴더나 DB 폴더의 `tmp`, `backups`, `logs`, `quarantine` 을 품거나 그 안에 두면, 또는 정적 경로 안에 두면 기동이 멈춘다. 표지와 경고는 [운영 문서](../operations/ko/attachment-store.md) |
 
 소리(WAV, FLAC, OGG, MP3, M4A)는 받아쓰기 명령이 있고 받아쓰기 일꾼이 떠 있을 때만 받는다. 기동 때 명령 첫 칸이 일반 파일이 아니거나 실행 권한이 없으면 `[CONFIG WARN]` 을 내고 일꾼을 띄우지 않아 `attachment_type_unsupported` 다. 명령 예시와 설치는 [docs/examples/stt/README.md](../examples/stt/README.md). docker 설치는 같은 문서 「docker」 절의 받아쓰기 사이드카(`docker-compose.stt.example.yml`)를 함께 띄운다. 길이가 머리에 없는 파일(조각 MP4, 표본 수 0 인 FLAC)도 받지 않는다. 길이 표 없는 MP3 는 첫 프레임 비트율로 길이를 어림해 가변 비트율이면 틀리기도 한다. `remember` 는 기억을 바로 만들고 본문에 「받아쓰기: 받아쓰는 중」 줄을 둔다. 받아쓴 글은 몇 분 뒤 그 자리에 들어가고, 상태는 `recall` 결과 `attachments` 칸의 `transcription` 과 주입 첨부 줄에 보인다. 같은 owner, 프로젝트의 같은 소리를 다시 보내면 새 기억 없이 그 기억 id 와 `deduplicated` 를 돌려준다. 받아쓰기를 기다리는 동안 원본 바이트 사본이 `<DB 폴더>/tmp/stt-spool/` 에 있다(대기열 10개, 최대 약 2GB).
 
 그림 설명 명령을 정하면 `description` 없이 붙인 그림마다 설명을 나중에 채운다. `remember` 는 기억을 바로 만들고 본문에 「그림 설명: 쓰는 중」 줄을 둔다. 글자가 없는 사진도 받는다. 상태는 `recall` 결과 `attachments` 칸의 `described` 와 주입 첨부 줄에 보인다. 모델 서버가 꺼져 있으면 14일까지 다시 시도한다. `episodic`, `semantic` 은 같은 호출을 다시 보내면 새 기억 없이 `reconfirmed` 를 돌려준다. `procedural`, `working` 은 다시 보내면 기억과 설명 작업이 하나씩 더 생긴다. 기다리는 동안 줄인 사본이 `<DB 폴더>/tmp/describe-spool/<DB 파일 이름>/` 에 있다(대기열 1,000개). DB 파일의 이름을 바꾸거나 옮기면 이 폴더도 함께 옮긴다. 켜는 법, 명령 계약, 그림이 가는 곳은 [docs/examples/describe/README.md](../examples/describe/README.md).
+
+복사본 보관(`MEMENTO_ATTACHMENT_STORE_MAX_BYTES`)을 켜면 `remember` 가 첨부마다 복사본을 만들고 그 기억에 묶는다.
+
+- 응답의 첨부 칸에 `stored` 가 나온다. 보관 상한보다 큰 파일은 `stored: false` 와 `stored_notice` 안내를 싣고 기억은 만든다. 같은 소리를 다시 보낸 응답은 `deduplicated.stored` 에 앞 기억의 복사본이 있는지를 적는다.
+- 복사본은 기억과 수명이 같다. 그 파일을 쓰는 기억이 모두 지워지면 함께 지우고, 자동 정리로 지워질 때도 같다. 오래 안 쓰인 기억의 자동 정리 기본 기한은 `working` 48시간, `episodic` 30일, `procedural` 90일, `semantic` 180일이다. 핀으로 고정한 기억은 자동 정리에서 빠진다. 오래 둘 파일은 받는 폴더에 둔다.
+- 저장하고 남는 디스크 여유가 512MiB 와 DB 파일 크기 중 큰 값보다 작으면 `attachment_storage_full` 로 거절하고, 기억도 복사본도 만들지 않는다. 쓰는 중에 디스크가 차도 같다.
+- 파일 DB 에서만 보관한다. `:memory:` 와 `file:` 로 연 DB 는 켜도 보관하지 않는다.
+- 이미 저장된 첨부 기억의 파일을 거슬러 올라가 복사하지 않는다. 복사본을 조회하고 내려받는 길은 아직 없다.
 
 서버 임시 파일은 `<DB 폴더>/tmp/attachments/` 에 0700 으로 두고, 1시간 지난 것은 기동 때 지운다. 이 폴더와 `tmp/stt-spool/` 이 서버 사용자의 폴더이고 남이 쓸 수 없는 넓은 권한(예: 0755)이면 0700 으로 되돌려 쓴다. 링크, 남의 폴더, 그룹이나 남이 쓸 수 있는 폴더는 쓰지 않는다(#2109). 서버를 띄우는 사용자를 바꾸면(예: root 와 uid 1001 사이) 두 폴더만이 아니라 DB, `-wal`, `-shm` 도 앞 사용자 것으로 남아 첨부가 `attachment_conversion_failed` 이거나 서버가 `readonly database` 로 뜨지 않는다. 기동 로그의 경고를 보고 서버를 멈춘 뒤 데이터 폴더 전체의 주인을 새 사용자로 맞춘다(명령은 [docker-deploy-procedure.md](../operations/ko/docker-deploy-procedure.md) 백업 디렉터리 절, #2111). 재시작 뒤까지 확인하려면 변환 패키지를 넣은 이미지로 `scripts/docker-attachment-restart-smoke.sh <이미지>` 를 돌린다. docker 에서 받는 폴더를 켜는 법은 `docker-compose.override.example.yml` 의 주석 블록을 따른다. 받는 폴더 볼륨은 base compose 에 없다.
 

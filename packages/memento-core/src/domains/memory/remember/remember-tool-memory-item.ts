@@ -24,7 +24,7 @@ import { prepareReflectionNotes } from './remember-tool-reflection.js';
 import { launchBackgroundAugmentation } from './remember-tool-augmentation.js';
 import { resolveStoredContent } from './work-record.js';
 import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
-import { mergeOriginAttachments, type AttachmentSummary } from '../attachment/attachment-body.js';
+import { mergeOriginAttachments, withStoredSources, type AttachmentSummary } from '../attachment/attachment-body.js';
 import { canRecordMergeHistory, insertMergeHistory, type MergeHistoryInput } from './remember-merge-history.js';
 import type { RememberParams } from './remember-tool-schema.js';
 import { createMergeJudge, type MergeJudgement } from './remember-merge-judge.js';
@@ -56,7 +56,8 @@ import { callerMemoryScope, projectWriteBinding } from '../../../tools/caller-sc
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { enqueueAudioJob, persistAudioMemory, type AudioJobPlan } from './remember-tool-audio.js';
 import { enqueueDescriptionJobs, reconfirmSameRequest, type DescriptionJobPlan } from './remember-tool-description.js';
-import { wakeWorker, withJobCommitLock } from './remember-tool-job-commit.js';
+import { wakeWorker, withJobCommitLock, withStorageFullError } from './remember-tool-job-commit.js';
+import type { CopyCommit } from '../attachment/attachment-store-intake.js';
 
 export interface MemoryItemContext {
   type: MemoryTypeRequest;
@@ -75,7 +76,7 @@ export interface MemoryItemContext {
   /** #1937: 첨부 덩어리 본문. content 나 record 렌더링 뒤에 붙는다 */
   attachmentBody?: string;
   /** #1937: 응답에 싣는 첨부 요약(변환 글은 싣지 않는다, spec 4.4) */
-  attachmentSummaries?: ReadonlyArray<AttachmentSummary | { index: number; kind: 'audio' }>;
+  attachmentSummaries?: ReadonlyArray<AttachmentSummary | { index: number; kind: 'audio'; sha256: string }>;
   /**
    * #1937 단계 4: 기억 행과 같은 트랜잭션에서 넣을 받아쓰기 작업. 있으면 다시 확인됨, 사실 단위 병합, 근접 중복 판정을 건너뛴다.
    * 본문이 아직 다 오지 않아 판정 근거가 못 된다(spec 19.1 규칙 1)
@@ -83,6 +84,8 @@ export interface MemoryItemContext {
   audioJob?: AudioJobPlan;
   /** #1937 단계 9: 같은 트랜잭션에서 넣을 그림 설명 작업. 중복 판정은 audioJob 과 같은 까닭으로 건너뛰고 같은 요청만 찾는다(spec 21.2) */
   descriptionJobs?: DescriptionJobPlan;
+  /** #1937 단계 3: 같은 트랜잭션에서 제자리에 놓을 복사본. 보관을 켠 설치의 첨부 호출에만 있다. 모두 상한을 넘었으면 놓을 것이 없다 (spec 10.5) */
+  copies?: CopyCommit;
 }
 
 async function assertMemoryVersionConflict(
@@ -341,6 +344,7 @@ async function persistMemoryItem(
         if (ctx.audioJob) enqueueAudioJob(db, id, ctx.audioJob, createdAt);
         if (ctx.descriptionJobs) enqueueDescriptionJobs(db, id, ctx.descriptionJobs, createdAt);
       }
+      ctx.copies?.place(id, createdAt);
     });
   } catch (error) {
     if ((error as { code?: string }).code === 'SQLITE_BUSY') {
@@ -370,13 +374,31 @@ function reconfirmIfSameContent(
   return reconfirmSameContentMemory(db, scope, draft.params.content!, incoming);
 }
 
-/** 그림 설명 작업이 든 호출이 같은 요청을 찾는 법(spec 21.2). 소리가 함께 든 요청은 같은 소리 찾기가 맡는다 */
+/** 같은 본문의 기억을 다시 확인됨으로 바꾸고, 첨부가 있으면 새 경로와 복사본을 그 기억에 잇는다 */
+function confirmSameContent(db: Database.Database, draft: WriteDraft, ctx: MemoryItemContext): MemoryReconfirmResult | null {
+  const hit = reconfirmIfSameContent(db, draft, ctx);
+  if (hit && ctx.attachmentSummaries) {
+    // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
+    const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(hit.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
+    db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(mergeOriginAttachments(ctx.origin_source, old ?? ctx.origin_source), hit.memoryId);
+  }
+  if (hit) ctx.copies?.place(hit.memoryId, new Date().toISOString());
+  return hit;
+}
+
+/**
+ * 쓰는 트랜잭션 안에서 같은 요청을 찾는 법. 그림 설명 작업이 든 호출은 설명을 뺀 꼴로 견준다(spec 21.2).
+ * 복사본을 두는 호출은 커밋을 기다리는 사이 앞 호출이 같은 기억을 만들었는지 다시 본다(spec 10.5). 소리가 든 요청은 같은 소리 찾기가 맡는다
+ */
 function sameRequestFinder(db: Database.Database, draft: WriteDraft, ctx: MemoryItemContext): (() => MemoryReconfirmResult | null) | undefined {
   const { descriptionJobs } = ctx;
-  if (!descriptionJobs || ctx.audioJob || !RECONFIRM_TYPES.has(ctx.type)) return undefined;
+  if (ctx.audioJob || !RECONFIRM_TYPES.has(ctx.type)) return undefined;
+  if (!descriptionJobs) return ctx.copies ? () => confirmSameContent(db, draft, ctx) : undefined;
   return () => {
     const { scope, incoming } = reconfirmArgs(draft, ctx);
-    return reconfirmSameRequest(db, scope, draft.params.content!, ctx.origin_source, descriptionJobs, incoming);
+    const hit = reconfirmSameRequest(db, scope, draft.params.content!, ctx.origin_source, descriptionJobs, incoming);
+    if (hit) ctx.copies?.place(hit.memoryId, new Date().toISOString());
+    return hit;
   };
 }
 
@@ -702,7 +724,7 @@ function recordWriteCompleted(
 
 type PersistResult = Awaited<ReturnType<typeof persistMemoryItem>>;
 
-/** 첨부 작업이 있으면 커밋 잠금 안에서 쓰고 그 일꾼을 깨운다. 없으면 바로 쓴다 */
+/** 첨부 작업이나 놓을 복사본이 있으면 커밋 잠금 안에서 쓰고 그 일꾼을 깨운다. 없으면 바로 쓴다 */
 async function storeWithJobs(
   db: Database.Database,
   ctx: MemoryItemContext,
@@ -716,7 +738,7 @@ async function storeWithJobs(
     if ('sameAudio' in outcome) return outcome;
     ({ stored } = outcome);
   } else {
-    stored = ctx.descriptionJobs ? await withJobCommitLock(db, persist) : await persist();
+    stored = ctx.descriptionJobs || ctx.copies ? await withJobCommitLock(db, persist) : await persist();
   }
   if (ctx.descriptionJobs && !stored.reconfirmed) wakeWorker(attachmentDescription);
   return stored;
@@ -775,23 +797,22 @@ export async function handleMemoryItem(
     : null;
 
   const hasJobs = !!(ctx.audioJob || ctx.descriptionJobs);
-  const reconfirmedResult = (hit: MemoryReconfirmResult, attachments: object): ToolResult => {
+  const reconfirmedResult = (hit: MemoryReconfirmResult, summaries: NonNullable<MemoryItemContext['attachmentSummaries']> | null): ToolResult => {
+    const attachments = summaries && ctx.copies ? withStoredSources(summaries, ctx.copies.sourcesOf(hit.memoryId)) : summaries;
     recordWriteCompleted(context, ctx, hit.memoryId, contentHash, draft, true);
     return host.createSuccessResult({
       memory_id: hit.memoryId,
       type,
       reconfirmed: { memory_id: hit.memoryId, num_times: hit.numTimes, last_mentioned_at: hit.lastMentionedAt },
-      ...attachments,
+      ...(attachments ? { attachments } : {}),
       message: `같은 내용의 기억이 이미 있어 다시 확인됨으로 기록했습니다: ${hit.memoryId}`,
     });
   };
-  const reconfirmed = hasJobs ? null : reconfirmIfSameContent(db, draft, ctx);
-  if (reconfirmed && ctx.attachmentSummaries) {
-    // 본문에 경로가 없어 다른 자리로 옮긴 같은 파일도 다시 확인됨이 된다. 새 경로를 옛 기록에 더한다 (#1937 spec 4.2)
-    const old = (db.prepare('SELECT origin_source FROM memory_item WHERE id = ?').get(reconfirmed.memoryId) as { origin_source?: string | null } | undefined)?.origin_source;
-    db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(mergeOriginAttachments(ctx.origin_source, old ?? ctx.origin_source), reconfirmed.memoryId);
-  }
-  if (reconfirmed) return reconfirmedResult(reconfirmed, attachmentsResult);
+  const confirm = () => confirmSameContent(db, draft, ctx);
+  const reconfirmed = hasJobs ? null
+    : ctx.copies ? await withStorageFullError(() => withJobCommitLock(db, () => DatabaseUtils.runTransaction(db, confirm)))
+    : confirm();
+  if (reconfirmed) return reconfirmedResult(reconfirmed, ctx.attachmentSummaries ?? null);
 
   if (!hasJobs) await resolveNearDuplicates(db, draft, ctx, context, host);
 
@@ -820,11 +841,12 @@ export async function handleMemoryItem(
     draft.mergeHistory,
     sameRequestFinder(db, draft, ctx),
   );
-  const outcome = await storeWithJobs(db, ctx, context, persist);
+  const store = () => storeWithJobs(db, ctx, context, persist);
+  const outcome = await (ctx.copies ? withStorageFullError(store) : store());
   if ('sameAudio' in outcome) return host.createSuccessResult(outcome.sameAudio);
   if (outcome.reconfirmed) {
     // 새 작업을 만들지 않았다. 그 기억의 설명 상태는 recall 이 보여 준다
-    return reconfirmedResult(outcome.reconfirmed, { attachments: ctx.attachmentSummaries?.map((s) => ({ ...s, described: undefined })) });
+    return reconfirmedResult(outcome.reconfirmed, ctx.attachmentSummaries?.map((s) => ({ ...s, described: undefined })) ?? null);
   }
   const { casVersion } = outcome;
 
