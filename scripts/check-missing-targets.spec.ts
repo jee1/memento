@@ -57,6 +57,73 @@ describe('checkMissingTargets 잡는 예', () => {
   });
 });
 
+describe('checkMissingTargets 형식이 다른 예', () => {
+  it('타입 자리의 import, import = require, 패키지의 없는 하위 경로', () => {
+    expect(rules({
+      'a.ts': lines("type X = import('./gone.js').X;", "import y = require('./gone.cjs');", "import '@memento/core/gone.js';"),
+      'packages/core/package.json': '{"name":"@memento/core"}',
+    })).toEqual(['import-missing:a.ts:1', 'import-missing:a.ts:2', 'import-missing:a.ts:3']);
+  });
+
+  it('옵션이 붙은 실행과 저장소 맨 위 파일', () => {
+    expect(rules({
+      'package.json': lines('{"scripts": {', '"a": "node --import tsx scripts/gone.ts",', '"b": "node --no-warnings gone.mjs"', '}}'),
+    })).toEqual(['package-script-missing:package.json:2', 'package-script-missing:package.json:3']);
+  });
+
+  it('workflow 의 한 줄 paths, paths-ignore, working-directory', () => {
+    expect(rules({
+      '.github/workflows/ci.yml': lines('on:', '  push:', "    paths: ['src/**', 'gone/**']", '    paths-ignore:', "      - 'old/**'", 'jobs:',
+        '  - run: node x.mjs', '    working-directory: tools', '  - run: node y.mjs'),
+      'src/a.ts': '',
+      'tools/x.mjs': '',
+    })).toEqual([3, 5, 9].map((line) => `workflow-path-missing:.github/workflows/ci.yml:${line}`));
+  });
+
+  it('여러 줄 COPY 와 배열 COPY', () => {
+    expect(rules({
+      Dockerfile: lines('FROM node', 'COPY --chown=a:b scripts/ \\', '  # 주석', '  gone/ \\', '  ./', 'COPY ["old dir/a.json", "./"]', 'COPY ["scripts/a.mjs", "./"]'),
+      'scripts/a.mjs': '',
+    })).toEqual(['docker-copy-missing:Dockerfile:2', 'docker-copy-missing:Dockerfile:6']);
+  });
+
+  it('DB 를 여는 mjs 명령과 확장자 없는 import', () => {
+    expect(rules({
+      Dockerfile: lines('FROM node', 'COPY scripts/ ./scripts/'),
+      'package.json': '{"scripts": {"a": "node scripts/fix.mjs"}}',
+      'scripts/fix.mjs': "import './lib/run';\ninitializeDatabase();",
+      'scripts/lib/run.ts': lines("import { initializeDatabase } from '../../packages/core/src/db.js';", "import { type Db } from '../../packages/core/src/db.js';"),
+      'packages/core/src/db.ts': '',
+    })).toEqual(['image-file-not-shipped:scripts/lib/run.ts:1']);
+  });
+});
+
+describe('checkMissingTargets 일부러 둔 곳', () => {
+  const image = {
+    Dockerfile: lines('FROM node', 'COPY scripts/ ./scripts/'),
+    'scripts/fix.ts': "import { openDb } from '../packages/core/src/db.js';",
+    'packages/core/src/db.ts': '',
+  };
+
+  it('소스를 먼저 빌드하는 명령은 이미지에서 쓰는 명령이 아니다', () => {
+    expect(rules({ ...image, 'package.json': '{"scripts": {"a": "npm run build -w core && tsx scripts/fix.ts"}}' })).toEqual([]);
+  });
+
+  it('같은 파일을 빌드 없이 부르는 명령이 하나라도 있으면 잡는다', () => {
+    expect(rules({ ...image, 'package.json': '{"scripts": {"a": "npm run build && tsx scripts/fix.ts", "b": "tsx scripts/fix.ts && npm run build"}}' }))
+      .toEqual(['image-file-not-shipped:scripts/fix.ts:1']);
+  });
+
+  it('체크아웃 표식 한 줄만 빼고, 같은 파일의 다른 줄은 잡는다', () => {
+    const init = 'packages/memento-core/src/infrastructure/database/sqlite/init.ts';
+    expect(rules({
+      'package.json': '{"files": ["scripts/lib/"]}',
+      'scripts/lib/postinstall-db-init.js': lines('const MARK =', `  '${init}';`, `run('npx tsx ${init}');`),
+      [init]: '',
+    })).toEqual(['npm-file-not-shipped:scripts/lib/postinstall-db-init.js:3']);
+  });
+});
+
 describe('checkMissingTargets 안 잡는 예', () => {
   it('확장자를 바꾼 import, 폴더의 index, 소스가 있는 dist, 외부 패키지', () => {
     expect(rules({
@@ -64,6 +131,7 @@ describe('checkMissingTargets 안 잡는 예', () => {
       'b.ts': '',
       'dir/index.ts': '',
       'packages/core/src/index.ts': '',
+      'packages/core/src/sub.ts': '',
       'packages/core/package.json': '{"name":"@memento/core"}',
     })).toEqual([]);
   });
@@ -82,7 +150,9 @@ describe('checkMissingTargets 안 잡는 예', () => {
       'package.json': '{"scripts": {"a": "tsx scripts/fix.ts", "lint": "tsx tools/lint.ts"}}',
       'scripts/fix.ts': "import './lib.js';\nopenDb();",
       'scripts/lib.ts': '',
-      'tools/lint.ts': '',
+      'tools/lint.ts': "import { parseArgs } from '../scripts/lib/cli.js';",
+      'scripts/lib/cli.ts': "export { openDb } from './cli-runtime.js';",
+      'scripts/lib/cli-runtime.ts': '',
       'packages/core/package.json': '{"scripts": {"b": "node tools/x.mjs"}}',
       'packages/core/tools/x.mjs': '',
     })).toEqual([]);
