@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { AgentMemoryPromotionSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/036-agent-memory-promotion-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
+import { softDeleteMemoryItem, undeleteMemoryItem } from '../../forgetting/repositories/memory-delete-transitions.js';
+import { setupTestDatabase } from '../../../test/helpers/test-database.js';
 import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
 import {
@@ -34,37 +36,8 @@ describe('AgentMemoryPromotionService', () => {
   let service: AgentMemoryPromotionService;
 
   beforeEach(async () => {
-    db = new Database(':memory:');
+    db = await setupTestDatabase();
     db.pragma('foreign_keys = ON');
-    db.exec(`
-      CREATE TABLE memory_item (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL,
-        content TEXT NOT NULL,
-        importance REAL DEFAULT 0.5,
-        privacy_scope TEXT DEFAULT 'private',
-        tags TEXT,
-        source TEXT,
-        origin_source TEXT,
-        owner_id TEXT,
-        process_id TEXT,
-        session_id TEXT,
-        project_id TEXT,
-        source_session_id TEXT,
-        confidence REAL,
-        task_goal TEXT,
-        steps TEXT,
-        created_at TEXT
-      );
-      CREATE TABLE memory_link (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        source_id TEXT NOT NULL,
-        target_id TEXT NOT NULL,
-        relation_type TEXT NOT NULL,
-        created_at TEXT,
-        UNIQUE(source_id, target_id, relation_type)
-      );
-    `);
     await new AgentIntegrationSchemaMigration().up(db);
     await new AgentMemoryPromotionSchemaMigration().up(db);
     repository = new SqliteAgentIntegrationRepository(db);
@@ -272,6 +245,208 @@ describe('AgentMemoryPromotionService', () => {
         derivationType: 'promotion',
       }),
     ]);
+  });
+
+  describe('merge target that is no longer current', () => {
+    const decision = 'Use bounded exponential retry for transient API failures.';
+
+    function insertMemory(id: string, content = decision): void {
+      db.prepare(`
+        INSERT INTO memory_item (
+          id, type, content, privacy_scope, owner_id, project_id, process_id, created_at
+        ) VALUES (?, 'semantic', ?, 'private', 'owner-1', 'project-1', 'issue-465', ?)
+      `).run(id, content, '2026-06-06T00:00:00.000Z');
+    }
+
+    function forget(id: string): void {
+      expect(softDeleteMemoryItem(db, id, { reason: 'test', policy: 'manual' })).toBe(true);
+    }
+
+    function supersede(oldId: string, newId: string): void {
+      insertMemory(newId, 'Use a fixed retry delay.');
+      db.prepare('UPDATE memory_item SET superseded_by = ? WHERE id = ?').run(newId, oldId);
+    }
+
+    function row(id: string): unknown {
+      return db.prepare('SELECT * FROM memory_item WHERE id = ?').get(id);
+    }
+
+    function extract() {
+      addObservation('observation-decision', { decision }, 1);
+      finishAndSummarize();
+      service.extractCandidates(startEvent.sessionId);
+      return service.listCandidates({ sessionId: startEvent.sessionId })[0]!;
+    }
+
+    function expectNewMemory(candidateId: string, staleId: string): void {
+      const staleBefore = row(staleId);
+
+      const approved = service.approveCandidate(candidateId);
+
+      expect(approved.status).toBe('approved');
+      expect(approved.memoryId).toMatch(new RegExp(MEMORY_ID_PATTERN, 'v'));
+      expect(approved.memoryId).not.toBe(staleId);
+      expect(approved.mergeTargetMemoryId).toBeNull();
+      expect(row(approved.memoryId!)).toEqual(expect.objectContaining({ content: decision, is_deleted: 0 }));
+      expect(row(staleId)).toEqual(staleBefore);
+      expect(repository.listProvenance({ memoryId: approved.memoryId! })).toHaveLength(1);
+      expect(repository.listProvenance({ memoryId: staleId })).toEqual([]);
+      expect(db.prepare('SELECT source_id FROM memory_link').all()).toEqual([{ source_id: approved.memoryId }]);
+      expect(service.approveCandidate(candidateId)).toEqual(approved);
+    }
+
+    it.each([
+      ['deleted', (): void => forget('stale')],
+      ['superseded', (): void => supersede('stale', 'successor')],
+    ])('does not suggest a memory %s before extraction', (_label, retire) => {
+      insertMemory('stale');
+      retire();
+
+      const candidate = extract();
+
+      expect(candidate.mergeTargetMemoryId).toBeNull();
+      expectNewMemory(candidate.id, 'stale');
+    });
+
+    it.each([
+      ['deleted', (): void => forget('stale')],
+      ['superseded', (): void => supersede('stale', 'successor')],
+    ])('creates a new memory when the target is %s after extraction', (_label, retire) => {
+      insertMemory('stale');
+      const candidate = extract();
+      expect(candidate.mergeTargetMemoryId).toBe('stale');
+      retire();
+
+      expectNewMemory(candidate.id, 'stale');
+    });
+
+    it('suggests the live memory when a deleted one has the same content', () => {
+      insertMemory('stale');
+      forget('stale');
+      insertMemory('live');
+
+      expect(extract().mergeTargetMemoryId).toBe('live');
+    });
+
+    function liveIds(): unknown[] {
+      return db.prepare(`
+        SELECT id FROM memory_item
+        WHERE content = ? AND is_deleted = 0 AND superseded_by IS NULL
+      `).pluck().all(decision);
+    }
+
+    function expectMergedInto(candidateId: string, liveId: string): void {
+      const approved = service.approveCandidate(candidateId);
+
+      expect(approved).toEqual(expect.objectContaining({ memoryId: liveId, mergeTargetMemoryId: liveId }));
+      expect(liveIds()).toEqual([liveId]);
+      expect(repository.listProvenance({ memoryId: liveId })).not.toEqual([]);
+    }
+
+    it.each([
+      ['deleted and saved again', (): void => {
+        forget('stale');
+        insertMemory('again');
+      }],
+      ['superseded by the same content', (): void => {
+        insertMemory('again');
+        db.prepare("UPDATE memory_item SET superseded_by = 'again' WHERE id = 'stale'").run();
+      }],
+    ])('merges into the live memory when the target is %s after extraction', (_label, replace) => {
+      insertMemory('stale');
+      const candidate = extract();
+      replace();
+
+      expectMergedInto(candidate.id, 'again');
+    });
+
+    it('merges into a memory saved after extraction found no target', () => {
+      const candidate = extract();
+      expect(candidate.mergeTargetMemoryId).toBeNull();
+      insertMemory('later');
+
+      expectMergedInto(candidate.id, 'later');
+    });
+
+    it('creates one memory when two sessions lose the same target', () => {
+      insertMemory('stale');
+      const first = extract();
+      const second = extractInSecondSession();
+      expect([first.mergeTargetMemoryId, second.mergeTargetMemoryId]).toEqual(['stale', 'stale']);
+      forget('stale');
+
+      const created = service.approveCandidate(first.id).memoryId!;
+
+      expectMergedInto(second.id, created);
+    });
+
+    it('creates a new memory when the target content changes after extraction', () => {
+      insertMemory('stale');
+      const candidate = extract();
+      db.prepare("UPDATE memory_item SET content = 'Use a fixed retry delay.' WHERE id = 'stale'").run();
+
+      expectNewMemory(candidate.id, 'stale');
+    });
+
+    it('keeps the suggested target when another memory with the same content comes back', () => {
+      insertMemory('earlier');
+      forget('earlier');
+      insertMemory('suggested');
+      const candidate = extract();
+      expect(candidate.mergeTargetMemoryId).toBe('suggested');
+      undeleteMemoryItem(db, 'earlier', { actor: null });
+
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('suggested');
+    });
+
+    it.each(['owner_id', 'project_id', 'process_id'])(
+      'does not merge into the same content saved under another %s after extraction',
+      column => {
+        const candidate = extract();
+        insertMemory('elsewhere');
+        db.prepare(`UPDATE memory_item SET ${column} = 'other' WHERE id = 'elsewhere'`).run();
+
+        expectNewMemory(candidate.id, 'elsewhere');
+      },
+    );
+
+    function extractInSecondSession() {
+      const second = { ...startEvent, sessionId: 'session-second', eventId: 'evt-second-start' };
+      repository.createSession(second, '2026-06-07T00:00:00.100Z');
+      repository.createObservation({
+        ...second,
+        id: 'observation-second',
+        eventId: 'evt-second-decision',
+        eventType: 'TOOL_RESULT',
+        sequenceNo: 1,
+        toolName: 'exec_command',
+        outcome: 'success',
+        payloadJson: JSON.stringify({ decision }),
+        payloadSha256: 'b'.repeat(64),
+        lateArrival: false,
+        receivedAt: '2026-06-07T00:00:01.100Z',
+        expiresAt: null,
+      });
+      repository.updateSession(
+        second.sessionId,
+        { status: 'COMPLETED', endedAt: '2026-06-07T00:00:10.000Z' },
+        '2026-06-07T00:00:10.000Z',
+      );
+      new AgentSessionSummaryService(repository).summarize(second.sessionId);
+      service.extractCandidates(second.sessionId);
+      return service.listCandidates({ sessionId: second.sessionId })[0]!;
+    }
+
+    it('merges into a superseded memory again once its successor is deleted', () => {
+      insertMemory('revived');
+      supersede('revived', 'successor');
+      forget('successor');
+
+      const candidate = extract();
+
+      expect(candidate.mergeTargetMemoryId).toBe('revived');
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('revived');
+    });
   });
 
   it('persists only approved candidates with promotion provenance and derived_from links', () => {

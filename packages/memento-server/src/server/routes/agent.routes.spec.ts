@@ -88,6 +88,8 @@ describe('agent integration routes', () => {
         project_id TEXT,
         source_session_id TEXT,
         confidence REAL,
+        is_deleted INTEGER DEFAULT 0,
+        superseded_by TEXT,
         created_at TEXT
       );
       CREATE TABLE memory_link (
