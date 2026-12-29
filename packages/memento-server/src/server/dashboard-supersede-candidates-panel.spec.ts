@@ -635,4 +635,21 @@ describe('supersede candidates panel: request failures', () => {
     await flushPromises();
     expect(status(page)).toBe('총 1건');
   });
+
+  it('judged_again 뒤 목록을 읽는 동안 다른 행을 눌러도 처리하려던 쌍을 고른다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    let finishList = () => {};
+    serve(page, [CANDIDATE, other], async () => {
+      page.fetchMock.mockImplementationOnce(() => new Promise((done) => {
+        finishList = () => done({ ok: true, status: 200, json: async () => ({ candidates: [CANDIDATE, other] }) });
+      }));
+      return { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) };
+    });
+    await pressDismiss(page);
+    page.tbody.children[1]!.listeners.click![0]!();
+    finishList();
+    await flushPromises();
+    expect(selectedOldId(page)).toBe('mem_old');
+  });
 });

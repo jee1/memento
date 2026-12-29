@@ -367,12 +367,16 @@
 
   /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
   async function reloadSamePair(staleId) {
-    state.pinnedPair = pairOf(
+    const pair = pairOf(
       state.candidates.find(function (c) {
         return c.id === staleId;
       }),
     );
-    const loaded = await loadList(state.pinnedPair ? undefined : selectNone);
+    // 조회 실패에 대비해 pin 도 남긴다. 조회 중의 행 클릭은 pin 을 풀기 때문에 고를 때는 pair 를 직접 쓴다.
+    state.pinnedPair = pair;
+    const loaded = await loadList(function (candidates) {
+      return pair ? findPairId(candidates, pair) : '';
+    });
     if (loaded) {
       setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
     } else if (loaded === false) {
