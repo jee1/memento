@@ -367,6 +367,22 @@ describe('보관을 켠 설치: 다시 보냄', () => {
   });
 });
 
+describe('보관을 켠 설치: 쓰는 동안 여유가 줄어듦', () => {
+  it.each([['바닥 아래로 내려가면 거절하고 남기는 것이 없다', 1, false], ['바닥까지면 저장한다', 0, true]])('64MiB 를 넘는 파일을 쓰다 %s', async (_name, short, kept) => {
+    mementoConfig.sttCommand = STT;
+    mementoConfig.sttMaxSeconds = 14_400;
+    const sound = put('a.wav', wav(4300, 1));
+    disk.free = 1024 * MIB;
+    disk.onWrite = () => { disk.free = 512 * MIB - short; };
+    const result = await call({ content: '회의', attachments: [sound] });
+    if (kept) expect([payload(result).attachments[0].stored, copies().length, stages()]).toEqual([true, 1, []]);
+    else {
+      expect(JSON.stringify(result)).toContain('attachment_storage_full');
+      expectNothingLeft();
+    }
+  });
+});
+
 describe('보관을 켠 설치: 여유가 모자란 뒤 다시 보냄', () => {
   const FULL = 'attachment_storage_full';
   const NO_ROOM = 512 * MIB - 1;

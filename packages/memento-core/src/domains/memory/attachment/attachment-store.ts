@@ -200,8 +200,11 @@ export interface StoreStage {
   discard(): Promise<void>;
 }
 
-/** 임시 파일을 열고 조각을 받는다. 이름이 될 sha256 은 쓴 바이트로 여기서 센다. 실패하면 임시 파일을 지우고 던진다 */
-export async function openStoreStage(root: string, signal?: AbortSignal): Promise<StoreStage> {
+/**
+ * 임시 파일을 열고 조각을 받는다. 이름이 될 sha256 은 쓴 바이트로 여기서 센다. 실패하면 임시 파일을 지우고 던진다.
+ * dbName 을 주면 쓰는 동안에도 여유를 본다: 시작할 때의 셈은 함께 쓰는 다른 호출과 받아쓰기 사본의 크기를 모른다
+ */
+export async function openStoreStage(root: string, signal?: AbortSignal, dbName?: string): Promise<StoreStage> {
   // 폴더 확인은 동기라 상한으로 끊지 못한다. 멈춘 디스크는 이 여유 조회에서 먼저 걸린다
   await copyStep(() => statfs(root).catch(() => null), signal);
   ensureOwnedDir(root, toStoreError);
@@ -243,6 +246,7 @@ export async function openStoreStage(root: string, signal?: AbortSignal): Promis
         // 느린 디스크에서 마지막 한 번에 오래 묶이지 않고 시간 상한을 본다
         await copyStep(() => out.datasync(), signal);
         unsynced = 0;
+        if (dbName !== undefined) await assertStoreRoom(root, dbName, 0, signal);
       }),
     finish: () =>
       guarded(async () => {

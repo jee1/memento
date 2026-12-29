@@ -42,6 +42,7 @@ export type PendingCopy = ({ staged: StagedCopy } | { held: HeldCopy }) & {
 /** 이 호출의 보관 계획. 임시 파일은 made 에 쌓아 실패하면 모두 지운다 */
 export interface StorePlan {
   root: string;
+  dbName: string;
   maxBytes: number;
   made: PendingCopy[];
   /** 여유가 모자란 호출에서만 채운다. 이미 보관한 파일과 같은 첨부와 그 sha256 */
@@ -52,7 +53,7 @@ export interface StorePlan {
 export function storePlanFor(dbName: string): StorePlan | null {
   const maxBytes = mementoConfig.attachmentStoreMaxBytes;
   const root = maxBytes > 0 ? resolveStoreRoot(dbName) : null;
-  return root ? { root, maxBytes, made: [], held: new Map() } : null;
+  return root ? { root, dbName, maxBytes, made: [], held: new Map() } : null;
 }
 
 /**
@@ -63,7 +64,7 @@ export async function assertRoomForCopies(plan: StorePlan, db: Database.Database
   const copied = opened.filter((file) => file.size <= plan.maxBytes);
   const assertRoom = async (files: readonly OpenedInboxAttachment[]): Promise<void> => {
     const total = files.reduce((sum, file) => sum + file.size, 0);
-    if (total > 0) await assertStoreRoom(plan.root, db.name, total, signal);
+    if (total > 0) await assertStoreRoom(plan.root, plan.dbName, total, signal);
   };
   try {
     await assertRoom(copied);
@@ -99,7 +100,7 @@ export interface CopySink {
 
 /** 상한은 실제로 받은 바이트로 건다. 열 때 잰 크기는 그 뒤 파일이 자라면 맞지 않는다 */
 export async function openCopySink(plan: StorePlan, signal?: AbortSignal): Promise<CopySink> {
-  const stage = await openStoreStage(plan.root, signal);
+  const stage = await openStoreStage(plan.root, signal, plan.dbName);
   let total = 0;
   return {
     async write(chunk) {
