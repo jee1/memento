@@ -293,7 +293,11 @@ docker compose up -d memento-mcp-server
 - 복사본은 기억과 수명이 같다. 그 파일을 쓰는 기억이 모두 지워지면 함께 지우고, 자동 정리로 지워질 때도 같다. 오래 안 쓰인 기억의 자동 정리 기본 기한은 `working` 48시간, `episodic` 30일, `procedural` 90일, `semantic` 180일이다. 핀으로 고정한 기억은 자동 정리에서 빠진다. 오래 둘 파일은 받는 폴더에 둔다.
 - 저장하고 남는 디스크 여유가 512MiB 와 DB 파일 크기 중 큰 값보다 작으면 `attachment_storage_full` 로 거절하고, 기억도 복사본도 만들지 않는다. 쓰는 중에 디스크가 차도 같다.
 - 파일 DB 에서만 보관한다. `:memory:` 와 `file:` 로 연 DB 는 켜도 보관하지 않는다.
-- 이미 저장된 첨부 기억의 파일을 거슬러 올라가 복사하지 않는다. 복사본을 조회하고 내려받는 길은 아직 없다.
+- 이미 저장된 첨부 기억의 파일을 거슬러 올라가 복사하지 않는다.
+- `recall` 결과 `attachments` 칸의 `copy.state` 가 복사본의 상태다. `stored` 는 파일이 저장한 크기 그대로 있다. `missing` 은 보관했는데 지금 없다. `not_stored` 는 보관하지 않았다. `stored` 면 stdio 서버는 복사본의 절대 경로 `path` 를, HTTP 서버는 내려받기 주소 `download` 를 함께 준다. 보관을 끄면 보관한 적이 있는 기억에만 이 칸이 나온다.
+- `memory_injection` 의 첨부 줄은 받는 폴더의 원본이 없거나 바뀌었고 복사본이 있으면 「복사본 있음」 과 복사본의 자리를 적는다.
+- HTTP 서버의 복사본은 대시보드에 로그인해 「기억 찾기」 에서 기억을 열고 「복사본 내려받기」 로 받는다(`GET /admin/attachments/:id`). API 토큰과 MCP 도구로는 받지 못한다.
+- 지웠던 기억을 되살려도 이미 지운 복사본은 돌아오지 않는다. 받는 폴더에 원본이 있으면 다시 `remember` 한다.
 
 서버 임시 파일은 `<DB 폴더>/tmp/attachments/` 에 0700 으로 두고, 1시간 지난 것은 기동 때 지운다. 이 폴더와 `tmp/stt-spool/` 이 서버 사용자의 폴더이고 남이 쓸 수 없는 넓은 권한(예: 0755)이면 0700 으로 되돌려 쓴다. 링크, 남의 폴더, 그룹이나 남이 쓸 수 있는 폴더는 쓰지 않는다(#2109). 서버를 띄우는 사용자를 바꾸면(예: root 와 uid 1001 사이) 두 폴더만이 아니라 DB, `-wal`, `-shm` 도 앞 사용자 것으로 남아 첨부가 `attachment_conversion_failed` 이거나 서버가 `readonly database` 로 뜨지 않는다. 기동 로그의 경고를 보고 서버를 멈춘 뒤 데이터 폴더 전체의 주인을 새 사용자로 맞춘다(명령은 [docker-deploy-procedure.md](../operations/ko/docker-deploy-procedure.md) 백업 디렉터리 절, #2111). 재시작 뒤까지 확인하려면 변환 패키지를 넣은 이미지로 `scripts/docker-attachment-restart-smoke.sh <이미지>` 를 돌린다. docker 에서 받는 폴더를 켜는 법은 `docker-compose.override.example.yml` 의 주석 블록을 따른다. 받는 폴더 볼륨은 base compose 에 없다.
 
