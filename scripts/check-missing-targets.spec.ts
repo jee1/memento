@@ -158,6 +158,56 @@ describe('checkMissingTargets 경계', () => {
   });
 });
 
+describe('checkMissingTargets 무늬와 복사 방식', () => {
+  it('workflow 무늬는 점 파일과 0~1개 글자를 맞춘다', () => {
+    expect(rules({
+      '.github/workflows/ci.yml': lines("paths: ['docker/**', '**/*.yml', 'src/*.jsx?', 'src/*.tsx?']"),
+      'docker/.env.example': '',
+      'src/a.js': '',
+    })).toEqual(['workflow-path-missing:.github/workflows/ci.yml:1']);
+    expect(rules({ '.github/workflows/ci.yml': "paths: ['docker/**', '**/*.yml', 'src/*.jsx?']", 'docker/.env.example': '', 'src/a.js': '' })).toEqual([]);
+  });
+
+  it('폴더와 dist 무늬, 맨 앞 슬래시가 붙은 COPY', () => {
+    expect(rules({
+      Dockerfile: lines('FROM n', 'COPY packages/*/ ./', 'COPY --from=b /app/packages/*/dist ./', 'COPY tsconfig.?son /scripts ./', 'COPY gone/*/dist ./'),
+      'packages/a/src/x.ts': '',
+      'tsconfig.json': '',
+      'scripts/a.ts': '',
+    })).toEqual(['docker-copy-missing:Dockerfile:5']);
+  });
+
+  it('파일을 하나씩, 무늬로, 앞 단계의 /app 째로 복사한 이미지', () => {
+    const files = {
+      'package.json': '{"scripts": {"a": "tsx scripts/a.ts"}}',
+      'scripts/a.ts': "import './b.js';\nopenDb();",
+      'scripts/b.ts': '',
+    };
+    for (const Dockerfile of [
+      lines('FROM n', 'COPY scripts/a.ts scripts/b.ts ./scripts/'),
+      lines('FROM n', 'COPY scripts/*.ts ./scripts/'),
+      lines('FROM n AS b', 'COPY . .', 'FROM n', 'COPY --from=b /app ./'),
+    ]) expect(rules({ ...files, Dockerfile })).toEqual([]);
+    expect(rules({ ...files, Dockerfile: lines('FROM n', 'COPY scripts/a.ts ./scripts/') })).toEqual(['image-file-not-shipped:scripts/a.ts:1']);
+  });
+
+  it('npm 이 늘 넣는 파일과 선언 파일만 있는 모듈', () => {
+    expect(rules({
+      'package.json': '{"files": ["scripts/a.js"], "main": "lib/i.js"}',
+      'scripts/a.js': lines("import '../package.json';", "import '../lib/i.js';", "const here = '.';", "import './types.js';"),
+      'scripts/index.js': '',
+      'scripts/types.d.ts': '',
+      'lib/i.js': '',
+    })).toEqual(['npm-file-not-shipped:scripts/a.js:4']);
+  });
+
+  it('따옴표로 감싼 파일과 scripts 안의 줄 번호', () => {
+    expect(rules({
+      'package.json': lines('{"version": "1",', '"scripts": {', '"version": "node \\"scripts/gone.js\\""', '}}'),
+    })).toEqual(['package-script-missing:package.json:3']);
+  });
+});
+
 describe('checkMissingTargets 일부러 둔 곳', () => {
   const image = {
     Dockerfile: lines('FROM node', 'COPY scripts/ ./scripts/'),

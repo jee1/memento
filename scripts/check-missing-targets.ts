@@ -10,6 +10,7 @@
  * - image-file-not-shipped: DB 를 여는 npm 명령이 마지막 이미지에 없는 파일을 가리킴
  *
  * dist 는 빌드 산출물이라 같은 자리의 src 파일이 있으면 있다고 본다.
+ * `.dockerignore` 와, `paths: [` 뒤에 줄을 바꾼 배열은 읽지 않는다.
  * 일부러 없는 파일을 가리키는 줄은 EXPECTED 에 까닭과 함께 적는다.
  *
  * 사용법: npx tsx scripts/check-missing-targets.ts [--root=<폴더>] [--format=text|json] [--ci]
@@ -41,6 +42,8 @@ interface Context extends Tree {
   isFile: (path: string) => boolean;
   /** 확장자나 index 를 뺀 import 경로가 가리키는 파일 */
   resolveModule: (path: string) => string | undefined;
+  /** 무늬에 맞는 파일이나 폴더가 있는가. dist 무늬는 src 로도 본다 */
+  matchesAny: (glob: string) => boolean;
   /** import 가 닿는 파일이 있는가. index 없는 폴더는 치지 않고 dist 산출물은 친다 */
   providesModule: (path: string) => boolean;
   /** 파일, 폴더, dist 산출물까지 쳐서 있는가 */
@@ -57,7 +60,7 @@ interface ImportRef {
 }
 
 /** 실행 파일 뒤의 `watch` 와 옵션(`--import tsx`, `--no-warnings`)을 지나 첫 파일 인자를 잡는다. */
-const RUNNER = /(?:^|[\s;&|"'(])(?:node|tsx|bash|sh|python3)(?:\s+watch)?(?:\s+-{1,2}\w[\w-]*(?:=\S+)?(?:\s+(?!-|\S+\.(?:ts|js|mjs|cjs|sh|py)\b)[\w@./-]+(?=\s))?)*\s+((?:\.\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:ts|js|mjs|cjs|sh|py))\b/g;
+const RUNNER = /(?:^|[\s;&|"'(])(?:node|tsx|bash|sh|python3)(?:\s+watch)?(?:\s+-{1,2}\w[\w-]*(?:=\S+)?(?:\s+(?!-|\S+\.(?:ts|js|mjs|cjs|sh|py)\b)[\w@./-]+(?=\s))?)*\s+["']?((?:\.\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:ts|js|mjs|cjs|sh|py))\b/g;
 const CHANGE_DIR = /(?:^|[\s;&|"'(])cd\s+([\w@.-][\w@./-]*)/g;
 const REPO_PATH = /\b((?:packages|apps|scripts|static|config|src)\/[\w@./-]+\.(?:ts|js|mjs|cjs|sh|json))\b/g;
 const OPENS_DB = /\b(?:resolveDbPath|openDb|openReadonlyDatabase|initializeDatabase|createMementoCore|DB_PATH|better-sqlite3)\b/;
@@ -80,7 +83,7 @@ const sourceOfDist = (path: string): string => path.replace(DIST, '$1src');
 const trimDot = (path: string): string => posix.normalize(path).replace(/^\.\//, '').replace(/\/$/, '');
 
 /** 깨진 JSON 은 알리고 빈 값으로 넘겨 나머지 검사를 잇는다. */
-function readManifest(tree: Tree, path: string): { name?: string; files?: string[]; scripts?: Record<string, string> } {
+function readManifest(tree: Tree, path: string): { name?: string; files?: string[]; main?: string; bin?: string | Record<string, string>; scripts?: Record<string, string> } {
   try {
     return JSON.parse(tree.read(path)) as ReturnType<typeof readManifest>;
   } catch {
@@ -95,6 +98,11 @@ function lineOf(text: string, index: number): { line: number; snippet: string } 
   return { line: text.slice(0, index).split('\n').length, snippet: text.slice(start, end < 0 ? undefined : end).trim() };
 }
 
+/** package.json 의 scripts 안에서 name 명령이 적힌 줄 */
+function scriptLine(manifest: string, name: string): { line: number; snippet: string } {
+  return lineOf(manifest, Math.max(0, manifest.indexOf(`${JSON.stringify(name)}:`, manifest.indexOf('"scripts"'))));
+}
+
 function createContext(tree: Tree, findings: MissingTargetFinding[]): Context {
   const files = new Set(tree.paths);
   const dirs = new Set<string>(['.', '']);
@@ -104,7 +112,7 @@ function createContext(tree: Tree, findings: MissingTargetFinding[]): Context {
   const has = (path: string): boolean => files.has(path) || dirs.has(path);
   const resolveModule = (path: string): string | undefined => {
     const stem = path.replace(/\.([cm]?)js$/, '');
-    const swapped = stem === path ? [] : ['.ts', '.tsx', '.mts', '.cts'].map((ext) => stem + ext);
+    const swapped = stem === path ? [] : ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.d.mts', '.d.cts'].map((ext) => stem + ext);
     return [...EXTENSIONS.map((ext) => path + ext), ...swapped].find((candidate) => files.has(candidate));
   };
   const orBuilt = (exists: (path: string) => boolean) => (path: string): boolean => {
@@ -117,10 +125,12 @@ function createContext(tree: Tree, findings: MissingTargetFinding[]): Context {
   };
   const providesModule = orBuilt((path) => resolveModule(path) !== undefined);
   const provides = orBuilt((path) => has(path) || resolveModule(path) !== undefined);
+  const matchesAny = (glob: string): boolean => [glob, sourceOfDist(glob)]
+    .some((g) => tree.paths.some((path) => matchesGlob(path, g)) || [...dirs].some((dir) => matchesGlob(dir, g)));
   const report: Context['report'] = (rule, file, line, snippet) => {
     if (!EXPECTED.some((e) => e.rule === rule && e.file === file && e.snippet === snippet)) findings.push({ rule, file, line, snippet });
   };
-  return { ...tree, has, isFile: (path) => files.has(path), resolveModule, providesModule, provides, report };
+  return { ...tree, has, isFile: (path) => files.has(path), resolveModule, matchesAny, providesModule, provides, report };
 }
 
 /** `import { type A }` 처럼 이름마다 type 이 붙어 남는 것이 없는가 */
@@ -196,8 +206,7 @@ function checkPackageScripts(ctx: Context): void {
     const base = posix.dirname(path);
     for (const [name, command] of Object.entries(readManifest(ctx, path).scripts ?? {})) {
       if (!runsMissing(ctx, command, [base, ...changedDirs(command).map((dir) => posix.join(base, dir))])) continue;
-      const text = ctx.read(path);
-      const at = lineOf(text, Math.max(0, text.indexOf(`"${name}":`)));
+      const at = scriptLine(ctx.read(path), name);
       ctx.report('package-script-missing', path, at.line, at.snippet);
     }
   }
@@ -206,7 +215,12 @@ function checkPackageScripts(ctx: Context): void {
 const unquote = (text: string): string => text.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 function checkWorkflows(ctx: Context): void {
-  const globMissing = (glob: string): boolean => glob !== '' && !glob.startsWith('!') && !ctx.paths.some((p) => matchesGlob(p, glob));
+  // GitHub 필터의 `*` 는 점으로 시작하는 이름도 맞추고 `?` 는 앞 글자가 0~1개라는 뜻이라, matchesGlob 에 맞게 바꾼다.
+  const candidates = ctx.paths.flatMap((p) => [p, p.replace(/(^|\/)\./g, '$1')]);
+  const globMissing = (filter: string): boolean => {
+    const glob = filter.replace(/([^*/])\?/g, '{$1,}');
+    return glob !== '' && !glob.startsWith('!') && !candidates.some((p) => matchesGlob(p, glob));
+  };
   for (const path of ctx.paths.filter((p) => /^\.github\/workflows\/.+\.ya?ml$/.test(p))) {
     const rows = ctx.read(path).split('\n');
     // working-directory 와 cd 는 run 의 다른 줄에 오기도 하므로 같은 파일에 적힌 폴더를 모두 후보로 본다.
@@ -247,7 +261,7 @@ function dockerCommands(text: string): { command: string; line: number; snippet:
   return out;
 }
 
-/** COPY 들과, 마지막 단계가 `FROM <앞 단계>` 로 이어받은 단계까지의 번호 */
+/** COPY 들과, 마지막 단계의 번호. `FROM <앞 단계>` 나 `COPY --from=<앞 단계> /app` 로 통째로 이어받은 단계도 넣는다 */
 function readDockerfile(text: string): { copies: CopyLine[]; finalStages: Set<number> } {
   const copies: CopyLine[] = [];
   const stages: { base: string; name: string | undefined }[] = [];
@@ -262,18 +276,20 @@ function readDockerfile(text: string): { copies: CopyLine[]; finalStages: Set<nu
     // `COPY <<EOF` 는 파일이 아니라 이어지는 글을 넣는다.
     copies.push({ sources: words.slice(0, -1).filter((w) => !w.startsWith('<<')), from, line, snippet, stage: stages.length - 1 });
   }
-  const finalStages = new Set<number>();
-  for (let i = stages.length - 1; i >= 0;) {
-    finalStages.add(i);
-    const { base } = stages[i] ?? {};
-    i = stages.slice(0, i).findLastIndex((stage) => stage.name === base);
+  const finalStages = new Set(stages.length > 0 ? [stages.length - 1] : []);
+  for (const i of finalStages) {
+    const wholeCopies = copies.filter((c) => c.stage === i && c.sources.some((source) => /^\/app\/?$/.test(source)));
+    for (const name of [stages[i]?.base, ...wholeCopies.map((c) => c.from?.toLowerCase())]) {
+      const from = stages.slice(0, i).findLastIndex((stage) => stage.name !== undefined && stage.name === name);
+      if (from >= 0) finalStages.add(from);
+    }
   }
   return { copies, finalStages };
 }
 
 /** 이미지 안 `/app/...` 경로를 저장소 경로로 바꾼다. 저장소와 무관한 경로는 undefined. */
 function repoPathOfCopy(copy: CopyLine, source: string): string | undefined {
-  const path = copy.from === undefined ? source : /^\/app\/(.+)$/.exec(source)?.[1];
+  const path = copy.from === undefined ? source.replace(/^\/(?=.)/, '') : /^\/app\/(.+)$/.exec(source)?.[1];
   return path === undefined || path.startsWith('node_modules') || path.includes('$') ? undefined : trimDot(path);
 }
 
@@ -282,29 +298,31 @@ function checkDockerfiles(ctx: Context): void {
     for (const copy of readDockerfile(ctx.read(path)).copies) {
       const missing = copy.sources
         .map((source) => repoPathOfCopy(copy, source))
-        .some((p) => p !== undefined && !(p.includes('*') ? ctx.paths.some((q) => matchesGlob(q, p)) : p === 'dist' || ctx.provides(p)));
+        .some((p) => p !== undefined && !(/[*?[]/.test(p) ? ctx.matchesAny(p) : p === 'dist' || ctx.provides(p)));
       if (missing) ctx.report('docker-copy-missing', path, copy.line, copy.snippet);
     }
   }
 }
 
-const under = (path: string, prefixes: readonly string[]): boolean =>
-  prefixes.some((prefix) => prefix === '.' || path === prefix || path.startsWith(`${prefix}/`));
+/** path 가 목록의 파일, 폴더 아래, 무늬 가운데 하나에 드는가 */
+const under = (path: string, patterns: readonly string[]): boolean => patterns.some((p) => p === '.' || path === p
+  || path.startsWith(`${p}/`) || matchesGlob(path, p) || matchesGlob(path, `${p}/**`));
 
 function checkNpmFiles(ctx: Context): void {
   if (!ctx.has('package.json')) return;
-  const { files } = readManifest(ctx, 'package.json');
+  const { files, main: entry = 'index.js', bin = {} } = readManifest(ctx, 'package.json');
   if (!files) return;
-  const matches = (path: string, pattern: string): boolean => under(path, [pattern]) || matchesGlob(path, pattern) || matchesGlob(path, `${pattern}/**`);
+  // package.json, main, bin 은 files 에 없어도 npm 이 넣는다.
+  const always = ['package.json', entry, ...(typeof bin === 'string' ? [bin] : Object.values(bin))].map(trimDot);
   const kept = files.filter((file) => !file.startsWith('!')).map(trimDot);
   const dropped = files.filter((file) => file.startsWith('!')).map((file) => trimDot(file.slice(1)));
-  const isShipped = (path: string): boolean => kept.some((p) => matches(path, p)) && !dropped.some((p) => matches(path, p));
+  const isShipped = (path: string): boolean => always.includes(path) || (under(path, kept) && !under(path, dropped));
   for (const path of ctx.paths.filter((p) => isSourceFile(p) && !isTestFile(p) && isShipped(p))) {
     const text = ctx.read(path);
     const source = parseSource(path, text);
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
-        const targets = node.text.startsWith('.')
+        const targets = /^\.\.?\/./.test(node.text)
           ? [ctx.resolveModule(trimDot(posix.join(posix.dirname(path), node.text))) ?? '']
           : [...node.text.matchAll(REPO_PATH)].map((m) => m[1] ?? '');
         if (targets.some((t) => ctx.isFile(t) && !isShipped(t))) {
@@ -333,18 +351,23 @@ function checkImageCommands(ctx: Context): void {
     for (const ref of importsOf(path, ctx.read(path))) {
       if (ref.typeOnly || !ref.specifier.startsWith('.')) continue;
       const resolved = trimDot(posix.join(posix.dirname(path), ref.specifier));
-      if (!under(resolved, shipped)) {
+      const next = ctx.resolveModule(resolved);
+      if (!under(resolved, shipped) && !(next !== undefined && under(next, shipped))) {
         ctx.report('image-file-not-shipped', path, ref.line, ref.snippet);
         continue;
       }
-      const next = ctx.resolveModule(resolved);
       if (next !== undefined && isSourceFile(next)) follow(next);
     }
   };
-  const targets = new Set(Object.values(scripts).flatMap((command) => [...command.matchAll(RUNNER)]
-    .filter((m) => !BUILDS_FIRST.test(command.slice(0, m.index)))
-    .map((m) => trimDot(m[1] ?? ''))));
-  for (const target of targets) {
+  /** 이미지에서 쓸 만한 실행 대상과 그것을 처음 부르는 명령 이름 */
+  const targets = new Map<string, string>();
+  for (const [name, command] of Object.entries(scripts)) {
+    for (const match of command.matchAll(RUNNER)) {
+      const target = trimDot(match[1] ?? '');
+      if (!BUILDS_FIRST.test(command.slice(0, match.index)) && !targets.has(target)) targets.set(target, name);
+    }
+  }
+  for (const [target, name] of targets) {
     // 공용 도우미가 DB 함수를 다시 내보내므로, DB 를 여는지는 명령 파일의 글로만 가른다.
     // 산출물은 저장소에 없으므로 같은 자리의 소스를 읽는다.
     const source = ctx.isFile(target) ? target : ctx.resolveModule(sourceOfDist(target));
@@ -353,8 +376,7 @@ function checkImageCommands(ctx: Context): void {
       if (source === target) follow(target);
       continue;
     }
-    const manifest = ctx.read('package.json');
-    const at = lineOf(manifest, manifest.indexOf(target));
+    const at = scriptLine(ctx.read('package.json'), name);
     ctx.report('image-file-not-shipped', 'package.json', at.line, at.snippet);
   }
 }
