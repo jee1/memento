@@ -7,9 +7,9 @@
  */
 import { applyRanges, assignedRanges, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
 import {
-  closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, INDENTED, isAlreadyMasked, isAssignedReference, isCliSecret, isCountPrefix,
-  isCheckResult, isNamedHolder, isPlainLiteral, isPlainValue, isReference,
-  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH,
+  CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, INDENTED, isAlreadyMasked, isAssignedReference,
+  isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainLiteral, isPlainValue, isReference,
+  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NAMED_SECRET, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH,
 } from './text-redaction-exemptions.js';
 import type { RedactionRule } from './types.js';
 
@@ -210,8 +210,7 @@ function maskQuotedValue(value: string, rule: RedactionRule, separator: string, 
   const innerScheme = LEADING_SCHEME.exec(quoted.inner)?.[0] ?? '';
   const isName = value.length <= NESTED_QUOTED_NAME_LIMIT && INDENTED.test(separator)
     && NESTED_NAME.test(`${quoted.inner}:`) && /^\s{0,8}:\s/.test(after);
-  // `typeof token === 'string'`
-  if (/==/.test(separator) && PLAIN_WORD.test(quoted.inner)) return undefined;
+  if (/==/.test(separator) && PLAIN_WORD.test(quoted.inner)) return undefined; // `typeof token === 'string'`
   if (isName || isQuotedReference(quoted)) return undefined;
   return `${quoted.open}${innerScheme}[REDACTED:${rule}]${quoted.close}`;
 }
@@ -220,8 +219,8 @@ function maskQuotedValue(value: string, rule: RedactionRule, separator: string, 
 function maskAssignedValue(text: string, found: RegExpExecArray): { masked: string; end: number; rule: RedactionRule } | undefined {
   const [head, name = '', digits = '', keyQuote, separator = ''] = found;
   const lowerName = name.toLowerCase();
-  // `{"key": "Enter"}` 는 흔한 자료 모양이라 따옴표로 싼 key 는 보지 않는다.
-  if (lowerName === 'key' && (keyQuote || digits)) return undefined;
+  // `{"key": "Enter"}`, `event.key === "Enter"` 는 흔한 모양이라 따옴표로 싼 key 와 비교하는 key 는 보지 않는다.
+  if (lowerName === 'key' && (keyQuote || digits || /==\s/.test(separator))) return undefined;
   const rule = assignedRule(name);
   const start = found.index + head.length;
   const quotedValue = matchAt(ASSIGNED_QUOTED_VALUE, text, start);
@@ -330,15 +329,15 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
     .replace(CLI_SECRET_FLAG, (match: string, flag: string, value: string) => {
       const quoted = unquote(value);
       const inner = quoted?.inner ?? value;
-      if (isReference(inner) || inner.startsWith('-') || /^--no-/i.test(flag) || (!quoted && (isSecretNameLabel(inner) || !isCliSecret(flag, inner)))) return match;
-      const tail = quoted ? quoted.close : /["'][)}\]]{0,3}$/.exec(value.slice(1))?.[0] ?? ''; // 글로 적은 명령의 닫는 따옴표
+      if (isReference(inner) || inner.startsWith('-') || /^--no-/i.test(flag) || (!quoted && (isSecretNameLabel(inner) || !isCliSecret(flag, inner.replace(CLOSING_BACKTICK, ''))))) return match;
+      const tail = quoted ? quoted.close : /["'`][)}\].,:;]{0,3}$/.exec(value.slice(1))?.[0] ?? ''; // 글로 적은 명령의 닫는 따옴표
       return `${flag}${quoted?.open ?? ''}${mask(assignedRule(flag.replace(/^.*?(?=password|passwd|token|secret|api)/i, '')))}${tail}`;
     })
     .replace(ENV_PASS, (match: string, name: string, value: string) => {
       const quoted = unquote(value);
       const inner = quoted?.inner ?? value;
-      if (isPlainLiteral(inner) || isCheckResult(inner) || (name !== 'PASS=' && !(looksLikePassword(inner) && hasMixedCharacters(inner)))) return match;
-      return `${name}${quoted?.open ?? ''}${maskLogin()}${quoted?.close ?? ''}`;
+      if (isPlainLiteral(inner) || isCheckResult(inner.replace(CLOSING_BACKTICK, '')) || (name !== 'PASS=' && !(looksLikePassword(inner) && hasMixedCharacters(inner)))) return match;
+      return `${name}${quoted?.open ?? ''}${maskLogin()}${quoted?.close ?? CLOSING_BACKTICK.exec(inner)?.[0] ?? ''}`;
     })
     .replace(ENV_FALLBACK, (match: string, head: string, name: string, _quote: string, value: string) =>
       SECRET_ENV_NAME.test(name) && looksLikePassword(value) ? `${head}${mask(assignedRule(name))}` : match)
@@ -438,9 +437,10 @@ export function redactString(value: string, counts: RedactionCounts): string {
   return redactMatches(text, TRAILING_RULES, counts);
 }
 
-/** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값만 바꾼다. */
+/** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값과 `password=값` 처럼 이름을 함께 적은 값만 바꾼다. */
 export function redactIdentifier(value: string, counts: RedactionCounts = new Map()): string {
-  const text = redactMatches(value, STANDALONE_RULES, counts).replace(KEY_BY_PREFIX, (match: string) => {
+  const known = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK], ...STANDALONE_RULES], counts);
+  const text = (NAMED_SECRET.test(known) ? redactAssignments(known, counts) : known).replace(KEY_BY_PREFIX, (match: string) => {
     // `sk-learn-platform-demo`, `pk_table_index` 처럼 낱말을 이은 이름은 키가 아니다.
     if (!/[A-Za-z0-9]{16}/.test(match) || !/\d/.test(match)) return match;
     increment(counts, 'API_KEY');

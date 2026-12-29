@@ -44,9 +44,14 @@ const CODE_TOKENS = /^(?:[A-Za-z_$][\w$]*(?![\w$])|\d+(?![\w$])|"[^"]*(?:"|$)|'[
 const MEMBER_REFERENCE = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*){0,6}\??\.[\w$]*(?:password|passwd|token|secret|key|authorization)$/i;
 const KNOWN_TEXT =
   /^(?:|[A-Z]+(?:_[A-Z]+)+|(?:[A-Za-z]{1,20}[_-]){0,4}[a-z]{0,20}(?:[Pp]assword|[Pp]asswd|[Tt]oken|[Ss]ecret|[Kk]ey|[Cc]redentials?|[Aa]uthorization)|hex|binary|latin1|base64(?:url)?|(?:utf|UTF)-?8|(?:sha|SHA)-?(?:1|256|384|512)|md5)$/;
+/** 조사로 끝난 한글 뒤에 문장이 이어지는 자리: `token: 세션을 가리키는 값` */
+const HANGUL_SENTENCE = /^[가-힣]+[을를은는의에] [가-힣]/;
 const PUNCTUATION_ONLY = /^(?:[-*#|>.=]{1,3}[}\])]{0,2}|\$?[[{(]{1,3}[\]})]*)$/;
 const OBJECT_LITERAL = /^\{["']?[\w$]{1,60}["']?:/;
-const OPENED_OBJECT = /^\{["']?[\w$]{1,60}["']?:(?:$|["']?\[REDACTED:)/;
+const OPENED_OBJECT = /^\{["']?[\w$]{1,60}["']?:(?:$|["']?\[REDACTED:[A-Z_]+\])/;
+/** 닫은 묶음이나 묶음 안의 따옴표 글 바로 뒤에 다른 글이 붙은 자리 */
+const GLUED_TO_OBJECT = /\}["'`]?[\w&?$%@#!/+-]|:(?:"[^"]*"|'[^']*')(?!$|[\s,}\]\\])|\[REDACTED:[A-Z_]+\][^\s,;)}\]"'`\\.]/;
+const NESTED_OBJECT = /^\{["']?[\w$]{1,60}["']?:[{[]/;
 /** 이름과 타입만 적은 자리: `token: Promise<string>` */
 const TYPE_ANNOTATION =
   /^(?:Promise|Map|Set|Array|ReadonlyArray|Record|Partial|Readonly|Optional|List|Dict)<(?:string|number|boolean|unknown|any|void|null|undefined|object|Buffer|Date|str|int|[<>[\]|])*[)}]*$/;
@@ -59,6 +64,8 @@ const CALL_ARGUMENT = /[\w$]\((?:[^()]*,)?\s*[\w$]{0,40}$/;
 const MEMBER_TARGET = /[\w$]\.[\w$]{0,40}$/;
 const REQUEST_MEMBER = /^(?:req|request|this|self|ctx|context|props|params|args|options|opts|body)\??\./;
 const HANGUL_ONLY = /^[가-힣ㄱ-ㅎㅏ-ㅣ.,!?()~]+$/;
+/** 값 대신 상태나 종류를 적은 한글 */
+const HANGUL_STATE = /^(?:없음|있음|필수|선택|생략|미정|미설정|문자열|숫자|비밀번호|토큰|시크릿)[.,!?)]{0,2}$/;
 /** `/etc/app`, `~/keys`, `C:\work` */
 export const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
 export const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
@@ -66,6 +73,10 @@ const COUNT_WORD =
   /(?:^|[^a-z])(?:max|min|next|prev|last|num|total|used|per|input|output|prompt|completion|context|cached|pad|eos|bos|unk|sep|stop|start|end)[_-]?$/;
 export const FILE_OR_NAME = /\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
 
+/** 식별자 안의 `password=값`. `cache_key:1` 같은 식별자가 있어 key 는 보지 않는다. */
+export const NAMED_SECRET = /(?:api[_-]?key|token|password|passwd|pwd|secret|credentials?|authorization)\s*[:=]\s*\S/i;
+/** 문서에서 명령을 싼 백틱의 닫는 쪽 */
+export const CLOSING_BACKTICK = /`[)}\].,:;]{0,3}$/;
 /** 명령이 아니라 선택 항목을 설명하는 글에서 `--password` 뒤에 오는 낱말 */
 const FLAG_PROSE =
   /^(?:options?|flags?|arguments?|args?|parameters?|params?|values?|is|are|was|and|or|for|to|with|if|in|on|must|should|can|from|as|when|will|not)[.,:;)]?$/i;
@@ -157,13 +168,13 @@ export function isAlreadyMasked(value: string): boolean {
   return /^[=>]{0,2}(?:\\{0,4}["']){0,3}(?:Bearer\s+)?\[REDACTED:[A-Z_]+\][)}\]"':\\]*$/.test(value);
 }
 
-/** 이름 붙은 값 자리에서 그대로 두는 글. 띄지 않고 `=` 로 이은 한글은 값으로 본다. */
-function isPlainAssigned(value: string, separator: string): boolean {
+/** 이름 붙은 값 자리에서 그대로 두는 글. 한글은 상태나 종류를 적은 낱말만 그대로 둔다. */
+function isPlainAssigned(value: string): boolean {
   return isAssignedReference(value)
     || PLAIN_WORD.test(withoutClosers(value))
     || ENV_LOOKUP.test(value)
     || PUNCTUATION_ONLY.test(value)
-    || (separator !== '=' && HANGUL_ONLY.test(value));
+    || HANGUL_STATE.test(value);
 }
 
 /**
@@ -189,12 +200,14 @@ export function looksLikePassword(value: string): boolean {
 
 /** `token=>hash(token)` 처럼 받은 이름을 그대로 쓰는 함수인지 */
 function isArrowBody(name: string, separator: string, value: string): boolean {
-  return separator.startsWith('=>') && /^[a-z][A-Za-z]*\(/.test(value) && value.slice(value.indexOf('(') + 1).startsWith(name);
+  return separator.startsWith('=>') && /^[a-z][A-Za-z]*\(/.test(value) && namesOnlyKnownText(value)
+    && value.slice(value.indexOf('(') + 1).startsWith(name);
 }
 
 function isTokenCount(before: string, value: string): boolean {
   if (isCountPrefix(before)) {
-    return /^\d{1,7}(?:\.\d{1,4})?[)\]};]?$/.test(value) || (!before.endsWith('-') && /^[a-z]{1,10}[)\]};]?$/.test(value));
+    return /^\d{1,7}(?:\.\d{1,4})?[)\]};]?$/.test(value) || /^[a-z][A-Za-z]{0,40}\.(?:length|size|count)$/.test(value)
+      || (!before.endsWith('-') && /^[a-z]{1,10}[)\]};]?$/.test(value));
   }
   return /[A-Za-z]_?$/.test(before) && !/(?:access|auth)[_-]?$/i.test(before) && /^\d{1,3}[)\]};]?$/.test(value);
 }
@@ -203,7 +216,7 @@ function isTokenCount(before: string, value: string): boolean {
 export function closesNameLiteral(text: string, nameStart: number, valueStart: number): boolean {
   const quote = text.charAt(valueStart);
   const opened = text.slice(Math.max(0, nameStart - 40), nameStart).replace(/\w+$/, '');
-  return /["']/.test(quote) && opened.endsWith(quote) && /^[)\]]/.test(text.slice(valueStart + 1, valueStart + 2));
+  return /["']/.test(quote) && opened.endsWith(quote) && /^[)\]]{1,8}(?:[;,]|\s?\{)?(?:$|\s)/.test(text.slice(valueStart + 1, valueStart + 13));
 }
 
 /** 같은 줄이나 들여 쓴 다음 줄에 이어지는 이름인지. 그 이름의 값은 이어서 따로 본다. */
@@ -223,8 +236,9 @@ export function isSecretNameLabel(value: string): boolean {
   return /[:=]$/.test(value) && WHOLE_SECRET_NAME.test(value.slice(0, -1));
 }
 
-/** 묶음의 여는 자리인지. 묶음 안의 값은 이어서 따로 본다. */
+/** 묶음의 여는 자리인지. 묶음 안의 값은 이어서 따로 본다. 이름 없이 겹친 묶음과 닫은 뒤에 붙은 글은 값으로 본다. */
 function isOpenedObject(value: string, separator: string, keyQuote: string | undefined): boolean {
+  if (keyQuote === undefined && (NESTED_OBJECT.test(value) || GLUED_TO_OBJECT.test(value))) return false;
   return (OPENED_OBJECT.test(value) && (keyQuote !== undefined || !value.endsWith(':') || /\s$/.test(separator)))
     || (OBJECT_LITERAL.test(value) && (keyQuote !== undefined || NESTED_SECRET_NAME.test(value)));
 }
@@ -235,7 +249,8 @@ export function isPlainValue(text: string, found: RegExpExecArray, value: string
   const [head, name = '', , keyQuote, separator = ''] = found;
   const end = found.index + head.length + value.length;
   const after = text.slice(end, end + 80);
-  if (isAlreadyMasked(value) || isPlainAssigned(value, separator) || isNestedName(separator, value, after)) return true;
+  if (HANGUL_SENTENCE.test(value + after.slice(0, 2))) return true;
+  if (isAlreadyMasked(value) || isPlainAssigned(value) || isNestedName(separator, value, after)) return true;
   if (keyQuote !== undefined && isOpenedObject(value, separator, keyQuote)) return true;
   if (NAMED_ARGUMENT_CALL.test(value) || /(?:==|=>)\s+$/.test(separator)) return true;
   // `key:value` 는 짝의 모양을 말하는 글이다.

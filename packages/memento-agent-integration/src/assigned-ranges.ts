@@ -2,7 +2,7 @@
  * 이름이 붙은 값의 자리를 이름마다 따로 구한다.
  *
  * 값 안에서 다른 이름이 시작하면 그 이름의 값이 앞 값의 끝을 넘기도 한다. 이름을 규칙 순서대로 보고,
- * 본 값은 같은 길이의 채움 글자로 바꿔 다음 이름이 그 자리를 한 덩이로 읽게 한다.
+ * 본 값은 같은 길이의 채움 글자로 바꿔 다음 이름이 그 자리를 한 덩이로 읽게 한다. 그대로 두는 따옴표 글도 같다.
  */
 import type { RedactionRule } from './types.js';
 
@@ -35,26 +35,33 @@ function render(value: string, rule: RedactionRule): string {
 /** 그대로 두지 않는 값의 자리. isKept 가 참인 값은 안쪽을 이어서 본다. */
 export function assignedRanges(text: string, isKept: (found: AssignedValue) => boolean): MaskedRange[] {
   const ranges: MaskedRange[] = [];
+  /** 채움 글자로 바꾼 글과, 그중 가린 자리만 바꾼 글. 값인지는 뒤쪽 글로 본다. */
   let current = text;
+  let shown = text;
   for (const [rule, names] of NAMED_VALUES) {
     let next = '';
+    let nextShown = '';
     let done = 0;
     names.lastIndex = 0;
     for (let found = names.exec(current); found; found = names.exec(current)) {
       const [head, name = '', separator = '', value = ''] = found;
       const start = found.index + head.length - value.length;
-      if (FILLED.test(value) || isKept({ index: found.index, name, separator, value, rule })) {
+      const end = found.index + head.length;
+      const isPlain = FILLED.test(value) || isKept({ index: found.index, name, separator, value: shown.slice(start, end), rule });
+      if (isPlain && !/^["']/.test(value)) {
         names.lastIndex = start;
         continue;
       }
-      const end = found.index + head.length;
+      next += current.slice(done, start) + FILL.repeat(end - start);
+      nextShown += shown.slice(done, start) + (isPlain ? shown.slice(start, end) : FILL.repeat(end - start));
+      done = end;
+      if (isPlain) continue;
       // `token==값` 의 둘째 기호는 값이 아니라 구분이다.
       const from = start + (/^[=>]{1,2}(?=.)/.exec(value)?.[0].length ?? 0);
       ranges.push({ start: from, end, masked: render(text.slice(from, end), rule), rule });
-      next += current.slice(done, start) + FILL.repeat(end - start);
-      done = end;
     }
     current = next + current.slice(done);
+    shown = nextShown + shown.slice(done);
   }
   return ranges;
 }

@@ -129,6 +129,18 @@ const MASKED: Array<[text: string, expected: string]> = [
   ['pwd:\n  MadeUp:', 'pwd:\n  [REDACTED:PASSWORD]'],
   ['return password==700001', 'return password==[REDACTED:PASSWORD]'],
   ['open(host,password: aB<cD x)', 'open(host,password: [REDACTED:PASSWORD] x)'],
+  ['credentials={"token":{"user":"madeup"}}', 'credentials=[REDACTED:CREDENTIAL]"}}'],
+  ['credentials={"password":"abcd"}&next=madeup', 'credentials=[REDACTED:CREDENTIAL]'],
+  ['secret={token:"x"madeup', 'secret=[REDACTED:CREDENTIAL]'],
+  [`"password=")${PW}"`, '"password="[REDACTED:PASSWORD]"'],
+  ['rows.map(secret=>hmac(secret+"made-up-words"))', 'rows.map(secret=>[REDACTED:CREDENTIAL]"))'],
+  [`api-key="".${PW}`, 'api-key=[REDACTED:CREDENTIAL]'],
+  [`password="token:""${PW}"`, 'password="[REDACTED:PASSWORD]"'],
+  ['password: 지어낸값', 'password: [REDACTED:PASSWORD]'],
+  ['token: 지어낸값 (임시)', 'token: [REDACTED:TOKEN] (임시)'],
+  [`key=="${PW}"`, 'key=="[REDACTED:CREDENTIAL]"'],
+  [`\`REDIS_PASS=${PW}\``, '`REDIS_PASS=[REDACTED:PASSWORD]`'],
+  [`\`run --token ${PW}\`, next`, '`run --token [REDACTED:TOKEN]`, next'],
   [`service-name-01.eyJ${'aB3'.repeat(5)}.${'cD4'.repeat(5)}.${'eF5'.repeat(5)}`, 'service-name-01.[REDACTED:TOKEN]'],
   ['one@example.com-two@example.com', '[REDACTED:EMAIL]'],
   [`https://${ghToken}@git.example/a.git`, 'https://[REDACTED:TOKEN]@git.example/a.git'],
@@ -296,6 +308,13 @@ const PLAIN: string[] = [
   'psql --no-password mydb',
   'password="$(op read op://vault/app/password)"',
   'password="$DB_PASSWORD"',
+  "if (event.key === 'Enter') run();",
+  "typeof key === 'symbol'",
+  'const charsPerToken = text.length / count;',
+  '`--max-token 4096`, `--model x`',
+  '`E2E_PASS=1`',
+  'password: 없음',
+  'x.startsWith("password:") && y',
 ];
 
 describe('글 정리 규칙', () => {
@@ -347,6 +366,12 @@ describe('구조가 있는 값', () => {
       a: 'keep',
     });
     expect(Object.keys(output as object)).toEqual(Object.keys(input));
+  });
+
+  it('이름과 식별자에 이름을 붙여 적은 값을 가린다', () => {
+    expect(redactStructured({ request_id: `password=${PW}`, [`token: ${PW}`]: 1, session_id: 'cache_key:12' })).toEqual({
+      request_id: 'password=[REDACTED:PASSWORD]', 'token: [REDACTED:TOKEN]': 1, session_id: 'cache_key:12',
+    });
   });
 
   it('이름과 식별자 칸은 토큰 모양인 값만 가리고 항목 수를 지킨다', () => {
