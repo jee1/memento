@@ -14,7 +14,7 @@
 
 ## 저장 전 마스킹
 
-규칙은 `src/text-redaction.ts` 한 곳에 있고 훅 수집, 서버 수집, 세션 요약이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
+규칙은 `src/text-redaction.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
 
 - 이름이 붙은 값: `password=`, `token:`, `"api_key": "..."`, `DB_SECRET=`, `REDIS_PASS=`, `pass: "..."`, `--token <값>`, `--password <값>`, `curl -u user:<값>`, `scheme://user:<값>@host`, `Authorization` 과 `Bearer` 뒤의 값
 - 여러 겹으로 적은 값: `credentials:` 아래 줄의 `password:`, `password: |` 아래 들여 쓴 글, `APP_SECRETS={"이름":"<값>"}`, `$(...)` 안의 인자, `process.env.X || "<값>"` 의 기본값
@@ -24,7 +24,7 @@
 
 JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으로 아는 토큰 규칙만 쓴다.
 
-코드(`token: string`, `password = readPassword()`), 환경 변수 참조(`${TOKEN}`), 커밋이나 커밋 주소라고 적힌 40자 sha 는 그대로 둔다.
+타입 표기(`token: string`), 환경 변수 참조(`${TOKEN}`, `process.env.DB_PASSWORD`), 커밋이나 커밋 주소라고 적힌 40자 sha 는 그대로 둔다. 호출과 참조는 선언이나 인자처럼 코드 안에 있을 때(`const password = readPassword()`) 그대로 두고, `이름=값` 만 있는 줄에서는 값으로 본다.
 
 ## Codex
 

@@ -6,6 +6,7 @@ import { redactStructured, redactText } from './text-redaction.js';
 // 아래 값은 모두 지어낸 것이다. 저장소의 비밀 값 검사에 걸리지 않게 이어 붙여 만든다.
 const PW = ['made', 'up', 'Pw9'].join('');
 const LONG = `madeUp${'x7'.repeat(12)}`;
+const ghToken = `ghp_${'a1B2'.repeat(9)}`;
 
 const MASKED: Array<[text: string, expected: string]> = [
   [`{"password": "${PW}"}`, '{"password": "[REDACTED:PASSWORD]"}'],
@@ -91,6 +92,58 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`log\\nghp_${'a1B2'.repeat(9)}`, 'log\\n[REDACTED:TOKEN]'],
   [`x\\npassword=${PW}`, 'x\\npassword=[REDACTED:PASSWORD]'],
   ['x\\n010-1234-5678', 'x\\n[REDACTED:PHONE]'],
+  // 설정 줄의 값
+  ['secret=app.prod.key', 'secret=[REDACTED:CREDENTIAL]'],
+  ['password: Correct.Horse.Secret', 'password: [REDACTED:PASSWORD]'],
+  [`password=getIt(${PW})`, 'password=[REDACTED:PASSWORD]'],
+  ['password = aB(value);', 'password = [REDACTED:PASSWORD];'],
+  [`password={a:${PW}}`, 'password=[REDACTED:PASSWORD]'],
+  [`password=<${PW}>`, 'password=[REDACTED:PASSWORD]'],
+  ['password={{value}}', 'password=[REDACTED:PASSWORD]'],
+  [`PASSWORD=env.${PW}`, 'PASSWORD=[REDACTED:PASSWORD]'],
+  ['password=process.env[value', 'password=[REDACTED:PASSWORD]'],
+  ['pwd=/value/x', 'pwd=[REDACTED:PASSWORD]'],
+  ['password:\n  abcdefghijklmn=', 'password:\n  [REDACTED:PASSWORD]'],
+  ["password='$MADEUP2024'", "password='[REDACTED:PASSWORD]'"],
+  ['password=process.env.PW||madeup', 'password=[REDACTED:PASSWORD]'],
+  [`credentials:\n  password = ${PW}`, 'credentials:\n  password = [REDACTED:PASSWORD]'],
+  ['password=secret_value:\n"value": x', 'password=[REDACTED:PASSWORD]\n"value": x'],
+  [`token: Map<${PW}>`, 'token: [REDACTED:TOKEN]'],
+  [`token==${PW}`, 'token==[REDACTED:TOKEN]'],
+  ['key=>abcdef', 'key=>[REDACTED:CREDENTIAL]'],
+  [`password=${' '.repeat(80)}${PW}`, `password=${' '.repeat(80)}[REDACTED:PASSWORD]`],
+  [`password=a.${'b'.repeat(1_200)}.token`, 'password=[REDACTED:PASSWORD]'],
+  [`x-eyJ${'aB3'.repeat(300)}.${'cD4'.repeat(8)}.${'eF5'.repeat(8)}`, 'x-[REDACTED:TOKEN]'],
+  [`${'x'.repeat(80)}@example.com`, '[REDACTED:EMAIL]'],
+  ['admin-token: madeup', 'admin-token: [REDACTED:TOKEN]'],
+  ['next-token: madeup', 'next-token: [REDACTED:TOKEN]'],
+  ['BACKEND_TOKEN=7000001', 'BACKEND_TOKEN=[REDACTED:TOKEN]'],
+  [`api-key: ""${PW}""`, 'api-key: ""[REDACTED:API_KEY]""'],
+  [`password = """${PW}\n${PW}"""`, 'password = """[REDACTED:PASSWORD]"""'],
+  [`password = \\"\\"\\"${PW}\\"\\"\\"`, 'password = \\"\\"\\"[REDACTED:PASSWORD]\\"\\"\\"'],
+  [`password="$DB""${PW}"`, 'password="$DB"[REDACTED:PASSWORD]'],
+  [`token: x-api-key: ${PW}`, 'token: x-api-key: [REDACTED:API_KEY]'],
+  [`password = token = ${PW}`, 'password = token = [REDACTED:TOKEN]'],
+  [`Authorization: Bearer: ${PW}`, 'Authorization: Bearer: [REDACTED:TOKEN]'],
+  ['pwd:\n  MadeUp:', 'pwd:\n  [REDACTED:PASSWORD]'],
+  ['return password==700001', 'return password==[REDACTED:PASSWORD]'],
+  ['open(host,password: aB<cD x)', 'open(host,password: [REDACTED:PASSWORD] x)'],
+  [`service-name-01.eyJ${'aB3'.repeat(5)}.${'cD4'.repeat(5)}.${'eF5'.repeat(5)}`, 'service-name-01.[REDACTED:TOKEN]'],
+  ['one@example.com-two@example.com', '[REDACTED:EMAIL]'],
+  [`https://${ghToken}@git.example/a.git`, 'https://[REDACTED:TOKEN]@git.example/a.git'],
+  [`--password : "${PW}"`, '--password : "[REDACTED:PASSWORD]"'],
+  [`--password ="${PW} ${PW}"`, '--password ="[REDACTED:PASSWORD]"'],
+  [`--password api-key: ${PW}`, '--password api-key: [REDACTED:API_KEY]'],
+  // 문장과 명령
+  [`비밀번호는 ${PW}를 입력`, '비밀번호는 [REDACTED:PASSWORD]를 입력'],
+  [`비밀번호는 ${PW}을 써`, '비밀번호는 [REDACTED:PASSWORD]을 써'],
+  [`비밀번호는 ${PW}도 같아`, '비밀번호는 [REDACTED:PASSWORD]도 같아'],
+  [`비밀번호는 ${PW}로만 접속돼`, '비밀번호는 [REDACTED:PASSWORD]로만 접속돼'],
+  [`비밀번호는 ${PW}니까`, '비밀번호는 [REDACTED:PASSWORD]니까'],
+  [`비밀번호는 ${PW}요`, '비밀번호는 [REDACTED:PASSWORD]요'],
+  [`curl -u admin:'${PW}' https://x.test`, "curl -u admin:'[REDACTED:PASSWORD]' https://x.test"],
+  [`curl -u admin:"${PW}" https://x.test`, 'curl -u admin:"[REDACTED:PASSWORD]" https://x.test'],
+  ['http://localhost:3000,admin@example.com', 'http://localhost:3000,[REDACTED:EMAIL]'],
 ];
 
 const PLAIN: string[] = [
@@ -204,6 +257,21 @@ const PLAIN: string[] = [
   'E2E_PASS: true',
   '`"key:value" 형식` 으로 적는다',
   'api_key: API 키 오류',
+  'const token: string = readToken();',
+  'this.token = createToken(user);',
+  'token := newToken(ctx)',
+  'nextToken: cursor',
+  'maxToken = 4096',
+  'credentials:\n  password:\n    file: config.json',
+  '<input password="" type="x">',
+  "if (typeof token === 'string') {}",
+  '비밀번호를 config.json 으로만 관리한다',
+  '비밀번호는 bcrypt로만 저장한다',
+  '토큰은 JWT도 된다',
+  'if (line.startsWith("password:")) {\n  count += 1;\n}\nconsole.log("done");',
+  // 일의 번호
+  'order id 901231-2234567',
+  'run id 010 1234 5678',
 ];
 
 describe('글 정리 규칙', () => {
@@ -263,6 +331,10 @@ describe('구조가 있는 값', () => {
     expect(redactStructured({ [first]: 1, [second]: 2, session_id: first, trace_id: 'f'.repeat(32) })).toEqual({
       '[REDACTED:API_KEY]': 1, '[REDACTED:API_KEY]#1': 2, session_id: '[REDACTED:API_KEY]', trace_id: 'f'.repeat(32),
     });
+    const taken = { '[REDACTED:API_KEY]#1': 'a', [first]: 'b', [second]: 'c' };
+    expect(Object.values(redactStructured(taken) as object)).toEqual(['a', 'b', 'c']);
+    const names = { pk_agent_session_index: 1, project_id: 'example.com/acme/sk-learn-platform-demo' };
+    expect(redactStructured(names)).toEqual(names);
   });
 
   it('pass 와 token 칸은 값의 모양을 함께 본다', () => {
@@ -301,6 +373,7 @@ describe('긴 글', () => {
     '주민번호', '주민번호 1', '901231-', '010-', '010-1234-', '+82 ', '+1 ', '123-', 'Bearer ', 'Bearer a', 'eyJ', '-eyJ', ' eyJ', 'pass:"', 'pass: "a1b2" ', 'curl -u "a:', ' -u "a:b', 'password: aB.c(', 'password:a.b("', 'password: A<', 'eyJaaaaaaaa.', 'sk-', '-sk-', 'ghp_',
     'github_pat_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----BEGIN A A ', 'service-account', 'commit ', 'Aa1', 'f', 'f'.repeat(31) + ' ', '<', '${', '$(', 'a.b',
     'token={a:', 'token="$(', 'token=a.b(', 'token:\n token:', 'password: |\n  a\n', 'SECRETS={', 'SECRETS={"a":"', 'process.env.X || "', '\\n', '\\nghp_', 'token==', 'X_PASS: ', 'password is: ',
+    'token = ', 'password=\n', 'const token=', 'const a = {', 'f(token=', 'f(a, ', 'x.token = ', 'eyJaaaaaaaa-', '-eyJaaaaaaaa', 'eyJaaaaaaaa.aaaaaaaa.', 'a%', '%@a.', 'order id ', "curl -u a:'", " -u a:'b", '비밀번호는 a1b2c3d4를 ',
   ];
 
   it.each(units.map((unit) => [JSON.stringify(unit), unit]))('32KB 를 채운 %s 를 짧은 시간에 끝낸다', (_name, unit) => {
