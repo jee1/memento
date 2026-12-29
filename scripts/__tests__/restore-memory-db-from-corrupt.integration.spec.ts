@@ -6,7 +6,7 @@
 import Database from 'better-sqlite3';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -282,6 +282,29 @@ describe('restore-memory-db-from-corrupt (#1886)', () => {
 
       expect(result.status, result.output).toBe(1);
       expect(resultOf(result.output, 'memory_attachment')).toEqual({ table: 'memory_attachment', status: 'partial', rows: 1, skipped_missing_memory: 1 });
+      expect(copyOwners(target)).toEqual(['m-1']);
+    }, 120_000);
+
+    it('reports copied rows as copied when the source rows cannot be counted', () => {
+      const { source, target } = caseFiles();
+      let broken: Array<{ rootpage: number }> = [];
+      let pageSize = 0;
+      seedWithCopy(source, (db) => {
+        broken = db
+          .prepare(`SELECT rootpage FROM sqlite_master WHERE name IN ('idx_memory_attachment_sha', 'sqlite_autoindex_memory_attachment_1')`)
+          .all() as Array<{ rootpage: number }>;
+        pageSize = db.pragma('page_size', { simple: true }) as number;
+        db.pragma('wal_checkpoint(TRUNCATE)');
+      });
+      expect(broken).toHaveLength(2);
+      const fd = openSync(source, 'r+');
+      for (const { rootpage } of broken) writeSync(fd, Buffer.alloc(pageSize, 0xff), 0, pageSize, (rootpage - 1) * pageSize);
+      closeSync(fd);
+
+      const result = restore(source, target);
+
+      expect(result.status, result.output).toBe(1);
+      expect(resultOf(result.output, 'memory_attachment')).toEqual({ table: 'memory_attachment', status: 'partial', rows: 1, skipped_missing_memory: 'unknown' });
       expect(copyOwners(target)).toEqual(['m-1']);
     }, 120_000);
 

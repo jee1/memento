@@ -207,6 +207,15 @@ const srcTables = new Set(
   }
 }
 
+/** Source rows left out of the copy. The copy is already committed, so a source that cannot be counted (a broken index) is 'unknown', not a failed copy. */
+function skippedRows(db, table, copied) {
+  try {
+    return db.prepare(`SELECT count(*) AS c FROM src."${table}"`).get().c - copied;
+  } catch {
+    return 'unknown';
+  }
+}
+
 function dropVecTriggers(db, table) {
   if (table !== 'memory_embedding') return;
   for (const name of [
@@ -266,12 +275,12 @@ for (const table of tablesToCopy) {
       if (dropsAttachments) droppedAttachments = tgt.prepare('DELETE FROM memory_attachment WHERE memory_id NOT IN (SELECT id FROM memory_item)').run().changes;
       return inserted;
     })();
-    const missing = isAttachment ? tgt.prepare(`SELECT count(*) AS c FROM src."${table}"`).get().c - info.changes : 0;
+    const missing = isAttachment ? skippedRows(tgt, table, info.changes) : 0;
     results.push({
       table,
-      status: missing ? 'partial' : 'ok',
+      status: missing === 0 ? 'ok' : 'partial',
       rows: info.changes,
-      ...(missing ? { skipped_missing_memory: missing } : {}),
+      ...(missing === 0 ? {} : { skipped_missing_memory: missing }),
     });
     if (droppedAttachments && dropsAttachments && !tablesToCopy.includes('memory_attachment')) results.push({ table: 'memory_attachment', status: 'partial', removed_missing_memory: droppedAttachments });
   } catch (error) {
