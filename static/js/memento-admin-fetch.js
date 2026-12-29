@@ -31,7 +31,11 @@
   }
 
   function performFetch(url, opts, retriedAfterAuthReset) {
-    return fetch(url, opts).then(function (response) {
+    const fetchOpts = Object.assign({}, opts);
+    if (fetchOpts.timeoutMs && typeof AbortSignal.timeout === 'function') {
+      fetchOpts.signal = AbortSignal.timeout(fetchOpts.timeoutMs);
+    }
+    return fetch(url, fetchOpts).then(function (response) {
       const dashboardAuth = getDashboardAuth();
       if (
         response.status === 401 &&

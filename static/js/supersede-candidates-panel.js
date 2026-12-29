@@ -82,9 +82,12 @@
   }
 
   function selectedCandidate() {
-    return state.candidates.find(function (c) {
-      return c.id === state.selectedId;
-    });
+    const pair = state.selectedPair;
+    return pair
+      ? state.candidates.find(function (c) {
+          return c.old_memory_id === pair.old_memory_id && c.new_memory_id === pair.new_memory_id;
+        })
+      : undefined;
   }
 
   function setStatus(text) {
@@ -208,6 +211,17 @@
     }
   }
 
+  /** 행을 고른다. 처리 중이면 고르지 않고, 골랐으면 true 를 돌려준다. */
+  function selectByUser(row) {
+    if (state.inFlight) {
+      setStatus(S.busy);
+      return false;
+    }
+    state.selectedPair = pairOf(row);
+    renderList();
+    return true;
+  }
+
   function renderList() {
     const tbody = ns.$('sc-table-body');
     if (!tbody) {
@@ -216,14 +230,21 @@
     while (tbody.firstChild) {
       tbody.removeChild(tbody.firstChild);
     }
+    const selected = selectedCandidate();
     state.candidates.forEach(function (row) {
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
-      if (row.id === state.selectedId) {
+      if (row === selected) {
         tr.classList.add('sc-row-selected');
       }
       const tdStatus = document.createElement('td');
-      tdStatus.textContent = lifecycleText(row);
+      const rowButton = document.createElement('button');
+      rowButton.type = 'button';
+      rowButton.classList.add('sc-row-button');
+      rowButton.textContent = lifecycleText(row);
+      rowButton.setAttribute('aria-pressed', row === selected ? 'true' : 'false');
+      rowButton.setAttribute('aria-label', lifecycleText(row) + ' 후보 선택: ' + String(row.old_content_preview || '').slice(0, 40) + ' / 새 글: ' + String(row.new_content_preview || '').slice(0, 40));
+      tdStatus.appendChild(rowButton);
       const tdVerdict = document.createElement('td');
       tdVerdict.textContent = S.verdictLabel[row.verdict] || row.verdict;
       const tdProject = document.createElement('td');
@@ -245,17 +266,19 @@
       tr.appendChild(tdProject);
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
-      tr.addEventListener('click', function () {
-        if (state.inFlight) {
-          setStatus(S.busy);
-          return;
+      tr.addEventListener('click', function (ev) {
+        if (selectByUser(row) && ev && ev.target && ev.target.classList && ev.target.classList.contains('sc-row-button')) {
+          const current = tbody.querySelector('.sc-row-selected');
+          const button = current && current.querySelector('.sc-row-button');
+          if (button && button.focus) {
+            button.focus();
+          }
         }
-        if (state.pinnedPair) {
-          state.pinnedPair = pairOf(row);
+      });
+      tr.addEventListener('keydown', function (ev) {
+        if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) {
+          ev.preventDefault();
         }
-        state.selectedId = row.id;
-        renderList();
-        renderDetail(row);
       });
       tbody.appendChild(tr);
     });
@@ -264,24 +287,19 @@
     } else if (state.pagination) {
       setStatus('총 ' + state.pagination.total_count + '건');
     }
-    if (state.selectedId === '') {
-      // 한 번만 비운다. 다음 새로고침은 다시 첫 행을 고른다.
-      state.selectedId = null;
-      renderDetail(undefined);
-    } else if (!selectedCandidate() && state.candidates[0]) {
-      state.selectedId = state.candidates[0].id;
-      renderDetail(state.candidates[0]);
-    } else {
-      renderDetail(selectedCandidate());
-    }
+    renderDetail(selectedCandidate());
   }
 
-  /** 쓰기 실패 문구를 고른다. 4xx 는 실패로 단정, 그 밖(연결 실패, 2xx 인데 JSON 아님, 5xx)은 결과를 모른다고 알린다. */
-  function actionFailureText(status, data) {
-    if (status >= 400 && status < 500) {
-      return S.actionFailed(data.code || data.error || String(status));
+  /** 쓰기 실패 문구를 고른다. 4xx 는 실패로 단정. 시간 초과와 그 밖(연결 실패, 2xx 인데 JSON 아님, 5xx)은 결과를 모른다고 알린다. */
+  function actionFailureText(result) {
+    const data = result.data;
+    if (result.status >= 400 && result.status < 500) {
+      return S.actionFailed(data.code || data.error || String(result.status));
     }
-    return S.actionUnknown(data.code || data.error || (status ? String(status) : '연결 실패'));
+    if (result.timedOut) {
+      return S.actionTimedOut;
+    }
+    return S.actionUnknown(data.code || data.error || (result.status ? String(result.status) : '연결 실패'));
   }
 
   async function postAction(action, id, reason, extra) {
@@ -289,10 +307,7 @@
       setStatus(S.busy);
       return;
     }
-    beginWrite();
-    const row = state.candidates.find(function (c) {
-      return c.id === id;
-    });
+    const dropped = beginWrite();
     try {
       const result = await ns.request('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
         method: 'POST',
@@ -300,46 +315,48 @@
         body: JSON.stringify(Object.assign({ reason: reason || 'dashboard' }, extra)),
       });
       if (result.data.code === 'judged_again') {
-        await reloadSamePair(id);
+        await reloadSamePair();
         return;
       }
       if (!result.ok) {
-        setStatus(actionFailureText(result.status, result.data));
-        pinIfUnknown(result.status, row);
+        await reportWriteFailure(actionFailureText(result), dropped);
         return;
       }
-      // 승인 뒤 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
-      if (!(await loadList(action === 'apply' ? selectNone : undefined))) {
-        state.pinnedPair = pairOf(row);
+      state.selectedPair = null;
+      if (!(await loadList())) {
         clearList();
-        setStatus(S.doneButListFailed);
+        setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
       } else if (action === 'apply') {
-        setStatus(S.applied);
+        setStatus(state.candidates.length ? S.applied : S.doneEmpty);
+      } else {
+        setStatus(state.candidates.length ? S.done : S.doneEmpty);
       }
     } finally {
       state.inFlight = false;
     }
   }
 
-  function selectNone() {
-    return '';
-  }
-
   function pairOf(row) {
     return row ? { old_memory_id: row.old_memory_id, new_memory_id: row.new_memory_id } : null;
   }
 
-  /** 4xx 가 아닌 실패는 쓰기가 적용됐을 수 있다. 다음 조회가 다른 쌍을 대신 고르면 다시 누를 때 그 쌍이 처리된다. */
-  function pinIfUnknown(status, row) {
-    if (status < 400 || status >= 500) {
-      state.pinnedPair = pairOf(row);
-    }
+  /** 처리 중의 조회는 refreshList 가 막고, 앞서 시작한 조회의 응답은 여기서 버린다. 쓰기가 읽던 조회를 버렸는지 돌려준다. */
+  function beginWrite() {
+    const dropped = state.loading;
+    state.loadSeq += 1;
+    state.loading = false;
+    state.inFlight = true;
+    return dropped;
   }
 
-  /** 처리 중의 조회는 refreshList 가 막고, 앞서 시작한 조회의 응답은 여기서 버린다. */
-  function beginWrite() {
-    state.inFlight = true;
-    state.loadSeq += 1;
+  /** 쓰기가 실패했는데 읽던 목록을 버렸으면 다시 읽는다. 그것도 실패하면 목록이 낡았다고 알린다. */
+  async function reportWriteFailure(message, dropped) {
+    if (dropped && !(await loadList())) {
+      clearList();
+      setStatus(message + ' ' + (state.filterRejected ? S.filterInvalid : S.listStale));
+      return;
+    }
+    setStatus(message);
   }
 
   function refreshList() {
@@ -350,11 +367,11 @@
     void loadList();
   }
 
-  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. */
+  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. 선택도 비워 새로고침이 누르지 않은 처리 버튼을 열지 않는다. */
   function clearList() {
+    state.selectedPair = null;
     state.candidates = [];
     state.pagination = null;
-    state.selectedId = '';
     renderList();
   }
 
@@ -363,7 +380,7 @@
       setStatus(S.busy);
       return;
     }
-    beginWrite();
+    const dropped = beginWrite();
     try {
       const result = await ns.request(
         '/admin/memory/items/' + encodeURIComponent(row.old_memory_id) + '/supersede/restore',
@@ -377,65 +394,54 @@
         },
       );
       if (!result.ok) {
-        setStatus(actionFailureText(result.status, result.data));
-        pinIfUnknown(result.status, row);
+        await reportWriteFailure(actionFailureText(result), dropped);
         return;
       }
+      state.selectedPair = null;
       if (!(await loadList())) {
-        state.pinnedPair = pairOf(row);
         clearList();
-        setStatus(S.doneButListFailed);
+        setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
+      } else {
+        setStatus(state.candidates.length ? S.done : S.doneEmpty);
       }
     } finally {
       state.inFlight = false;
     }
   }
 
-  /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
-  async function reloadSamePair(staleId) {
-    state.pinnedPair = pairOf(
-      state.candidates.find(function (c) {
-        return c.id === staleId;
-      }),
-    );
-    const loaded = await loadList(state.pinnedPair ? undefined : selectNone);
+  /** 다시 판정된 쌍은 목록에서 id 가 바뀐다. 선택은 쌍 그대로라 새 목록에서 다시 찾는다. */
+  async function reloadSamePair() {
+    const loaded = await loadList();
     if (loaded) {
-      setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
+      setStatus(selectedCandidate() ? S.judgedAgain : S.judgedAgainGone);
     } else {
       clearList();
-      setStatus(S.judgedAgainListFailed);
+      setStatus(state.filterRejected ? S.judgedAgainFilterInvalid : S.judgedAgainListFailed);
     }
   }
 
-  function findPairId(candidates, pair) {
-    const same = candidates.find(function (c) {
-      return c.old_memory_id === pair.old_memory_id && c.new_memory_id === pair.new_memory_id;
-    });
-    return same ? same.id : '';
-  }
-
-  /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
-  async function loadList(pickSelected) {
+  async function loadList() {
     setStatus('불러오는 중…');
     const seq = ++state.loadSeq;
+    state.loading = true;
     const result = await ns.request(ns.buildListUrl());
     // 늦게 도착한 이전 요청은 최신 요청의 결과를 덮지 않게 버린다.
     if (seq !== state.loadSeq) {
       return null;
     }
+    state.loading = false;
     if (!result.ok) {
-      setStatus(S.loadFailed);
+      state.filterRejected = result.status === 400;
+      setStatus(result.status === 400 ? S.filterInvalid : S.loadFailed);
       return false;
     }
+    state.filterRejected = false;
     const data = result.data;
     state.candidates = data.candidates || [];
     state.pagination = data.pagination || null;
-    if (pickSelected) {
-      state.selectedId = pickSelected(state.candidates);
-    } else if (state.pinnedPair) {
-      state.selectedId = findPairId(state.candidates, state.pinnedPair);
+    if (!selectedCandidate()) {
+      state.selectedPair = null;
     }
-    state.pinnedPair = null;
     renderList();
     return true;
   }
