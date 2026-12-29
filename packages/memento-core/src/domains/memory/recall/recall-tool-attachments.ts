@@ -9,7 +9,7 @@ import { filterCallerReadableOwnedIds } from '../../../tools/caller-scope.js';
 import type { SearchCaller } from '../../../shared/types/search.types.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { attachmentFreeContents, hideAttachmentText } from '../attachment/attachment-auto-text.js';
-import { attachmentViewsForMemoryIds, type AttachmentReader } from '../tools/attachment-locations.js';
+import { attachmentViewsForMemoryIds, copyPointerFor, type AttachmentReader } from '../tools/attachment-locations.js';
 import type { NeighborMemoryItem, RecallResultItem, RecallSearchItem } from './recall-tool-types.js';
 
 function hasAttachments(originSource: unknown): boolean {
@@ -31,7 +31,7 @@ export async function addRecallAttachments(
   if (!entries.some((e) => hasAttachments(e.originSource))) return results;
   try {
     const { attachmentViewsForOrigins } = await import('../attachment/attachment-read-view.js');
-    const views = await attachmentViewsForOrigins(entries, filterCallerReadableOwnedIds(context, entries.map((e) => e.id)), context.db);
+    const views = await attachmentViewsForOrigins(entries, filterCallerReadableOwnedIds(context, entries.map((e) => e.id)), context.db, copyPointerFor(context));
     if (views.size === 0) return results;
     return results.map((result) => {
       // steps_only 처럼 본문을 뺀 항목 꼴에는 붙이지 않는다

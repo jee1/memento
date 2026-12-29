@@ -5,6 +5,7 @@ import {
   withFixedMaterialTag as fixedTag,
 } from '../packages/memento-core/src/shared/utils/stored-material-fence.js';
 import { SERVER_LINE_HEADS } from '../packages/memento-core/src/shared/utils/server-line-heads.js';
+import { attachmentLocationLines } from '../packages/memento-core/src/domains/memory/tools/attachment-locations.js';
 import { attachmentNoteLines, fenceServerNotes as clientNotes } from '../packages/memento-client/src/attachment-notes.js';
 import { fenceStoredMaterial as clientFence } from '../packages/memento-client/src/stored-material-fence.js';
 
@@ -46,5 +47,12 @@ describe('저장 자료 경계 사본 일치 (core, memento-client)', () => {
       expect(noteTag(clientNotes(lines))).toBe(noteTag(coreNotes(lines)));
     }
     expect(clientNotes([])).toBe(coreNotes([]));
+    const copies = [{ state: 'stored', path: '/data/"c".png' }, { state: 'stored', download: '/admin/attachments/x' }, { state: 'missing' }, { state: 'not_stored' }] as const;
+    for (const state of ['present', 'missing', 'changed', undefined] as const) {
+      for (const copy of copies) {
+        const view = { index: 3, kind: 'image' as const, path: 'a', host_path: '/a.jpg', sha256: '', ...(state ? { state } : {}), copy };
+        expect(attachmentNoteLines(2, [view])).toEqual(attachmentLocationLines(2, [view]));
+      }
+    }
   });
 });

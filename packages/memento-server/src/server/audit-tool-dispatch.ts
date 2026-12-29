@@ -352,6 +352,7 @@ export function createToolDispatcher(options: {
         ...(auditContext.projectId ? { projectId: auditContext.projectId } : {}),
         ...(caller ? { caller } : {}),
         canReadMemories: scopesPermitRead(auditContext.scopes, auditContext.boundAgentId, auditContext.boundProjectId),
+        ...(auditContext.transport === 'mcp_stdio' ? { localFiles: true } : {}),
       });
       const result = await (options.execute ?? executeTool)(name, args, context);
       recordToolAudit(db, name, args, auditContext, 'success');

@@ -18,7 +18,7 @@ import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
 import { copyCleanup, copyStep } from './attachment-inbox-lane.js';
 import { ensureOwnedDir, isOwnedDir, narrowOwnedDir } from './attachment-owned-dir.js';
-import { insertStoredRow, storedFolders, storedMediaTypeOf, storeIdOf, type StoredCopyRow } from './attachment-store-rows.js';
+import { hasStoreTable, insertStoredRow, storedFolders, storedMediaTypeOf, storeIdOf, type StoredCopyRow } from './attachment-store-rows.js';
 
 const MARK_NAME = '.memento-store';
 const STAGE_DIR = 'tmp';
@@ -56,6 +56,16 @@ function realPathOf(target: string): string {
 export function resolveStoreRoot(dbName: string, configured: string | undefined = mementoConfig.attachmentStoreDir): string | null {
   if (dbName === '' || isSpecialDbPath(dbName)) return null;
   return configured ? path.resolve(configured) : path.join(path.dirname(realPathOf(path.resolve(dbName))), 'attachments');
+}
+
+/** 새 첨부의 복사본을 보관하는 설정인가 */
+export function isStoringEnabled(): boolean {
+  return mementoConfig.attachmentsEnabled && mementoConfig.attachmentStoreMaxBytes > 0;
+}
+
+/** 이 DB 가 복사본을 가질 수 있는 자리. 메모리 DB 이거나 표가 없으면 null */
+export function possibleStoreRoot(db: Database.Database): string | null {
+  return hasStoreTable(db) ? resolveStoreRoot(db.name) : null;
 }
 
 function dbPathFrom(root: string, dbName: string): string {

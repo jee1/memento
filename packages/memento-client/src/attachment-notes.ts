@@ -13,17 +13,27 @@ export interface AttachmentLocation {
   sha256: string;
   /** 서버의 첨부 기능이 켜져 있을 때만 */
   state?: 'present' | 'missing' | 'changed';
+  /** Memento 가 보관한 복사본. 보관한 적이 있는 서버의 recall 결과에만 온다. path 는 stdio 서버, download 는 HTTP 서버가 준다 */
+  copy?: { state: 'stored' | 'missing' | 'not_stored'; path?: string; download?: string };
 }
 
 const STATE_WORD: Record<NonNullable<AttachmentLocation['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
+
+/** 원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리 */
+function copyLocation({ state, copy }: AttachmentLocation): string | undefined {
+  if (state === 'present' || copy?.state !== 'stored') return undefined;
+  const at: unknown = copy.path ?? copy.download;
+  return typeof at === 'string' && at !== '' ? at : undefined;
+}
 
 /** position 은 앞 자료에서 그 기억의 번호(1부터). 서버가 준 JSON 이라 모양이 틀린 항목은 건너뛴다 */
 export function attachmentNoteLines(position: number, attachments: readonly AttachmentLocation[] | undefined): string[] {
   if (!Array.isArray(attachments)) return [];
   return (attachments as ReadonlyArray<AttachmentLocation | null>).flatMap((item) => {
     if (!item || !Number.isInteger(item.index) || typeof item.host_path !== 'string' || item.host_path === '') return [];
-    const word = item.state ? STATE_WORD[item.state] : undefined;
-    return [`${position}번 기억 첨부 ${item.index}${word ? ` (${word})` : ''}: ${JSON.stringify(item.host_path)}`];
+    const copyAt = copyLocation(item);
+    const word = copyAt ? '복사본 있음' : item.state && STATE_WORD[item.state];
+    return [`${position}번 기억 첨부 ${item.index}${word ? ` (${word})` : ''}: ${JSON.stringify(copyAt ?? item.host_path)}`];
   });
 }
 

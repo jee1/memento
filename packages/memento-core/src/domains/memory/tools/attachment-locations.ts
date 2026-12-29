@@ -9,7 +9,7 @@ import { logger } from '../../../shared/utils/logger.js';
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { selectAttachmentOriginSources } from '../repositories/memory-item-repository.js';
 import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
-import type { DescriptionStatus, RecallAttachment } from '../attachment/attachment-read-view.js';
+import type { CopyPointer, DescriptionStatus, RecallAttachment } from '../attachment/attachment-read-view.js';
 import type { TranscriptionStatus } from '../attachment/attachment-transcription-job.js';
 
 const STATE_WORD: Record<NonNullable<RecallAttachment['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
@@ -28,11 +28,18 @@ const DESCRIPTION_WORD: Partial<Record<DescriptionStatus, string>> = {
 };
 
 /** 묶임 칸이 없으면 운영자로 보아 위치를 모두 준다. 빠뜨려도 컴파일되니, 받은 ToolContext 를 그대로 넘기거나 attachmentReaderOf 로 만든다 */
-export type AttachmentReader = Pick<ToolContext, 'db' | 'boundAgentId' | 'boundProjectId' | 'canReadMemories'>;
+export type AttachmentReader = Pick<ToolContext, 'db' | 'boundAgentId' | 'boundProjectId' | 'canReadMemories' | 'localFiles'>;
+
+/** 이 기계의 파일을 여는 호출자에게만 복사본의 절대 경로를 준다 (10.7) */
+export function copyPointerFor(reader: Pick<AttachmentReader, 'localFiles'>): CopyPointer {
+  return reader.localFiles === true ? 'path' : 'download';
+}
 
 export async function attachmentViewsForMemoryIds(
   reader: AttachmentReader,
   ids: readonly string[],
+  /** 복사본의 상태도 묻는다. 부른 쪽이 찾은 기억에만 쓰고, 딸려 온 기억(연관, 이웃)에는 쓰지 않는다 */
+  opts: { copies?: boolean } = {},
 ): Promise<Map<string, RecallAttachment[]>> {
   try {
     const rows = selectAttachmentOriginSources(reader.db, ids);
@@ -44,6 +51,7 @@ export async function attachmentViewsForMemoryIds(
       rows.map((row) => ({ id: row.id, originSource: row.originSource })),
       owned,
       reader.db,
+      opts.copies ? copyPointerFor(reader) : undefined,
     );
   } catch (error) {
     // 덤이라 실패해도 응답을 막지 않는다
@@ -72,18 +80,20 @@ export async function withAttachmentLocations<T extends object>(
 
 /**
  * 서버 표시 경계의 위치 줄. 가리키는 기억은 주입 본문의 번호로, 번호가 없는 글(브리프, 연관 기억)은 id 로 적는다.
- * 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다
+ * 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다. 원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리를 적는다(10.7)
  */
 export function attachmentLocationLines(memory: number | string, views: readonly RecallAttachment[] = []): string[] {
   return views.map((v) => {
+    const copyAt = v.state !== 'present' && v.copy?.state === 'stored' ? v.copy.path ?? v.copy.download : undefined;
     const words = [
-      v.state && STATE_WORD[v.state],
+      copyAt ? '복사본 있음' : v.state && STATE_WORD[v.state],
       v.transcription && TRANSCRIPTION_WORD[v.transcription.state],
       v.described && DESCRIPTION_WORD[v.described.state],
     ].filter(Boolean).join(', ') || undefined;
+    const location = copyAt ?? v.host_path;
     return typeof memory === 'number'
-      ? SERVER_LINE_HEADS.injectionAttachment.render(memory, v.index, v.host_path, words)
-      : SERVER_LINE_HEADS.memoryAttachment.render(memory, v.index, v.host_path, words);
+      ? SERVER_LINE_HEADS.injectionAttachment.render(memory, v.index, location, words)
+      : SERVER_LINE_HEADS.memoryAttachment.render(memory, v.index, location, words);
   });
 }
 

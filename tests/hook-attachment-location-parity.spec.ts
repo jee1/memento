@@ -17,16 +17,18 @@ interface Combo {
   readonly state?: State;
   readonly transcription?: Transcription;
   readonly described?: Described;
+  readonly copy?: RecallAttachment['copy'];
 }
 
 const HOST_PATH = '/받는 폴더/a "b".jpg';
 
 /** recall 이 싣는 모양. 받아쓰기와 설명 상태는 `{ state }` 객체다 */
-const viewOf = ({ state, transcription, described }: Combo): RecallAttachment => ({
+const viewOf = ({ state, transcription, described, copy }: Combo): RecallAttachment => ({
   index: 2, kind: 'image', path: 'a.jpg', host_path: HOST_PATH, sha256: 'a'.repeat(64),
   ...(state ? { state } : {}),
   ...(transcription ? { transcription: { state: transcription } } : {}),
   ...(described ? { described: { state: described } } : {}),
+  ...(copy ? { copy } : {}),
 });
 
 const hookLines = (id: string, combo: Combo) => {
@@ -58,6 +60,12 @@ const COMBOS: readonly [string, Combo, string][] = [
   ['described done', { described: 'done' }, ''],
   ['described failed', { described: 'failed' }, '설명 실패'],
   ['transcription 과 described', { transcription: 'running', described: 'failed' }, '받아쓰는 중, 설명 실패'],
+  ['copy path', { state: 'missing', copy: { state: 'stored', path: '/보관/a "b".png' } }, '복사본 있음'],
+  ['copy download', { state: 'changed', copy: { state: 'stored', download: '/admin/attachments/x' } }, '복사본 있음'],
+  ['copy 만', { copy: { state: 'stored', download: '/admin/attachments/x' } }, '복사본 있음'],
+  ['copy 와 원본', { state: 'present', copy: { state: 'stored', download: '/admin/attachments/x' } }, '있음'],
+  ['copy missing', { state: 'missing', copy: { state: 'missing' } }, '없음'],
+  ['copy 와 나머지', { state: 'missing', transcription: 'cancelled', described: 'running', copy: { state: 'stored', path: '/a.wav' } }, '복사본 있음, 받아쓰기 취소, 설명 쓰는 중'],
   ['셋 다', { state: 'present', transcription: 'done', described: 'failed' }, '있음, 받아쓰기 끝, 설명 실패'],
 ];
 

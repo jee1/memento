@@ -4,7 +4,6 @@
  * 폴더와 표지를 만들지 않는다. 받는 폴더와 겹치거나 겹치는지 확인하지 못하면 아무것도 지우지 않고, 표지가 이 DB 의 것이 아닌 하위 폴더에서는 지우지 않고 알린다.
  */
 import type Database from 'better-sqlite3';
-import { mementoConfig } from '../../../shared/config/index.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { attachmentRowsOfFile, findDeadAttachmentFiles } from '../repositories/memory-item-repository.js';
 import { workerWrite } from './attachment-job-cleanup.js';
@@ -12,8 +11,8 @@ import { AttachmentError } from './attachment-errors.js';
 import { inboxStep, storeStep, type FileStep } from './attachment-inbox-lane.js';
 import { narrowOwnedDir } from './attachment-owned-dir.js';
 import { attachmentStoreConflict } from './attachment-path-guard.js';
-import { listStoredFileShas, markValueFor, pathExists, readStoreMark, removeStoredFile, resolveStoreRoot, storeDirFor, storeFolderFor, sweepStaleStages } from './attachment-store.js';
-import { deleteStoredRows, hasStoreTable, storedFolders, storedShas } from './attachment-store-rows.js';
+import { isStoringEnabled, listStoredFileShas, markValueFor, pathExists, possibleStoreRoot, readStoreMark, removeStoredFile, storeDirFor, storeFolderFor, sweepStaleStages } from './attachment-store.js';
+import { deleteStoredRows, storedFolders, storedShas } from './attachment-store-rows.js';
 
 /** 호출은 330초 안에 끝나 이보다 오래된 임시 파일은 쓰는 이가 없다 */
 const STALE_STAGE_MS = 60 * 60_000;
@@ -33,10 +32,6 @@ function warnDaily(where: string, outcome: PurgeOutcome, now: number, message: s
   logger.warn(message, { code: `attachment_store_${outcome}`, ...detail });
 }
 
-function isStoringEnabled(): boolean {
-  return mementoConfig.attachmentsEnabled && mementoConfig.attachmentStoreMaxBytes > 0;
-}
-
 /**
  * 이 DB 가 보관 폴더를 쓴 적이 있거나 쓰는 중인지. 끄고 행이 없으면 제 하위 폴더의 표지만 읽어 본다.
  * 표지가 있으면 켰던 설치라, 끄기 전에 복사하다 죽어 남은 임시 파일을 정리가 지운다
@@ -45,11 +40,6 @@ function activeStoreRoot(db: Database.Database): string | null {
   const root = possibleStoreRoot(db);
   if (!root) return null;
   return isStoringEnabled() || storedFolders(db).length > 0 || stateOf(db, root, storeFolderFor(db, root)) === 'match' ? root : null;
-}
-
-/** 이 DB 가 복사본을 가질 수 있는 자리. 메모리 DB 이거나 표가 없으면 null */
-export function possibleStoreRoot(db: Database.Database): string | null {
-  return hasStoreTable(db) ? resolveStoreRoot(db.name) : null;
 }
 
 function stateOf(db: Database.Database, root: string, folder: string) {

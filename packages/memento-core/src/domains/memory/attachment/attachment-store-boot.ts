@@ -14,7 +14,7 @@ export interface AttachmentStoreHandle {
  * 첫 정리를 기다리지 않는다. 정리 모듈(fs)은 여기서 동적으로만 불러온다
  */
 export async function startAttachmentStore(db: Database.Database, everyMs = PURGE_EVERY_MS): Promise<AttachmentStoreHandle | null> {
-  const { possibleStoreRoot, runAttachmentPurge } = await import('./attachment-store-purge.js');
+  const [{ possibleStoreRoot }, { runAttachmentPurge }] = await Promise.all([import('./attachment-store.js'), import('./attachment-store-purge.js')]);
   if (!possibleStoreRoot(db)) return null;
   const stopping = new AbortController();
   let running: Promise<void> = Promise.resolve();
