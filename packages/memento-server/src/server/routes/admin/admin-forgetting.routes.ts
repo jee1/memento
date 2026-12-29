@@ -5,6 +5,7 @@
 import type { Router } from 'express';
 import type Database from 'better-sqlite3';
 import {
+  dashboardAttachmentsOf,
   listForgettingEvents,
   listSoftDeletedMemories,
   logger,
@@ -74,7 +75,8 @@ export function registerAdminForgettingRoutes(
         actor,
         reindex: result.reindex,
       });
-      return res.json({ ok: true, ...result });
+      const copyMissing = (await dashboardAttachmentsOf(db, result.memory_id)).some(({ copy }) => copy.state === 'missing');
+      return res.json({ ok: true, ...result, ...(copyMissing ? { copy_missing: true } : {}) });
     } catch (error) {
       logger.error('memory undelete failed', {
         error: error instanceof Error ? error.message : String(error),

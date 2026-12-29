@@ -32,6 +32,7 @@ beforeEach(async () => {
   ]));
   vi.stubEnv('MEMENTO_ATTACHMENTS_ENABLED', 'true');
   vi.stubEnv('MEMENTO_ATTACHMENT_INBOX_DIR', path.join(base, 'inbox'));
+  vi.stubEnv('MEMENTO_ATTACHMENT_STORE_MAX_BYTES', String(1024 * 1024 * 1024));
   vi.resetModules();
   const core = await createMementoCore({ dbPath: path.join(base, 'memory.db') });
   ctx = { db: core.db, services: core.services };
@@ -171,5 +172,51 @@ describe.skipIf(process.platform === 'win32')('GET /admin/attachments/:id', () =
     await vi.waitFor(() => expect(openCount()).toBe(0));
     await request(`/admin/attachments/${firstId()}`, { Cookie: cookie }, 'HEAD');
     await vi.waitFor(() => expect(openCount()).toBe(0));
+  });
+
+  describe('기억 상세와 되살리기', () => {
+    const originOf = (memoryId: string, entries: object[]) =>
+      ctx!.db.prepare('UPDATE memory_item SET origin_source = ? WHERE id = ?').run(JSON.stringify({ attachments: entries }), memoryId);
+    const entry = (name: string, bytes: string, extra: object = {}) =>
+      ({ kind: 'image', path: name, sha256: kit.shaOf(bytes), size_bytes: Buffer.byteLength(bytes), ...extra });
+    const detail = async (memoryId: string) => JSON.parse((await request(`/admin/memory/items/${memoryId}`)).body.toString()).memory;
+    const undelete = async (memoryId: string) =>
+      JSON.parse((await request(`/admin/forgetting/soft-deleted/${memoryId}/undelete`, { Cookie: cookie }, 'POST')).body.toString());
+
+    it('상세가 첨부마다 상태와 내려받는 주소를 싣고 절대 경로는 싣지 않는다', async () => {
+      const { memoryId, file, sha256 } = await kit.saveCopy(ctx!.db, 'photo');
+      originOf(memoryId, [entry('trip/a.png', 'photo', { stored: true }), entry('b.png', 'never kept')]);
+      const memory = await detail(memoryId);
+      expect(memory.attachments).toEqual([
+        { index: 1, kind: 'image', path: 'trip/a.png', copy: { state: 'stored', download: `/admin/attachments/${firstId()}` } },
+        { index: 2, kind: 'image', path: 'b.png', copy: { state: 'not_stored' } },
+      ]);
+      expect(JSON.stringify(memory)).not.toContain(base);
+      expect(kit.shaOf((await request(memory.attachments[0].copy.download)).body)).toBe(sha256);
+
+      rmSync(file);
+      expect((await detail(memoryId)).attachments[0].copy).toEqual({ state: 'missing' });
+    });
+
+    it('보관한 적 없는 설치의 상세와 첨부 없는 기억의 상세에는 첨부 칸이 없다', async () => {
+      const { memoryId } = await kit.saveCopy(ctx!.db, 'photo');
+      expect(await detail(memoryId)).not.toHaveProperty('attachments');
+      const { mementoConfig } = await import('@memento/core/shared/config/index.js');
+      mementoConfig.attachmentStoreMaxBytes = 0;
+      originOf(memoryId, [entry('b.png', 'never kept')]);
+      expect(await detail(memoryId)).not.toHaveProperty('attachments');
+    });
+
+    it('되살린 기억의 복사본이 지워졌을 때만 copy_missing 을 알린다', async () => {
+      const { memoryId, file } = await kit.saveCopy(ctx!.db, 'photo');
+      originOf(memoryId, [entry('a.png', 'photo', { stored: true })]);
+      kit.forget(ctx!.db, memoryId);
+      expect(await undelete(memoryId)).not.toHaveProperty('copy_missing');
+      expect((await request(`/admin/attachments/${firstId()}`)).status).toBe(200);
+
+      kit.forget(ctx!.db, memoryId);
+      rmSync(file);
+      expect(await undelete(memoryId)).toMatchObject({ ok: true, copy_missing: true });
+    });
   });
 });

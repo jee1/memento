@@ -18,6 +18,7 @@ import {
   listMemoryReviewQueueHealthSnapshots,
   parseAdminMemoryItemIdParam,
   getAdminMemoryItemPreviewById,
+  dashboardAttachmentsOf,
   MemoryReviewCandidateError,
   MEMORY_REVIEW_MEMORY_TYPES,
   type MemoryReviewCandidateStatus,
@@ -276,7 +277,7 @@ function databaseUnavailable(res: Response) {
 }
 
 function getMemoryItemPreview(db: Database.Database | null) {
-  return (req: Request, res: Response) => {
+  return async (req: Request, res: Response) => {
     try {
       if (!db) {
         return databaseUnavailable(res);
@@ -289,10 +290,11 @@ function getMemoryItemPreview(db: Database.Database | null) {
       if (!item) {
         return res.status(404).json({ error: 'Memory not found' });
       }
+      const attachments = await dashboardAttachmentsOf(db, item.id);
       logger.info('Admin memory item preview served', { memory_id: item.id });
       return res.json({
         message: 'Memory item',
-        memory: item,
+        memory: attachments.length > 0 ? { ...item, attachments } : item,
         timestamp: new Date().toISOString(),
       });
     } catch (error) {

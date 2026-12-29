@@ -72,6 +72,14 @@ export function attachmentReaderOf(db: Database.Database, scope: CallerMemorySco
   return { db, boundAgentId: scope.owner_id, boundProjectId: scope.project_id };
 }
 
+export type DashboardAttachment = Pick<RecallAttachment, 'index' | 'kind' | 'path'> & { copy: NonNullable<RecallAttachment['copy']> };
+
+/** 대시보드에 로그인한 운영자에게 보일 복사본 상태(10.7). 보관과 상관없는 기억은 빈 목록이다 */
+export async function dashboardAttachmentsOf(db: Database.Database, memoryId: string): Promise<DashboardAttachment[]> {
+  const views = await attachmentViewsForMemoryIds(attachmentReaderOf(db, {}), [memoryId], { copies: true });
+  return (views.get(memoryId) ?? []).flatMap(({ index, kind, path, copy }) => (copy ? [{ index, kind, path, copy }] : []));
+}
+
 /** 위치를 볼 수 있는 첨부 기억에만 `attachments` 칸을 더한다 */
 export async function withAttachmentLocations<T extends object>(
   reader: AttachmentReader,

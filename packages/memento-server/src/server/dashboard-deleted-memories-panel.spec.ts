@@ -121,6 +121,8 @@ describe('삭제된 기억 구역', () => {
   it.each([
     [200, { ok: true, hidden_by_supersede: false }, '되살렸습니다.'],
     [200, { ok: true, hidden_by_supersede: true }, '검색에는 나오지 않습니다'],
+    [200, { ok: true, hidden_by_supersede: false, copy_missing: true }, '되살렸습니다. 복사본은 이미 지워졌어요.'],
+    [200, { ok: true, hidden_by_supersede: true, copy_missing: true }, '검색에는 나오지 않습니다. 복사본은 이미 지워졌어요.'],
     [410, { code: 'purged' }, '영구 삭제되어 되살릴 수 없습니다.'],
     [429, {}, 'HTTP 429'],
   ])('되살리기 응답 %i 의 문구를 보여 주고 목록을 다시 읽는다', async (status, body, message) => {
