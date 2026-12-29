@@ -211,6 +211,17 @@
     }
   }
 
+  /** 행을 고른다. 처리 중이면 고르지 않고, 골랐으면 true 를 돌려준다. */
+  function selectByUser(row) {
+    if (state.inFlight) {
+      setStatus(S.busy);
+      return false;
+    }
+    state.selectedPair = pairOf(row);
+    renderList();
+    return true;
+  }
+
   function renderList() {
     const tbody = ns.$('sc-table-body');
     if (!tbody) {
@@ -223,6 +234,7 @@
     state.candidates.forEach(function (row) {
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
+      tr.tabIndex = 0;
       if (row === selected) {
         tr.classList.add('sc-row-selected');
       }
@@ -250,12 +262,19 @@
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
       tr.addEventListener('click', function () {
-        if (state.inFlight) {
-          setStatus(S.busy);
+        selectByUser(row);
+      });
+      tr.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter' && ev.key !== ' ') {
           return;
         }
-        state.selectedPair = pairOf(row);
-        renderList();
+        ev.preventDefault();
+        if (selectByUser(row)) {
+          const current = tbody.querySelector('.sc-row-selected');
+          if (current && current.focus) {
+            current.focus();
+          }
+        }
       });
       tbody.appendChild(tr);
     });
@@ -302,9 +321,11 @@
       state.selectedPair = null;
       if (!(await loadList())) {
         clearList();
-        setStatus(S.doneButListFailed);
+        setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
       } else if (action === 'apply') {
         setStatus(S.applied);
+      } else {
+        setStatus(S.done);
       }
     } finally {
       state.inFlight = false;
@@ -328,7 +349,7 @@
   async function reportWriteFailure(message, dropped) {
     if (dropped && !(await loadList())) {
       clearList();
-      setStatus(message + ' ' + S.listStale);
+      setStatus(message + ' ' + (state.filterRejected ? S.filterInvalid : S.listStale));
       return;
     }
     setStatus(message);
@@ -374,7 +395,9 @@
       state.selectedPair = null;
       if (!(await loadList())) {
         clearList();
-        setStatus(S.doneButListFailed);
+        setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
+      } else {
+        setStatus(S.done);
       }
     } finally {
       state.inFlight = false;
@@ -388,7 +411,7 @@
       setStatus(selectedCandidate() ? S.judgedAgain : S.judgedAgainGone);
     } else {
       clearList();
-      setStatus(S.judgedAgainListFailed);
+      setStatus(state.filterRejected ? S.judgedAgainFilterInvalid : S.judgedAgainListFailed);
     }
   }
 
@@ -403,9 +426,11 @@
     }
     state.loading = false;
     if (!result.ok) {
+      state.filterRejected = result.status === 400;
       setStatus(result.status === 400 ? S.filterInvalid : S.loadFailed);
       return false;
     }
+    state.filterRejected = false;
     const data = result.data;
     state.candidates = data.candidates || [];
     state.pagination = data.pagination || null;

@@ -17,7 +17,7 @@ class FakeEl {
   attributes: Record<string, string> = {};
   children: FakeEl[] = [];
   dataset: Record<string, string> = {};
-  listeners: Record<string, Array<() => void>> = {};
+  listeners: Record<string, Array<(ev?: unknown) => void>> = {};
   classes = new Set<string>();
   className = '';
   value = '';
@@ -77,7 +77,11 @@ class FakeEl {
   querySelectorAll(selector: string): FakeEl[] {
     return this.descendants().filter((el) => el.classes.has(selector.slice(1)));
   }
-  addEventListener(event: string, handler: () => void) {
+  focused = false;
+  focus() {
+    this.focused = true;
+  }
+  addEventListener(event: string, handler: (ev?: unknown) => void) {
     (this.listeners[event] ??= []).push(handler);
   }
   descendants(): FakeEl[] {
@@ -786,6 +790,46 @@ describe('supersede candidates panel: request failures', () => {
     expect(page.tbody.children.map((tr) => tr.dataset.id)).toEqual(rows.length ? ['c2'] : []);
     expect(status(page)).toContain(message);
     expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+  });
+
+  it.each(['Enter', ' '])('#2201: 키보드 %j 로 행을 고르고 초점이 고른 행에 남는다', async (key) => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.load();
+    expect((page.tbody.children[1] as unknown as { tabIndex: number }).tabIndex).toBe(0);
+    const preventDefault = vi.fn();
+    page.tbody.children[1]!.listeners.keydown![0]!({ key, preventDefault });
+    await flushPromises();
+    expect(preventDefault).toHaveBeenCalled();
+    expect(selectedOldId(page)).toBe('mem_other_old');
+    expect(page.tbody.children[1]!.focused).toBe(true);
+  });
+
+  it.each([
+    { button: '.sc-btn-dismiss', row: CANDIDATE },
+    { button: '.sc-btn-keep', row: { ...CANDIDATE, lifecycle_status: 'applied', restore_review: true } },
+    { button: '.sc-btn-restore', row: { ...CANDIDATE, lifecycle_status: 'applied' } },
+  ])('#2201: $button 성공은 처리했다고 알린다', async ({ button, row }) => {
+    const page = createHarness(undefined, [row]);
+    await page.init();
+    page.detail.querySelector(button)!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toContain('처리했어요');
+  });
+
+  it.each([
+    { button: '.sc-btn-apply', row: CANDIDATE },
+    { button: '.sc-btn-restore', row: { ...CANDIDATE, lifecycle_status: 'applied' } },
+  ])('#2201: $button 성공 뒤 목록이 400 이면 필터를 고치라고 알린다', async ({ button, row }) => {
+    const page = createHarness(undefined, [row]);
+    await page.init();
+    page.fetchMock.mockImplementation(async (_url: string, init?: { body?: string }) =>
+      init?.body ? { ok: true, status: 200, json: async () => ({}) } : { ok: false, status: 400, json: async () => ({}) },
+    );
+    page.detail.querySelector(button)!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toContain('요청은 처리했어요');
+    expect(status(page)).toContain('필터를 고친 뒤');
+    expect(status(page)).not.toContain('새로고침');
   });
 
   it('#2201: 목록 조회가 400 이면 새로고침이 아니라 필터를 고치라고 알린다', async () => {

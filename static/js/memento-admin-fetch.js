@@ -32,7 +32,7 @@
 
   function performFetch(url, opts, retriedAfterAuthReset) {
     const fetchOpts = Object.assign({}, opts);
-    if (fetchOpts.timeoutMs) {
+    if (fetchOpts.timeoutMs && typeof AbortSignal.timeout === 'function') {
       fetchOpts.signal = AbortSignal.timeout(fetchOpts.timeoutMs);
     }
     return fetch(url, fetchOpts).then(function (response) {

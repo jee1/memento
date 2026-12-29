@@ -24,10 +24,13 @@
     keepPrompt: '숨김을 유지하는 사유를 입력하세요(예: 두 판정자가 통째 대체로 봄):',
     newQuoteLabel: '새 글 인용: ',
     applied: '승인했습니다. 다음 후보는 목록에서 골라 확인한 뒤 승인하세요.',
+    done: '처리했어요. 다음 후보는 목록에서 골라 주세요.',
     doneButListFailed: '요청은 처리했지만 목록을 불러오지 못했습니다. 「새로고침」을 눌러 다시 불러오세요.',
+    doneButFilterInvalid: '요청은 처리했어요. 필터 값이 올바르지 않아 목록은 못 읽었어요. 프로젝트 이름은 200자까지예요. 필터를 고친 뒤 「필터 적용」을 눌러 주세요.',
     judgedAgain: '이 쌍이 다시 판정되어 처리하지 않았습니다. 목록을 새로 읽었으니 지금 판정을 확인하세요.',
     judgedAgainGone: '이 쌍이 다시 판정되어 처리하지 않았습니다. 지금 판정은 이 목록에 없습니다. 필터를 바꿔 확인하세요.',
     judgedAgainListFailed: '이 쌍이 다시 판정되어 처리하지 않았습니다. 목록은 불러오지 못했습니다. 「새로고침」을 눌러 다시 확인하세요.',
+    judgedAgainFilterInvalid: '이 쌍이 다시 판정되어 처리하지 않았어요. 필터 값이 올바르지 않아 목록은 못 읽었어요. 프로젝트 이름은 200자까지예요. 필터를 고친 뒤 「필터 적용」을 눌러 주세요.',
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
     },
@@ -64,6 +67,7 @@
     inFlight: false,
     loading: false,
     loadSeq: 0,
+    filterRejected: false,
   };
 
   ns.$ = function (id) {
