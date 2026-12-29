@@ -29,7 +29,7 @@ const PRIVATE_KEY_BLOCK =
 
 /** `scheme://user:password@host` 의 password 자리 */
 const URL_PASSWORD =
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/?#"'<>]{0,200}:)([^\s/?#"'<>]{1,300}|(?!\d{1,5}\/)[^\s"'<>]{1,300}?)(?=@)/gi;
+  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/?#"'<>]{0,200}:)([^\s/?#"'<>]{1,300}|(?!\d{1,5}[/?#])[^\s"'<>]{1,300}?)(?=@)/gi;
 
 const QUOTED_VALUE = [
   String.raw`"[^"\\]*(?:\\[\s\S][^"\\]*)*"`,
@@ -61,11 +61,15 @@ const ASSIGNMENT = new RegExp(
 );
 /** 환경 변수로 쓰는 `REDIS_PASS=값`. 소문자 `tests_pass=` 는 대상이 아니다. */
 const ENV_PASS = /(?<=[A-Z0-9]_)(PASS=)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/g;
+/** `pass: "값"`. 시험 결과의 `pass` 와 가르려고 값의 모양을 함께 본다. */
+const PASS_FIELD = /(\bpass\\{0,4}["']?\s{0,8}[:=]\s{0,8}\\{0,4}["'])([^"'\n\\]{4,200})(?=\\{0,4}["'])/gi;
 const CLI_SECRET_FLAG =
   /(--(?:[a-z0-9]{1,20}-){0,3}(?:password|passwd|token|secret|api-?key)\s{1,8})("[^"\n]*"|'[^'\n]*'|[!-~]+)/gi;
 /** curl 의 `-u user:password`. 다른 명령의 `-u uid:gid` 와 가르려고 앞에 curl 이 있는지 따로 본다. */
+const CURL_USER_QUOTED =
+  /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)(\\{0,4}["'])([^:"'\n[]{1,200}:)((?:(?!\2)[^\n]){1,300})(?=\2)/g;
 const CURL_USER =
-  /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)(["']?)([^\s:"']{1,200}:)([^\s"']{1,300})/g;
+  /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)(\\{0,4}["']|)([^\s:"'[]{1,200}:)([^\s"']{1,300})/g;
 const CURL_LOOKBACK = 2_000;
 const BEARER_VALUE = /(\bBearer\s{1,8})([A-Za-z0-9._~+/-]{16,}=*)/gi;
 
@@ -101,9 +105,12 @@ const STANDALONE_RULES: Array<[RedactionRule, RegExp]> = [
   ['TOKEN', /\bxox[abposr]-[A-Za-z0-9-]{10,}/g],
   ['API_KEY', /\bAIza[0-9A-Za-z_-]{35}\b/g],
 ];
-const TRAILING_RULES: Array<[RedactionRule, RegExp]> = [
+const KEY_AND_JWT_RULES: Array<[RedactionRule, RegExp]> = [
   ['API_KEY', /\b(?:sk|pk)(?:[_-](?:live|test|proj))?[_-][A-Za-z0-9_-]{16,}\b/g],
-  ['TOKEN', /\beyJ[A-Za-z0-9_-]{8,512}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
+  // `-` 뒤에서는 같은 글자들을 거듭 훑게 되므로 첫 마디 길이를 막는다.
+  ['TOKEN', /(?:(?<![\w-])eyJ[\w-]{8,}|(?<=-)eyJ[\w-]{8,512})\.[\w-]{8,}\.[\w-]{8,}\b/g],
+];
+const TRAILING_RULES: Array<[RedactionRule, RegExp]> = [
   ['EMAIL', /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,24}\b/gi],
   ['PHONE', /(?<![\w-]|\d\.)(?:(?:\+?82[\s.-]?)(?:\(0\))?0?1[016789]|01[016789])[\s.-]\d{3,4}[\s.-]\d{4}(?![\w-])/g],
   ['PHONE', /(?<![\w-]|\d\.)(?:010|\+82\s?10)\d{8}(?![\w-])/g],
@@ -116,14 +123,22 @@ const PLAIN_WORD =
   /^(?:string|number|boolean|bool|str|int|any|unknown|object|null|undefined|none|nil|true|false|void|never|await|new|async|function|required|optional|bcrypt|scrypt|jwt|totp|(?:oauth|hs|rs|es|sha|aes|md|base|utf|argon|pbkdf|rsa|ed|hmac)[-_]?\d{0,5}(?:\.\d)?)$/i;
 const VARIABLE_REFERENCE = /^\$(?:[A-Z_][A-Z0-9_]*|\{[A-Za-z_][\w.]*(?::?-)?\}|\{\{[^{}]*\}\}|\([^()]*\))$|^\{\{[^{}]*\}\}$|^<[^<>\n]{1,60}>$|^\*{3,}$/;
 const ENV_LOOKUP = /^(?:process\.env|import\.meta\.env|os\.environ|os\.getenv|env)[.[(]/;
-/** `getToken()`, `crypto.randomUUID()`, `readFile(path)` 처럼 이름에 대소문자 마디나 점이 있는 호출 */
-const CALL_EXPRESSION = /^(?:[a-z_$][\w$]*(?:[A-Z]|\.)[\w$.]*\(|[A-Za-z_$][\w$.]*\(\))/;
+/** 이름에 대소문자 마디나 점이 있는 호출, 또는 인자 없는 호출의 머리. 숫자는 `sha256`, `base64` 같은 이름에만 온다. */
+const CALL_HEAD = /^(?:[a-z_$][\w$]*(?:[A-Z]|\.)[\w$.]*\(|[A-Za-z_$][\w$.]*\(\))/;
+const CALL_NAME = /^(?:[A-Za-z_$.]|(?<=base|sha|md|utf|b|v)\d{1,3})+\(/i;
+const GENERIC_HEAD = /^[A-Z][A-Za-z]*</;
+/** 코드 조각만으로 된 글: 이름, 수, 따옴표 글, 괄호와 연산 기호 */
+const CODE_TOKENS = /^(?:[A-Za-z_$][\w$]*(?![\w$])|\d+(?![\w$])|"[^"]*(?:"|$)|'[^']*(?:'|$)|`[^`]*(?:`|$)|[()[\]{}.:?!|&=+<>*/\\-])*$/;
 const MEMBER_REFERENCE = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*){0,6}\??\.[\w$]*(?:password|passwd|token|secret|key|authorization)$/i;
-const GENERIC_TYPE = /^[A-Z]\w*</;
 const PUNCTUATION_ONLY = /^(?:[-*#|>.=]{1,3}|\$?[[{(]{1,3}[\]})]*)$/;
 const OBJECT_LITERAL = /^\{["']?[\w$]{1,60}["']?:/;
 const HANGUL_ONLY = /^[가-힣ㄱ-ㅎㅏ-ㅣ.,!?()~]+$/;
-const FILE_OR_NAME = /[/\\]|\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
+/** `/etc/app`, `~/keys`, `C:\work` */
+const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
+const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
+/** 개수나 자리를 뜻하는 `max_token`, `nextToken` */
+const COUNTED_TOKEN = /(?:max|min|next|prev|last|num|total|used|per|input|output|prompt|completion|context|cached|pad|eos|bos|unk|sep|stop|start|end)[_-]?$/i;
+const FILE_OR_NAME = /\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
 
 function increment(counts: RedactionCounts, rule: RedactionRule): void {
   counts.set(rule, (counts.get(rule) ?? 0) + 1);
@@ -133,14 +148,31 @@ function isReference(value: string): boolean {
   return value === '' || VARIABLE_REFERENCE.test(value);
 }
 
+function count(value: string, character: string): number {
+  return value.split(character).length - 1;
+}
+
+/**
+ * 호출이나 제네릭 타입인지. 값은 공백이나 쉼표에서 잘려 오므로 괄호가 안 닫혔으면 잘린 자리를 함께 본다.
+ * @param next 값 바로 뒤 글자. 글의 끝이면 빈 글
+ */
+function isCallOrType(value: string, separator: string, next: string): boolean {
+  const compact = separator === '=';
+  const isCall = CALL_HEAD.test(value) && CALL_NAME.test(value);
+  if (!isCall && (compact || !GENERIC_HEAD.test(value))) return false;
+  if (!CODE_TOKENS.test(value)) return false;
+  const closed = isCall ? count(value, '(') <= count(value, ')') : count(value, '<') <= count(value, '>');
+  if (closed) return /[)>][^\w$]*$/.test(value);
+  if (next === ',') return true;
+  return !compact && (next === ' ' || /[([{]$/.test(value));
+}
+
 function isCodeOrProse(value: string): boolean {
-  const bare = value.replace(/[)\]}?|>.:]{1,8}$/, '');
+  const bare = value.replace(/[)\]}?|>.:`'"]{1,8}$/, '');
   return isReference(value)
     || PLAIN_WORD.test(bare)
     || ENV_LOOKUP.test(value)
-    || CALL_EXPRESSION.test(value)
     || MEMBER_REFERENCE.test(bare)
-    || GENERIC_TYPE.test(value)
     || PUNCTUATION_ONLY.test(value)
     || OBJECT_LITERAL.test(value)
     || HANGUL_ONLY.test(value);
@@ -148,6 +180,11 @@ function isCodeOrProse(value: string): boolean {
 
 function hasMixedCharacters(value: string): boolean {
   return /[A-Za-z]/.test(value) && (/\d/.test(value) || /[!@#$%^&*+=?~](?=.)/.test(value));
+}
+
+function looksLikePassword(value: string): boolean {
+  return /^\S{4,}$/.test(value) && !isReference(value) && !value.startsWith('[REDACTED:')
+    && (value.length >= 8 || hasMixedCharacters(value));
 }
 
 function assignedRule(name: string): RedactionRule {
@@ -189,9 +226,11 @@ function redactAssignments(text: string, counts: RedactionCounts): string {
       return `${head}${quoted.open}${innerScheme}[REDACTED:${rule}]${quoted.close}`;
     }
     if (/==|=>/.test(separator) || isCodeOrProse(value)) return match;
+    if (isCallOrType(value, separator, text.charAt(offset + match.length))) return match;
     if (lowerName === 'pwd' && /^~?\/[\w./-]*$/.test(value)) return match;
-    const hasPrefix = offset > 0 && /[\w-]/.test(text.charAt(offset - 1));
-    if (rule === 'TOKEN' && hasPrefix && /^\d{1,7}(?:\.\d{1,4})?[)\]};]?$/.test(value)) return match;
+    const isCount = rule === 'TOKEN' && COUNTED_TOKEN.test(text.slice(Math.max(0, offset - 12), offset));
+    if (isCount && /^\d{1,7}(?:\.\d{1,4})?[)\]};]?$/.test(value)) return match;
+    if (rule === 'TOKEN' && /^\d{1,3}[)\]};]?$/.test(value)) return match;
     // 이미 가린 자리의 닫는 괄호는 꼬리로 세지 않는다. 두 번 가려도 결과가 같다.
     const body = value.slice(/^\[REDACTED:[A-Z_]+\]/.exec(value)?.[0].length ?? 1);
     const tail = (keyQuote ? /[}\]"']+$/ : /["']$/).exec(body)?.[0] ?? '';
@@ -214,13 +253,18 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
     increment(counts, rule);
     return `[REDACTED:${rule}]`;
   };
+  const maskCurlUser = (
+    match: string, flag: string, quote: string, user: string, password: string, offset: number, whole: string,
+  ): string =>
+    isReference(password) || password.startsWith('[REDACTED:') || /^\d+:\d+$/.test(`${user}${password}`)
+      || !isCurlCommand(whole, offset)
+      ? match
+      : `${flag}${quote}${user}${mask('PASSWORD')}`;
   return text
     .replace(URL_PASSWORD, (match: string, prefix: string, password: string) =>
       isReference(password) ? match : `${prefix}${mask('PASSWORD')}`)
-    .replace(CURL_USER, (match: string, flag: string, quote: string, user: string, password: string, offset: number) =>
-      isReference(password) || /^\d+:\d+$/.test(`${user}${password}`) || !isCurlCommand(text, offset)
-        ? match
-        : `${flag}${quote}${user}${mask('PASSWORD')}`)
+    .replace(CURL_USER_QUOTED, maskCurlUser)
+    .replace(CURL_USER, maskCurlUser)
     .replace(CLI_SECRET_FLAG, (match: string, flag: string, value: string) => {
       const quoted = unquote(value);
       const inner = quoted?.inner ?? value;
@@ -228,7 +272,9 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
       return `${flag}${quoted?.open ?? ''}${mask(assignedRule(flag.replace(/^.*?(?=password|passwd|token|secret|api)/i, '')))}${quoted?.close ?? ''}`;
     })
     .replace(ENV_PASS, (match: string, name: string, value: string) =>
-      isCodeOrProse(unquote(value)?.inner ?? value) ? match : `${name}${mask('PASSWORD')}`);
+      isCodeOrProse(unquote(value)?.inner ?? value) ? match : `${name}${mask('PASSWORD')}`)
+    .replace(PASS_FIELD, (match: string, head: string, value: string) =>
+      looksLikePassword(value) ? `${head}${mask('PASSWORD')}` : match);
 }
 
 function redactSentences(text: string, counts: RedactionCounts): string {
@@ -240,8 +286,9 @@ function redactSentences(text: string, counts: RedactionCounts): string {
       const isPassword = KOREAN_PASSWORD_LABEL.test(label);
       const trailing = /[.,)*]+$/.exec(value)?.[0] ?? '';
       const secret = trailing.length < value.length ? value.slice(0, value.length - trailing.length) : value;
-      if (isReference(secret) || PLAIN_WORD.test(secret) || FILE_OR_NAME.test(secret)) return match;
       const stated = /[:=]/.test(separator) || (copula !== undefined && direction === undefined);
+      const isPath = ROOTED_PATH.test(secret) || (RELATIVE_PATH.test(secret) && !(stated && /\d/.test(secret)));
+      if (isReference(secret) || PLAIN_WORD.test(secret) || FILE_OR_NAME.test(secret) || isPath) return match;
       if (isPassword ? !stated && !hasMixedCharacters(secret) : secret.length < 8 || !hasMixedCharacters(secret)) {
         return match;
       }
@@ -284,7 +331,22 @@ export function redactString(value: string, counts: RedactionCounts): string {
     increment(counts, 'HIGH_ENTROPY_SECRET');
     return '[REDACTED:HIGH_ENTROPY_SECRET]';
   });
-  return redactMatches(text, TRAILING_RULES, counts);
+  return redactMatches(text, [...KEY_AND_JWT_RULES, ...TRAILING_RULES], counts);
+}
+
+/** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값만 바꾼다. */
+export function redactIdentifier(value: string, counts: RedactionCounts = new Map()): string {
+  return redactMatches(value, [...STANDALONE_RULES, ...KEY_AND_JWT_RULES], counts);
+}
+
+function redactEntries(value: object, counts: RedactionCounts): unknown {
+  const names = new Set<string>();
+  return Object.fromEntries(Object.entries(value).map(([key, item], index) => {
+    const masked = redactIdentifier(key, counts);
+    const name = names.has(masked) ? `${masked}#${index}` : masked;
+    names.add(name);
+    return [name, redactValue(item, counts, key)];
+  }));
 }
 
 function keyRuleFor(key: string, value: unknown): RedactionRule | undefined {
@@ -293,8 +355,11 @@ function keyRuleFor(key: string, value: unknown): RedactionRule | undefined {
   if (exact) return exact;
   if ((typeof value !== 'string' && typeof value !== 'number') || value === '') return undefined;
   const normalized = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
+  if (/(?:^|_)pass$/.test(normalized)) {
+    return typeof value === 'string' && looksLikePassword(value) ? 'PASSWORD' : undefined;
+  }
   const rule = NORMALIZED_KEY_RULES.find(([pattern]) => pattern.test(normalized))?.[1];
-  if (rule === 'TOKEN' && typeof value === 'number') return undefined;
+  if (rule === 'TOKEN' && typeof value === 'number' && COUNTED_TOKEN.test(normalized.replace(/token$/, ''))) return undefined;
   if (/(?:^|_)pwd$/.test(normalized) && typeof value === 'string' && /^(?:~?\/|[A-Za-z]:\\)/.test(value)) return undefined;
   return rule;
 }
@@ -305,13 +370,11 @@ export function redactValue(value: unknown, counts: RedactionCounts, key?: strin
     increment(counts, keyRule);
     return `[REDACTED:${keyRule}]`;
   }
-  if (typeof value === 'string') return key && IDENTIFIER_KEY.test(key) ? value : redactString(value, counts);
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts));
-  if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(
-      Object.entries(value).map(([entryKey, item]) => [entryKey, redactValue(item, counts, entryKey)]),
-    );
+  if (typeof value === 'string') {
+    return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts);
   }
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts));
+  if (typeof value === 'object' && value !== null) return redactEntries(value, counts);
   return value;
 }
 

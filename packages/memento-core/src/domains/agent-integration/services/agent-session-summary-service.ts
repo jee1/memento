@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { redactStructured, redactText } from '@memento/agent-integration';
+import { redactIdentifier, redactStructured, redactText } from '@memento/agent-integration';
 import type { AgentIntegrationRepository } from '../repositories/agent-integration-repository.js';
 import type { AgentObservation, AgentSession } from '../types.js';
 
@@ -59,7 +59,7 @@ function buildAgentSessionSummary(
   if (usable.length === 0) return null;
 
   const parts = [
-    `# Agent session summary: ${session.id}`,
+    `# Agent session summary: ${redactIdentifier(session.id)}`,
     `status=${session.status}`,
     `started_at=${session.startedAt}`,
     `ended_at=${session.endedAt ?? 'unknown'}`,

@@ -48,6 +48,20 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`curl -u admin:${PW} https://example.test`, 'curl -u admin:[REDACTED:PASSWORD] https://example.test'],
   [`curl -sSu "admin:${PW}" https://example.test`, 'curl -sSu "admin:[REDACTED:PASSWORD]" https://example.test'],
   [`curl https://example.test \\\n  --user admin:${PW}`, 'curl https://example.test \\\n  --user admin:[REDACTED:PASSWORD]'],
+  [`postgres://u:${PW}@h/db\ncurl -u a:${PW}\n`, 'postgres://u:[REDACTED:PASSWORD]@h/db\ncurl -u a:[REDACTED:PASSWORD]\n'],
+  [`curl -u "admin:my pass' ${PW}" https://x.test`, 'curl -u "admin:[REDACTED:PASSWORD]" https://x.test'],
+  [`{\\"cmd\\": \\"curl -u 'admin:${PW}'\\"}`, '{\\"cmd\\": \\"curl -u \'admin:[REDACTED:PASSWORD]\'\\"}'],
+  [`password=${PW}(9zLm`, 'password=[REDACTED:PASSWORD]'],
+  [`password=aB.x(${PW}`, 'password=[REDACTED:PASSWORD]'],
+  ['password: tGkQ(zLmPw', 'password: [REDACTED:PASSWORD]'],
+  ['DB_PASSWORD=Zx9<kLmPw22', 'DB_PASSWORD=[REDACTED:PASSWORD]'],
+  ['DB_PASSWORD=Zx<kLmPw>', 'DB_PASSWORD=[REDACTED:PASSWORD]'],
+  ['access_token=1234567', 'access_token=[REDACTED:TOKEN]'],
+  ['auth_token: 482913', 'auth_token: [REDACTED:TOKEN]'],
+  [`auth: { user: 'a', pass: '${PW}' }`, "auth: { user: 'a', pass: '[REDACTED:PASSWORD]' }"],
+  [`{"user":"a","pass":"${PW}"}`, '{"user":"a","pass":"[REDACTED:PASSWORD]"}'],
+  ['비밀번호는 ab/Cd3f9! 입니다', '비밀번호는 [REDACTED:PASSWORD] 입니다'],
+  [`eyJ${'aB3'.repeat(900)}.eyJ${'cD4'.repeat(8)}.${'eF5'.repeat(8)}`, '[REDACTED:TOKEN]'],
   [`mysql --password ${PW} -h db`, 'mysql --password [REDACTED:PASSWORD] -h db'],
   [`postgres://admin:${PW}@db.example.test:5432/app`, 'postgres://admin:[REDACTED:PASSWORD]@db.example.test:5432/app'],
   [`postgres://admin:${PW}@localhost:5432/app`, 'postgres://admin:[REDACTED:PASSWORD]@localhost:5432/app'],
@@ -63,6 +77,14 @@ const PLAIN: string[] = [
   'const token = getToken(user);',
   'function login(user: string, password: string): Promise<void> {}',
   'interface Login { password: string; accessToken?: string; refreshToken: string | null }',
+  'const token = getToken(user, options);',
+  'login(token=getToken(user, options))',
+  'login(password=getPassword())',
+  'const token = createHash("sha256").update(value).digest("hex");',
+  'const secret = decodeBase64(input);',
+  'const token = readToken(\n  user,\n);',
+  'token: Promise<string>, secret: Map<string, number>',
+  'pass: "10/10", "pass": "all tests", pass: true',
   'if (token === previous) return next;',
   'tokens.map(token => token.trim()).filter(Boolean)',
   'const apiKey = process.env.API_KEY;',
@@ -73,6 +95,8 @@ const PLAIN: string[] = [
   'max_tokens=4096',
   'next_token: 128',
   'primary_key=id',
+  'const SURE_TOKEN = 80;',
+  '설정은 `openaiApiKey: undefined` 다',
   'password_min_length = 8',
   'tokenizer = "wordpiece"',
   'hasPassword && resetPassword()',
@@ -105,6 +129,7 @@ const PLAIN: string[] = [
   'https://example.test:8443/path/to/page?tab=security&lang=ko#password',
   'http://127.0.0.1:9001/@vite/client',
   'http://localhost:3000/@scope/pkg@1.2.3',
+  'http://host.test:8080?x=a@b',
   'npm i @memento/core@2.3.21',
   // 숫자가 긴 글
   '계좌 110-234-567890, 3333-01-1234567, 123456-04-123456',
@@ -120,6 +145,8 @@ const PLAIN: string[] = [
   '비밀번호를 바꾸는 화면을 고쳤다',
   '비밀번호를 config.json 으로 옮겼다',
   '비밀번호는 DB_PASSWORD 로 읽는다',
+  '비밀번호는 docs/v2/auth 로 옮겼다',
+  '비밀번호: docs/security/login',
   '비밀번호 reset 링크를 보낸다',
   '비밀번호: 필수',
   '비밀번호: 8자 이상',
@@ -188,6 +215,20 @@ describe('구조가 있는 값', () => {
     expect(Object.keys(output as object)).toEqual(Object.keys(input));
   });
 
+  it('이름과 식별자 칸은 토큰 모양인 값만 가리고 항목 수를 지킨다', () => {
+    const first = `sk-${LONG}`;
+    const second = `sk-${LONG}b`;
+    expect(redactStructured({ [first]: 1, [second]: 2, session_id: first, trace_id: 'f'.repeat(32) })).toEqual({
+      '[REDACTED:API_KEY]': 1, '[REDACTED:API_KEY]#1': 2, session_id: '[REDACTED:API_KEY]', trace_id: 'f'.repeat(32),
+    });
+  });
+
+  it('pass 와 token 칸은 값의 모양을 함께 본다', () => {
+    expect(redactStructured({ smtp: { user: 'a', pass: PW }, accessToken: 482913, result: { pass: 12, fail: 0 } })).toEqual({
+      smtp: { user: 'a', pass: '[REDACTED:PASSWORD]' }, accessToken: '[REDACTED:TOKEN]', result: { pass: 12, fail: 0 },
+    });
+  });
+
   it('비밀이 아닌 값은 그대로 둔다', () => {
     const input = {
       hasPassword: true, maxTokens: 4096, nextToken: 12, pwd: '/home/user/project', key: 'Enter',
@@ -215,7 +256,7 @@ describe('긴 글', () => {
     'password', 'password ', 'password=', 'password="', "password='", 'password="\\', '"password":', 'password=" \\"', 'token: ', 'secret', 'secret_', 'secret=',
     'api key', 'api_', 'private_', 'x_PASS=', 'x_PASS="', '--token ', '--a-', 'postgres://', 'postgres://a:', 'postgres://a:b', 'a://:', 'a+',
     'curl ', 'curl -u ', ' -u a:b', ' -u a:b\\\n', '비밀번호', '비밀번호 ', '비밀번호는 ', '비밀번호는 a1', '비밀번호는 a1b2.', 'password is ', 'password is a1',
-    '주민번호', '주민번호 1', '901231-', '010-', '010-1234-', '+82 ', '+1 ', '123-', 'Bearer ', 'Bearer a', 'eyJ', '-eyJ', 'eyJaaaaaaaa.', 'sk-', '-sk-', 'ghp_',
+    '주민번호', '주민번호 1', '901231-', '010-', '010-1234-', '+82 ', '+1 ', '123-', 'Bearer ', 'Bearer a', 'eyJ', '-eyJ', ' eyJ', 'pass:"', 'pass: "a1b2" ', 'curl -u "a:', ' -u "a:b', 'password: aB.c(', 'password:a.b("', 'password: A<', 'eyJaaaaaaaa.', 'sk-', '-sk-', 'ghp_',
     'github_pat_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----BEGIN A A ', 'service-account', 'commit ', 'Aa1', 'f', 'f'.repeat(31) + ' ', '<', '${', '$(', 'a.b',
   ];
 

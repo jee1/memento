@@ -33,5 +33,5 @@ export * from './redaction.js';
 export * from './runtime.js';
 export * from './schema.js';
 export * from './size-policy.js';
-export { redactStructured, redactText } from './text-redaction.js';
+export { redactIdentifier, redactStructured, redactText } from './text-redaction.js';
 export * from './types.js';

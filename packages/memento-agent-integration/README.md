@@ -16,10 +16,12 @@
 
 규칙은 `src/text-redaction.ts` 한 곳에 있고 훅 수집, 서버 수집, 세션 요약이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
 
-- 이름이 붙은 값: `password=`, `token:`, `"api_key": "..."`, `DB_SECRET=`, `REDIS_PASS=`, `--token <값>`, `curl -u user:<값>`, `scheme://user:<값>@host`, `Authorization` 과 `Bearer` 뒤의 값
+- 이름이 붙은 값: `password=`, `token:`, `"api_key": "..."`, `DB_SECRET=`, `REDIS_PASS=`, `pass: "..."`, `--token <값>`, `curl -u user:<값>`, `scheme://user:<값>@host`, `Authorization` 과 `Bearer` 뒤의 값
 - 문장 속 값: 「비밀번호는 <값>」, 「API 키: <값>」, `password is <값>`. 값은 영문, 숫자, 기호로 된 것만 본다
 - 모양으로 아는 값: AWS, GitHub, GitLab, npm, Hugging Face, Slack, Google, `sk-`/`pk-` 계열 키, JWT, PEM 개인 키, 32자 이상 16진수, 대소문자와 숫자가 섞인 32자 이상 문자열
 - 개인정보: 이메일, 전화번호, 주민등록번호
+
+JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으로 아는 토큰 규칙만 쓴다.
 
 코드(`token: string`, `password = readPassword()`), 환경 변수 참조(`${TOKEN}`), 커밋이나 커밋 주소라고 적힌 40자 sha 는 그대로 둔다.
 
