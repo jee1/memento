@@ -37,6 +37,7 @@ import {
   discardStagedCopies,
   mediaTypeOfAudio,
   openCopySink,
+  reuseHeldCopy,
   stageBytes,
   storedSourcesOf,
   storePlanFor,
@@ -204,7 +205,10 @@ async function convertDetected(
       if (out.error) throw out.error;
       if (!out.truncated) throw new AttachmentError('attachment_conversion_empty');
     }
-    const stored = store ? await stageBytes(store, bytes, sha256, detectMediaType(bytes)!, signal) : undefined;
+    const mediaType = detectMediaType(bytes)!;
+    const stored = store
+      ? reuseHeldCopy(store, opened, { sha256, sizeBytes: bytes.length }, mediaType) || (await stageBytes(store, bytes, sha256, mediaType, signal))
+      : undefined;
     return {
       kind,
       sha256,
@@ -316,12 +320,13 @@ interface ReceivedAudio {
 async function receiveAudio(opened: OpenedInboxAttachment, ext: SpoolExt, store: StorePlan | null, signal: AbortSignal): Promise<ReceivedAudio> {
   const limits = { maxBytes: mementoConfig.sttMaxBytes, maxSeconds: mementoConfig.sttMaxSeconds, signal };
   if (!store) return { spooled: await spoolInboxAudio(opened.handle, ext, limits) };
-  // 열 때 이미 보관 상한을 넘은 파일은 임시 파일도 만들지 않는다
-  const sink = opened.size <= store.maxBytes ? await openCopySink(store, signal) : null;
+  // 열 때 이미 보관 상한을 넘은 파일과 이미 보관한 파일은 임시 파일도 만들지 않는다
+  const sink = opened.size <= store.maxBytes && !store.held.has(opened) ? await openCopySink(store, signal) : null;
   let spooled: SpooledAudio | undefined;
   try {
     spooled = await spoolInboxAudio(opened.handle, ext, { ...limits, tee: async (chunk) => sink?.write(chunk) });
-    return { spooled, stored: (await sink?.finish(spooled.sha256, mediaTypeOfAudio(ext))) ?? false };
+    const mediaType = mediaTypeOfAudio(ext);
+    return { spooled, stored: sink ? await sink.finish(spooled.sha256, mediaType) : reuseHeldCopy(store, opened, spooled, mediaType) };
   } catch (error) {
     if (spooled) discardSpooledAudio(spooled);
     await sink?.discard();
@@ -384,22 +389,29 @@ async function ingestOpenedFirst(
       if (classified[i]!.audio && audioAt >= 0) throw new AttachmentError('attachment_too_large', { limit: 'audio_per_call', attachmentIndex: i + 1, kind: 'audio' });
       if (classified[i]!.audio) audioAt = i;
     }
-    if (store) await assertRoomForCopies(store, context.db.name, classified.map((c) => c.opened.size));
+    if (store) await assertRoomForCopies(store, context.db, classified.map((c) => c.opened), signal);
     if (audioAt >= 0) {
-      const ext = classified[audioAt]!.audio!;
+      const { opened, audio: ext } = classified[audioAt]!;
+      const sameAudioAs = async (sha256: string): Promise<SameAudioFound | null> => {
+        // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
+        const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
+        return hit && { kind: 'same_audio', hit, ...(store ? { stored: storedSourcesOf(context.db, hit.memoryId).has(sha256) } : {}) };
+      };
+      // 여유가 모자라 sha256 을 미리 센 소리는 받아쓰기 사본도 쓰기 전에 찾는다
+      const heldSha = store?.held.get(opened);
+      const known = heldSha === undefined ? null : await sameAudioAs(heldSha);
+      if (known) return known;
       received = await atIndex(audioAt, async () => {
         // 대기열이 차 있으면 사본을 뜨기 전에 거절한다. 가득 찬 때 최대 200MB 를 읽고 쓰지 않으려는 순서다
         assertQueueRoom(context.db);
-        return receiveAudio(classified[audioAt]!.opened, ext, store, signal);
+        return receiveAudio(opened, ext!, store, signal);
       }, 'audio');
-      const { sha256 } = received.spooled;
-      // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
-      const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
-      if (hit) {
+      const found = await sameAudioAs(received.spooled.sha256);
+      if (found) {
         discardSpooledAudio(received.spooled);
         received = undefined;
-        discardStagedCopies(store?.made ?? []);
-        return { kind: 'same_audio', hit, ...(store ? { stored: storedSourcesOf(context.db, hit.memoryId).has(sha256) } : {}) };
+        await discardStagedCopies(store?.made ?? []);
+        return found;
       }
     }
     const audio = received && audioParts(audioAt + 1, inputs[audioAt]!, classified[audioAt]!.opened.relPath, received, converter!);
@@ -473,7 +485,7 @@ export async function ingestAttachments(
       : await ingestConvertOnly(inputs, describe, controller.signal);
   } catch (error) {
     describe?.made.forEach(discardDescribeCopy);
-    discardStagedCopies(store?.made ?? []);
+    await discardStagedCopies(store?.made ?? []);
     throw error;
   } finally {
     clearTimeout(timer);

@@ -367,6 +367,97 @@ describe('보관을 켠 설치: 다시 보냄', () => {
   });
 });
 
+describe('보관을 켠 설치: 여유가 모자란 뒤 다시 보냄', () => {
+  const FULL = 'attachment_storage_full';
+  const NO_ROOM = 512 * MIB - 1;
+
+  it.each(['episodic', 'semantic'])('%s: 이미 보관한 그림은 앞 기억을 돌려받는다', async (type) => {
+    const attachments = [put('a.png', png()), put('b.pdf', pdf())];
+    const first = await remember({ type, content: '가게', attachments });
+    disk.free = NO_ROOM;
+    const again = await remember({ type, content: '가게', attachments });
+    expect(again.reconfirmed.memory_id).toBe(first.memory_id);
+    expect(again.attachments.map((a: any) => a.stored)).toEqual([true, true]);
+    expect([memories().length, rows(db).length, copies().length, stages()]).toEqual([1, 2, 2, []]);
+  });
+
+  it('이미 보관한 파일을 새 기억에 붙이면 파일 없이 행만 는다', async () => {
+    await remember({ content: '가게', attachments: [put('a.png', png())] });
+    disk.free = NO_ROOM;
+    const other = await remember({ content: '다른 가게', attachments: [{ path: 'a.png' }] });
+    expect(other.attachments[0].stored).toBe(true);
+    expect([rows(db).map((r) => r.memory_id).includes(other.memory_id), rows(db).length, copies().length]).toEqual([true, 2, 1]);
+  });
+
+  it('이미 보관한 소리는 받아쓰기 사본도 쓰지 않고 앞 기억을 돌려받는다', async () => {
+    mementoConfig.sttCommand = STT;
+    const sound = put('a.wav', wav(1, 1));
+    const first = await remember({ content: '회의', attachments: [sound] });
+    disk.free = NO_ROOM;
+    disk.failWrite = { path: 'stt-spool', code: 'ENOSPC' };
+    const again = await remember({ content: '회의', attachments: [sound] });
+    expect(again).toMatchObject({ memory_id: first.memory_id, deduplicated: { stored: true } });
+    expect([memories().length, rows(db).length, copies().length, jobCount(), stages()]).toEqual([1, 1, 1, [1, 0], []]);
+  });
+
+  it('소리의 기억이 지워져 새 기억을 만들 때도 남은 파일을 쓴다', async () => {
+    mementoConfig.sttCommand = STT;
+    const sound = put('a.wav', wav(1, 1));
+    const first = await remember({ content: '회의', attachments: [sound] });
+    forget(db, first.memory_id);
+    disk.free = NO_ROOM;
+    const again = await remember({ content: '회의', attachments: [sound] });
+    expect(again.memory_id).not.toBe(first.memory_id);
+    expect(again.attachments[0].stored).toBe(true);
+    expect([rows(db).length, copies().length, stages()]).toEqual([2, 1, []]);
+  });
+
+  it('새 파일이 섞이면 새 파일의 크기만 여유와 견준다', async () => {
+    await remember({ content: '가게', attachments: [put('a.png', png())] });
+    const attachments = [{ path: 'a.png' }, put('b.png', png(9, 100))];
+    disk.free = 512 * MIB + png(9, 100).length - 1;
+    expect((await call({ content: '둘', attachments })).error).toBe(FULL);
+    expect([memories().length, rows(db).length, copies().length, stages()]).toEqual([1, 1, 1, []]);
+    disk.free += 1;
+    expect((await remember({ content: '둘', attachments })).attachments.map((a: any) => a.stored)).toEqual([true, true]);
+    expect([rows(db).length, copies().length]).toEqual([3, 2]);
+  });
+
+  it('크기만 같은 새 파일은 거절한다', async () => {
+    await remember({ content: '가게', attachments: [put('a.png', png(1))] });
+    disk.free = NO_ROOM;
+    convertAttachment.mockClear();
+    expect((await call({ content: '새 그림', attachments: [put('b.png', png(2))] })).error).toBe(FULL);
+    expect(convertAttachment).not.toHaveBeenCalled();
+    expect([memories().length, rows(db).length, copies().length, stages()]).toEqual([1, 1, 1, []]);
+  });
+
+  it('여유를 본 뒤 원본이 바뀌면 거절한다', async () => {
+    await remember({ content: '가게', attachments: [put('a.png', png(1)), put('b.png', png(2))] });
+    disk.free = NO_ROOM;
+    convertAttachment.mockImplementationOnce(async () => {
+      writeFileSync(path.join(inbox, 'b.png'), png(3));
+      return { text: '글', converter: 'ocr:fake' };
+    });
+    expect((await call({ content: '둘', attachments: [{ path: 'a.png' }, { path: 'b.png' }] })).error).toBe(FULL);
+    expect([memories().length, rows(db).length, copies().length, stages()]).toEqual([1, 2, 2, []]);
+  });
+
+  it.each([
+    ['행', () => db.prepare('DELETE FROM memory_attachment').run()],
+    ['파일', () => rmSync(copyOf(png(), 'png'))],
+  ])('여유를 본 뒤 보관한 %s 이 사라지면 거절하고 새 기억을 만들지 않는다', async (_what, vanish) => {
+    await remember({ content: '가게', attachments: [put('a.png', png())] });
+    disk.free = NO_ROOM;
+    convertAttachment.mockImplementationOnce(async () => {
+      vanish();
+      return { text: '글', converter: 'ocr:fake' };
+    });
+    expect((await call({ content: '다른 가게', attachments: [{ path: 'a.png' }] })).error).toBe(FULL);
+    expect([memories().length, stages()]).toEqual([1, []]);
+  });
+});
+
 describe('보관을 켠 설치: 실패하면 아무것도 남지 않는다', () => {
   const FULL = 'attachment_storage_full';
   const image = () => [put('a.png', png()), put('b.pdf', pdf())];
