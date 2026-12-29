@@ -308,6 +308,18 @@ describe('보관을 켠 설치: 보관 폴더를 지정함', () => {
     mementoConfig.attachmentStoreDir = path.join(base, 'not-yet');
     expect([opens('not-yet', 'f', 'ab', 'x.png'), opens('bulk', 'f', 'ab', 'x.png')]).toEqual([true, false]);
   });
+
+  it('보관 폴더의 실제 경로는 한 번만 조회하고, 아직 없던 폴더는 생긴 뒤에 다시 조회한다', () => {
+    const copiesDir = path.join(base, 'copies');
+    mementoConfig.attachmentStoreDir = copiesDir;
+    const opensBulk = () => opensInboxFile(JSON.stringify({ file_path: path.join(base, 'bulk', 'f', 'ab', 'x.png') }));
+    expect(opensBulk()).toBe(false);
+    mkdirSync(path.join(base, 'bulk'), { mode: 0o700 });
+    symlinkSync(path.join(base, 'bulk'), copiesDir);
+    expect(opensBulk()).toBe(true);
+    rmSync(copiesDir);
+    expect(opensBulk()).toBe(true);
+  });
 });
 
 describe('보관을 켠 설치: 다시 보냄', () => {

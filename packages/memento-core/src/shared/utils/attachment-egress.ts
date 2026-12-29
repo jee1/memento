@@ -66,15 +66,23 @@ function storeFolders(): string[] {
   return writtenAndReal(mementoConfig.dbPath).map((db) => path.join(path.dirname(db), 'attachments'));
 }
 
+/** 한 번 푼 실제 경로. 도구 기록마다 다시 풀면 보관 디스크가 멈춘 동안 이 동기 조회가 서버를 세운다 */
+const realPaths = new Map<string, string>();
+
 function writtenAndReal(target: string): string[] {
   const written = path.resolve(target);
-  try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 보관 폴더와 DB 경로는 env 설정에서 온다
-    return [...new Set([written, realpathSync(written)])];
-  } catch {
-    // 아직 없으면 적힌 경로만 본다
-    return [written];
+  let real = realPaths.get(written);
+  if (real === undefined) {
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- 보관 폴더와 DB 경로는 env 설정에서 온다
+      real = realpathSync(written);
+    } catch {
+      // 아직 없으면 적힌 경로만 본다. 생긴 뒤에 다시 푼다
+      return [written];
+    }
+    realPaths.set(written, real);
   }
+  return [...new Set([written, real])];
 }
 
 /**
