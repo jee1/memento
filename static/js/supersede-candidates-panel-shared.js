@@ -31,10 +31,13 @@
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
     },
+    actionTimedOut: '응답이 없어 기다리기를 멈췄어요. 서버에서는 처리됐을 수 있어요. 「새로고침」으로 확인한 뒤 필요하면 다시 눌러 주세요.',
     busy: '요청을 처리하는 중입니다. 끝난 뒤 다시 누르세요.',
     actionUnknown: function (code) {
       return '요청 결과를 확인하지 못했습니다(' + code + '). 「새로고침」으로 상태를 확인한 뒤 필요하면 다시 누르세요.';
     },
+    filterInvalid: '필터 값이 올바르지 않아요. 프로젝트 이름은 200자까지예요. 필터를 고친 뒤 「필터 적용」을 눌러 주세요.',
+    listStale: '목록도 불러오지 못했어요. 「새로고침」을 눌러 주세요.',
     verdictLabel: {
       confirmed: '확정 대체',
       partial: '부분 대체',
@@ -51,13 +54,15 @@
     },
   };
 
+  ns.REQUEST_TIMEOUT_MS = 30000;
+
   ns.state = ns.state || {
     wired: false,
     candidates: [],
-    selectedId: null,
+    selectedPair: null,
     pagination: null,
     inFlight: false,
-    pinnedPair: null,
+    loading: false,
     loadSeq: 0,
   };
 
@@ -71,19 +76,25 @@
     }
   };
 
-  /** 절대 reject 하지 않는다. 연결 실패는 { ok: false, status: 0, data: {} }, 본문이 JSON 객체가 아니면 { ok: false, status: response.status, data: {} }. */
+  /** 절대 reject 하지 않는다. 연결 실패는 { ok: false, status: 0, data: {} }, 시간 초과는 timedOut: true, 본문이 JSON 객체가 아니면 { ok: false, status: response.status, data: {} }. */
   ns.request = async function (path, options) {
     const doFetch = typeof mementoAdminFetch === 'function' ? mementoAdminFetch : fetch;
     let response;
     try {
-      response = await doFetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
-    } catch {
+      response = await doFetch(path, Object.assign({ credentials: 'same-origin', timeoutMs: ns.REQUEST_TIMEOUT_MS }, options || {}));
+    } catch (error) {
+      if (error && error.name === 'TimeoutError') {
+        return { ok: false, status: 0, data: {}, timedOut: true };
+      }
       return { ok: false, status: 0, data: {} };
     }
     let data;
     try {
       data = await response.json();
-    } catch {
+    } catch (error) {
+      if (error && error.name === 'TimeoutError') {
+        return { ok: false, status: response.status, data: {}, timedOut: true };
+      }
       return { ok: false, status: response.status, data: {} };
     }
     if (data === null || typeof data !== 'object' || Array.isArray(data)) {

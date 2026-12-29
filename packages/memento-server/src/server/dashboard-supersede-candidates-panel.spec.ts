@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const root = resolve(process.cwd());
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
@@ -10,6 +10,7 @@ const dashboardHtml = read('static/dashboard.html');
 const tabsPanels = read('static/js/dashboard-tabs-panels.js');
 const shared = read('static/js/supersede-candidates-panel-shared.js');
 const panel = read('static/js/supersede-candidates-panel.js');
+const adminFetch = read('static/js/memento-admin-fetch.js');
 const PANEL_FILES = ['static/js/supersede-candidates-panel-shared.js', 'static/js/supersede-candidates-panel.js'];
 
 class FakeEl {
@@ -138,7 +139,7 @@ function createHarness(
       }
       return { ok: true, status: 200, json: async () => ({}) };
     }
-    if (url.includes('/supersede-candidates/') && /\/(apply|dismiss)$/.test(url)) {
+    if (url.includes('/supersede-candidates/') && /\/(apply|dismiss|keep)$/.test(url)) {
       applyBodies.push(init?.body ?? '');
       return applyResponse;
     }
@@ -168,6 +169,15 @@ function createHarness(
   vm.runInContext(shared, sandbox);
   vm.runInContext(panel, sandbox);
 
+  const load = async () => {
+    (sandbox.initSupersedeCandidatesPanel as () => void)();
+    await flushPromises();
+  };
+  const selectRow = async (index: number) => {
+    tbody.children[index]!.listeners.click![0]!();
+    await flushPromises();
+  };
+
   return {
     tbody,
     detail,
@@ -177,9 +187,12 @@ function createHarness(
     restoreBodies,
     applyBodies,
     sandbox,
+    load,
+    selectRow,
+    /** 목록을 읽고 사람이 첫 행을 고른 상태까지 만든다. */
     init: async () => {
-      (sandbox.initSupersedeCandidatesPanel as () => void)();
-      await flushPromises();
+      await load();
+      if (tbody.children.length && !detail.querySelector('.sc-btn-apply')) await selectRow(0);
     },
   };
 }
@@ -377,20 +390,37 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.elements.get('sc-status-line')!.textContent).toContain(message);
   });
 
-  it('#1994: 승인한 뒤에는 아무 행도 고르지 않고, 새로고침하면 다시 첫 행을 고른다', async () => {
+  it('#2201: 목록을 처음 읽거나 새로고침해도 사람이 고르기 전에는 아무 후보도 선택하지 않는다', async () => {
     const page = createHarness(undefined, [CANDIDATE, OTHER]);
-    await page.init();
-    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
-    await flushPromises();
-
-    expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
-    expect(page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected'))).toEqual([]);
-    expect(page.elements.get('sc-status-line')!.textContent).toContain('승인했습니다');
-
+    await page.load();
     page.elements.get('sc-refresh-btn')!.listeners.click![0]!();
     await flushPromises();
-    expect(page.detail.querySelector('.sc-btn-apply')).not.toBeNull();
+    expect(page.detail.textContent).toBe('목록에서 후보를 선택하세요.');
+    expect(page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected'))).toEqual([]);
   });
+
+  const successes = [
+    { action: '승인', button: '.sc-btn-apply', row: CANDIDATE },
+    { action: '거절', button: '.sc-btn-dismiss', row: CANDIDATE },
+    { action: '숨김 유지', button: '.sc-btn-keep', row: { ...CANDIDATE, lifecycle_status: 'applied', restore_review: true } },
+    { action: '되돌리기', button: '.sc-btn-restore', row: { ...CANDIDATE, lifecycle_status: 'applied' } },
+  ];
+  // 처리한 행이 필터에서 빠지는 목록과, 남는 목록 두 가지
+  it.each(successes.flatMap((s) => [{ ...s, stays: false }, { ...s, stays: true }]))(
+    '#2201: $action 성공 뒤에는 아무 후보도 선택하지 않는다 (처리한 행이 남음: $stays)',
+    async ({ button, row, stays }) => {
+      const rows = [row, OTHER];
+      const page = createHarness(undefined, rows);
+      await page.init();
+      if (!stays) rows.splice(0, 1);
+      page.detail.querySelector(button)!.listeners.click![0]!();
+      await flushPromises();
+
+      expect(page.tbody.children).toHaveLength(stays ? 2 : 1);
+      expect(page.tbody.children.filter((tr) => tr.classes.has('sc-row-selected'))).toEqual([]);
+      expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+    },
+  );
 
   it('#1994: judged_again 뒤 목록을 못 읽으면 불러오기 실패를 남긴다', async () => {
     const page = createHarness();
@@ -732,5 +762,113 @@ describe('supersede candidates panel: request failures', () => {
     await pressDismiss(page);
     expect(status(page)).toContain('처리하는 중');
     expect(page.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { reload: 'ok', rows: ['mem_other_old'], message: '요청 실패: SUPERSEDE_APPLY_DISABLED' },
+    { reload: 'fail', rows: [], message: '요청 실패: SUPERSEDE_APPLY_DISABLED 목록도 불러오지 못했어요.' },
+  ])('#2201: 필터 조회 중에 누른 쓰기가 실패하면 새 필터로 다시 읽는다 ($reload)', async ({ reload, rows, message }) => {
+    const page = createHarness(undefined, [CANDIDATE]);
+    await page.init();
+    page.fetchMock.mockImplementationOnce(() => new Promise<never>(() => {}));
+    page.elements.get('sc-filter-project')!.value = 'other';
+    await click(page, 'sc-filter-apply');
+    const listUrls: string[] = [];
+    page.fetchMock.mockImplementation(async (url: string, init?: { body?: string }) => {
+      if (init?.body) return { ok: false, status: 403, json: async () => ({ code: 'SUPERSEDE_APPLY_DISABLED' }) };
+      listUrls.push(url);
+      if (reload === 'fail') throw new TypeError('Failed to fetch');
+      return { ok: true, status: 200, json: async () => ({ candidates: [other] }) };
+    });
+    await pressDismiss(page);
+
+    expect(listUrls[0]).toContain('project_id=other');
+    expect(page.tbody.children.map((tr) => tr.dataset.id)).toEqual(rows.length ? ['c2'] : []);
+    expect(status(page)).toContain(message);
+    expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+  });
+
+  it('#2201: 목록 조회가 400 이면 새로고침이 아니라 필터를 고치라고 알린다', async () => {
+    const page = createHarness();
+    await page.init();
+    page.fetchMock.mockImplementation(async () => ({ ok: false, status: 400, json: async () => ({ error: 'Invalid project_id query' }) }));
+    await click(page, 'sc-filter-apply');
+    expect(status(page)).toContain('필터를 고친 뒤');
+    expect(status(page)).not.toContain('잠시 뒤');
+  });
+
+  describe('#2201: 응답이 오지 않는 요청', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** 실제 mementoAdminFetch 를 올린다. 응답 없는 fetch 는 signal 이 끊을 때만 끝난다. */
+    const withRealFetch = async () => {
+      const page = createHarness(undefined, [CANDIDATE]);
+      await page.init();
+      vi.useFakeTimers();
+      const sandbox = page.sandbox;
+      let session = Promise.resolve();
+      const signals: AbortSignal[] = [];
+      const hang = (_url: string, init: { signal: AbortSignal }) => {
+        signals.push(init.signal);
+        return new Promise<never>((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(init.signal.reason));
+        });
+      };
+      sandbox.fetch = vi.fn(hang);
+      sandbox.AbortSignal = {
+        timeout: (ms: number) => {
+          const controller = new AbortController();
+          setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+          return controller.signal;
+        },
+      };
+      const login = () => {
+        let done = () => {};
+        session = new Promise<void>((resolve) => { done = resolve; });
+        return done;
+      };
+      sandbox.__MEMENTO_DASHBOARD_AUTH__ = { waitForSession: () => session, handleUnauthorized: vi.fn() };
+      vm.runInContext(adminFetch, sandbox as vm.Context);
+      return { page, sandbox, signals, login };
+    };
+
+    it('쓰기가 30초 안에 답이 없으면 잠금을 풀고 서버에서는 처리됐을 수 있다고 알린다', async () => {
+      const { page } = await withRealFetch();
+      await pressDismiss(page);
+      await vi.advanceTimersByTimeAsync(29_999);
+      page.elements.get('sc-refresh-btn')!.listeners.click![0]!();
+      expect(status(page)).toContain('처리하는 중');
+      await vi.advanceTimersByTimeAsync(1);
+      await flushPromises();
+      expect(status(page)).toContain('서버에서는 처리됐을 수 있어요');
+      page.elements.get('sc-refresh-btn')!.listeners.click![0]!();
+      expect(status(page)).toBe('불러오는 중…');
+    });
+
+    it('로그인을 기다리는 시간은 제한에 넣지 않고, 401 뒤 다시 보낼 때는 새로 잰다', async () => {
+      const { page, sandbox, signals, login } = await withRealFetch();
+      let finishLogin = login();
+      await pressDismiss(page);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(signals).toHaveLength(0);
+
+      (sandbox.fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        finishLogin = login();
+        return { ok: false, status: 401, json: async () => ({}) };
+      });
+      finishLogin();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(signals).toHaveLength(0);
+      finishLogin();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      expect(sandbox.fetch).toHaveBeenLastCalledWith(expect.stringContaining('/dismiss'), expect.anything());
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    });
   });
 });
