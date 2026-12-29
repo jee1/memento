@@ -98,6 +98,66 @@ describe('checkMissingTargets 형식이 다른 예', () => {
   });
 });
 
+describe('checkMissingTargets 경계', () => {
+  it('watch 와 값에 슬래시가 든 옵션 뒤의 없는 파일, 깨진 package.json 은 건너뛴다', () => {
+    expect(rules({
+      'fixtures/package.json': '{ broken',
+      'package.json': lines('{"scripts": {', '"a": "tsx watch gone/a.ts",', '"b": "node -r dotenv/config gone/b.js",', '"c": "node --check gone/c.js x.js"', '}}'),
+      'x.js': '',
+    })).toEqual([2, 3, 4].map((line) => `package-script-missing:package.json:${line}`));
+  });
+
+  it('옵션이 많은 명령도 바로 끝난다', () => {
+    const started = performance.now();
+    rules({ 'package.json': JSON.stringify({ scripts: { a: `node${' --abc'.repeat(40)}` } }) });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('cd 로 옮긴 폴더에 있는 파일은 있다고 본다', () => {
+    expect(rules({
+      'package.json': '{"scripts": {"a": "cd tools && node x.mjs"}}',
+      '.github/workflows/ci.yml': lines('jobs:', '  - run: |', '      cd tools', '      node x.mjs', '      node y.mjs'),
+      'tools/x.mjs': '',
+    })).toEqual(['workflow-path-missing:.github/workflows/ci.yml:5']);
+  });
+
+  it('index 없는 폴더 import', () => {
+    expect(rules({ 'a.ts': "import './dir';", 'dir/x.ts': '' })).toEqual(['import-missing:a.ts:1']);
+  });
+
+  it('마지막 단계가 이어받은 단계의 COPY 만 이미지에 있다고 본다', () => {
+    const files = {
+      'package.json': lines('{"scripts": {', '"a": "tsx scripts/a.ts",', '"b": "tsx tools/b.ts"', '}}'),
+      'scripts/a.ts': 'openDb();',
+      'tools/b.ts': 'openDb();',
+    };
+    expect(rules({ ...files, Dockerfile: lines('FROM node AS base', 'COPY scripts/ ./', 'FROM node AS other', 'COPY tools/ ./', 'FROM base') }))
+      .toEqual(['image-file-not-shipped:package.json:3']);
+  });
+
+  it('이미지에 안 넣은 dist 를 부르는 DB 명령', () => {
+    const files = {
+      'package.json': '{"scripts": {"a": "node packages/s/dist/x.js"}}',
+      'packages/s/src/x.ts': "import './y.js';\nopenDb();",
+      'packages/s/src/y.ts': '',
+      'scripts/a.ts': '',
+    };
+    const copyScripts = lines('FROM node', 'COPY scripts/ ./scripts/');
+    expect(rules({ ...files, Dockerfile: copyScripts })).toEqual(['image-file-not-shipped:package.json:1']);
+    expect(rules({ ...files, Dockerfile: lines(copyScripts, 'COPY --from=b /app/packages/s/dist ./packages/s/dist') })).toEqual([]);
+  });
+
+  it('npm files 의 무늬와 제외, 확장자 없는 require, 값이 낀 문자열', () => {
+    expect(rules({
+      'package.json': '{"files": ["scripts/*.cjs", "!scripts/c.cjs"]}',
+      'scripts/a.cjs': lines("require('./b');", "require('./c');", 'run(`npx tsx ${root}/packages/c/src/i.ts`);'),
+      'scripts/b.cjs': '',
+      'scripts/c.cjs': '',
+      'packages/c/src/i.ts': '',
+    })).toEqual(['npm-file-not-shipped:scripts/a.cjs:2', 'npm-file-not-shipped:scripts/a.cjs:3']);
+  });
+});
+
 describe('checkMissingTargets 일부러 둔 곳', () => {
   const image = {
     Dockerfile: lines('FROM node', 'COPY scripts/ ./scripts/'),
