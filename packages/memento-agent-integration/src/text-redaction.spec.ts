@@ -69,6 +69,28 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`mongodb+srv://u:p@${PW}/x@cluster/db`, 'mongodb+srv://u:[REDACTED:PASSWORD]@' + `${PW}/x@cluster/db`],
   ['-----BEGIN RSA PRIVATE KEY-----\nmade-up\n-----END RSA PRIVATE KEY-----\n다음 줄', '[REDACTED:PRIVATE_KEY_MATERIAL]\n다음 줄'],
   ['앞 글 -----BEGIN PRIVATE KEY-----\nmade-up', '앞 글 [REDACTED:PRIVATE_KEY_MATERIAL]'],
+  [`credentials:\n  user: kim\n  password: ${PW}`, 'credentials:\n  user: kim\n  password: [REDACTED:PASSWORD]'],
+  [`credentials:\n  password: ${PW}\n  port: 1`, 'credentials:\n  password: [REDACTED:PASSWORD]\n  port: 1'],
+  [`secret: {password: ${PW}}`, 'secret: {password: [REDACTED:PASSWORD]'],
+  [`{"credentials":{"password":"${PW}"}}`, '{"credentials":{"password":"[REDACTED:PASSWORD]"}}'],
+  [`token=client.getToken(password="${PW}")`, 'token=client.getToken(password="[REDACTED:PASSWORD]")'],
+  [`password: |\n  ${PW}\n  ${PW}\nnext: 1`, 'password: |\n  [REDACTED:CREDENTIAL]\nnext: 1'],
+  [`APP_SECRETS={"stripe":"${PW}"}`, 'APP_SECRETS={"stripe":"[REDACTED:CREDENTIAL]"}'],
+  [`password = process.env.DB_PASSWORD || "${PW}"`, 'password = process.env.DB_PASSWORD || "[REDACTED:CREDENTIAL]"'],
+  [`"REDIS_PASS": "${PW}"`, '"REDIS_PASS": "[REDACTED:PASSWORD]"'],
+  [`TOKEN="$(vault login token=${PW})"`, 'TOKEN="$(vault login token=[REDACTED:TOKEN])"'],
+  [`http GET https://x.test token==${PW}`, 'http GET https://x.test token==[REDACTED:TOKEN]'],
+  [`비밀번호는 ${PW}야`, '비밀번호는 [REDACTED:PASSWORD]야'],
+  [`비밀번호는 ${PW}고 아이디는 kim`, '비밀번호는 [REDACTED:PASSWORD]고 아이디는 kim'],
+  [`비밀번호: ${PW} (임시)`, '비밀번호: [REDACTED:PASSWORD] (임시)'],
+  [`password is ${PW} for prod`, 'password is [REDACTED:PASSWORD] for prod'],
+  [`password is: ${PW}`, 'password is: [REDACTED:PASSWORD]'],
+  ['mysql --password hunter', 'mysql --password [REDACTED:PASSWORD]'],
+  [`aws --secret-key ${PW}`, 'aws --secret-key [REDACTED:CREDENTIAL]'],
+  [`Authorization: ApiKey ${PW}`, 'Authorization: ApiKey [REDACTED:TOKEN]'],
+  [`log\\nghp_${'a1B2'.repeat(9)}`, 'log\\n[REDACTED:TOKEN]'],
+  [`x\\npassword=${PW}`, 'x\\npassword=[REDACTED:PASSWORD]'],
+  ['x\\n010-1234-5678', 'x\\n[REDACTED:PHONE]'],
 ];
 
 const PLAIN: string[] = [
@@ -162,6 +184,26 @@ const PLAIN: string[] = [
   'password is at least 8 characters',
   'token: 세션을 가리키는 값',
   '| password | string | 로그인 비밀번호 |',
+  'if (token == other1) return;',
+  'if (token==null) return;',
+  'token => token.id',
+  'tokens.map(token=>hash(token))',
+  'token: {"type": "string"}',
+  'secrets: {"type": "object", "name": "app"}',
+  'credentials:\n  username: kim',
+  '비밀번호: 필드',
+  '비밀번호: bcrypt 로 저장한다',
+  '암호: SHA-256 사용',
+  '토큰: 만료 시간 3600초',
+  '토큰은 JWT고 만료는 1시간',
+  'password is hashed for storage',
+  'password is sha256-hashed before storing',
+  'use the --password option to set',
+  'process.env.PORT || "8080abcd"',
+  'process.env.DB_PASSWORD || ""',
+  'E2E_PASS: true',
+  '`"key:value" 형식` 으로 적는다',
+  'api_key: API 키 오류',
 ];
 
 describe('글 정리 규칙', () => {
@@ -258,6 +300,7 @@ describe('긴 글', () => {
     'curl ', 'curl -u ', ' -u a:b', ' -u a:b\\\n', '비밀번호', '비밀번호 ', '비밀번호는 ', '비밀번호는 a1', '비밀번호는 a1b2.', 'password is ', 'password is a1',
     '주민번호', '주민번호 1', '901231-', '010-', '010-1234-', '+82 ', '+1 ', '123-', 'Bearer ', 'Bearer a', 'eyJ', '-eyJ', ' eyJ', 'pass:"', 'pass: "a1b2" ', 'curl -u "a:', ' -u "a:b', 'password: aB.c(', 'password:a.b("', 'password: A<', 'eyJaaaaaaaa.', 'sk-', '-sk-', 'ghp_',
     'github_pat_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----BEGIN A A ', 'service-account', 'commit ', 'Aa1', 'f', 'f'.repeat(31) + ' ', '<', '${', '$(', 'a.b',
+    'token={a:', 'token="$(', 'token=a.b(', 'token:\n token:', 'password: |\n  a\n', 'SECRETS={', 'SECRETS={"a":"', 'process.env.X || "', '\\n', '\\nghp_', 'token==', 'X_PASS: ', 'password is: ',
   ];
 
   it.each(units.map((unit) => [JSON.stringify(unit), unit]))('32KB 를 채운 %s 를 짧은 시간에 끝낸다', (_name, unit) => {
@@ -266,5 +309,12 @@ describe('긴 글', () => {
     redactText(text);
     redactText(`${text}!`);
     expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it.each(['token==', 'token={a:', 'SECRETS={"a":"', 'password:a.b("'])('256KB 를 채운 %s 도 길이에 비례해 끝낸다', (unit) => {
+    const text = unit.repeat(Math.ceil(256 * 1024 / unit.length));
+    const startedAt = performance.now();
+    redactText(text);
+    expect(performance.now() - startedAt).toBeLessThan(2_500);
   });
 });
