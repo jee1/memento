@@ -449,6 +449,118 @@ describe('AgentMemoryPromotionService', () => {
     });
   });
 
+  describe('merge target status and same-content selection', () => {
+    const decision = 'Use bounded exponential retry for transient API failures.';
+    const earlier = '2026-06-06T00:00:00.000Z';
+    const later = '2026-06-06T00:00:05.000Z';
+
+    function insertMemory(id: string, createdAt = earlier): void {
+      db.prepare(`
+        INSERT INTO memory_item (
+          id, type, content, privacy_scope, owner_id, project_id, process_id, created_at
+        ) VALUES (?, 'semantic', ?, 'private', 'owner-1', 'project-1', 'issue-465', ?)
+      `).run(id, decision, createdAt);
+    }
+
+    function forget(id: string): void {
+      expect(softDeleteMemoryItem(db, id, { reason: 'test', policy: 'manual' })).toBe(true);
+    }
+
+    function supersede(oldId: string, newId: string): void {
+      insertMemory(newId);
+      db.prepare("UPDATE memory_item SET content = 'Use a fixed retry delay.' WHERE id = ?").run(newId);
+      db.prepare('UPDATE memory_item SET superseded_by = ? WHERE id = ?').run(newId, oldId);
+    }
+
+    function extract() {
+      addObservation('observation-decision', { decision }, 1);
+      finishAndSummarize();
+      service.extractCandidates(startEvent.sessionId);
+      return listed();
+    }
+
+    function listed() {
+      return service.listCandidates({ sessionId: startEvent.sessionId })[0]!;
+    }
+
+    it('reports no status when there is no merge target', () => {
+      expect(extract().mergeTargetStatus).toBeNull();
+    });
+
+    it.each([
+      ['current', (): void => {}],
+      ['deleted', (): void => forget('target')],
+      ['superseded', (): void => supersede('target', 'successor')],
+      ['deleted', (): void => {
+        supersede('target', 'successor');
+        forget('target');
+      }],
+      ['current', (): void => {
+        supersede('target', 'successor');
+        forget('successor');
+      }],
+    ])('lists the merge target as %s', (status, change) => {
+      insertMemory('target');
+      extract();
+      change();
+
+      expect(listed()).toEqual(expect.objectContaining({
+        mergeTargetMemoryId: 'target',
+        mergeTargetStatus: status,
+      }));
+    });
+
+    it('reports no target once the target row is removed', () => {
+      insertMemory('target');
+      extract();
+      db.prepare("DELETE FROM memory_item WHERE id = 'target'").run();
+
+      expect(listed()).toEqual(expect.objectContaining({ mergeTargetMemoryId: null, mergeTargetStatus: null }));
+    });
+
+    it('reports the status of the target a rejected candidate still points at', () => {
+      insertMemory('target');
+      const candidate = extract();
+      forget('target');
+
+      expect(service.rejectCandidate(candidate.id, 'stale').mergeTargetStatus).toBe('deleted');
+    });
+
+    it.each([
+      ['the latest created_at', ['old', earlier], ['new', later], 'new'],
+      ['the smaller id on equal created_at', ['b-memory', earlier], ['a-memory', earlier], 'a-memory'],
+    ] as const)('picks %s among current memories with the same content', (_label, first, second, winner) => {
+      insertMemory(...first);
+      insertMemory(...second);
+
+      const candidate = extract();
+
+      expect(candidate.mergeTargetMemoryId).toBe(winner);
+      expect(service.approveCandidate(candidate.id).memoryId).toBe(winner);
+    });
+
+    it('picks by the same order at approval when the suggested target is gone', () => {
+      insertMemory('suggested');
+      const candidate = extract();
+      forget('suggested');
+      insertMemory('old', earlier);
+      insertMemory('new', later);
+
+      expect(service.approveCandidate(candidate.id)).toEqual(expect.objectContaining({
+        memoryId: 'new',
+        mergeTargetStatus: 'current',
+      }));
+    });
+
+    it('keeps the suggested target over a newer memory with the same content', () => {
+      insertMemory('suggested');
+      const candidate = extract();
+      insertMemory('newer', later);
+
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('suggested');
+    });
+  });
+
   it('persists only approved candidates with promotion provenance and derived_from links', () => {
     addObservation('observation-decision', {
       decision: 'Keep capture hooks non-throwing.',

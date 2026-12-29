@@ -66,6 +66,7 @@ export type PromotionCandidateRow = {
   confidence: number;
   evidence_observation_ids_json: string;
   merge_target_memory_id: string | null;
+  merge_target_status: AgentMemoryPromotionCandidate['mergeTargetStatus'];
   status: AgentMemoryPromotionCandidate['status'];
   memory_id: string | null;
   rejection_reason: string | null;
@@ -142,6 +143,7 @@ export function mapPromotionCandidate(row: PromotionCandidateRow): AgentMemoryPr
     confidence: row.confidence,
     evidenceObservationIds: JSON.parse(row.evidence_observation_ids_json) as string[],
     mergeTargetMemoryId: row.merge_target_memory_id,
+    mergeTargetStatus: row.merge_target_status,
     status: row.status,
     memoryId: row.memory_id,
     rejectionReason: row.rejection_reason,

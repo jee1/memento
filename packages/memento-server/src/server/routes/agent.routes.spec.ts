@@ -1020,6 +1020,10 @@ describe('agent integration routes', () => {
     const candidates = (response.json as ReturnType<typeof vi.fn>).mock.calls[0]![0]
       .candidates as Array<{ id: string; category: string }>;
     expect(candidates).toHaveLength(2);
+    expect(candidates[0]).toEqual(expect.objectContaining({
+      merge_target_memory_id: null,
+      merge_target_status: null,
+    }));
 
     response.json = vi.fn().mockReturnThis();
     await invoke('post', '/memory/promotion-candidates/:candidateId\\:approve', {
