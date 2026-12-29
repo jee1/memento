@@ -1,5 +1,5 @@
 /**
- * 되풀이 실수 검사가 함께 쓰는 파일 훑기와 구문 도우미.
+ * 구문만 보는 검사가 쓰는 파일 훑기와 구문 도우미.
  * 타입 체커를 쓰지 않으므로 의존성을 설치하지 않은 옛 커밋 트리도 읽는다.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
