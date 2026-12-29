@@ -328,6 +328,93 @@ describe('AgentMemoryPromotionService', () => {
       expect(extract().mergeTargetMemoryId).toBe('live');
     });
 
+    function liveIds(): unknown[] {
+      return db.prepare(`
+        SELECT id FROM memory_item
+        WHERE content = ? AND is_deleted = 0 AND superseded_by IS NULL
+      `).pluck().all(decision);
+    }
+
+    function expectMergedInto(candidateId: string, liveId: string): void {
+      const approved = service.approveCandidate(candidateId);
+
+      expect(approved).toEqual(expect.objectContaining({ memoryId: liveId, mergeTargetMemoryId: liveId }));
+      expect(liveIds()).toEqual([liveId]);
+      expect(repository.listProvenance({ memoryId: liveId })).not.toEqual([]);
+    }
+
+    it.each([
+      ['deleted and saved again', (): void => {
+        forget('stale');
+        insertMemory('again');
+      }],
+      ['superseded by the same content', (): void => {
+        insertMemory('again');
+        db.prepare("UPDATE memory_item SET superseded_by = 'again' WHERE id = 'stale'").run();
+      }],
+    ])('merges into the live memory when the target is %s after extraction', (_label, replace) => {
+      insertMemory('stale');
+      const candidate = extract();
+      replace();
+
+      expectMergedInto(candidate.id, 'again');
+    });
+
+    it('merges into a memory saved after extraction found no target', () => {
+      const candidate = extract();
+      expect(candidate.mergeTargetMemoryId).toBeNull();
+      insertMemory('later');
+
+      expectMergedInto(candidate.id, 'later');
+    });
+
+    it('creates one memory when two sessions lose the same target', () => {
+      insertMemory('stale');
+      const first = extract();
+      const second = extractInSecondSession();
+      expect([first.mergeTargetMemoryId, second.mergeTargetMemoryId]).toEqual(['stale', 'stale']);
+      forget('stale');
+
+      const created = service.approveCandidate(first.id).memoryId!;
+
+      expectMergedInto(second.id, created);
+    });
+
+    it('creates a new memory when the target content changes after extraction', () => {
+      insertMemory('stale');
+      const candidate = extract();
+      db.prepare("UPDATE memory_item SET content = 'Use a fixed retry delay.' WHERE id = 'stale'").run();
+
+      expectNewMemory(candidate.id, 'stale');
+    });
+
+    function extractInSecondSession() {
+      const second = { ...startEvent, sessionId: 'session-second', eventId: 'evt-second-start' };
+      repository.createSession(second, '2026-06-07T00:00:00.100Z');
+      repository.createObservation({
+        ...second,
+        id: 'observation-second',
+        eventId: 'evt-second-decision',
+        eventType: 'TOOL_RESULT',
+        sequenceNo: 1,
+        toolName: 'exec_command',
+        outcome: 'success',
+        payloadJson: JSON.stringify({ decision }),
+        payloadSha256: 'b'.repeat(64),
+        lateArrival: false,
+        receivedAt: '2026-06-07T00:00:01.100Z',
+        expiresAt: null,
+      });
+      repository.updateSession(
+        second.sessionId,
+        { status: 'COMPLETED', endedAt: '2026-06-07T00:00:10.000Z' },
+        '2026-06-07T00:00:10.000Z',
+      );
+      new AgentSessionSummaryService(repository).summarize(second.sessionId);
+      service.extractCandidates(second.sessionId);
+      return service.listCandidates({ sessionId: second.sessionId })[0]!;
+    }
+
     it('merges into a superseded memory again once its successor is deleted', () => {
       insertMemory('revived');
       supersede('revived', 'successor');

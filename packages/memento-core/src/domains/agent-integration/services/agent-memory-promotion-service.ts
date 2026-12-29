@@ -230,7 +230,7 @@ export class AgentMemoryPromotionService {
     if (!existing) throw new Error(`Agent memory promotion candidate not found: ${candidateId}`);
     const approved = this.repository.approvePromotionCandidate(
       candidateId,
-      existing.memoryId ?? existing.mergeTargetMemoryId ?? randomUUID(),
+      randomUUID(),
       this.now().toISOString(),
     );
     if (existing.status === 'pending' && approved.memoryId) {

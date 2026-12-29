@@ -120,14 +120,16 @@ export class AgentIntegrationPromotionStore {
       const session = this.getSession(candidate.sessionId);
       if (!session) throw new Error(`Agent session not found: ${candidate.sessionId}`);
 
-      // 후보를 뽑은 뒤에 대상이 지워지거나 대체될 수 있어 여기서 다시 확인한다.
-      const target = this.db.prepare(`
-        SELECT (${CURRENT_MEMORY_SQL}) AS current FROM memory_item m WHERE m.id = ?
-      `).get(memoryId) as { current: number } | undefined;
-      const reuseTarget = target?.current === 1;
-      // 죽은 행의 id 는 이미 쓰였으므로 새 id 가 필요하다.
-      const approvedMemoryId = target && !reuseTarget ? randomUUID() : memoryId;
-      if (!reuseTarget) {
+      // 뽑은 뒤 저장, 삭제, 대체, 본문 수정이 있었을 수 있어 승인할 때 합칠 대상을 다시 찾는다.
+      const mergeTargetId = this.findScopedMemoryByContent({
+        targetType: candidate.targetType,
+        content: candidate.content,
+        ownerId: session.ownerId,
+        projectId: session.projectId,
+        processId: session.processId,
+      });
+      const approvedMemoryId = mergeTargetId ?? memoryId;
+      if (mergeTargetId === null) {
         this.db.prepare(`
           INSERT INTO memory_item (
             id, type, content, importance, privacy_scope, tags, source, origin_source,
@@ -174,8 +176,7 @@ export class AgentIntegrationPromotionStore {
         WHERE id = ? AND status = 'pending'
       `).run(
         approvedMemoryId,
-        // 합치지 않은 대상을 남기면 그 기억을 wipe 할 때 이 후보 본문까지 비워진다.
-        reuseTarget ? candidate.mergeTargetMemoryId : null,
+        mergeTargetId,
         now,
         now,
         candidateId,
