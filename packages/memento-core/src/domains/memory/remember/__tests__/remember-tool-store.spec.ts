@@ -297,6 +297,19 @@ describe('보관을 켠 설치: 저장', () => {
   });
 });
 
+describe('보관을 켠 설치: 보관 폴더를 지정함', () => {
+  it('지정한 보관 폴더의 파일을 연 자취도 같은 규칙으로 센다', async () => {
+    const copiesDir = path.join(base, 'copies');
+    mkdirSync(path.join(base, 'bulk'), { mode: 0o700 });
+    symlinkSync(path.join(base, 'bulk'), copiesDir);
+    mementoConfig.attachmentStoreDir = copiesDir;
+    const opens = (...parts: string[]) => opensInboxFile(JSON.stringify({ file_path: path.join(base, ...parts) }));
+    expect([opens('copies', 'f', 'ab', 'x.png'), opens('bulk', 'f', 'ab', 'x.png'), opens('other', 'f', 'ab', 'x.png')]).toEqual([true, true, false]);
+    mementoConfig.attachmentStoreDir = path.join(base, 'not-yet');
+    expect([opens('not-yet', 'f', 'ab', 'x.png'), opens('bulk', 'f', 'ab', 'x.png')]).toEqual([true, false]);
+  });
+});
+
 describe('보관을 켠 설치: 다시 보냄', () => {
   it.each(['episodic', 'semantic'])('%s: 같은 요청을 다시 보내거나 한꺼번에 보내도 기억, 행, 파일이 하나다', async (type) => {
     const attachments = [put('a.png', png()), put('b.pdf', pdf())];

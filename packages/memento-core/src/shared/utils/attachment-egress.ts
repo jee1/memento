@@ -58,19 +58,23 @@ const FILE_IN_FOLDER = /^\/(?!\s)(?:\\["\\]|[^"\\]){1,1000}?\.(?:jpe?g|jpe|jfif|
 
 /**
  * 복사본 보관 폴더(attachment-store.ts 의 resolveStoreRoot 와 같은 자리). 보관을 끈 뒤에도 앞서 둔 복사본이 남아 설정과 상관없이 본다.
- * DB 경로에 링크가 끼면 복사본은 실제 DB 파일 옆에 있어, 적힌 경로와 실제 경로를 모두 준다
+ * 적힌 경로와 실제 경로를 모두 준다. DB 경로에 링크가 끼면 복사본은 실제 DB 파일 옆에 있다
  */
 function storeFolders(): string[] {
-  if (mementoConfig.attachmentStoreDir) return [mementoConfig.attachmentStoreDir];
-  const written = path.resolve(mementoConfig.dbPath);
-  let real = written;
+  const configured = mementoConfig.attachmentStoreDir;
+  if (configured) return writtenAndReal(configured);
+  return writtenAndReal(mementoConfig.dbPath).map((db) => path.join(path.dirname(db), 'attachments'));
+}
+
+function writtenAndReal(target: string): string[] {
+  const written = path.resolve(target);
   try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- DB 경로는 env 설정에서 온다
-    real = realpathSync(written);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 보관 폴더와 DB 경로는 env 설정에서 온다
+    return [...new Set([written, realpathSync(written)])];
   } catch {
-    // 아직 없는 DB 는 적힌 경로만 본다
+    // 아직 없으면 적힌 경로만 본다
+    return [written];
   }
-  return [...new Set([written, real])].map((db) => path.join(path.dirname(db), 'attachments'));
 }
 
 /**
