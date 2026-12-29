@@ -8,6 +8,7 @@
  * 이 모듈은 판정만 돌려주고 기억을 바꾸지 않는다. 예외를 던지지 않는다.
  */
 import { createHash } from 'node:crypto';
+import { redactText } from '@memento/agent-integration';
 import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import { ChatLlmInputError, type ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
@@ -115,9 +116,9 @@ function buildUserPrompt(old: Outbound<ScopedMemory>, next: Outbound<ScopedMemor
   const values: Record<string, string> = {
     type: next.type,
     old_at: old.createdAt,
-    old: neutralizeDelimiters(old.content),
+    old: neutralizeDelimiters(redactText(old.content)),
     new_at: next.createdAt,
-    new: neutralizeDelimiters(next.content),
+    new: neutralizeDelimiters(redactText(next.content)),
   };
   return USER_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => values[key] ?? '');
 }
@@ -164,7 +165,10 @@ function parseJsonObject(content: string): Record<string, unknown> | null {
   }
 }
 
-/** 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다. */
+/**
+ * 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다.
+ * 가린 표식이 든 인용은 저장된 본문에 없는 글이라 남기지 않는다. 적용할 때 저장된 본문과 다시 대조하기 때문이다.
+ */
 function quoteIn(quote: unknown, content: string): string | null {
   const trimmed = typeof quote === 'string' ? quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>') : '';
   return trimmed !== '' && content.includes(trimmed) ? trimmed : null;

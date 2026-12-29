@@ -1,3 +1,4 @@
+import { redactText } from '@memento/agent-integration';
 import { LIMITS } from '../../../shared/constants/relation-constants.js';
 import type { MemoryItem } from '../../../shared/types/memory.types.js';
 import type { UnifiedEmbeddingService } from '../../embedding/index.js';
@@ -7,6 +8,11 @@ import { filterRelationCandidatesByEmbedding } from './llm-relation-extractor/em
 export const RELATION_TEXT_CHARS = 200;
 
 const AVG_TOKENS_PER_MEMORY = 50;
+
+/** 밖의 판정기로 보내는 기억 글. 자르면 값의 앞부분만 남아 규칙에 안 걸리기도 하므로 가린 뒤에 자른다. */
+export function relationTextToSend(text: string): string {
+  return clipRelationText(redactText(text), RELATION_TEXT_CHARS);
+}
 
 export function clipRelationText(text: string, chars: number): string {
   if (text.length <= chars) {
@@ -24,7 +30,7 @@ export function compressRelationMemories(
   const maxMemories = Math.floor(maxTokens / AVG_TOKENS_PER_MEMORY);
   return memories.slice(0, maxMemories).map((memory) => ({
     ...memory,
-    content: clipRelationText(memory.content, RELATION_TEXT_CHARS),
+    content: relationTextToSend(memory.content),
   }));
 }
 

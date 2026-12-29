@@ -7,9 +7,8 @@ import { MEMORY_TYPE_RELATION_MAP } from '../../../shared/types/relation.js';
 import type { UnifiedEmbeddingService } from '../../embedding/index.js';
 import { recordSystemOneUsageAttempt } from '../../../shared/services/llm-usage/llm-usage-systemone-attempt.js';
 import {
-  clipRelationText,
   prepareRelationCandidatePool,
-  RELATION_TEXT_CHARS,
+  relationTextToSend,
 } from './relation-candidate-pool.js';
 
 export const JEV_RELATION_TYPES = [
@@ -99,7 +98,7 @@ export class JevRelationJudge {
       }
 
       const state: Record<string, string> = {
-        s: clipRelationText(source.content, RELATION_TEXT_CHARS),
+        s: relationTextToSend(source.content),
       };
       pool.forEach((memory, index) => {
         state[`t${index}`] = memory.content;

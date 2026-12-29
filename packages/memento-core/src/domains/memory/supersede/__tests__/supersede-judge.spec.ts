@@ -278,3 +278,42 @@ describe('computeSupersedeInputHash (#1548)', () => {
     expect(new Set([base, ...changed]).size).toBe(changed.length + 1);
   });
 });
+
+describe('judgeSupersedePair 가 보내는 글', () => {
+  const VALUE = 'Kx7mQ2vLp9RtW4';
+  const oldWithValue = { ...old, content: `접속 값은 DB_PASSWORD=${VALUE} 이고 회의실은 3층이다.` };
+  const nextWithValue = { ...next, content: `접속 값은 DB_PASSWORD=${VALUE}8 이고 회의실은 4층으로 옮겼다.` };
+
+  it('두 본문의 비밀 값을 표식으로 바꾸고, 표식 밖에서 옮긴 인용은 그대로 확인한다', async () => {
+    const port = fakeChatPort(() => judgeReply('confirmed', '층이 바뀌었다', '4층으로 옮겼다', '3층이다'));
+    const outcome = await judgeSupersedePair(port, 'm', oldWithValue, nextWithValue);
+
+    const sent = JSON.stringify(port.calls[0]!.messages);
+    expect(sent).not.toContain(VALUE);
+    expect(sent.match(/DB_PASSWORD=\[REDACTED:PASSWORD\]/g)).toHaveLength(2);
+    expect(outcome).toMatchObject({ judgment: { verdict: 'confirmed', evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: '3층이다' } });
+  });
+
+  it('표식이 든 인용은 저장된 본문에 없는 글이라 남기지 않고 pending 으로 둔다', async () => {
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', 'DB_PASSWORD=[REDACTED:PASSWORD] 이고 회의실은 3층이다'));
+    expect(await judgeSupersedePair(port, 'm', oldWithValue, nextWithValue)).toMatchObject({
+      judgment: { verdict: 'pending', evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: null },
+    });
+  });
+
+  it('비밀 값이 없는 본문은 한 글자도 바꾸지 않는다', async () => {
+    const plain = '비밀번호는 석 달마다 바꾼다.  커밋 3078fb26\n\t토큰 수 1200 🏠';
+    const port = fakeChatPort(() => judgeReply('compatible'));
+    await judgeSupersedePair(port, 'm', { ...old, content: plain }, next);
+    const user = port.calls[0]!.messages[1]!.content;
+    expect(user).toContain(plain);
+    expect(user).toContain(next.content);
+  });
+
+  it('입력 해시는 저장된 본문으로 만들어 이미 판정한 짝을 다시 묻지 않는다', () => {
+    const hash = (o: ScopedMemory, n: ScopedMemory) =>
+      computeSupersedeInputHash({ promptVersion: 'v1', provider: 'gemini', model: 'm', old: o, next: n });
+    expect(hash(oldWithValue, nextWithValue)).toBe('cbdb356252b7c7512938847c468b1367b342773dd5ff21583af97e0f6d743aa2');
+    expect(hash(oldWithValue, { ...nextWithValue, content: oldWithValue.content })).not.toBe(hash(oldWithValue, nextWithValue));
+  });
+});

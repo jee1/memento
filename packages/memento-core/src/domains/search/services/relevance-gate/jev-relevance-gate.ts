@@ -4,6 +4,7 @@
  * #1095
  */
 
+import { redactText } from '@memento/agent-integration';
 import type { IRelevanceGatePort } from '../../ports/relevance-gate-port.js';
 import {
   SystemOneClient,
@@ -46,13 +47,15 @@ export class JevRelevanceGate implements IRelevanceGatePort {
 
     return runWithLlmUsageLogicalContext('relevance_gate', null, async () => {
       const candidateIds = docs.map((_, index) => `c${index}`);
+      const sentQuery = redactText(query);
+      const sentDocs = docs.map(redactText);
       const questions: NoulQuestion[] = candidateIds.map((candidateId) => ({
         id: candidateId,
-        instructions: buildNoulInstructions(candidateId, query),
+        instructions: buildNoulInstructions(candidateId, sentQuery),
       }));
-      const state = this.buildState(query, docs, false);
-      const retryState = docs.some((doc) => doc.includes('```'))
-        ? this.buildState(query, docs, true)
+      const state = this.buildState(sentQuery, sentDocs, false);
+      const retryState = sentDocs.some((doc) => doc.includes('```'))
+        ? this.buildState(sentQuery, sentDocs, true)
         : undefined;
 
       const startedAt = Date.now();
@@ -73,7 +76,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
     });
   }
 
-  private buildState(query: string, docs: OutboundText[], neutralizeFences: boolean): SystemOneState {
+  private buildState(query: string, docs: string[], neutralizeFences: boolean): SystemOneState {
     const state: Record<string, string> = { query };
     for (const [index, doc] of docs.entries()) {
       const text = neutralizeFences ? neutralizeCodeFences(doc) : doc;

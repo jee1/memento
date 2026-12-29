@@ -41,6 +41,17 @@ const CALLERS: Readonly<Record<string, string>> = {
   'shared/utils/retry-manager.ts': '주석의 예',
 };
 
+/** 기억 본문이나 질의를 판정기에 보내기 직전에 글 정리 규칙을 부르는 자리. 가린 뒤에 자르므로 자르는 파일에서 부른다 */
+const REDACTS_BEFORE_SENDING = [
+  'domains/consolidation/services/cluster-judge.ts',
+  'domains/memory/procedural/procedural-llm-extractor.ts',
+  'domains/memory/supersede/supersede-judge.ts',
+  'domains/relation/services/jev-relation-judge.ts',
+  'domains/relation/services/llm-based-relation-extractor.ts',
+  'domains/relation/services/relation-candidate-pool.ts',
+  'domains/search/services/relevance-gate/jev-relevance-gate.ts',
+];
+
 async function productionFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   return (await Promise.all(entries.map(async (entry) => {
@@ -58,5 +69,9 @@ describe('밖의 모델을 부르는 자리', () => {
       if (CALL.test(await readFile(file, 'utf8'))) found.push(path.relative(srcRoot, file).split(path.sep).join('/'));
     }
     expect(found.sort()).toEqual(Object.keys(CALLERS).sort());
+  });
+
+  it.each(REDACTS_BEFORE_SENDING)('%s 는 보내기 전에 글 정리 규칙을 부른다', async (file) => {
+    expect(await readFile(path.join(srcRoot, file), 'utf8')).toMatch(/\bredactText\(|\.map\(redactText\)|\bredactStructured\(|\brelationTextToSend\(/);
   });
 });

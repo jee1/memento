@@ -179,3 +179,23 @@ describe('JevRelationJudge', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 });
+
+describe('JevRelationJudge 가 보내는 글', () => {
+  it('새 기억과 후보의 비밀 값을 표식으로 바꾸고 관계는 원래 기억의 id 로 돌려준다', async () => {
+    const value = 'Kx7mQ2vLp9RtW4';
+    const ask = vi.fn()
+      .mockResolvedValueOnce(scored([['r0', 0.1], ['r1', 0.8]]))
+      .mockResolvedValueOnce(scored([['y1_CAUSES', 0.9]]));
+    const judge = new JevRelationJudge({ ask } as unknown as SystemOneClient, embedding);
+    const result = await judge.judge(memory('new', `새 글 DB_PASSWORD=${value}`), [
+      memory('target-1', '보통 글'), memory('target-2', `후보 DB_PASSWORD=${value}`),
+    ]);
+
+    const sent = JSON.stringify(ask.mock.calls);
+    expect(sent).not.toContain(value);
+    expect(ask.mock.calls[0]![0]).toEqual({
+      s: '새 글 DB_PASSWORD=[REDACTED:PASSWORD]', t0: '보통 글', t1: '후보 DB_PASSWORD=[REDACTED:PASSWORD]',
+    });
+    expect(result).toMatchObject({ ok: true, candidates: [{ source_id: 'new', target_id: 'target-2', relation_type: 'CAUSES' }] });
+  });
+});

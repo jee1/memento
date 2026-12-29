@@ -258,3 +258,59 @@ describe('JevRelevanceGate', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
+
+describe('JevRelevanceGate 가 보내는 글', () => {
+  const VALUE = 'Kx7mQ2vLp9RtW4';
+  const answers = (n: number) => jsonResponse(200, {
+    answers: Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}`, { type: 'noul', noul: (i + 1) / 10 }])),
+  });
+  const bodies = () => vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => String(init?.body));
+  const parsed = (body: string) => JSON.parse(body) as {
+    state: Record<string, string>;
+    questions: Record<string, { instructions: string }>;
+  };
+
+  it('질의와 후보의 비밀 값을 표식으로 바꾸고 점수의 순서는 그대로 돌려준다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(3));
+    const scores = await makeGate().score(`DB_PASSWORD=${VALUE} 어디에 쓰나`, [
+      '첫 글', `설정은 DB_PASSWORD=${VALUE} 이다`, '셋째 글',
+    ]);
+
+    const [body] = bodies();
+    expect(body).not.toContain(VALUE);
+    const { state, questions } = parsed(body!);
+    expect(state.query).toBe('DB_PASSWORD=[REDACTED:PASSWORD] 어디에 쓰나');
+    expect(questions.c0!.instructions).toContain('DB_PASSWORD=[REDACTED:PASSWORD] 어디에 쓰나');
+    expect([state.c0, state.c1, state.c2]).toEqual(['첫 글', '설정은 DB_PASSWORD=[REDACTED:PASSWORD] 이다', '셋째 글']);
+    expect(scores).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('막힌 뒤 코드 울타리를 바꿔 다시 보내는 글도 같다', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('blocked', { status: 403 }))
+      .mockResolvedValueOnce(answers(1));
+    await makeGate().score('배포', [`\`\`\`sh\nexport DB_PASSWORD=${VALUE}\n\`\`\``]);
+
+    expect(bodies()).toHaveLength(2);
+    for (const body of bodies()) {
+      expect(body).not.toContain(VALUE);
+      expect(body).toContain('[REDACTED:PASSWORD]');
+    }
+  });
+
+  it('길이를 줄이는 자리에 비밀 값이 걸려도 값의 앞부분이 남지 않는다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(1));
+    const head = 'DB_PASSWORD=';
+    const doc = `${'가'.repeat(100 - head.length - 6)}${head}${VALUE}${' 나'.repeat(100)}`;
+    await makeGate({ docChars: 100 }).score('질의', [doc]);
+    expect(bodies()[0]).not.toContain(VALUE.slice(0, 4));
+  });
+
+  it('비밀 값이 없는 글은 한 글자도 바꾸지 않는다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(2));
+    const docs = ['커밋 3078fb26 에서 `npm run build` 를 돌렸다.\n\t끝  ', '비밀번호는 석 달마다 바꾼다 🏠 https://example.com/a?b=1'];
+    await makeGate().score('토큰 수를  줄이는 법?', docs);
+    const { state } = parsed(bodies()[0]!);
+    expect(state).toEqual({ query: '토큰 수를  줄이는 법?', c0: docs[0], c1: docs[1] });
+  });
+});

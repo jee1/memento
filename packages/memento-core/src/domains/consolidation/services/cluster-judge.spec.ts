@@ -544,3 +544,52 @@ describe('createClusterJudge', () => {
     expect(judge).toBeInstanceOf(JevClusterJudge);
   });
 });
+
+describe('JevClusterJudge 가 보내는 글', () => {
+  const VALUE = 'Kx7mQ2vLp9RtW4';
+  const stubScores = () => {
+    const sent: Array<{ a0: string; b0: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const { state } = JSON.parse(String(init?.body)) as { state: { a0: string; b0: string } };
+      sent.push(state);
+      return jsonResponse(200, { answers: { q0: { noul: state.a0.startsWith('첫') ? 0.2 : 0.9 } } });
+    }));
+    return sent;
+  };
+
+  it('비밀 값을 표식으로 바꾸고 점수는 물어본 짝의 순서로 돌려준다', async () => {
+    const sent = stubScores();
+    const judge = new JevClusterJudge({ apiKey: 'key' });
+    const scores = await judge.scorePairs([
+      { a: `첫 글 DB_PASSWORD=${VALUE}`, b: '보통 글' },
+      { a: '보통 글', b: `첫 글 DB_PASSWORD=${VALUE}` },
+    ]);
+    expect(sent).toEqual([
+      { a0: '첫 글 DB_PASSWORD=[REDACTED:PASSWORD]', b0: '보통 글' },
+      { a0: '보통 글', b0: '첫 글 DB_PASSWORD=[REDACTED:PASSWORD]' },
+    ]);
+    expect(scores.map(s => s.score)).toEqual([0.2, 0.9]);
+  });
+
+  it('400자에서 자르는 자리에 비밀 값이 걸려도 값의 앞부분이 남지 않는다', async () => {
+    const sent = stubScores();
+    const head = ' DB_PASSWORD=';
+    await new JevClusterJudge({ apiKey: 'key' }).scorePairs([
+      { a: `${'가'.repeat(400 - head.length - 6)}${head}${VALUE} 뒤`, b: '보통 글' },
+    ]);
+    expect(sent[0]!.a0).not.toContain(VALUE.slice(0, 4));
+    expect(sent[0]!.a0).toHaveLength(400);
+  });
+
+  it('비밀 값이 없는 글은 라벨만 떼고 그대로 보내며, 저장된 점수의 열쇠가 그대로다', async () => {
+    const sent = stubScores();
+    const scoreCache = new Map<string, number>();
+    await new JevClusterJudge({ apiKey: 'k', scoreCache }).scorePairs([
+      { a: '결정: 캐시를 켠다', b: '- 근거: 재시작 뒤 점수를 다시 쓴다' },
+    ]);
+    expect(sent[0]!.a0).toBe('캐시를 켠다');
+    expect([...scoreCache.keys()]).toEqual([
+      'jev-latest:1:1:3249dc665b55:89b2a1b710aacc87ad40b8398eab009aaad61f9eb1c7e3d47030f3bf02279bfa:acdda8bbf5785fba24769d241804b140da46556262d2fb0168c7d87b0012bf0a',
+    ]);
+  });
+});

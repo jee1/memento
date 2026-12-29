@@ -137,6 +137,20 @@ LLM_PROVIDER_CONSOLIDATION=
 
 런타임 제공자가 바인딩 제공자와 달라지면(폴백 등) 해당 `LLM_MODEL_*`는 **적용하지 않고** 런타임 제공자의 기본 모델을 쓰며, 이 결정은 구조화 로그로 관측됩니다. 모델 폐기만으로 작업이 실패하지는 않습니다.
 
+## 판정기로 보내는 글
+
+아래 기능이 돌면 기억의 글이 그 기능의 제공자로 갑니다. 개인 범위(`private`) 기억도 포함됩니다. 관계 추출은 쓸 제공자가 있으면 기억을 저장할 때 돌고, 나머지는 기본이 꺼짐입니다.
+
+| 설정 | 보내는 글 |
+|---|---|
+| `SEARCH_REJECTION_GATE=typesafe` | 검색 질의와 상위 후보의 본문 일부 |
+| `CONSOLIDATION_JUDGE=typesafe` | 비교하는 두 기억의 본문 일부 |
+| `LLM_PROVIDER_RELATION_EXTRACTION` 또는 전역 `LLM_PROVIDER` 의 관계 추출 | 새 기억과 후보 기억의 본문 |
+| `SUPERSEDE_CANDIDATE_SCAN_ENABLED=true` | 비교하는 두 기억의 본문 |
+| `PROCEDURAL_EXTRACTION_STRATEGY=llm_first` | 실패 기록과 되짚기 메모 |
+
+보내기 직전에 비밀 값과 개인정보로 보이는 부분을 `[REDACTED:<종류>]` 표식으로 바꿉니다. 저장된 기억은 바뀌지 않습니다. 가리는 범위는 [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md)의 「저장 전 마스킹」과 같습니다. 정해진 모양만 가리므로, 밖으로 보내면 안 되는 글이 있으면 해당 기능을 끄거나 로컬 제공자(Ollama)를 씁니다. `typesafe` 는 로컬로 바꿀 수 없습니다.
+
 ## 폴백 동작
 
 각 제공자에 대한 폴백 동작은 다음과 같습니다.

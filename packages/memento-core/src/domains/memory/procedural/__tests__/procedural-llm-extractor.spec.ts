@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { LlmProceduralExtractor } from '../procedural-llm-extractor.js';
+import type { FailureEvent } from '../../../../shared/types/failure-event.js';
 import type { ExtractedProceduralMemory } from '../procedural-memory-extractor.types.js';
 
 describe('LlmProceduralExtractor', () => {
@@ -62,5 +63,38 @@ describe('LlmProceduralExtractor', () => {
 
     expect(result).not.toBeNull();
     expect(result?.workflow_name).toBe('마이그레이션');
+  });
+});
+
+describe('LlmProceduralExtractor 가 보내는 글', () => {
+  const VALUE = 'Kx7mQ2vLp9RtW4';
+  const sentFor = async (notes: Record<string, unknown>, event?: FailureEvent) => {
+    const completion = vi.fn().mockResolvedValue('{}');
+    await new LlmProceduralExtractor({ completion }).extract(notes, event);
+    const [messages] = completion.mock.calls[0] as [Array<{ role: string; content: string }>];
+    return messages[1]!.content;
+  };
+
+  it('글 속의 비밀 값과 이름이 붙은 칸의 값을 표식으로 바꾼다', async () => {
+    const notes = {
+      original_task: `배포할 때 DB_PASSWORD=${VALUE} 를 썼다`,
+      attempts: [{ api_key: VALUE, result: '실패' }],
+    };
+    const event = { tool_name: 'bash', error_type: 'exit', original_task: `export DB_PASSWORD=${VALUE}` } as unknown as FailureEvent;
+    const sent = await sentFor(notes, event);
+    expect(sent).not.toContain(VALUE);
+    expect(JSON.parse(sent)).toMatchObject({
+      reflection_notes: { original_task: '배포할 때 DB_PASSWORD=[REDACTED:PASSWORD] 를 썼다', attempts: [{ result: '실패' }] },
+      event: { tool_name: 'bash', error_type: 'exit', original_task: 'export DB_PASSWORD=[REDACTED:PASSWORD]' },
+    });
+    expect(notes.attempts[0]!.api_key).toBe(VALUE);
+  });
+
+  it('비밀 값이 없는 기록은 칸의 순서까지 그대로 보낸다', async () => {
+    const notes = {
+      z_last: '먼저 적은 칸', original_task: '비밀번호를 석 달마다 바꾸는 일  🏠\n', count: 3, ok: false, none: null, skipped: undefined,
+      at: new Date('2026-12-01T00:00:00.000Z'), steps: ['npm run build', { b: 1, a: 2 }],
+    };
+    expect(await sentFor(notes)).toBe(JSON.stringify({ reflection_notes: notes }, null, 2));
   });
 });

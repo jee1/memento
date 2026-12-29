@@ -3,6 +3,7 @@
  * Reflexion 결과를 LLM으로 구조화 추출하고, 실패 시 null을 반환하여 규칙 기반 fallback을 유도한다.
  */
 
+import { redactStructured } from '@memento/agent-integration';
 import { logger } from '../../../shared/utils/logger.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { attachmentTextMayLeave, holdsAttachmentLines } from '../../../shared/utils/attachment-egress.js';
@@ -166,7 +167,8 @@ export class LlmProceduralExtractor implements IProceduralMemoryExtractor {
       reflection_notes: notes,
       ...(event && { event: { tool_name: event.tool_name, error_type: event.error_type, original_task: event.original_task } })
     };
-    const userContent = JSON.stringify(payload, null, 2);
+    // 이름이 붙은 값까지 보려고 JSON 값으로 가린다. 한 번 풀어 toJSON 이 있는 값도 보내는 모양 그대로 본다.
+    const userContent = JSON.stringify(redactStructured(JSON.parse(JSON.stringify(payload))), null, 2);
     return [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userContent }

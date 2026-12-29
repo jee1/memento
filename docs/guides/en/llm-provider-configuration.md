@@ -135,6 +135,20 @@ Each `LLM_MODEL_*` is bound to:
 
 If the runtime provider diverges from that bound provider (e.g. after fallback), the mismatched model name is **not** applied; the runtime provider's default model is used instead. That discard is logged and does not by itself fail the job.
 
+## Text sent to the judges
+
+When one of these features runs, it sends memory text to that feature's provider, including memories in the `private` scope. Relation extraction runs on every save when a provider is available. The others are off by default.
+
+| Setting | Text sent |
+|---|---|
+| `SEARCH_REJECTION_GATE=typesafe` | the search query and part of each top candidate |
+| `CONSOLIDATION_JUDGE=typesafe` | part of the two memories being compared |
+| relation extraction through `LLM_PROVIDER_RELATION_EXTRACTION` or the global `LLM_PROVIDER` | the new memory and the candidate memories |
+| `SUPERSEDE_CANDIDATE_SCAN_ENABLED=true` | the two memories being compared |
+| `PROCEDURAL_EXTRACTION_STRATEGY=llm_first` | the failure record and reflection notes |
+
+Right before sending, parts that look like secrets or personal data are replaced with `[REDACTED:<RULE>]`. Stored memories do not change. The rules are the ones listed under "저장 전 마스킹" in the [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md). Only known shapes are masked, so if some text must never leave the machine, turn the feature off or use a local provider (Ollama). `typesafe` has no local option.
+
 ## Fallback Behavior
 
 Memento applies automatic fallback when a provider cannot be initialized:

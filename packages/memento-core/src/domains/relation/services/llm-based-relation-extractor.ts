@@ -12,6 +12,7 @@
  * - 비용 모니터링
  */
 
+import { redactText } from '@memento/agent-integration';
 import type { ICacheService } from '../../../shared/interfaces/cache.interface.js';
 import type { IRetryManager } from '../../../shared/interfaces/retry-manager.interface.js';
 import { mementoConfig } from '../../../shared/config/index.js';
@@ -291,7 +292,7 @@ export class LLMBasedRelationExtractor implements IRelationExtractor {
 새로운 기억:
 ID: ${newMemory.id}
 타입: ${newMemory.type}
-내용: ${newMemory.content}
+내용: ${redactText(newMemory.content)}
 
 기존 기억 목록:
 ${memoryList}

@@ -6,6 +6,7 @@
  * This fetch stays private. SystemOneClient retries a WAF block with fences removed, and
  * that retry would change consolidation scores.
  */
+import { redactText } from '@memento/agent-integration';
 import type { OutboundText } from '../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../shared/utils/logger.js';
 import { isClusterJudgeEnabled } from '../../../shared/config/cluster-judge-config.js';
@@ -19,6 +20,12 @@ import { hashMemoryContent } from '../../../shared/utils/memory-content-hash.js'
 export interface ClusterJudgePair {
   a: OutboundText;
   b: OutboundText;
+}
+
+/** 가리고 자른, 요청에 그대로 싣는 글의 짝 */
+interface SentPair {
+  a: string;
+  b: string;
 }
 
 export interface ClusterJudgeScore {
@@ -61,7 +68,7 @@ const TEXT_CHARS = 400;
 /** Bump for a request change that PROMPT_KEY and the sent texts do not show (question type, response field). */
 const PROMPT_VERSION = 1;
 const instructionsFor = (k: number): string => `${QUESTION} (기억 A = a${k}, 기억 B = b${k})`;
-const sentText = (text: string): string => stripMemoryTemplateLabels(text).slice(0, TEXT_CHARS);
+const sentText = (text: string): string => redactText(stripMemoryTemplateLabels(text)).slice(0, TEXT_CHARS);
 /**
  * #1972: scores outlive deploys, so a changed question or batch size must change the keys by itself.
  * Changed label stripping or TEXT_CHARS shows in the hashes of the sent texts.
@@ -115,10 +122,13 @@ export class JevClusterJudge implements IClusterJudge {
    */
   async scorePairs(pairs: ClusterJudgePair[]): Promise<ClusterJudgeScore[]> {
     this.loadStoredScores();
-    const keys = pairs.map(pair => this.cacheKey(pair));
+    // 한 기억이 여러 짝에 나오므로 보낼 글은 기억마다 한 번만 만든다
+    const sentTexts = new Map([...new Set(pairs.flatMap(pair => [pair.a, pair.b]))].map(text => [text, sentText(text)]));
+    const sentPairs = pairs.map((pair): SentPair => ({ a: sentTexts.get(pair.a)!, b: sentTexts.get(pair.b)! }));
+    const keys = sentPairs.map(pair => this.cacheKey(pair));
     const cached = keys.map(key => this.readCachedScore(key));
     const missKeys = keys.filter((_, i) => cached[i] === undefined);
-    const misses = pairs.filter((_, i) => cached[i] === undefined);
+    const misses = sentPairs.filter((_, i) => cached[i] === undefined);
     // A restart in the middle of a long run must not lose what was judged, so scores are saved as they arrive.
     const unsaved = this.unsavedScores;
     const saveUnsaved = (): void => {
@@ -196,8 +206,8 @@ export class JevClusterJudge implements IClusterJudge {
     }
   }
 
-  private cacheKey(pair: ClusterJudgePair): string {
-    return `${this.scope}:${hashMemoryContent(sentText(pair.a))}:${hashMemoryContent(sentText(pair.b))}`;
+  private cacheKey(pair: SentPair): string {
+    return `${this.scope}:${hashMemoryContent(pair.a)}:${hashMemoryContent(pair.b)}`;
   }
 
   private readCachedScore(key: string): number | undefined {
@@ -220,9 +230,9 @@ export class JevClusterJudge implements IClusterJudge {
     this.scoreCache.set(key, score);
   }
 
-  private async judgePairs(pairs: ClusterJudgePair[], onScore: ScoreSink): Promise<number[]> {
+  private async judgePairs(pairs: SentPair[], onScore: ScoreSink): Promise<number[]> {
     return runWithLlmUsageLogicalContext('cluster_judge', null, async () => {
-      const batches: ClusterJudgePair[][] = [];
+      const batches: SentPair[][] = [];
       for (let i = 0; i < pairs.length; i += BATCH_SIZE) {
         batches.push(pairs.slice(i, i + BATCH_SIZE));
       }
@@ -249,12 +259,12 @@ export class JevClusterJudge implements IClusterJudge {
     });
   }
 
-  private async scoreBatch(batch: ClusterJudgePair[], run: { rateLimited: boolean }): Promise<number[]> {
+  private async scoreBatch(batch: SentPair[], run: { rateLimited: boolean }): Promise<number[]> {
     const state: Record<string, string> = {};
     const questions: Record<string, { type: 'noul'; instructions: string }> = {};
     batch.forEach((pair, k) => {
-      state[`a${k}`] = sentText(pair.a);
-      state[`b${k}`] = sentText(pair.b);
+      state[`a${k}`] = pair.a;
+      state[`b${k}`] = pair.b;
       questions[`q${k}`] = { type: 'noul', instructions: instructionsFor(k) };
     });
 
