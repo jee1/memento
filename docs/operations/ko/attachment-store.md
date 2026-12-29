@@ -15,7 +15,7 @@
 - 받는 폴더나 DB 폴더의 `tmp`, `backups`, `logs`, `quarantine` 과 겹치거나 정적 경로(`MEMENTO_STATIC_ROOT`) 안에 두면 기동이 멈춘다. 끈 설치에서는 정리가 멈추고 경고한다.
 - 다른 디스크를 연결해 쓰려면 연결하기 전에 그 자리를 비운다. 옛 표지가 남으면 디스크가 빠진 때를 알아채지 못한다.
 - DB 폴더째 복사하는 백업에는 복사본이 함께 실린다.
-- 저장하고 남는 여유가 512MiB 와 DB 파일 크기 중 큰 값보다 작으면 `remember` 가 `attachment_storage_full` 로 거절하고 기억도 만들지 않는다.
+- 저장하고 남는 여유가 512MiB 와 DB 파일 크기 중 큰 값보다 작으면 `remember` 가 `attachment_storage_full` 로 거절하고 기억도 만들지 않는다. 받아쓰기를 켠 설치는 소리마다 받아쓰기 사본도 `<DB 폴더>/tmp` 에 쓰는데, 이 셈에는 복사본 크기만 든다. 사본까지 두면 여유가 바닥 아래로 내려가기도 한다.
 - 1GiB 에 가까운 파일을 저장하는 몇 초 동안 다른 요청이 1~2초 늦어지기도 한다. 복사본을 디스크에 내리는 동안 다른 저장이 같은 디스크를 기다리기 때문이다.
 
 ## 「표지가 없거나 이 DB 의 것이 아니어서」 경고
@@ -54,5 +54,5 @@ done
 ## 끄기와 되돌리기
 
 - `MEMENTO_ATTACHMENT_STORE_MAX_BYTES=0` 이면 새로 복사하지 않는다. 이미 만든 복사본은 남고, 기억이 지워지면 정리가 지운다.
-- 손상된 DB 를 `scripts/restore-memory-db-from-corrupt.mjs` 로 살리면 첨부 행은 `memory_item` 이 옮겨진 뒤에, 옮겨진 기억의 것만 옮긴다. 기억 없이 첨부 행만 남으면 정리가 복사본을 지우기 때문이다. `memory_item` 이 실패하면 `memory_attachment` 도 `error` 로 나오고 복사본 파일은 남는다. 기억을 찾지 못해 뺀 행은 `skipped_missing_memory` 에 수가 나오고, 그 파일은 기동 때 「가리키는 기억이 없는 파일」 로 알린다. `--only-tables` 에 `memory_attachment` 를 적으면 `memory_item` 도 적어야 한다.
+- 손상된 DB 를 `scripts/restore-memory-db-from-corrupt.mjs` 로 살리면 첨부 행은 `memory_item` 이 옮겨진 뒤에, 옮겨진 기억의 것만 옮긴다. 기억 없이 첨부 행만 남으면 정리가 복사본을 지우기 때문이다. `memory_item` 이 실패하면 `memory_attachment` 도 `error` 로 나오고 복사본 파일은 남는다. 기억을 찾지 못해 뺀 행은 `skipped_missing_memory` 에 수가 나오고, 그 파일은 기동 때 「가리키는 기억이 없는 파일」 로 알린다. `--only-tables` 에 `memory_attachment` 를 적으면 `memory_item` 도 적어야 한다. `memory_item` 만 적으면, 합친 뒤 기억이 없어진 첨부 행을 빼고 `removed_missing_memory` 에 수를 적는다. 파일은 남는다.
 - 이 기능이 없는 옛 버전으로 서버를 되돌리면 복사본과 행은 남고 정리는 멈춘다.

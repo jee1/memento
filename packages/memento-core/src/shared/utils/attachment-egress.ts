@@ -5,6 +5,7 @@
  * 전송 층과 절차 추출기는 아무 글이나 받는다. 모델을 부르는 파일은 `test/architecture/outbound-model-callers.spec.ts` 가 목록으로 지킨다.
  * 표시(origin_source.attachments)는 보내기 직전에 DB 에서 다시 읽는다. 후보를 고른 뒤에 설명이 채워지거나 첨부가 붙어도 막힌다.
  */
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
@@ -55,15 +56,29 @@ export function holdsLocationLine(text: string): boolean {
  */
 const FILE_IN_FOLDER = /^\/(?!\s)(?:\\["\\]|[^"\\]){1,1000}?\.(?:jpe?g|jpe|jfif|png|gif|webp|bmp|tiff?|hei[cf]|avif|pdf|m4[abv]|mp[34]|mpga|mov|3gp|wav|og[ga]|opus|flac|webm|aac)(?![a-z0-9_])/i;
 
-/** 복사본 보관 폴더(attachment-store.ts 의 resolveStoreRoot 와 같은 자리). 보관을 끈 뒤에도 앞서 둔 복사본이 남아 설정과 상관없이 본다 */
-const storeFolder = (): string => mementoConfig.attachmentStoreDir ?? path.join(path.dirname(path.resolve(mementoConfig.dbPath)), 'attachments');
+/**
+ * 복사본 보관 폴더(attachment-store.ts 의 resolveStoreRoot 와 같은 자리). 보관을 끈 뒤에도 앞서 둔 복사본이 남아 설정과 상관없이 본다.
+ * DB 경로에 링크가 끼면 복사본은 실제 DB 파일 옆에 있어, 적힌 경로와 실제 경로를 모두 준다
+ */
+function storeFolders(): string[] {
+  if (mementoConfig.attachmentStoreDir) return [mementoConfig.attachmentStoreDir];
+  const written = path.resolve(mementoConfig.dbPath);
+  let real = written;
+  try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- DB 경로는 env 설정에서 온다
+    real = realpathSync(written);
+  } catch {
+    // 아직 없는 DB 는 적힌 경로만 본다
+  }
+  return [...new Set([written, real])].map((db) => path.join(path.dirname(db), 'attachments'));
+}
 
 /**
  * 도구 입력(JSON)이 받는 폴더나 복사본 보관 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
  * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다
  */
 export function opensInboxFile(inputJson: string): boolean {
-  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir, storeFolder()].some((dir) => {
+  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir, ...storeFolders()].some((dir) => {
     const folder = dir ? JSON.stringify(path.normalize(dir).replace(/\/+$/, '')).slice(1, -1) : '';
     if (!folder) return false;
     for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {

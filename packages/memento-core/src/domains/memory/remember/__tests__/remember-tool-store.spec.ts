@@ -287,6 +287,14 @@ describe('보관을 켠 설치: 저장', () => {
     mementoConfig.attachmentStoreDir = '/srv/copies';
     expect(opensInboxFile(JSON.stringify({ file_path: '/srv/copies/x/ab/abcd.pdf' }))).toBe(true);
   });
+
+  it('DB 경로에 링크가 끼면 실제 DB 옆의 복사본을 연 자취도 센다', async () => {
+    symlinkSync(path.join(base, 'data'), path.join(base, 'link'));
+    mementoConfig.dbPath = path.join(base, 'link', 'memory.db');
+    await remember({ content: '가게', attachments: [put('a.png', png())] });
+    expect(opensInboxFile(JSON.stringify({ file_path: copyOf(png(), 'png') }))).toBe(true);
+    expect(opensInboxFile(JSON.stringify({ file_path: path.join(base, 'link', 'attachments', 'x', 'ab', 'abcd.png') }))).toBe(true);
+  });
 });
 
 describe('보관을 켠 설치: 다시 보냄', () => {

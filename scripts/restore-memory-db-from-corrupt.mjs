@@ -253,12 +253,18 @@ for (const table of tablesToCopy) {
   const colList = common.map((col) => `"${col}"`).join(', ');
   const selectList = common.map((col) => selectExpr(col, targetInfo)).join(', ');
   const onlyWithMemory = isAttachment ? ' WHERE memory_id IN (SELECT id FROM main.memory_item)' : '';
+  // Merging memory_item alone into a live DB leaves attachment rows whose memories are gone, and the server would delete their files.
+  // Without the row the file stays, and startup reports it.
+  const dropsAttachments = table === 'memory_item' && !tablesToCopy.includes('memory_attachment') && tableNames(tgt).includes('memory_attachment');
+  let droppedAttachments = 0;
   try {
     dropVecTriggers(tgt, table);
     // One transaction per table: a failed INSERT leaves the table's old rows in place (the live DB with --only-tables).
     const info = tgt.transaction(() => {
       tgt.exec(`DELETE FROM "${table}"`);
-      return tgt.prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"${onlyWithMemory}`).run();
+      const inserted = tgt.prepare(`INSERT INTO "${table}" (${colList}) SELECT ${selectList} FROM src."${table}"${onlyWithMemory}`).run();
+      if (dropsAttachments) droppedAttachments = tgt.prepare('DELETE FROM memory_attachment WHERE memory_id NOT IN (SELECT id FROM memory_item)').run().changes;
+      return inserted;
     })();
     const missing = isAttachment ? tgt.prepare(`SELECT count(*) AS c FROM src."${table}"`).get().c - info.changes : 0;
     results.push({
@@ -267,6 +273,7 @@ for (const table of tablesToCopy) {
       rows: info.changes,
       ...(missing ? { skipped_missing_memory: missing } : {}),
     });
+    if (droppedAttachments) results.push({ table: 'memory_attachment', status: 'partial', removed_missing_memory: droppedAttachments });
   } catch (error) {
     results.push({
       table,

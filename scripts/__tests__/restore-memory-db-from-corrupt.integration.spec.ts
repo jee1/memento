@@ -299,6 +299,21 @@ describe('restore-memory-db-from-corrupt (#1886)', () => {
       expect(copyOwners(target)).toEqual([]);
     }, 120_000);
 
+    it('removes only the live rows whose memory is gone when memory_item is merged alone', () => {
+      const { source, target } = caseFiles();
+      seedSource(source);
+      seedWithCopy(target, (db) => {
+        db.prepare(`INSERT INTO memory_item (id, type, content, created_at) VALUES ('m-live', 'episodic', 'synthetic live row', '2026-12-01T00:00:00.000Z')`).run();
+        insertCopy(db, 'm-live');
+      });
+
+      const result = restore(source, target, '--only-tables', 'memory_item');
+
+      expect(result.status, result.output).toBe(1);
+      expect(resultOf(result.output, 'memory_attachment')).toEqual({ table: 'memory_attachment', status: 'partial', removed_missing_memory: 1 });
+      expect(copyOwners(target)).toEqual(['m-1']);
+    }, 120_000);
+
     it('refuses --only-tables with memory_attachment but not memory_item and leaves the target unchanged', () => {
       const { source, target } = caseFiles();
       seedWithCopy(source);
