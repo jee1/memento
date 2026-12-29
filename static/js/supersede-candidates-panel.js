@@ -188,15 +188,14 @@
     status.textContent = '전체 본문을 불러오는 중…';
     try {
       const contents = await Promise.all([row.old_memory_id, row.new_memory_id].map(async function (id) {
-        const response = await ns.apiFetch('/admin/memory/items/' + encodeURIComponent(id));
-        if (!response.ok) {
+        const result = await ns.request('/admin/memory/items/' + encodeURIComponent(id));
+        if (!result.ok) {
           throw new Error('Memory body request failed');
         }
-        const data = await response.json();
-        if (!data.memory || typeof data.memory.content !== 'string') {
+        if (!result.data.memory || typeof result.data.memory.content !== 'string') {
           throw new Error('Memory body is missing');
         }
-        return data.memory.content;
+        return result.data.memory.content;
       }));
       const bodies = wrap.querySelectorAll('.sc-preview');
       contents.forEach(function (content, index) {
@@ -247,6 +246,13 @@
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
       tr.addEventListener('click', function () {
+        if (state.inFlight) {
+          setStatus(S.busy);
+          return;
+        }
+        if (state.pinnedPair) {
+          state.pinnedPair = pairOf(row);
+        }
         state.selectedId = row.id;
         renderList();
         renderDetail(row);
@@ -270,32 +276,44 @@
     }
   }
 
+  /** 쓰기 실패 문구를 고른다. 4xx 는 실패로 단정, 그 밖(연결 실패, 2xx 인데 JSON 아님, 5xx)은 결과를 모른다고 알린다. */
+  function actionFailureText(status, data) {
+    if (status >= 400 && status < 500) {
+      return S.actionFailed(data.code || data.error || String(status));
+    }
+    return S.actionUnknown(data.code || data.error || (status ? String(status) : '연결 실패'));
+  }
+
   async function postAction(action, id, reason, extra) {
     if (state.inFlight) {
+      setStatus(S.busy);
       return;
     }
-    state.inFlight = true;
+    beginWrite();
+    const row = state.candidates.find(function (c) {
+      return c.id === id;
+    });
     try {
-      const response = await ns.apiFetch('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
+      const result = await ns.request('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ reason: reason || 'dashboard' }, extra)),
       });
-      const data = await response.json().catch(function () {
-        return {};
-      });
-      if (data.code === 'judged_again') {
+      if (result.data.code === 'judged_again') {
         await reloadSamePair(id);
         return;
       }
-      if (!response.ok) {
-        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
+      if (!result.ok) {
+        setStatus(actionFailureText(result.status, result.data));
+        pinIfUnknown(result.status, row);
         return;
       }
-      if (action !== 'apply') {
-        await loadList();
-      } else if (await loadList(selectNone)) {
-        // 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
+      // 승인 뒤 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
+      if (!(await loadList(action === 'apply' ? selectNone : undefined))) {
+        state.pinnedPair = pairOf(row);
+        clearList();
+        setStatus(S.doneButListFailed);
+      } else if (action === 'apply') {
         setStatus(S.applied);
       }
     } finally {
@@ -307,13 +325,47 @@
     return '';
   }
 
-  async function postRestore(row, reason) {
+  function pairOf(row) {
+    return row ? { old_memory_id: row.old_memory_id, new_memory_id: row.new_memory_id } : null;
+  }
+
+  /** 4xx 가 아닌 실패는 쓰기가 적용됐을 수 있다. 다음 조회가 다른 쌍을 대신 고르면 다시 누를 때 그 쌍이 처리된다. */
+  function pinIfUnknown(status, row) {
+    if (status < 400 || status >= 500) {
+      state.pinnedPair = pairOf(row);
+    }
+  }
+
+  /** 처리 중의 조회는 refreshList 가 막고, 앞서 시작한 조회의 응답은 여기서 버린다. */
+  function beginWrite() {
+    state.inFlight = true;
+    state.loadSeq += 1;
+  }
+
+  function refreshList() {
     if (state.inFlight) {
+      setStatus(S.busy);
       return;
     }
-    state.inFlight = true;
+    void loadList();
+  }
+
+  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. */
+  function clearList() {
+    state.candidates = [];
+    state.pagination = null;
+    state.selectedId = '';
+    renderList();
+  }
+
+  async function postRestore(row, reason) {
+    if (state.inFlight) {
+      setStatus(S.busy);
+      return;
+    }
+    beginWrite();
     try {
-      const response = await ns.apiFetch(
+      const result = await ns.request(
         '/admin/memory/items/' + encodeURIComponent(row.old_memory_id) + '/supersede/restore',
         {
           method: 'POST',
@@ -324,14 +376,16 @@
           }),
         },
       );
-      const data = await response.json().catch(function () {
-        return {};
-      });
-      if (!response.ok) {
-        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
+      if (!result.ok) {
+        setStatus(actionFailureText(result.status, result.data));
+        pinIfUnknown(result.status, row);
         return;
       }
-      await loadList();
+      if (!(await loadList())) {
+        state.pinnedPair = pairOf(row);
+        clearList();
+        setStatus(S.doneButListFailed);
+      }
     } finally {
       state.inFlight = false;
     }
@@ -339,36 +393,49 @@
 
   /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
   async function reloadSamePair(staleId) {
-    const stale = state.candidates.find(function (c) {
-      return c.id === staleId;
-    });
-    let found = false;
-    const loaded = await loadList(function (candidates) {
-      const same = candidates.find(function (c) {
-        return stale && c.old_memory_id === stale.old_memory_id && c.new_memory_id === stale.new_memory_id;
-      });
-      found = Boolean(same);
-      return same ? same.id : '';
-    });
+    state.pinnedPair = pairOf(
+      state.candidates.find(function (c) {
+        return c.id === staleId;
+      }),
+    );
+    const loaded = await loadList(state.pinnedPair ? undefined : selectNone);
     if (loaded) {
-      setStatus(found ? S.judgedAgain : S.judgedAgainGone);
+      setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
+    } else {
+      clearList();
+      setStatus(S.judgedAgainListFailed);
     }
+  }
+
+  function findPairId(candidates, pair) {
+    const same = candidates.find(function (c) {
+      return c.old_memory_id === pair.old_memory_id && c.new_memory_id === pair.new_memory_id;
+    });
+    return same ? same.id : '';
   }
 
   /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
   async function loadList(pickSelected) {
     setStatus('불러오는 중…');
-    const response = await ns.apiFetch(ns.buildListUrl());
-    if (!response.ok) {
+    const seq = ++state.loadSeq;
+    const result = await ns.request(ns.buildListUrl());
+    // 늦게 도착한 이전 요청은 최신 요청의 결과를 덮지 않게 버린다.
+    if (seq !== state.loadSeq) {
+      return null;
+    }
+    if (!result.ok) {
       setStatus(S.loadFailed);
       return false;
     }
-    const data = await response.json();
+    const data = result.data;
     state.candidates = data.candidates || [];
     state.pagination = data.pagination || null;
     if (pickSelected) {
       state.selectedId = pickSelected(state.candidates);
+    } else if (state.pinnedPair) {
+      state.selectedId = findPairId(state.candidates, state.pinnedPair);
     }
+    state.pinnedPair = null;
     renderList();
     return true;
   }
@@ -379,26 +446,22 @@
       state.wired = true;
       const refresh = ns.$('sc-refresh-btn');
       if (refresh) {
-        refresh.addEventListener('click', function () {
-          void loadList();
-        });
+        refresh.addEventListener('click', refreshList);
       }
       const applyFilter = ns.$('sc-filter-apply');
       if (applyFilter) {
-        applyFilter.addEventListener('click', function () {
-          void loadList();
-        });
+        applyFilter.addEventListener('click', refreshList);
       }
       if (section) {
         section.addEventListener('toggle', function () {
           if (section.open) {
-            void loadList();
+            refreshList();
           }
         });
       }
     }
     if (section && section.open) {
-      void loadList();
+      refreshList();
     }
   }
 
