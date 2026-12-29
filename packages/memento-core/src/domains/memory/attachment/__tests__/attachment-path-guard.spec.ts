@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, linkSync, mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, chmodSync, linkSync, mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentError, type AttachmentErrorCode } from '../attachment-errors.js';
-import { openInboxAttachment, probeInboxFile, readAttachmentBytes } from '../attachment-path-guard.js';
+import { hashOpenedAttachment, openInboxAttachment, probeInboxFile, readAttachmentBytes } from '../attachment-path-guard.js';
 import { createSandbox, put, type Sandbox } from './test-attachment-fs.js';
 
 let sb: Sandbox;
@@ -264,6 +265,39 @@ describe('readAttachmentBytes', () => {
     const opened = await openInboxAttachment('edge.bin', { root: sb.inbox });
     const { bytes } = await readAttachmentBytes(opened.handle, 70_000);
     expect(bytes.length).toBe(70_000);
+  });
+});
+
+describe('hashOpenedAttachment', () => {
+  it('200KB 파일의 값이 createHash 로 센 값과 같고, 이어서 같은 핸들로 처음부터 다 읽힌다', async () => {
+    const content = Buffer.alloc(200 * 1024, 3);
+    put(path.join(sb.inbox, 'big.bin'), content);
+    const opened = await openInboxAttachment('big.bin', { root: sb.inbox });
+    const expected = createHash('sha256').update(content).digest('hex');
+    expect(await hashOpenedAttachment(opened)).toBe(expected);
+    const { bytes, sha256 } = await readAttachmentBytes(opened.handle);
+    expect(bytes.length).toBe(200 * 1024);
+    expect(sha256).toBe(expected);
+  });
+
+  it('연 뒤 파일이 자라도 열 때 크기까지만 센다', async () => {
+    const content = Buffer.alloc(1024, 5);
+    const file = put(path.join(sb.inbox, 'grow.bin'), content);
+    const opened = await openInboxAttachment('grow.bin', { root: sb.inbox });
+    appendFileSync(file, Buffer.alloc(1024, 9));
+    const expected = createHash('sha256').update(content).digest('hex');
+    expect(await hashOpenedAttachment(opened)).toBe(expected);
+    await opened.handle.close();
+  });
+
+  it('이미 끊긴 AbortSignal 을 주면 attachment_conversion_timeout 으로 끝난다', async () => {
+    put(path.join(sb.inbox, 'abort.bin'), Buffer.alloc(1024, 1));
+    const opened = await openInboxAttachment('abort.bin', { root: sb.inbox });
+    const controller = new AbortController();
+    controller.abort();
+    const error = await codeOf(hashOpenedAttachment(opened, controller.signal));
+    expect(error.code).toBe('attachment_conversion_timeout');
+    await opened.handle.close();
   });
 });
 

@@ -51,6 +51,11 @@ export function storedShas(db: Database.Database, storeFolder: string): Set<stri
   return new Set(rows.map((r) => r.sha256));
 }
 
+/** 그 하위 폴더에 크기가 같은 복사본의 행이 있는가. 없으면 원본을 읽어 보지 않아도 새 파일이다 */
+export function hasStoredSize(db: Database.Database, storeFolder: string, sizeBytes: number): boolean {
+  return db.prepare('SELECT 1 FROM memory_attachment WHERE store_folder = ? AND size_bytes = ? LIMIT 1').get(storeFolder, sizeBytes) !== undefined;
+}
+
 /** 같은 기억에 같은 원본이 같은 하위 폴더에 이미 있으면 그대로 둔다. 쪽이 갈라지며 옮겨진 옛 칸도 0 으로 쓰게 secure_delete 구간 안에서 넣는다 */
 export function insertStoredRow(db: Database.Database, row: StoredCopyRow): void {
   withSecureDelete(db, () =>

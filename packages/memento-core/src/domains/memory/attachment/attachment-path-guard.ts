@@ -249,6 +249,24 @@ export async function readAttachmentHead(handle: FileHandle, signal?: AbortSigna
   }
 }
 
+/** 연 파일의 sha256 만 센다. 위치를 지정해 읽어 뒤의 흘려 읽기 위치를 옮기지 않고, 핸들은 닫지 않는다. 열 때 잰 크기까지만 읽는다 */
+export async function hashOpenedAttachment(opened: Pick<OpenedInboxAttachment, 'handle' | 'size'>, signal?: AbortSignal): Promise<string> {
+  const hash = createHash('sha256');
+  const buffer = Buffer.alloc(READ_CHUNK_BYTES);
+  let position = 0;
+  try {
+    while (position < opened.size) {
+      const bytesRead = await readInboxChunk(opened.handle, buffer.subarray(0, opened.size - position), position, signal);
+      if (bytesRead === 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+  } catch (error) {
+    throw mapFsError(error);
+  }
+  return hash.digest('hex');
+}
+
 /**
  * 조회 때 쓰는 가벼운 상태 판정(spec 9.2). 열지 않고 열기 전 검사까지만 한다.
  * 받는 폴더 밖이거나 링크이거나 일반 파일이 아니면 모두 missing 이고, 밖의 파일을 lstat 하지 않는다.
