@@ -55,5 +55,5 @@ done
 ## 끄기와 되돌리기
 
 - `MEMENTO_ATTACHMENT_STORE_MAX_BYTES=0` 이면 새로 복사하지 않는다. 이미 만든 복사본은 남고, 기억이 지워지면 정리가 지운다.
-- 손상된 DB 를 `scripts/restore-memory-db-from-corrupt.mjs` 로 살리면 첨부 행은 `memory_item` 이 옮겨진 뒤에, 옮겨진 기억의 것만 옮긴다. 기억 없이 첨부 행만 남으면 정리가 복사본을 지우기 때문이다. `memory_item` 이 실패하면 `memory_attachment` 도 `error` 로 나오고 복사본 파일은 남는다. 기억을 찾지 못해 뺀 행은 `skipped_missing_memory` 에 수가 나오고, 그 파일은 기동 때 「가리키는 기억이 없는 파일」 로 알린다. `--only-tables` 에 `memory_attachment` 를 적으면 `memory_item` 도 적어야 한다. `memory_item` 만 적으면, 합친 뒤 기억이 없어진 첨부 행을 빼고 `removed_missing_memory` 에 수를 적는다. 파일은 남는다.
+- 손상된 DB 를 `scripts/restore-memory-db-from-corrupt.mjs` 로 살리면 첨부 행은 `memory_item` 이 옮겨진 뒤에, 옮겨진 기억의 것만 옮긴다. 기억 없이 첨부 행만 남으면 정리가 복사본을 지우기 때문이다. `memory_item` 이 실패하면 `memory_attachment` 도 `error` 로 나오고 복사본 파일은 남는다. 기억을 찾지 못해 뺀 행은 `skipped_missing_memory` 에 수가 나오고(원본이 깨져 세지 못하면 `unknown`), 그 파일은 기동 때 「가리키는 기억이 없는 파일」 로 알린다. `--only-tables` 에 `memory_attachment` 를 적으면 `memory_item` 도 적어야 한다. `memory_item` 만 적으면, 합친 뒤 기억이 없어진 첨부 행을 빼고 `removed_missing_memory` 에 수를 적는다. 파일은 남는다.
 - 이 기능이 없는 옛 버전으로 서버를 되돌리면 복사본과 행은 남고 정리는 멈춘다.
