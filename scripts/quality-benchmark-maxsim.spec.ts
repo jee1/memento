@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { encodeFloat32Embedding } from '@memento/core';
 import {
   loadBenchmarkGroundTruth,
   loadBenchmarkQueries,
@@ -6,8 +11,11 @@ import {
 import { calculateMRR } from '@memento/core/domains/monitoring/services/quality-assurance/search-metrics-collector.js';
 import type { GroundTruth } from '@memento/core/domains/monitoring/services/quality-assurance/search-quality-metrics.js';
 import { ALL_MACROS } from '@memento/core/shared/types/benchmark.types.js';
+import { meanPoolNormalize } from '@memento/core/domains/embedding/services/embedding-helpers.js';
+import { LocalEmbeddingService } from '@memento/core/domains/embedding/services/local-embedding-service.js';
 import { resolveQualityCommand } from './quality.js';
 import {
+  loadCorpusWindowVectors,
   rankByScore,
   scoreCorpus,
   type MaxsimDocVectors,
@@ -292,5 +300,87 @@ describe('quality-benchmark-maxsim (issue 1107)', () => {
     const tiedScored = scoreCorpus(queryVector, tiedDocs);
     const ranked = rankByScore(tiedScored, 'maxsimScore', 2);
     expect(ranked.map((row) => row.id)).toEqual(['bench_a', 'bench_b']);
+  });
+});
+
+describe('loadCorpusWindowVectors (issue 1107)', () => {
+  let db: Database.Database | undefined;
+  let dir: string | undefined;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    db?.close();
+    db = undefined;
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  it('창 행이 있어도 native 벡터와 대조한다', async () => {
+    const windowVectors = [
+      Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)),
+      Array.from({ length: 384 }, (_, i) => (i === 1 ? 1 : 0)),
+    ];
+    const wrongVector = Array.from({ length: 384 }, (_, i) => (i === 2 ? 1 : 0));
+
+    vi
+      .spyOn(LocalEmbeddingService.prototype, 'generateWindowEmbeddings')
+      .mockResolvedValue({
+        vectors: windowVectors,
+        tokenCount: 10,
+        model: 'multilingual-e5-small-ko-v2',
+      });
+
+    db = new Database(':memory:');
+    db.exec(`
+      CREATE TABLE memory_embedding (
+        id INTEGER PRIMARY KEY,
+        memory_id TEXT,
+        embedding_provider TEXT,
+        projection_type TEXT,
+        embedding BLOB,
+        UNIQUE(memory_id, embedding_provider, projection_type)
+      )
+    `);
+
+    dir = mkdtempSync(join(tmpdir(), 'maxsim-test-'));
+    const corpusPath = join(dir, 'corpus.jsonl');
+    const corpus = [
+      {
+        benchmark_id: 'bench_a',
+        source_memory_id: 'mem_a',
+        type: 'episodic',
+        content: '문서 A 내용',
+      },
+      {
+        benchmark_id: 'bench_b',
+        source_memory_id: 'mem_b',
+        type: 'episodic',
+        content: '문서 B 내용',
+      },
+    ];
+    writeFileSync(corpusPath, corpus.map((entry) => JSON.stringify(entry)).join('\n'));
+
+    const insertStmt = db.prepare(`
+      INSERT INTO memory_embedding (memory_id, embedding_provider, projection_type, embedding)
+      VALUES (?, ?, ?, ?)
+    `);
+
+    // 문서 A: native 벡터는 meanPoolNormalize(windowVectors)와 일치
+    const correctMean = meanPoolNormalize(windowVectors);
+    insertStmt.run('mem_a', 'minilm', 'native', encodeFloat32Embedding(correctMean));
+    insertStmt.run('mem_a', 'minilm', 'window:0', encodeFloat32Embedding(windowVectors[0]!));
+    insertStmt.run('mem_a', 'minilm', 'window:1', encodeFloat32Embedding(windowVectors[1]!));
+
+    // 문서 B: native 벡터는 일부러 틀림 (다른 축의 단위벡터)
+    insertStmt.run('mem_b', 'minilm', 'native', encodeFloat32Embedding(wrongVector));
+    insertStmt.run('mem_b', 'minilm', 'window:0', encodeFloat32Embedding(windowVectors[0]!));
+    insertStmt.run('mem_b', 'minilm', 'window:1', encodeFloat32Embedding(windowVectors[1]!));
+
+    const result = await loadCorpusWindowVectors(db, dir);
+
+    expect(result.stats.documentCount).toBe(2);
+    expect(result.stats.reproductionMismatchCount).toBe(1);
   });
 });

@@ -83,7 +83,7 @@ export async function loadCorpusWindowVectors(
 
   const storedRows = db
     .prepare(
-      `SELECT memory_id, embedding FROM memory_embedding WHERE embedding_provider = 'minilm'`
+      `SELECT memory_id, embedding FROM memory_embedding WHERE embedding_provider = 'minilm' AND projection_type = 'native'`
     )
     .all() as StoredEmbeddingRow[];
   const storedByMemoryId = new Map<string, Buffer>(
