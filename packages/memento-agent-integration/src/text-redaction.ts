@@ -5,7 +5,7 @@
  * `text-redaction-exemptions.ts` 에 더한다.
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
-import { applyRanges, assignedRanges, endAfterName, gluedText, hasQuotedName, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
+import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
 import {
   CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainLiteral, isPlainValue, isReference,
@@ -241,7 +241,7 @@ function maskAssignedValue(text: string, found: RegExpExecArray): Assigned | und
   const whole = opened ? word + matchAt(opened === '"' ? /[^"\n]{1,300}"/y : /[^'\n]{1,300}'/y, text, start + word.length) : word;
   // 이미 가린 자리의 닫는 괄호는 꼬리로 세지 않는다. 두 번 가려도 결과가 같다.
   const body = whole.slice(/^\[REDACTED:[A-Z_]+\]/.exec(whole)?.[0].length ?? 1).slice(-MAX_TAIL);
-  const tail = (keyQuote ? /[}\]"']+$/ : /[)}\]]*["'][)}\]]*$/).exec(body)?.[0] ?? '';
+  const tail = closingTail(body, Boolean(keyQuote));
   return { masked: `[REDACTED:${rule}]${tail}`, end: start + whole.length, rule };
 }
 

@@ -54,6 +54,18 @@ export function endAfterName(text: string, end: number): number {
   return end + (VALUE_AFTER_NAME.exec(text)?.[0].length ?? 0);
 }
 
+/** 값 끝에 붙은 닫는 따옴표와 괄호. 이름을 따옴표로 싸지 않았으면 따옴표 하나까지만 센다. */
+export function closingTail(value: string, isQuotedName: boolean): string {
+  const skipBack = (from: number, closers: string): number => {
+    let at = from;
+    while (at > 0 && closers.includes(value.charAt(at - 1))) at -= 1;
+    return at;
+  };
+  if (isQuotedName) return value.slice(skipBack(value.length, `}]"'`));
+  const quote = skipBack(value.length, ')}]') - 1;
+  return quote >= 0 && `"'`.includes(value.charAt(quote)) ? value.slice(skipBack(quote, ')}]')) : '';
+}
+
 function render(value: string, rule: RedactionRule): string {
   const quote = /^(["'])[\s\S]*\1$/.exec(value)?.[1] ?? '';
   return `${quote}[REDACTED:${rule}]${quote}`;
