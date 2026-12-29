@@ -4,7 +4,7 @@ import { AgentIntegrationSchemaMigration } from '../../../infrastructure/databas
 import { AgentMemoryPromotionSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/036-agent-memory-promotion-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
 import { softDeleteMemoryItem } from '../../forgetting/repositories/memory-delete-transitions.js';
-import { initializeLegacyFullSchemaBootstrap } from '../../../test/helpers/legacy-full-schema-bootstrap.js';
+import { setupTestDatabase } from '../../../test/helpers/test-database.js';
 import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
 import {
@@ -36,9 +36,8 @@ describe('AgentMemoryPromotionService', () => {
   let service: AgentMemoryPromotionService;
 
   beforeEach(async () => {
-    db = new Database(':memory:');
+    db = await setupTestDatabase();
     db.pragma('foreign_keys = ON');
-    await initializeLegacyFullSchemaBootstrap(db);
     await new AgentIntegrationSchemaMigration().up(db);
     await new AgentMemoryPromotionSchemaMigration().up(db);
     repository = new SqliteAgentIntegrationRepository(db);
