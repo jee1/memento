@@ -243,7 +243,7 @@
       rowButton.classList.add('sc-row-button');
       rowButton.textContent = lifecycleText(row);
       rowButton.setAttribute('aria-pressed', row === selected ? 'true' : 'false');
-      rowButton.setAttribute('aria-label', lifecycleText(row) + ' 후보 선택: ' + String(row.old_content_preview || '').slice(0, 40));
+      rowButton.setAttribute('aria-label', lifecycleText(row) + ' 후보 선택: ' + String(row.old_content_preview || '').slice(0, 40) + ' / 새 글: ' + String(row.new_content_preview || '').slice(0, 40));
       tdStatus.appendChild(rowButton);
       const tdVerdict = document.createElement('td');
       tdVerdict.textContent = S.verdictLabel[row.verdict] || row.verdict;
@@ -367,8 +367,9 @@
     void loadList();
   }
 
-  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. 선택은 건드리지 않는다. */
+  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. 선택도 비워 새로고침이 누르지 않은 처리 버튼을 열지 않는다. */
   function clearList() {
+    state.selectedPair = null;
     state.candidates = [];
     state.pagination = null;
     renderList();

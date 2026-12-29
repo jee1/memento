@@ -795,6 +795,30 @@ describe('supersede candidates panel: request failures', () => {
     expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
   });
 
+  it('#2201: 목록을 못 읽어 비운 뒤 새로고침해도 앞서 고른 후보를 다시 열지 않는다', async () => {
+    const page = createHarness(undefined, [CANDIDATE]);
+    await page.init();
+    page.fetchMock.mockImplementation(async (_url: string, init?: { body?: string }) => {
+      if (init?.body) return { ok: false, status: 409, json: async () => ({ code: 'judged_again' }) };
+      throw new TypeError('Failed to fetch');
+    });
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(page.tbody.children.map((tr) => tr.dataset.id)).toEqual([]);
+    page.fetchMock.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ candidates: [CANDIDATE] }) }));
+    await click(page, 'sc-refresh-btn');
+    expect(page.tbody.children.map((tr) => tr.dataset.id)).toEqual([CANDIDATE.id]);
+    expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+  });
+
+  it('#2201: 옛 기억이 같은 두 후보의 버튼 이름은 새 글로 갈린다', async () => {
+    const twin = { ...CANDIDATE, id: 'twin', new_memory_id: 'mem_twin', new_content_preview: '다른 새 글' };
+    const page = createHarness(undefined, [CANDIDATE, twin]);
+    await page.load();
+    const names = page.tbody.children.map((tr) => tr.querySelector('.sc-row-button')!.attributes['aria-label']);
+    expect(new Set(names).size).toBe(2);
+  });
+
   it('#2201: 첫 칸 버튼의 click(Enter, Space 는 브라우저가 click 으로 바꾼다)은 행을 고르고 초점을 그 버튼에 남긴다', async () => {
     const page = createHarness(undefined, [CANDIDATE, other]);
     await page.load();
