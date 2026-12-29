@@ -166,7 +166,10 @@ export interface AgentMemoryPromotionCandidate {
   confidence: number;
   evidenceObservationIds: string[];
   mergeTargetMemoryId: string | null;
-  /** 읽는 시점의 병합 대상 상태. 대상이 없으면 null. */
+  /**
+   * 읽는 시점의 병합 대상 상태. 대상이 없으면 null 이고, 완전히 지운 대상도 외래 키가 id 를 비워 null 이다.
+   * current 는 승인이 그 대상에 합친다는 보장이 아니다. 승인은 타입, 범위, 본문까지 다시 본다.
+   */
   mergeTargetStatus: 'current' | 'deleted' | 'superseded' | null;
   status: AgentMemoryPromotionStatus;
   memoryId: string | null;

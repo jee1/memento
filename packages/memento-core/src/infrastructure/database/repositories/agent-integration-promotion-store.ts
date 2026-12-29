@@ -117,7 +117,7 @@ export class AgentIntegrationPromotionStore {
       const preferred = this.db.prepare(`${sql} AND m.id = ?`).get(...scope, input.preferredId) as Row | undefined;
       if (preferred && sameContent(preferred)) return preferred.id;
     }
-    // 같은 본문이 여럿이면 reconfirmSameContentMemory 처럼 가장 최근 것, 시각까지 같으면 id 순
+    // 같은 본문이 여럿이면 가장 최근 것, 시각까지 같으면 id 가 앞선 것
     let best: Row | null = null;
     for (const row of this.db.prepare(sql).iterate(...scope) as IterableIterator<Row>) {
       if (!sameContent(row)) continue;

@@ -510,6 +510,14 @@ describe('AgentMemoryPromotionService', () => {
       }));
     });
 
+    it('reports no target once the target row is removed', () => {
+      insertMemory('target');
+      extract();
+      db.prepare("DELETE FROM memory_item WHERE id = 'target'").run();
+
+      expect(listed()).toEqual(expect.objectContaining({ mergeTargetMemoryId: null, mergeTargetStatus: null }));
+    });
+
     it('reports the status of the target a rejected candidate still points at', () => {
       insertMemory('target');
       const candidate = extract();
