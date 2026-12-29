@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { checkMissingTargets } from './check-missing-targets.js';
+import { listTreeFiles, readTreeFile } from './lib/source-scan.js';
 
 function rules(files: Record<string, string>): string[] {
   return checkMissingTargets({ paths: Object.keys(files), read: (path) => files[path] ?? '' }).map((f) => `${f.rule}:${f.file}:${f.line}`);
@@ -315,5 +317,21 @@ describe('checkMissingTargets 안 잡는 예', () => {
       'packages/core/package.json': '{"scripts": {"b": "node tools/x.mjs"}}',
       'packages/core/tools/x.mjs': '',
     })).toEqual([]);
+  });
+});
+
+describe('이 저장소', () => {
+  it('relation-engine.yml 의 paths 필터가 없는 파일을 가리키지 않는다', () => {
+    const workflow = '.github/workflows/relation-engine.yml';
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const paths = listTreeFiles(root);
+    const read = (path: string): string => readTreeFile(root, path);
+    const missing = (reader: (path: string) => string) => checkMissingTargets({ paths, read: reader })
+      .filter((f) => f.rule === 'workflow-path-missing' && f.file === workflow);
+    // 검사가 이 파일을 읽지 못해 0건이 되는 일을 막는다: 없는 경로를 하나 끼우면 잡혀야 한다.
+    const broken = read(workflow).replace("      - 'tests/fixtures/", "      - 'no-such-dir/");
+    expect(broken).not.toEqual(read(workflow));
+    expect(missing((path) => (path === workflow ? broken : read(path)))).not.toEqual([]);
+    expect(missing(read)).toEqual([]);
   });
 });
