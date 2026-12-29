@@ -107,7 +107,7 @@ const MASKED: Array<[text: string, expected: string]> = [
   ["password='$MADEUP2024'", "password='[REDACTED:PASSWORD]'"],
   ['password=process.env.PW||madeup', 'password=[REDACTED:PASSWORD]'],
   [`credentials:\n  password = ${PW}`, 'credentials:\n  password = [REDACTED:PASSWORD]'],
-  ['password=secret_value:\n"value": x', 'password=[REDACTED:PASSWORD]\n"value": x'],
+  ['password=secret_value:\n"value": x', 'password=[REDACTED:PASSWORD]\n"[REDACTED:CREDENTIAL]": x'],
   [`token: Map<${PW}>`, 'token: [REDACTED:TOKEN]'],
   [`token==${PW}`, 'token==[REDACTED:TOKEN]'],
   ['key=>abcdef', 'key=>[REDACTED:CREDENTIAL]'],
@@ -121,7 +121,8 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`api-key: ""${PW}""`, 'api-key: ""[REDACTED:API_KEY]""'],
   [`password = """${PW}\n${PW}"""`, 'password = """[REDACTED:PASSWORD]"""'],
   [`password = \\"\\"\\"${PW}\\"\\"\\"`, 'password = \\"\\"\\"[REDACTED:PASSWORD]\\"\\"\\"'],
-  [`password="$DB""${PW}"`, 'password="$DB"[REDACTED:PASSWORD]'],
+  [`password="$DB""${PW}"`, 'password="[REDACTED:PASSWORD]"'],
+  [`password="$DB_HOST""${PW}"`, 'password="$DB_HOST"[REDACTED:PASSWORD]'],
   [`token: x-api-key: ${PW}`, 'token: x-api-key: [REDACTED:API_KEY]'],
   [`password = token = ${PW}`, 'password = token = [REDACTED:TOKEN]'],
   [`Authorization: Bearer: ${PW}`, 'Authorization: Bearer: [REDACTED:TOKEN]'],
@@ -144,6 +145,18 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`curl -u admin:'${PW}' https://x.test`, "curl -u admin:'[REDACTED:PASSWORD]' https://x.test"],
   [`curl -u admin:"${PW}" https://x.test`, 'curl -u admin:"[REDACTED:PASSWORD]" https://x.test'],
   ['http://localhost:3000,admin@example.com', 'http://localhost:3000,[REDACTED:EMAIL]'],
+  [`password="$(echo ${PW})"`, 'password="[REDACTED:PASSWORD]"'],
+  [`API_KEY="$(printf %s ${PW})"`, 'API_KEY="[REDACTED:API_KEY]"'],
+  [`secret="$(echo '${PW}' | base64 -d)"`, 'secret="[REDACTED:CREDENTIAL]"'],
+  ["password='$ADMINPASS'", "password='[REDACTED:PASSWORD]'"],
+  ['password=$ADMIN', 'password=[REDACTED:PASSWORD]'],
+  ['password: values', 'password: [REDACTED:PASSWORD]'],
+  [`credentials:\n  db2.password: ${PW}\n  port: 5432`, 'credentials:\n  [REDACTED:CREDENTIAL] [REDACTED:PASSWORD]\n  port: 5432'],
+  [`secrets:\r\n  oauth2-token: ${PW}\r\n`, 'secrets:\r\n  [REDACTED:CREDENTIAL] [REDACTED:TOKEN]\r\n'],
+  [`credentials: password="${PW} ${PW}" x`, 'credentials: [REDACTED:CREDENTIAL]" x'],
+  [`비밀번호: ${['Made', 'Up', 'Secret'].join('.')}`, '비밀번호: [REDACTED:PASSWORD]'],
+  [`{"cmd":"mysql --password ${PW}"}`, '{"cmd":"mysql --password [REDACTED:PASSWORD]"}'],
+  [`redis://[::1]:${PW}@h`, 'redis://[:[REDACTED:PASSWORD]@h'],
 ];
 
 const PLAIN: string[] = [
@@ -272,6 +285,17 @@ const PLAIN: string[] = [
   // 일의 번호
   'order id 901231-2234567',
   'run id 010 1234 5678',
+  'E2E_PASS=1',
+  '{"pass":"approved"}',
+  'hasPassword:"false"',
+  'http://localhost:${PORT}/@vite/client',
+  'http://[::1]:5173/@vite/client',
+  '비밀번호: process.env.DB_PASSWORD',
+  '비밀번호: config.password',
+  'run --max-token 4096',
+  'psql --no-password mydb',
+  'password="$(op read op://vault/app/password)"',
+  'password="$DB_PASSWORD"',
 ];
 
 describe('글 정리 규칙', () => {
@@ -374,6 +398,7 @@ describe('긴 글', () => {
     'github_pat_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----BEGIN A A ', 'service-account', 'commit ', 'Aa1', 'f', 'f'.repeat(31) + ' ', '<', '${', '$(', 'a.b',
     'token={a:', 'token="$(', 'token=a.b(', 'token:\n token:', 'password: |\n  a\n', 'SECRETS={', 'SECRETS={"a":"', 'process.env.X || "', '\\n', '\\nghp_', 'token==', 'X_PASS: ', 'password is: ',
     'token = ', 'password=\n', 'const token=', 'const a = {', 'f(token=', 'f(a, ', 'x.token = ', 'eyJaaaaaaaa-', '-eyJaaaaaaaa', 'eyJaaaaaaaa.aaaaaaaa.', 'a%', '%@a.', 'order id ', "curl -u a:'", " -u a:'b", '비밀번호는 a1b2c3d4를 ',
+    'token:password="', 'token:password="a ', 'token=>', 'key=]', 'password={"a":', 'credentials:\n  a: ', 'credentials:\n  password: ', 'api key=', 'http://[', 'http://[::1]:', 'x --password "', 'password="a"', 'key=\'\'', 'password:\n', 'a.a.', 'secret=$(cat -a ',
   ];
 
   it.each(units.map((unit) => [JSON.stringify(unit), unit]))('32KB 를 채운 %s 를 짧은 시간에 끝낸다', (_name, unit) => {
@@ -384,7 +409,7 @@ describe('긴 글', () => {
     expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
-  it.each(['token==', 'token={a:', 'SECRETS={"a":"', 'password:a.b("'])('256KB 를 채운 %s 도 길이에 비례해 끝낸다', (unit) => {
+  it.each(['token==', 'token={a:', 'SECRETS={"a":"', 'password:a.b("', 'token:password="a ', 'credentials:\n  password: ', 'secret=$(cat -a ', 'http://[::1]:', 'password="a"', 'key="', 'password="""'])('256KB 를 채운 %s 도 길이에 비례해 끝낸다', (unit) => {
     const text = unit.repeat(Math.ceil(256 * 1024 / unit.length));
     const startedAt = performance.now();
     redactText(text);
