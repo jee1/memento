@@ -287,6 +287,7 @@ describe('AgentMemoryPromotionService', () => {
       expect(approved.status).toBe('approved');
       expect(approved.memoryId).toMatch(new RegExp(MEMORY_ID_PATTERN, 'v'));
       expect(approved.memoryId).not.toBe(staleId);
+      expect(approved.mergeTargetMemoryId).toBeNull();
       expect(row(approved.memoryId!)).toEqual(expect.objectContaining({ content: decision, is_deleted: 0 }));
       expect(row(staleId)).toEqual(staleBefore);
       expect(repository.listProvenance({ memoryId: approved.memoryId! })).toHaveLength(1);

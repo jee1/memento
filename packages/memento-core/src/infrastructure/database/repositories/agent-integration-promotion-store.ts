@@ -170,9 +170,16 @@ export class AgentIntegrationPromotionStore {
       }
       this.db.prepare(`
         UPDATE agent_memory_promotion_candidate
-        SET status = 'approved', memory_id = ?, reviewed_at = ?, updated_at = ?
+        SET status = 'approved', memory_id = ?, merge_target_memory_id = ?, reviewed_at = ?, updated_at = ?
         WHERE id = ? AND status = 'pending'
-      `).run(approvedMemoryId, now, now, candidateId);
+      `).run(
+        approvedMemoryId,
+        // 합치지 않은 대상을 남기면 그 기억을 wipe 할 때 이 후보 본문까지 비워진다.
+        reuseTarget ? candidate.mergeTargetMemoryId : null,
+        now,
+        now,
+        candidateId,
+      );
       return mapPromotionCandidate(
         this.db.prepare(`
           SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
