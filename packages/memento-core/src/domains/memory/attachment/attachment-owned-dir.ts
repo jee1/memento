@@ -1,6 +1,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- 서버 전용 첨부 폴더(사본, 복사본)만 다루는 자리다. fs 사용은 attachment-fs-boundary.spec.ts 가 허용 파일로 한정한다. */
 /** 서버 사용자만 쓰는 폴더의 만들기와 확인. 사본 폴더(spec 19.5, 21.3)와 복사본 보관 폴더(spec 10.3)가 함께 쓴다 */
-import { closeSync, constants as fsConstants, fchmodSync, fstatSync, mkdirSync, openSync, rmdirSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fchmodSync, fstatSync, mkdirSync, openSync, rmdirSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { AttachmentError } from './attachment-errors.js';
 
@@ -8,6 +8,12 @@ const OWNED_DIR_MODE = 0o700;
 
 function failed(): AttachmentError {
   return new AttachmentError('attachment_conversion_failed');
+}
+
+/** 서버 사용자의 폴더이고 그룹이나 남이 쓸 수 없는가. 링크를 따라가지 않은 상태 값으로 본다 */
+export function isOwnedDir(st: Stats): boolean {
+  const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
+  return st.isDirectory() && uidOk && (st.mode & 0o022) === 0;
 }
 
 /**
@@ -24,11 +30,8 @@ export function narrowOwnedDir(p: string): boolean {
   }
   try {
     const st = fstatSync(fd);
-    const uidOk = typeof process.getuid !== 'function' || st.uid === process.getuid();
-    if (!st.isDirectory() || !uidOk) return false;
-    const mode = st.mode & 0o777;
-    if (mode === OWNED_DIR_MODE) return true;
-    if ((mode & 0o022) !== 0) return false;
+    if (!isOwnedDir(st)) return false;
+    if ((st.mode & 0o777) === OWNED_DIR_MODE) return true;
     fchmodSync(fd, OWNED_DIR_MODE);
     return (fstatSync(fd).mode & 0o777) === OWNED_DIR_MODE;
   } catch {

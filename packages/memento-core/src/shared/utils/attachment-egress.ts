@@ -10,6 +10,7 @@ import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../config/index.js';
 import { MEMORY_ID_BODY } from '../validation/memory-id.js';
+import { namesStoredCopy } from './stored-copy-name.js';
 
 declare const outboundBrand: unique symbol;
 
@@ -87,10 +88,11 @@ function writtenAndReal(target: string): string[] {
 
 /**
  * 도구 입력(JSON)이 받는 폴더나 복사본 보관 폴더 안의 첨부 파일을 가리키는가. 세션 시작 주입과 훅이 준 위치는 도구 기록에 남지 않아,
- * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다
+ * 그 위치로 원본을 연 자취를 이 경로로 안다. 폴더 이름만 나오는 ls, 문서, 설정은 세지 않는다.
+ * 복사본은 서버가 지은 경로 꼴로도 안다
  */
 export function opensInboxFile(inputJson: string): boolean {
-  return [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir, ...storeFolders()].some((dir) => {
+  return namesStoredCopy(inputJson) || [mementoConfig.attachmentInboxHostDir, mementoConfig.attachmentInboxDir, ...storeFolders()].some((dir) => {
     const folder = dir ? JSON.stringify(path.normalize(dir).replace(/\/+$/, '')).slice(1, -1) : '';
     if (!folder) return false;
     for (let at = inputJson.indexOf(folder); at >= 0; at = inputJson.indexOf(folder, at + 1)) {
