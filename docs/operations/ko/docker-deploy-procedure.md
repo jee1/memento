@@ -327,7 +327,7 @@ node scripts/restore-memory-db-from-corrupt.mjs \
 docker compose up -d memento-mcp-server
 ```
 
-`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. vec 표마다 한 트랜잭션이라 실패한 표는 이전 행을 지키고, 길이가 맞지 않는 벡터 행은 건너뛰어 `skipped_wrong_length` 로 센다(그 표는 `partial`, exit 1). 트리거는 늘 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 출력의 `vec(triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다). `--only-tables` 합치기는 고른 표의 컬럼만 대조하므로, 더 올라간 운영 DB 에도 합칠 수 있다.
+`memory_embedding` 을 복사할 때 스크립트는 vec 트리거를 지우고 복사한 뒤, vec 표를 `memory_embedding` 으로 다시 채우고 트리거를 다시 만든다. vec 표마다 한 트랜잭션이라 실패한 표는 이전 행을 지키고, 길이가 맞지 않는 벡터 행은 건너뛰어 `skipped_wrong_length` 로 센다(그 표는 `partial`, exit 1). 트리거는 늘 다시 만든다. 서버 기동은 vec 트리거를 다시 만들지 않으니 출력의 `vec(triggers)` 가 `ok` 인지 본다. 스크립트는 셸의 `-wal` 을 지우지 않는다(셸이나 운영 DB 의 커밋된 행이 들어 있다). `--only-tables` 합치기는 고른 표의 컬럼만 대조하므로, 더 올라간 운영 DB 에도 합칠 수 있다. `memory_attachment` 는 `memory_item` 과 함께 적는다(혼자 적으면 exit 2, 까닭은 [attachment-store.md](attachment-store.md#끄기와-되돌리기)).
 
 손상본은 `~/.memento/data/quarantine/`에도 복사될 수 있습니다. crash loop 시 **15분 내 동일 크기 파일은 한 번만** quarantine에 저장됩니다.
 
