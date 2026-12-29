@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import { inheritAttachmentSources } from '../../../shared/utils/attachment-egress.js';
+import { supersedeByActiveTargetSql } from '../../../shared/utils/memory-filter-sql.js';
 import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import type { CreateAgentMemoryPromotionCandidateInput } from '../../../domains/agent-integration/repositories/agent-integration-repository.js';
 import type {
@@ -13,6 +14,10 @@ import {
   comparablePromotionContent,
   type PromotionCandidateRow,
 } from './agent-integration-row-utils.js';
+
+/** 승격을 합칠 수 있는 기억: 지우지 않았고 살아 있는 기억으로 대체되지 않았다. */
+const CURRENT_MEMORY_SQL =
+  `COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`;
 
 export class AgentIntegrationPromotionStore {
   constructor(
@@ -84,11 +89,12 @@ export class AgentIntegrationPromotionStore {
     processId: string | null;
   }): string | null {
     const rows = this.db.prepare(`
-      SELECT id, content FROM memory_item
-      WHERE type = ?
-        AND owner_id IS ?
-        AND project_id IS ?
-        AND process_id IS ?
+      SELECT m.id, m.content FROM memory_item m
+      WHERE m.type = ?
+        AND m.owner_id IS ?
+        AND m.project_id IS ?
+        AND m.process_id IS ?
+        AND ${CURRENT_MEMORY_SQL}
     `).all(
       input.targetType,
       input.ownerId,
@@ -114,10 +120,14 @@ export class AgentIntegrationPromotionStore {
       const session = this.getSession(candidate.sessionId);
       if (!session) throw new Error(`Agent session not found: ${candidate.sessionId}`);
 
-      const targetExists = Boolean(
-        this.db.prepare('SELECT 1 FROM memory_item WHERE id = ?').get(memoryId),
-      );
-      if (!targetExists) {
+      // 후보를 뽑은 뒤에 대상이 지워지거나 대체될 수 있어 여기서 다시 확인한다.
+      const target = this.db.prepare(`
+        SELECT (${CURRENT_MEMORY_SQL}) AS current FROM memory_item m WHERE m.id = ?
+      `).get(memoryId) as { current: number } | undefined;
+      const reuseTarget = target?.current === 1;
+      // 죽은 행의 id 는 이미 쓰였으므로 새 id 가 필요하다.
+      const approvedMemoryId = target && !reuseTarget ? randomUUID() : memoryId;
+      if (!reuseTarget) {
         this.db.prepare(`
           INSERT INTO memory_item (
             id, type, content, importance, privacy_scope, tags, source, origin_source,
@@ -125,7 +135,7 @@ export class AgentIntegrationPromotionStore {
             confidence, created_at
           ) VALUES (?, ?, ?, ?, 'private', ?, 'agent_memory_promotion', ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
-          memoryId,
+          approvedMemoryId,
           candidate.targetType,
           toNfc(candidate.content),
           candidate.confidence,
@@ -149,20 +159,20 @@ export class AgentIntegrationPromotionStore {
         INSERT OR IGNORE INTO memory_link (
           source_id, target_id, relation_type, created_at
         ) VALUES (?, ?, 'derived_from', ?)
-      `).run(memoryId, candidate.summaryMemoryId, now);
+      `).run(approvedMemoryId, candidate.summaryMemoryId, now);
       const insertProvenance = this.db.prepare(`
         INSERT OR IGNORE INTO memory_provenance (
           id, memory_id, session_id, observation_id, derivation_type, created_at
         ) VALUES (?, ?, ?, ?, 'promotion', ?)
       `);
       for (const observationId of candidate.evidenceObservationIds) {
-        insertProvenance.run(randomUUID(), memoryId, candidate.sessionId, observationId, now);
+        insertProvenance.run(randomUUID(), approvedMemoryId, candidate.sessionId, observationId, now);
       }
       this.db.prepare(`
         UPDATE agent_memory_promotion_candidate
         SET status = 'approved', memory_id = ?, reviewed_at = ?, updated_at = ?
         WHERE id = ? AND status = 'pending'
-      `).run(memoryId, now, now, candidateId);
+      `).run(approvedMemoryId, now, now, candidateId);
       return mapPromotionCandidate(
         this.db.prepare(`
           SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
