@@ -59,6 +59,11 @@ async function installRoutes(page: Page, applyEnabled = false, missingBody = fal
 async function openSupersedeSection(page: Page) {
   await page.click('#dashboard-tab-review');
   await page.click('#rc-supersede-section > summary');
+  // 사람이 고르기 전에는 아무 후보도 선택되지 않는다 (#2201).
+  const row = page.locator('#sc-table-body tr').first();
+  await expect(row).toBeVisible();
+  await expect(page.locator('#sc-detail')).toHaveText('목록에서 후보를 선택하세요.');
+  await row.click();
 }
 
 test.describe('Supersede candidates dashboard (#1618)', () => {
