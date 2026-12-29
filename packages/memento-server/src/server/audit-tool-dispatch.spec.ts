@@ -127,6 +127,20 @@ describe('tool dispatch audit', () => {
   });
 
   it.each([
+    ['mcp_stdio', true], ['mcp_http', undefined], ['mcp_ws', undefined], ['rest', undefined],
+  ] as const)('이 기계의 파일을 여는 호출자로 보는 것은 stdio 뿐이다: %s', async (transport, localFiles) => {
+    let seen: unknown = 'not called';
+    const dispatch = auditDispatch.createToolDispatcher({
+      execute: async (_name, _args, context) => {
+        seen = context.localFiles;
+        return { content: [] };
+      },
+    });
+    await dispatch('recall', {}, db, {} as ServerServices, { transport });
+    expect(seen).toBe(localFiles);
+  });
+
+  it.each([
     { scopes: ['tools:write'], boundAgentId: undefined, canRead: false },
     { scopes: ['tools:write'], boundAgentId: 'agent-a', canRead: false },
     { scopes: ['tools:read'], boundAgentId: undefined, canRead: true, tool: 'recall' },

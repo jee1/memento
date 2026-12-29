@@ -142,6 +142,11 @@
   }
 
   function restoredMessage(data) {
+    const message = searchableMessage(data);
+    return data.copy_missing ? message + ' 복사본은 지워졌거나 이 서버에 없어요.' : message;
+  }
+
+  function searchableMessage(data) {
     if (data.hidden_by_supersede) {
       return '되살렸지만 더 새 기억이 대신하고 있어 검색에는 나오지 않습니다.';
     }

@@ -74,6 +74,11 @@ export function storedRowsOf(db: Database.Database, memoryId: string): StoredCop
   return db.prepare('SELECT * FROM memory_attachment WHERE memory_id = ?').all(memoryId) as StoredCopyRow[];
 }
 
+/** 여러 기억의 행을 한 번에 읽는다. 첫 저장이 먼저다 */
+export function storedRowsOfAll(db: Database.Database, memoryIds: readonly string[]): StoredCopyRow[] {
+  return db.prepare('SELECT * FROM memory_attachment WHERE memory_id IN (SELECT value FROM json_each(?)) ORDER BY rowid').all(JSON.stringify(memoryIds)) as StoredCopyRow[];
+}
+
 export function deleteStoredRows(db: Database.Database, ids: readonly string[]): void {
   withSecureDelete(db, () => db.prepare('DELETE FROM memory_attachment WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(ids)));
 }

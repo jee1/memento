@@ -71,6 +71,56 @@
     return d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
   }
 
+  const COPY_NOTE = {
+    missing: '복사본이 지워졌거나 이 서버에 없어요.',
+    not_stored: '복사본을 보관하지 않았어요.',
+  };
+  const COPY_UNKNOWN = '복사본을 확인하지 못했어요.';
+  const DOWNLOAD_PREFIX = '/admin/attachments/';
+
+  // fetch 로 받으면 큰 파일이 메모리에 다 올라오므로 브라우저의 내려받기에 맡긴다
+  function downloadLink(attachment, url) {
+    const link = global.document.createElement('a');
+    link.className = 'm-button m-button--secondary';
+    link.href = url;
+    link.setAttribute('download', '');
+    link.setAttribute('aria-label', '복사본 내려받기: ' + attachment.path);
+    link.textContent = '복사본 내려받기';
+    return link;
+  }
+
+  function renderAttachment(attachment) {
+    const doc = global.document;
+    const copy = attachment.copy || {};
+    const row = doc.createElement('li');
+    row.className = 'memory-finder-attachment';
+    const name = doc.createElement('span');
+    name.className = 'memory-finder-attachment__name rc-cell-mono';
+    name.textContent = String(attachment.path);
+    row.appendChild(name);
+    if (copy.state === 'stored' && String(copy.download).indexOf(DOWNLOAD_PREFIX) === 0) {
+      row.appendChild(downloadLink(attachment, copy.download));
+    } else {
+      const note = doc.createElement('span');
+      note.className = 'memory-finder-attachment__note';
+      note.textContent = COPY_NOTE[copy.state] || COPY_UNKNOWN;
+      row.appendChild(note);
+    }
+    return row;
+  }
+
+  function renderAttachments(attachments) {
+    const list = $('mf-d-attachments');
+    if (!list) {
+      return;
+    }
+    list.textContent = '';
+    attachments.forEach(function (attachment) {
+      list.appendChild(renderAttachment(attachment));
+    });
+    setHidden($('mf-d-attachments-row'), attachments.length === 0);
+  }
+
   function renderDetail(mem) {
     setField('mf-d-id', mem.id);
     setField('mf-d-type', TYPE_LABELS[mem.type] || mem.type);
@@ -83,6 +133,7 @@
     setField('mf-d-source', mem.source);
     setField('mf-d-project', mem.project_id);
     setField('mf-d-owner', mem.owner_id);
+    renderAttachments(Array.isArray(mem.attachments) ? mem.attachments : []);
     const content = $('mf-d-content');
     if (content) {
       content.textContent = mem.content === null || mem.content === undefined ? '' : String(mem.content);

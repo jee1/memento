@@ -23,6 +23,7 @@ import { registerAdminProjectMemoryRoutes } from './admin/admin-project-memory.r
 import { registerAdminForgettingRoutes } from './admin/admin-forgetting.routes.js';
 import { registerAdminExportRoutes } from './admin/admin-export.routes.js';
 import { registerAdminStatusRoutes } from './admin/admin-status.routes.js';
+import { registerAdminAttachmentRoutes } from './admin/admin-attachments.routes.js';
 import { registerAdminOpsSummaryRoutes } from './admin/admin-ops-summary.routes.js';
 
 /**
@@ -38,6 +39,7 @@ export function createAdminRouter(
   registerAdminStatusRoutes(router, db);
   registerAdminOpsSummaryRoutes(router, db, serverServices);
   registerAdminMemoryReviewRoutes(router, db);
+  registerAdminAttachmentRoutes(router, db);
   registerAdminMemorySupersedeRoutes(router, db);
   registerAdminSettingsRoutes(router, db);
   registerAdminMemorySearchRoutes(router, db, serverServices);

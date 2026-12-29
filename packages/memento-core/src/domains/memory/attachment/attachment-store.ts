@@ -8,16 +8,17 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { open, stat, statfs, unlink } from 'node:fs/promises';
+import { access, lstat, open, stat, statfs, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
+import { STORED_COPY_EXTENSIONS } from '../../../shared/utils/stored-copy-name.js';
 import { isSpecialDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
 import { copyCleanup, copyStep } from './attachment-inbox-lane.js';
-import { ensureOwnedDir, narrowOwnedDir } from './attachment-owned-dir.js';
-import { insertStoredRow, storedFolders, storedMediaTypeOf, storeIdOf, type StoredCopyRow } from './attachment-store-rows.js';
+import { ensureOwnedDir, isOwnedDir, narrowOwnedDir } from './attachment-owned-dir.js';
+import { hasStoreTable, insertStoredRow, storedFolders, storedMediaTypeOf, storeIdOf, type StoredCopyRow } from './attachment-store-rows.js';
 
 const MARK_NAME = '.memento-store';
 const STAGE_DIR = 'tmp';
@@ -32,19 +33,6 @@ const STORE_FOLDER = /^[0-9a-f]{32}$/;
 const SHARD_NAME = /^[0-9a-f]{2}$/;
 const CREATE_NEW = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW;
 const READ_PLAIN = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
-
-/** 보관하는 종류와 파일 확장자. 호출자의 파일 이름은 쓰지 않는다 */
-const EXTENSION_OF = new Map<string, string>([
-  ['image/png', 'png'],
-  ['image/jpeg', 'jpg'],
-  ['image/webp', 'webp'],
-  ['application/pdf', 'pdf'],
-  ['audio/wav', 'wav'],
-  ['audio/flac', 'flac'],
-  ['audio/ogg', 'ogg'],
-  ['audio/mpeg', 'mp3'],
-  ['audio/mp4', 'm4a'],
-]);
 
 function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
@@ -70,6 +58,16 @@ export function resolveStoreRoot(dbName: string, configured: string | undefined 
   return configured ? path.resolve(configured) : path.join(path.dirname(realPathOf(path.resolve(dbName))), 'attachments');
 }
 
+/** 새 첨부의 복사본을 보관하는 설정인가 */
+export function isStoringEnabled(): boolean {
+  return mementoConfig.attachmentsEnabled && mementoConfig.attachmentStoreMaxBytes > 0;
+}
+
+/** 이 DB 가 복사본을 가질 수 있는 자리. 메모리 DB 이거나 표가 없으면 null */
+export function possibleStoreRoot(db: Database.Database): string | null {
+  return hasStoreTable(db) ? resolveStoreRoot(db.name) : null;
+}
+
 function dbPathFrom(root: string, dbName: string): string {
   return path.relative(realPathOf(root), realPathOf(path.resolve(dbName)));
 }
@@ -92,7 +90,7 @@ export function storeDirFor(root: string, folder: string): string | null {
 
 /** 행의 값으로 만드는 유일한 파일 경로. sha256 모양이 아니거나 모르는 종류면 null */
 export function storedPathFor(dir: string, sha256: string, mediaType: string): string | null {
-  const ext = EXTENSION_OF.get(mediaType);
+  const ext = STORED_COPY_EXTENSIONS.get(mediaType);
   return ext && SHA256.test(sha256) ? path.join(dir, sha256.slice(0, 2), `${sha256}.${ext}`) : null;
 }
 
@@ -382,18 +380,64 @@ export function removeStoredFile(dir: string, sha256: string, mediaType: string)
   return target !== null && unlinkOwned(target);
 }
 
-/** 행에 적힌 하위 폴더에 복사본이 있는가(일반 파일, 크기 일치). 파일을 열지 않고 권한도 바꾸지 않는다 */
-export function hasStoredFile(root: string, row: Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>): boolean {
+/** 행에서 파일을 찾는 데 쓰는 칸 */
+type StoredFileRow = Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>;
+
+/** 행이 가리키는 파일의 자리. 이 모듈이 지은 이름이 아니면 null */
+export function storedFileOf(root: string, row: StoredFileRow): string | null {
   const dir = storeDirFor(root, row.store_folder);
-  const target = dir && storedPathFor(dir, row.sha256, row.media_type);
+  return dir && storedPathFor(dir, row.sha256, row.media_type);
+}
+
+/** 행에 적힌 하위 폴더에 복사본이 있는가(일반 파일, 크기 일치). 파일을 열지 않고 권한도 바꾸지 않는다 */
+export function hasStoredFile(root: string, row: StoredFileRow): boolean {
+  const target = storedFileOf(root, row);
   return target !== null && isPlainFile(target, row.size_bytes);
 }
 
+/**
+ * 파일이 있는 첫 행. 하위 폴더 이름이 바뀐 DB 에는 폴더만 다른 행이 둘이기도 하다.
+ * openStoredCopy 가 열 수 있는 파일만 있는 것으로 보아 읽기 권한까지 확인한다. 파일을 열지 않고 권한도 바꾸지 않는다. 비동기라 멈춘 디스크에서도 부르는 쪽이 끊는다.
+ * 찾은 행이 없고 읽지 못한 행이 있으면 그 오류를 던진다: 끊긴 디스크의 EIO 나 EACCES 는 「없음」 이 아니다
+ */
+export async function findStoredCopy<T extends StoredFileRow>(root: string, rows: readonly T[]): Promise<T | null> {
+  let unread: unknown;
+  for (const row of rows) {
+    try {
+      if (await isReadableCopy(root, row)) return row;
+    } catch (error) {
+      unread ??= error;
+    }
+  }
+  if (unread) throw unread;
+  return null;
+}
+
+async function isReadableCopy(root: string, row: StoredFileRow): Promise<boolean> {
+  const target = storedFileOf(root, row);
+  if (!target) return false;
+  try {
+    const shard = path.dirname(target);
+    for (const dir of [root, path.dirname(shard), shard]) {
+      if (!isOwnedDir(await lstat(dir))) return false;
+    }
+    const st = await lstat(target);
+    if (!st.isFile() || st.size !== row.size_bytes) return false;
+    await access(target, fsConstants.R_OK);
+    return true;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 /** 복사본을 읽기로 연다. 링크, 크기가 행과 다른 파일, 없는 파일은 null */
-export async function openStoredCopy(root: string, row: Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>): Promise<FileHandle | null> {
-  const dir = storeDirFor(root, row.store_folder);
-  const target = dir && storedPathFor(dir, row.sha256, row.media_type);
-  if (!target || ![root, dir, path.dirname(target)].every(narrowOwnedDir)) return null;
+export async function openStoredCopy(root: string, row: StoredFileRow): Promise<FileHandle | null> {
+  const target = storedFileOf(root, row);
+  if (!target) return null;
+  const shard = path.dirname(target);
+  if (![root, path.dirname(shard), shard].every(narrowOwnedDir)) return null;
   let handle: FileHandle;
   try {
     handle = await open(target, READ_PLAIN);

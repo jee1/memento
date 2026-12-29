@@ -55,6 +55,8 @@ export interface ToolContext {
   caller?: SearchCaller;
   /** 호출자 스코프가 기억 본문을 읽어도 되는가. false 면 쓰기 도구는 응답에 다른 기억의 본문을 싣지 않는다 (#1920). 없으면 읽기 제한이 없는 호출(스코프 없는 토큰, stdio)이다 */
   canReadMemories?: boolean;
+  /** 호출자가 이 기계의 파일을 여는가(stdio). true 일 때만 첨부 복사본의 절대 경로를 싣는다 (#1937). 없으면 내려받기 주소를 싣는다 */
+  localFiles?: boolean;
   /** Memori Attribution: 프로세스(에이전트/프로그램) 식별자 (Issue #87) */
   processId?: string;
   /** Memori Attribution: 세션(작업 흐름) 식별자 (Issue #87) */

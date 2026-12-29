@@ -21,6 +21,29 @@ describe('attachmentNoteLines (#1937)', () => {
     expect(attachmentNoteLines(1, [loc()])).toEqual(['1번 기억 첨부 1: "/home/me/a.jpg"']);
   });
 
+  it('원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리를 적는다', () => {
+    const download = '/admin/attachments/11111111-1111-4111-8111-111111111111';
+    const copy = { state: 'stored', download } as const;
+    for (const state of ['missing', 'changed'] as const) {
+      expect(attachmentNoteLines(1, [loc({ state, copy })])).toEqual([`1번 기억 첨부 1 (복사본 있음): "${download}"`]);
+    }
+    expect(attachmentNoteLines(1, [loc({ state: 'missing', copy: { state: 'stored', path: '/data/a.png' } })])).toEqual(['1번 기억 첨부 1 (복사본 있음): "/data/a.png"']);
+    expect(attachmentNoteLines(1, [loc({ state: 'present', copy })])).toEqual(['1번 기억 첨부 1 (있음): "/home/me/a.jpg"']);
+    expect(attachmentNoteLines(1, [loc({ state: 'missing', copy: { state: 'missing' } })])).toEqual(['1번 기억 첨부 1 (없음): "/home/me/a.jpg"']);
+  });
+
+  it('원본의 상태를 모르면 복사본이 있어도 원본의 자리를 적는다', () => {
+    for (const copy of [{ state: 'stored', download: '/admin/attachments/x' }, { state: 'stored', path: '/data/a.png' }] as const) {
+      expect(attachmentNoteLines(1, [loc({ copy })])).toEqual(['1번 기억 첨부 1: "/home/me/a.jpg"']);
+    }
+  });
+
+  it('복사본 칸의 모양이 틀리면 원본의 자리를 적는다 (서버 JSON)', () => {
+    for (const copy of [null, 'stored', { state: 'stored' }, { state: 'stored', download: 1 }, { state: 'stored', path: '' }]) {
+      expect(attachmentNoteLines(1, [loc({ state: 'missing', copy: copy as never })])).toEqual(['1번 기억 첨부 1 (없음): "/home/me/a.jpg"']);
+    }
+  });
+
   it('모양이 틀린 항목은 조용히 건너뛴다 (서버 JSON)', () => {
     const bad = [
       null,

@@ -27,7 +27,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** `attachments` 원소 하나의 위치. 모양이 틀리면 비운다 */
 function parseLocation(raw: unknown): CaseLocation[] {
-  const { index, host_path: hostPath, state, transcription, described } = (raw ?? {}) as Record<string, unknown>;
+  const { index, host_path: hostPath, state, transcription, described, copy } = (raw ?? {}) as Record<string, unknown>;
   if (typeof index !== 'number' || !Number.isInteger(index) || typeof hostPath !== 'string' || hostPath === '') return [];
   const transcriptionState = typeof transcription === 'object' && transcription !== null
     ? (transcription as Record<string, unknown>).state
@@ -35,9 +35,12 @@ function parseLocation(raw: unknown): CaseLocation[] {
   const describedState = typeof described === 'object' && described !== null
     ? (described as Record<string, unknown>).state
     : undefined;
+  const { state: copyState, path: copyPath, download } = (typeof copy === 'object' && copy !== null ? copy : {}) as Record<string, unknown>;
+  const copyAt = copyState === 'stored' ? copyPath ?? download : undefined;
   return [{
     index,
     hostPath,
+    ...(typeof copyAt === 'string' && copyAt !== '' ? { copyAt } : {}),
     ...(state === 'present' || state === 'missing' || state === 'changed' ? { state } : {}),
     ...(transcriptionState === 'queued' || transcriptionState === 'running' || transcriptionState === 'done' || transcriptionState === 'failed' || transcriptionState === 'cancelled'
       ? { transcription: transcriptionState }
@@ -131,14 +134,16 @@ const quoted = (text: string): string => JSON.stringify(text.replace(/[\p{Cc}\p{
  * 같은 글을 내는지는 tests/hook-attachment-location-parity.spec.ts 가 본다 (#1937).
  * 사례 본문은 한 줄로 접혀 있어(oneLine) 줄 앞을 띄운 이 모양을 흉내 내지 못한다
  */
-function renderLocationLine(id: CaseId, { index, hostPath, state, transcription, described }: CaseLocation): string {
+function renderLocationLine(id: CaseId, { index, hostPath, state, transcription, described, copyAt }: CaseLocation): string {
   const shownId = /^[A-Za-z0-9_.:-]{1,128}$/.test(id) ? id : quoted(id);
+  // 원본이 없거나 바뀌었다고 확인됐고 복사본이 있으면 복사본의 자리를 적는다
+  const useCopy = state !== undefined && state !== 'present' && copyAt !== undefined;
   const words = [
-    state && LOCATION_STATE_WORD[state],
+    useCopy ? '복사본 있음' : state && LOCATION_STATE_WORD[state],
     transcription && LOCATION_TRANSCRIPTION_WORD[transcription],
     described && LOCATION_DESCRIPTION_WORD[described],
   ].filter(Boolean).join(', ');
-  return `  기억 ${shownId} 첨부 ${index}${words ? ` (${words})` : ''}: ${quoted(hostPath)}`;
+  return `  기억 ${shownId} 첨부 ${index}${words ? ` (${words})` : ''}: ${quoted(useCopy ? copyAt : hostPath)}`;
 }
 
 export function renderContext(

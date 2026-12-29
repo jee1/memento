@@ -10,6 +10,7 @@ import { DatabaseUtils } from '../../../shared/utils/database.js';
 import { buildMemoryFilterSql, consolidationSummarySql, supersedeByActiveTargetSql, tagMatchSql, SLEEP_CONSOLIDATION_TOOL } from '../../../shared/utils/memory-filter-sql.js';
 import { embeddingColumnToNumbers } from '../../../shared/utils/embedding-serialization.js';
 import { softDeleteMemoryItem } from '../../forgetting/index.js';
+import type { StoredCopyRow } from '../attachment/attachment-store-rows.js';
 import { hasDescriptionJobTable, hasTranscriptionJobTable } from '../attachment/attachment-transcription-scope.js';
 
 export interface MemoryItemEntity {
@@ -441,6 +442,22 @@ export function attachmentRowsOfFile(db: Database.Database, storeFolder: string,
     )
     .all(sha256, storeFolder) as Array<{ id: string; media_type: string; alive: number }>;
   return rows.map((r) => ({ ...r, alive: r.alive === 1 }));
+}
+
+/**
+ * 내려받기가 볼 행: 물어본 id 의 행이 먼저, 같은 기억에 같은 원본을 둔 다른 하위 폴더의 행이 뒤따른다(spec 10.7).
+ * 기억이 지워졌으면 정리 전이라 행과 파일이 남았어도 빈 목록이다. 없는 id 와 답이 같다
+ */
+export function downloadableRowsOf(db: Database.Database, attachmentId: string): StoredCopyRow[] {
+  return db
+    .prepare(
+      `SELECT a.* FROM memory_attachment asked
+       JOIN memory_item m ON m.id = asked.memory_id
+       JOIN memory_attachment a ON a.memory_id = asked.memory_id AND a.source_sha256 = asked.source_sha256 AND a.role = asked.role
+       WHERE asked.id = ? AND COALESCE(m.is_deleted, 0) = 0
+       ORDER BY a.id <> asked.id, a.rowid`,
+    )
+    .all(attachmentId) as StoredCopyRow[];
 }
 
 /** 다시 확인된 기억의 첨부 기록을 바꾼다(다른 자리로 옮긴 같은 파일의 경로를 더할 때) */

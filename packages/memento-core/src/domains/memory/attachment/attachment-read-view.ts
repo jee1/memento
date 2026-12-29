@@ -5,7 +5,9 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
-import type { DescriptionErrorCode, TranscriptionErrorCode } from './attachment-errors.js';
+import { logger } from '../../../shared/utils/logger.js';
+import { AttachmentError, type DescriptionErrorCode, type TranscriptionErrorCode } from './attachment-errors.js';
+import { storeStep } from './attachment-inbox-lane.js';
 import { descriptionJobStatesFor } from './attachment-description-job.js';
 import {
   transcriptionJobStatesFor,
@@ -18,6 +20,8 @@ import { hasDescriptionJobTable, hasTranscriptionJobTable } from './attachment-t
 import { probeInboxFile, type InboxFileState } from './attachment-path-guard.js';
 import { probeInTime } from './attachment-probe-lane.js';
 import { replaceUnsafePathChars } from './attachment-path-chars.js';
+import { findStoredCopy, isStoringEnabled, possibleStoreRoot, storedFileOf } from './attachment-store.js';
+import { storedRowsOfAll, type StoredCopyRow } from './attachment-store-rows.js';
 
 export interface AttachmentRef {
   kind: 'image' | 'pdf' | 'audio';
@@ -30,6 +34,8 @@ export interface AttachmentRef {
   transcription?: OriginTranscription;
   /** 그림 항목의 origin_source 설명 기록. 작업을 만들지 않은 그림에는 없다 */
   described?: OriginDescription;
+  /** 저장할 때 복사본을 보관했다. 지금 파일이 있는지는 모른다 */
+  stored: boolean;
 }
 
 interface OriginDescription {
@@ -39,6 +45,18 @@ interface OriginDescription {
 }
 
 export type DescriptionStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+
+/** 복사본을 가리키는 칸(10.7). path 는 이 기계의 파일을 여는 호출자(stdio), download 는 HTTP 호출자에게 준다 */
+export type CopyPointer = 'path' | 'download';
+
+export interface AttachmentCopy {
+  /** missing 은 보관했다고 적혔는데 행이나 파일이 없다. not_stored 는 보관하지 않았다 */
+  state: 'stored' | 'missing' | 'not_stored';
+  /** stored 이고 CopyPointer 가 path 일 때. 복사본의 절대 경로 */
+  path?: string;
+  /** stored 이고 CopyPointer 가 download 일 때. 대시보드에 로그인한 브라우저로 여는 주소 */
+  download?: string;
+}
 
 export interface RecallAttachment {
   /** 1부터 */
@@ -55,7 +73,12 @@ export interface RecallAttachment {
   transcription?: { state: TranscriptionStatus; error?: TranscriptionErrorCode };
   /** 서버가 설명을 맡은 그림만(21.5). 작업 행이 있으면 그 상태, 없으면 origin_source 값 */
   described?: { state: DescriptionStatus; error?: DescriptionErrorCode };
+  /** 부른 쪽이 복사본을 물었고, 보관이 켜졌거나 이 기억의 첨부를 보관한 적이 있을 때만. 보관 폴더를 읽지 못해 상태를 모르면 없다 */
+  copy?: AttachmentCopy;
 }
+
+/** 조회 한 번이 복사본 확인에 쓰는 시간. 받는 폴더의 상한(attachment-probe-lane.ts)과 같다 */
+const COPY_LIMIT_MS = 500;
 
 const ORIGIN_DESCRIPTIONS: ReadonlySet<unknown> = new Set(['queued', 'done', 'failed']);
 const DESCRIPTION_ERRORS: ReadonlySet<unknown> = new Set<DescriptionErrorCode>([
@@ -126,7 +149,7 @@ function parseAttachmentRefs(originSource: unknown): AttachmentRef[] {
     if (typeof e.path !== 'string' || typeof e.sha256 !== 'string' || typeof e.size_bytes !== 'number') return [];
     // 저장된 경로는 받는 폴더 기준 상대 경로여야 한다. 가져오기나 손으로 고친 행의 절대 경로, .. 는 내보내지 않는다
     if (!isInboxRelative(e.path)) return [];
-    const ref: AttachmentRef = { kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1 };
+    const ref: AttachmentRef = { kind: e.kind, sha256: e.sha256, size_bytes: e.size_bytes, path: e.path, index: i + 1, stored: e.stored === true };
     if (e.kind === 'audio') return [{ ...ref, transcription: originTranscriptionOf(e) }];
     const described = e.kind === 'image' ? originDescriptionOf(e) : undefined;
     return [described ? { ...ref, described } : ref];
@@ -153,23 +176,78 @@ interface JobStates {
 
 function buildAttachmentViews(
   refs: readonly AttachmentRef[],
-  states: readonly InboxFileState[] | undefined,
+  states: ReadonlyMap<AttachmentRef, InboxFileState>,
+  copies: ReadonlyMap<AttachmentRef, AttachmentCopy>,
   transcriptions: ReadonlyMap<string, TranscriptionJobState> | undefined,
   jobs: JobStates,
 ): RecallAttachment[] {
-  return refs.map((ref, i): RecallAttachment => ({
+  return refs.map((ref): RecallAttachment => ({
     index: ref.index,
     kind: ref.kind,
     path: sanitizeDisplayPath(ref.path),
     host_path: sanitizeDisplayPath(hostPathOf(ref.path)),
     sha256: ref.sha256,
     // 기능이 꺼지면 state 칸이 없다
-    ...(states ? { state: states[i] } : {}),
+    ...(states.has(ref) ? { state: states.get(ref) } : {}),
     ...(ref.transcription
       ? { transcription: transcriptionStatusOf(ref.transcription, transcriptions?.get(ref.sha256)) }
       : {}),
     ...(ref.described ? { described: descriptionStatusOf(ref.described, jobs) } : {}),
+    ...(copies.has(ref) ? { copy: copies.get(ref) } : {}),
   }));
+}
+
+/** 복사본 하나의 상태를 실제 파일을 보고 정하는 확인. 파일을 열지 않는다 */
+type CopyProbe = { ref: AttachmentRef; look: () => Promise<AttachmentCopy> };
+
+const isTracked = (refs: readonly AttachmentRef[]): boolean => refs.length > 0 && (isStoringEnabled() || refs.some((ref) => ref.stored));
+
+/** 이 기억의 첨부에 복사본 상태를 묻는가. 보관이 켜졌거나 보관한 적 있는 기억이다 */
+export function tracksCopies(originSource: unknown): boolean {
+  return isTracked(parseAttachmentRefs(originSource));
+}
+
+/** 보관을 켠 적 없는 설치의 기억은 행도 파일도 보지 않는다 */
+function copyProbesFor(db: Database.Database, refsById: ReadonlyMap<string, AttachmentRef[]>, pointer: CopyPointer): CopyProbe[] {
+  const asked = [...refsById].filter(([, refs]) => isTracked(refs));
+  if (asked.length === 0) return [];
+  const root = possibleStoreRoot(db);
+  const rows = root ? storedRowsOfAll(db, asked.map(([id]) => id)) : [];
+  return asked.flatMap(([id, refs]) => refs.map((ref): CopyProbe => {
+    const own = rows.filter((row) => row.memory_id === id && row.source_sha256 === ref.sha256);
+    return {
+      ref,
+      look: async () => {
+        const found = root && (await findStoredCopy(root, own));
+        if (found) return { state: 'stored', ...pointerTo(root, found, pointer) };
+        return { state: ref.stored || own.length > 0 ? 'missing' : 'not_stored' };
+      },
+    };
+  }));
+}
+
+/**
+ * 복사본의 상태. 받는 폴더가 아니라 보관 폴더의 줄(storeStep)에 세워, 한쪽 폴더가 멈춰도 다른 쪽의 상태는 남긴다.
+ * 상한을 넘기거나 읽지 못한 첨부는 결과에 없다. 모르는 것을 missing 으로 적지 않는다
+ */
+async function copyStatesOf(probes: readonly CopyProbe[]): Promise<Map<AttachmentRef, AttachmentCopy>> {
+  const copies = new Map<AttachmentRef, AttachmentCopy>();
+  if (probes.length === 0) return copies;
+  const limit = AbortSignal.timeout(COPY_LIMIT_MS);
+  for (const { ref, look } of probes) {
+    try {
+      copies.set(ref, await storeStep(look, undefined, limit));
+    } catch (error) {
+      logger.warn('복사본의 상태를 확인하지 못해 copy 칸을 뺀다', { code: (error as NodeJS.ErrnoException).code });
+      // 멈춘 폴더에는 나머지도 묻지 않는다
+      if (error instanceof AttachmentError) break;
+    }
+  }
+  return copies;
+}
+
+function pointerTo(root: string, row: StoredCopyRow, pointer: CopyPointer): Pick<AttachmentCopy, 'path' | 'download'> {
+  return pointer === 'path' ? { path: sanitizeDisplayPath(storedFileOf(root, row) ?? '') } : { download: `/admin/attachments/${row.id}` };
 }
 
 /** 소리나 설명을 맡은 그림이 있는 기억만 작업 행 상태를 읽는다. 작업 표가 없는 DB 는 origin_source 값으로 본다 */
@@ -189,6 +267,8 @@ export async function attachmentViewsForOrigins(
   allowedIds: ReadonlySet<string>,
   /** 받아쓰기와 그림 설명 상태를 작업 행에서 읽을 DB */
   db?: Database.Database,
+  /** 주면 복사본의 상태도 싣는다 */
+  copyPointer?: CopyPointer,
 ): Promise<Map<string, RecallAttachment[]>> {
   const refsById = new Map<string, AttachmentRef[]>();
   for (const entry of entries) {
@@ -196,23 +276,19 @@ export async function attachmentViewsForOrigins(
     const refs = parseAttachmentRefs(entry.originSource);
     if (refs.length > 0) refsById.set(entry.id, refs);
   }
-  // 파일 상태 확인은 한 번에 하나만 도는 줄에 모아 한 번에 넘긴다. 멈추면 위치를 모두 뺀다
-  let statesById: Map<string, InboxFileState[]> | undefined;
-  if (mementoConfig.attachmentsEnabled && refsById.size > 0) {
-    const allRefs = [...refsById.values()].flat();
-    const results = await probeInTime(allRefs.map((ref) => () => probeInboxFile(ref.path, ref.size_bytes)));
-    if (results === undefined) return new Map();
-    statesById = new Map();
-    let offset = 0;
-    for (const [id, refs] of refsById) {
-      statesById.set(id, results.slice(offset, offset + refs.length));
-      offset += refs.length;
-    }
-  }
+  const states = new Map<AttachmentRef, InboxFileState>();
+  const inboxRefs = mementoConfig.attachmentsEnabled ? [...refsById.values()].flat() : [];
+  const probes = inboxRefs.map((ref) => async () => void states.set(ref, await probeInboxFile(ref.path, ref.size_bytes)));
+  // 받는 폴더의 확인은 한 번에 하나만 도는 줄에 모아 한 번에 넘긴다. 멈추면 위치를 모두 뺀다
+  const [located, copies] = await Promise.all([
+    probes.length > 0 ? probeInTime(probes) : [],
+    copyStatesOf(db && copyPointer ? copyProbesFor(db, refsById, copyPointer) : []),
+  ]);
+  if (located === undefined) return new Map();
   const jobs = jobStatesFor(db, refsById);
   const out = new Map<string, RecallAttachment[]>();
   for (const [id, refs] of refsById) {
-    out.set(id, buildAttachmentViews(refs, statesById?.get(id), jobs.transcriptions.get(id), jobs));
+    out.set(id, buildAttachmentViews(refs, states, copies, jobs.transcriptions.get(id), jobs));
   }
   return out;
 }

@@ -17,7 +17,7 @@ export function createServerNotesLoader(
   partialNotes: (memoryIds: readonly string[]) => ReadonlyMap<string, PartialSupersedeNote[]>,
 ): (candidateIds: string[]) => Promise<(keptIds: string[]) => ServerNoteLines> {
   return async (candidateIds) => {
-    const views = await attachmentViewsForMemoryIds(reader, candidateIds);
+    const views = await attachmentViewsForMemoryIds(reader, candidateIds, { copies: true });
     return (keptIds) => ({
       locations: keptIds.flatMap((id, index) => attachmentLocationLines(index + 1, views.get(id))),
       partial: partialSupersedeLines(keptIds, partialNotes(keptIds)),
@@ -43,5 +43,5 @@ export function addRelatedLocations(
 /** 브리프의 위치 줄. 브리프 본문처럼 token_budget 과 token_estimate 에 세지 않는다 */
 export async function briefLocationLines(reader: AttachmentReader, briefId: string | undefined): Promise<string[]> {
   if (!briefId) return [];
-  return attachmentLocationLines(briefId, (await attachmentViewsForMemoryIds(reader, [briefId])).get(briefId));
+  return attachmentLocationLines(briefId, (await attachmentViewsForMemoryIds(reader, [briefId], { copies: true })).get(briefId));
 }

@@ -34,7 +34,9 @@ Say you want to find `cat.jpg`, a photo with no text in it, by searching for "ca
 | Attachments on, AI tool writes a description | The description and file location are saved right away | Found |
 | Attachments on, description command connected | The memory is created right away with a "description pending" line in Korean (「그림 설명: 쓰는 중」). The description is filled in when the model finishes | Found once the description is filled in |
 
-In every case, Memento does not keep the original photo. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
+By default, Memento does not keep the photo file. It stays in the inbox folder, and if you move or delete the file, the location in the memory no longer matches.
+
+To keep the file together with the memory, turn on stored copies with `MEMENTO_ATTACHMENT_STORE_MAX_BYTES`. Files attached after that get a copy. Even if you move or delete the file in the inbox folder, you can log in to the dashboard, open the memory in memory search (「기억 찾기」), and download the copy (「복사본 내려받기」). A stdio server running directly on your computer returns the path of the copy in `recall` results. A copy is deleted together with its memory, so do not use it as a backup. The values are in the attachment section of [commands.md](../../agents/commands.md) (Korean).
 
 If the inbox folder is slow or stops responding, such as a network drive, Memento waits at most 0.5 seconds per location lookup and returns the memory without the attachment field (file location and status). One response can look up locations two or three times, so a slow folder that has not stopped adds that much. The location comes back once the folder responds again. If it does not come back after you reconnect the folder, restart the server.
 

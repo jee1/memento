@@ -2137,6 +2137,38 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 기억 찾기 상세의 첨부 줄 (#1937) */
+.memory-finder-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-finder-attachment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-sm);
+  min-height: var(--size-touch);
+}
+
+.memory-finder-attachment__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-finder-attachment__note {
+  color: var(--color-text-muted);
+}
+
+.memory-finder-attachment .m-button {
+  min-height: var(--size-touch);
+  text-decoration: none;
+}
+
 /* Settings tab */
 .settings-layout {
   display: flex;
