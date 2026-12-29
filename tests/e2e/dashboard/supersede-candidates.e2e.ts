@@ -98,6 +98,30 @@ test.describe('Supersede candidates dashboard (#1618)', () => {
     expect(heights.every((h) => h < 40), `status/verdict cell heights ${heights.join(',')}`).toBe(true);
   });
 
+  for (const key of ['Enter', ' ']) {
+    test(`keyboard ${JSON.stringify(key)} selects a row, and holding it adds no request (#2201)`, async ({ page }) => {
+      await installRoutes(page, true);
+      await page.goto('/static/dashboard.html');
+      await page.click('#dashboard-tab-review');
+      await page.click('#rc-supersede-section > summary');
+      let bodyReads = 0;
+      page.on('request', (request) => {
+        if (request.url().includes('/admin/memory/items/')) bodyReads += 1;
+      });
+      const button = page.getByRole('button', { name: /후보 선택/ });
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await button.focus();
+      // down 을 되풀이하면 두 번째부터 repeat 인 keydown 이 된다.
+      for (let i = 0; i < 20; i += 1) await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await expect(button).toBeFocused();
+      await expect(page.locator('#sc-detail .sc-btn-apply')).toBeEnabled();
+      // 옛 기억과 새 기억 본문 한 번씩
+      expect(bodyReads).toBe(2);
+    });
+  }
+
   test('explains a missing body and blocks approval', async ({ page }) => {
     await installRoutes(page, true, true);
     await page.goto('/static/dashboard.html');

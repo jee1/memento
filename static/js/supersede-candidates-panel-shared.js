@@ -25,6 +25,7 @@
     newQuoteLabel: '새 글 인용: ',
     applied: '승인했습니다. 다음 후보는 목록에서 골라 확인한 뒤 승인하세요.',
     done: '처리했어요. 다음 후보는 목록에서 골라 주세요.',
+    doneEmpty: '처리했어요. 표시할 후보가 없어요.',
     doneButListFailed: '요청은 처리했지만 목록을 불러오지 못했습니다. 「새로고침」을 눌러 다시 불러오세요.',
     doneButFilterInvalid: '요청은 처리했어요. 필터 값이 올바르지 않아 목록은 못 읽었어요. 프로젝트 이름은 200자까지예요. 필터를 고친 뒤 「필터 적용」을 눌러 주세요.',
     judgedAgain: '이 쌍이 다시 판정되어 처리하지 않았습니다. 목록을 새로 읽었으니 지금 판정을 확인하세요.',
@@ -96,7 +97,8 @@
     try {
       data = await response.json();
     } catch (error) {
-      if (error && error.name === 'TimeoutError') {
+      // Chromium 은 본문을 읽다 AbortSignal.timeout 에 걸리면 AbortError 로 reject 한다.
+      if (error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
         return { ok: false, status: response.status, data: {}, timedOut: true };
       }
       return { ok: false, status: response.status, data: {} };

@@ -77,6 +77,9 @@ class FakeEl {
   querySelectorAll(selector: string): FakeEl[] {
     return this.descendants().filter((el) => el.classes.has(selector.slice(1)));
   }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = value;
+  }
   focused = false;
   focus() {
     this.focused = true;
@@ -792,16 +795,33 @@ describe('supersede candidates panel: request failures', () => {
     expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
   });
 
-  it.each(['Enter', ' '])('#2201: 키보드 %j 로 행을 고르고 초점이 고른 행에 남는다', async (key) => {
+  it('#2201: 첫 칸 버튼의 click(Enter, Space 는 브라우저가 click 으로 바꾼다)은 행을 고르고 초점을 그 버튼에 남긴다', async () => {
     const page = createHarness(undefined, [CANDIDATE, other]);
     await page.load();
-    expect((page.tbody.children[1] as unknown as { tabIndex: number }).tabIndex).toBe(0);
-    const preventDefault = vi.fn();
-    page.tbody.children[1]!.listeners.keydown![0]!({ key, preventDefault });
+    const button = page.tbody.children[1]!.querySelector('.sc-row-button')!;
+    expect(button).not.toBeNull();
+    expect(button.attributes['aria-pressed']).toBe('false');
+    expect(button.attributes['aria-label']).toContain('후보 선택: ');
+    page.tbody.children[1]!.listeners.click![0]!({ target: button });
     await flushPromises();
-    expect(preventDefault).toHaveBeenCalled();
     expect(selectedOldId(page)).toBe('mem_other_old');
-    expect(page.tbody.children[1]!.focused).toBe(true);
+    const selectedRow = page.tbody.children[1]!;
+    expect(selectedRow.classes.has('sc-row-selected')).toBe(true);
+    const selectedButton = selectedRow.querySelector('.sc-row-button')!;
+    expect(selectedButton.focused).toBe(true);
+    expect(selectedButton.attributes['aria-pressed']).toBe('true');
+    expect(page.tbody.children[0]!.querySelector('.sc-row-button')!.attributes['aria-pressed']).toBe('false');
+  });
+
+  it.each(['Enter', ' '])('#2201: 키보드 %j 길게 누름의 반복은 무시하고 기본 동작만 막는다', async (key) => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.load();
+    const preventDefault = vi.fn();
+    page.tbody.children[0]!.listeners.keydown![0]!({ key, repeat: true, preventDefault });
+    expect(preventDefault).toHaveBeenCalled();
+    const allow = vi.fn();
+    page.tbody.children[0]!.listeners.keydown![0]!({ key, repeat: false, preventDefault: allow });
+    expect(allow).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -814,6 +834,34 @@ describe('supersede candidates panel: request failures', () => {
     page.detail.querySelector(button)!.listeners.click![0]!();
     await flushPromises();
     expect(status(page)).toContain('처리했어요');
+  });
+
+  it.each([
+    { action: '승인', button: '.sc-btn-apply', row: CANDIDATE },
+    { action: '거절', button: '.sc-btn-dismiss', row: CANDIDATE },
+    { action: '되돌리기', button: '.sc-btn-restore', row: { ...CANDIDATE, lifecycle_status: 'applied' } },
+  ])('#2201: 후보가 하나뿐인 목록에서 $action 성공 뒤에는 다음 후보를 안내하지 않는다', async ({ button, row }) => {
+    const rows = [row];
+    const page = createHarness(undefined, rows);
+    await page.init();
+    rows.splice(0, rows.length);
+    page.detail.querySelector(button)!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toContain('표시할 후보가 없어요');
+    expect(status(page)).not.toContain('다음 후보');
+  });
+
+  it('쓰기 성공 뒤 응답 본문을 못 기다리면 응답이 없어 기다리기를 멈췄다고 알린다', async () => {
+    const page = createHarness(undefined, [CANDIDATE]);
+    await page.init();
+    page.fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: () => Promise.reject(new DOMException('aborted', 'AbortError')),
+    }));
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toContain('응답이 없어 기다리기를 멈췄어요');
   });
 
   it.each([

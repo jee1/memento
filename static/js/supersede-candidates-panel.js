@@ -234,12 +234,17 @@
     state.candidates.forEach(function (row) {
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
-      tr.tabIndex = 0;
       if (row === selected) {
         tr.classList.add('sc-row-selected');
       }
       const tdStatus = document.createElement('td');
-      tdStatus.textContent = lifecycleText(row);
+      const rowButton = document.createElement('button');
+      rowButton.type = 'button';
+      rowButton.classList.add('sc-row-button');
+      rowButton.textContent = lifecycleText(row);
+      rowButton.setAttribute('aria-pressed', row === selected ? 'true' : 'false');
+      rowButton.setAttribute('aria-label', lifecycleText(row) + ' 후보 선택: ' + String(row.old_content_preview || '').slice(0, 40));
+      tdStatus.appendChild(rowButton);
       const tdVerdict = document.createElement('td');
       tdVerdict.textContent = S.verdictLabel[row.verdict] || row.verdict;
       const tdProject = document.createElement('td');
@@ -261,19 +266,18 @@
       tr.appendChild(tdProject);
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
-      tr.addEventListener('click', function () {
-        selectByUser(row);
+      tr.addEventListener('click', function (ev) {
+        if (selectByUser(row) && ev && ev.target && ev.target.classList && ev.target.classList.contains('sc-row-button')) {
+          const current = tbody.querySelector('.sc-row-selected');
+          const button = current && current.querySelector('.sc-row-button');
+          if (button && button.focus) {
+            button.focus();
+          }
+        }
       });
       tr.addEventListener('keydown', function (ev) {
-        if (ev.key !== 'Enter' && ev.key !== ' ') {
-          return;
-        }
-        ev.preventDefault();
-        if (selectByUser(row)) {
-          const current = tbody.querySelector('.sc-row-selected');
-          if (current && current.focus) {
-            current.focus();
-          }
+        if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) {
+          ev.preventDefault();
         }
       });
       tbody.appendChild(tr);
@@ -323,9 +327,9 @@
         clearList();
         setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
       } else if (action === 'apply') {
-        setStatus(S.applied);
+        setStatus(state.candidates.length ? S.applied : S.doneEmpty);
       } else {
-        setStatus(S.done);
+        setStatus(state.candidates.length ? S.done : S.doneEmpty);
       }
     } finally {
       state.inFlight = false;
@@ -397,7 +401,7 @@
         clearList();
         setStatus(state.filterRejected ? S.doneButFilterInvalid : S.doneButListFailed);
       } else {
-        setStatus(S.done);
+        setStatus(state.candidates.length ? S.done : S.doneEmpty);
       }
     } finally {
       state.inFlight = false;
