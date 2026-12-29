@@ -250,9 +250,37 @@ describe('AgentSessionSummaryService', () => {
       .get(result.memoryId) as { content: string };
 
     expect(memory.content).not.toContain(`sk-${'a'.repeat(48)}`);
-    expect(memory.content).toContain('[REDACTED]');
+    expect(memory.content).toContain('token=[REDACTED:TOKEN]');
     expect(Buffer.byteLength(memory.content, 'utf8')).toBeLessThanOrEqual(16 * 1024);
     expect(JSON.stringify(telemetry)).not.toContain(`sk-${'a'.repeat(48)}`);
+  });
+
+  it('요약은 수집과 같은 규칙으로 가리고 나머지 글과 세션 정보는 그대로 둔다', () => {
+    const secret = ['made', 'up', 'Pw9'].join('');
+    createSession();
+    addObservation({
+      id: 'observation-forms',
+      eventType: 'TOOL_RESULT',
+      toolName: 'exec_command',
+      payloadJson: JSON.stringify({
+        input: { dbPassword: secret, command: `DB_PASSWORD=${secret} curl -u admin:${secret} https://example.test` },
+        output: `{"password": "${secret}"}\n비밀번호는 ${secret} 입니다\n010-1234-5678`,
+        note: '비밀번호는 8자 이상이어야 합니다',
+      }),
+    });
+    addObservation({ id: 'observation-raw', sequenceNo: 2, payloadJson: `잘린 글 {"password": "${secret}` });
+    repository.updateSession('session-1', { status: 'COMPLETED' }, '2026-06-06T00:00:09.000Z');
+
+    const { memoryId } = service.summarize('session-1');
+    const content = db.prepare('SELECT content FROM memory_item WHERE id = ?').pluck().get(memoryId) as string;
+
+    expect(content).not.toContain(secret);
+    expect(content).not.toContain('010-1234-5678');
+    expect(content).toContain('# Agent session summary: session-1\nstatus=COMPLETED\nstarted_at=2026-06-06T00:00:00.000Z');
+    expect(content).toContain('tool=exec_command');
+    expect(content).toContain('curl -u admin:[REDACTED:PASSWORD] https://example.test');
+    expect(content).toContain('비밀번호는 8자 이상이어야 합니다');
+    expect(content).toContain('잘린 글 {"password": "[REDACTED:PASSWORD]');
   });
 
   it('records failure telemetry and allows a later retry', () => {

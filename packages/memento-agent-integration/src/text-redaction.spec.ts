@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import { redactAgentEvent } from './redaction.js';
+import { eventFixture } from './test-fixtures.js';
+import { redactStructured, redactText } from './text-redaction.js';
+
+// 아래 값은 모두 지어낸 것이다. 저장소의 비밀 값 검사에 걸리지 않게 이어 붙여 만든다.
+const PW = ['made', 'up', 'Pw9'].join('');
+const LONG = `madeUp${'x7'.repeat(12)}`;
+
+const MASKED: Array<[text: string, expected: string]> = [
+  [`{"password": "${PW}"}`, '{"password": "[REDACTED:PASSWORD]"}'],
+  [`{"user":"a","api_key":"${PW}","port":1}`, '{"user":"a","api_key":"[REDACTED:API_KEY]","port":1}'],
+  [`{\\"refresh_token\\": \\"${PW}\\"}`, '{\\"refresh_token\\": \\"[REDACTED:TOKEN]\\"}'],
+  ['{"password": 12345678}', '{"password": [REDACTED:PASSWORD]}'],
+  [`{"password": "${PW} \\"${PW}\\" ${PW}"}`, '{"password": "[REDACTED:PASSWORD]"}'],
+  [`{'clientSecret': '${PW}'}`, "{'clientSecret': '[REDACTED:CREDENTIAL]'}"],
+  [`DB_PASSWORD=\${DB_PASSWORD:-${PW}}`, 'DB_PASSWORD=[REDACTED:PASSWORD]'],
+  [`"Authorization": "Bearer ${PW}"`, '"Authorization": "Bearer [REDACTED:TOKEN]"'],
+  [`DB_PASSWORD=${PW}`, 'DB_PASSWORD=[REDACTED:PASSWORD]'],
+  [`export GITHUB_TOKEN=${PW}`, 'export GITHUB_TOKEN=[REDACTED:TOKEN]'],
+  [`STRIPE_API_KEY="${PW}"`, 'STRIPE_API_KEY="[REDACTED:API_KEY]"'],
+  [`REDIS_PASS=${PW} npm start`, 'REDIS_PASS=[REDACTED:PASSWORD] npm start'],
+  [`AWS_SECRET_ACCESS_KEY=${PW}`, 'AWS_SECRET_ACCESS_KEY=[REDACTED:CREDENTIAL]'],
+  [`dbPassword: '${PW}'`, "dbPassword: '[REDACTED:PASSWORD]'"],
+  [`password := "${PW}"`, 'password := "[REDACTED:PASSWORD]"'],
+  [`password="${PW} 닫히지 않은 따옴표`, 'password="[REDACTED:PASSWORD]'],
+  [`Authorization: Basic ${PW}`, 'Authorization: Basic [REDACTED:TOKEN]'],
+  [`curl -H "Authorization: Bearer ${PW}" https://example.test`, 'curl -H "Authorization: Bearer [REDACTED:TOKEN]" https://example.test'],
+  [`Bearer ${LONG}`, 'Bearer [REDACTED:TOKEN]'],
+  [`token github_pat_${'11AA0_'.repeat(8)}`, 'token [REDACTED:TOKEN]'],
+  [`glpat-${LONG}`, '[REDACTED:TOKEN]'],
+  ['연락처 010-1234-5678로 주세요', '연락처 [REDACTED:PHONE]로 주세요'],
+  ['010 1234 5678', '[REDACTED:PHONE]'],
+  ['tel.010.1234.5678', 'tel.[REDACTED:PHONE]'],
+  ['01012345678', '[REDACTED:PHONE]'],
+  ['+82 10-1234-5678', '[REDACTED:PHONE]'],
+  ['901231-1234567', '[REDACTED:CREDENTIAL]'],
+  ['주민등록번호는 9012311234567 이다', '주민등록번호는 [REDACTED:CREDENTIAL] 이다'],
+  [`비밀번호는 ${PW} 입니다`, '비밀번호는 [REDACTED:PASSWORD] 입니다'],
+  [`비번은 ${PW}이에요`, '비번은 [REDACTED:PASSWORD]이에요'],
+  [`비밀번호: ${PW}`, '비밀번호: [REDACTED:PASSWORD]'],
+  [`비밀번호 ${PW}`, '비밀번호 [REDACTED:PASSWORD]'],
+  [`비밀번호를 ${PW}로 바꿨다`, '비밀번호를 [REDACTED:PASSWORD]로 바꿨다'],
+  [`비밀번호는 \`${PW}\` 입니다.`, '비밀번호는 `[REDACTED:PASSWORD]` 입니다.'],
+  ['암호는 123456 입니다', '암호는 [REDACTED:PASSWORD] 입니다'],
+  [`토큰은 ${LONG} 이고 만료는 내일`, '토큰은 [REDACTED:TOKEN] 이고 만료는 내일'],
+  [`The password is ${PW}.`, 'The password is [REDACTED:PASSWORD].'],
+  [`curl -u admin:${PW} https://example.test`, 'curl -u admin:[REDACTED:PASSWORD] https://example.test'],
+  [`curl -sSu "admin:${PW}" https://example.test`, 'curl -sSu "admin:[REDACTED:PASSWORD]" https://example.test'],
+  [`curl https://example.test \\\n  --user admin:${PW}`, 'curl https://example.test \\\n  --user admin:[REDACTED:PASSWORD]'],
+  [`mysql --password ${PW} -h db`, 'mysql --password [REDACTED:PASSWORD] -h db'],
+  [`postgres://admin:${PW}@db.example.test:5432/app`, 'postgres://admin:[REDACTED:PASSWORD]@db.example.test:5432/app'],
+  [`postgres://admin:${PW}@localhost:5432/app`, 'postgres://admin:[REDACTED:PASSWORD]@localhost:5432/app'],
+  [`redis://:${PW}@cache:6379`, 'redis://:[REDACTED:PASSWORD]@cache:6379'],
+  [`mongodb+srv://u:p@${PW}/x@cluster/db`, 'mongodb+srv://u:[REDACTED:PASSWORD]@' + `${PW}/x@cluster/db`],
+  ['-----BEGIN RSA PRIVATE KEY-----\nmade-up\n-----END RSA PRIVATE KEY-----\n다음 줄', '[REDACTED:PRIVATE_KEY_MATERIAL]\n다음 줄'],
+  ['앞 글 -----BEGIN PRIVATE KEY-----\nmade-up', '앞 글 [REDACTED:PRIVATE_KEY_MATERIAL]'],
+];
+
+const PLAIN: string[] = [
+  // 코드
+  'const token = await getToken();',
+  'const token = getToken(user);',
+  'function login(user: string, password: string): Promise<void> {}',
+  'interface Login { password: string; accessToken?: string; refreshToken: string | null }',
+  'if (token === previous) return next;',
+  'tokens.map(token => token.trim()).filter(Boolean)',
+  'const apiKey = process.env.API_KEY;',
+  'password = os.environ["DB_PASSWORD"]',
+  'user.password = req.body.password',
+  'const schema = { password: z.string().min(8) };',
+  'const secret = crypto.randomUUID();',
+  'max_tokens=4096',
+  'next_token: 128',
+  'primary_key=id',
+  'password_min_length = 8',
+  'tokenizer = "wordpiece"',
+  'hasPassword && resetPassword()',
+  '{"key": "Enter", "code": "Enter"}',
+  '{"type":"object","properties":{"password":{"type":"string"}}}',
+  'DB_PASSWORD=${DB_PASSWORD}',
+  'DB_PASSWORD="$DB_PASSWORD" npm test',
+  'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+  'DB_PASSWORD: ${DB_PASSWORD:-}',
+  '"Authorization": "Bearer ${MEMENTO_TOKEN}"',
+  "expect(visited).toContain('key2:value2');",
+  'const CHARS_PER_TOKEN = 2.1;',
+  'memento login --token <TOKEN>',
+  'curl -u "$USER:$PASS" https://example.test',
+  'curl -u user:$PASSWORD https://example.test',
+  'docker run -u 1000:1000 -v /data:/data memento',
+  'chown -R app:app /srv && sudo -u app:web id',
+  // 커밋 sha, 버전, 날짜, 이슈 번호
+  '커밋 3078fb26 에서 고쳤다',
+  '커밋 3078fb26a1b2c3d4e5f60718293a4b5c6d7e8f90 에서 고쳤다',
+  'commit 3078fb26a1b2c3d4e5f60718293a4b5c6d7e8f90',
+  'https://github.com/example/repo/commit/3078fb26a1b2c3d4e5f60718293a4b5c6d7e8f90',
+  '버전 2.3.21, v24.0.0-rc.1, node >=24',
+  '2026-12-30 05:00:12, 2026-12-30T05:00:12.345Z, 20261230',
+  'fix(attachment): 복사본 상태를 조회한다 (#1937) (#2204)',
+  // 경로와 URL
+  'packages/memento-core/src/shared/utils/attachment-egress.ts:42',
+  '/home/user/project/token-store/password-reset.md',
+  'C:\\work\\secrets-guide\\readme.md',
+  'https://example.test:8443/path/to/page?tab=security&lang=ko#password',
+  'http://127.0.0.1:9001/@vite/client',
+  'http://localhost:3000/@scope/pkg@1.2.3',
+  'npm i @memento/core@2.3.21',
+  // 숫자가 긴 글
+  '계좌 110-234-567890, 3333-01-1234567, 123456-04-123456',
+  '주문 번호 202612300001234567, 송장 6012-3456-7890',
+  '주문 123456-7890123 이 도착했다',
+  '타임스탬프 1767052800000, 1701015000000',
+  '합계 1,234,567원, 비율 0.01012345678',
+  // 비밀번호와 토큰이라는 낱말이 든 글
+  '비밀번호는 8자 이상이어야 합니다',
+  '비밀번호는 최소 12자, 숫자와 기호를 섞는다',
+  '비밀번호는 bcrypt 로 해시해 저장합니다',
+  '비밀번호는 SHA-256으로 저장하지 않습니다',
+  '비밀번호를 바꾸는 화면을 고쳤다',
+  '비밀번호를 config.json 으로 옮겼다',
+  '비밀번호는 DB_PASSWORD 로 읽는다',
+  '비밀번호 reset 링크를 보낸다',
+  '비밀번호: 필수',
+  '비밀번호: 8자 이상',
+  '토큰은 JWT 입니다',
+  '토큰은 OAuth2.0 으로 발급한다',
+  '토큰은 1시간 뒤 만료된다',
+  '토큰 4096 개를 넘기면 줄인다',
+  '토큰을 v2.3 부터 쓴다',
+  '토큰이 없으면 401 을 돌려준다',
+  '암호는 AES256 입니다',
+  'API 키를 넣으면 켜진다',
+  'The password is required.',
+  'password is at least 8 characters',
+  'token: 세션을 가리키는 값',
+  '| password | string | 로그인 비밀번호 |',
+];
+
+describe('글 정리 규칙', () => {
+  it.each(MASKED)('가린다: %s', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each(PLAIN)('그대로 둔다: %s', (text) => {
+    expect(redactText(text)).toBe(text);
+    expect(redactText(`앞 문장입니다. ${text}\n뒤 문장입니다.`)).toBe(`앞 문장입니다. ${text}\n뒤 문장입니다.`);
+  });
+
+  it('이미 가린 글에 다시 써도 결과가 같다', () => {
+    for (const [text] of MASKED) {
+      const once = redactText(text);
+      expect(redactText(once)).toBe(once);
+    }
+  });
+
+  it('여러 값이 섞인 긴 글에서 값만 바뀐다', () => {
+    // 닫히지 않은 따옴표와 END 가 없는 키 블록은 뒤 글까지 값으로 보므로 뺀다.
+    const cases = MASKED.filter(([value]) => !value.includes('닫히지 않은') && !value.startsWith('앞 글'));
+    const join = (values: string[]): string => values.map((value) => `설정 줄\n${value}\n끝`).join('\n\n');
+    expect(redactText(join(cases.map(([value]) => value)))).toBe(join(cases.map(([, expected]) => expected)));
+  });
+});
+
+describe('구조가 있는 값', () => {
+  it('이름으로 가리고 모양과 순서를 지킨다', () => {
+    const input = {
+      z: 1,
+      env: { dbPassword: PW, 'x-api-key': PW, accessToken: PW, Authorization: `Bearer ${PW}`, clientSecret: PW },
+      list: [{ note: `비밀번호는 ${PW} 입니다` }, 2, null, true],
+      a: 'keep',
+    };
+
+    const output = redactStructured(input);
+
+    expect(output).toEqual({
+      z: 1,
+      env: {
+        dbPassword: '[REDACTED:PASSWORD]',
+        'x-api-key': '[REDACTED:API_KEY]',
+        accessToken: '[REDACTED:TOKEN]',
+        Authorization: '[REDACTED:TOKEN]',
+        clientSecret: '[REDACTED:CREDENTIAL]',
+      },
+      list: [{ note: '비밀번호는 [REDACTED:PASSWORD] 입니다' }, 2, null, true],
+      a: 'keep',
+    });
+    expect(Object.keys(output as object)).toEqual(Object.keys(input));
+  });
+
+  it('비밀이 아닌 값은 그대로 둔다', () => {
+    const input = {
+      hasPassword: true, maxTokens: 4096, nextToken: 12, pwd: '/home/user/project', key: 'Enter',
+      event_id: `evt-${'0123456789abcdef'.repeat(2)}`, commit_sha256: 'ab'.repeat(32), token_budget: 4096, secret: null,
+    };
+    expect(redactStructured(input)).toEqual(input);
+  });
+
+  it('수집 이벤트는 같은 규칙으로 가리고 센다', () => {
+    const result = redactAgentEvent(eventFixture('USER_PROMPT', {
+      payload: { content: `DB_PASSWORD=${PW}\n010-1234-5678`, content_format: 'text' },
+    }));
+
+    expect(result.metadata).toEqual([{ rule: 'PASSWORD', count: 1 }, { rule: 'PHONE', count: 1 }]);
+    expect(result).toMatchObject({
+      action: 'REDACTED',
+      event: { payload: { content: 'DB_PASSWORD=[REDACTED:PASSWORD]\n[REDACTED:PHONE]' } },
+    });
+  });
+});
+
+describe('긴 글', () => {
+  const units = [
+    'a', '1', 'a.', 'a@', '@a.', '"', "'", '\\"', '\\', ' ', '\n', '-', '--', '_', '가', ':', '://', 'a:', '한 글 ',
+    'password', 'password ', 'password=', 'password="', "password='", 'password="\\', '"password":', 'password=" \\"', 'token: ', 'secret', 'secret_', 'secret=',
+    'api key', 'api_', 'private_', 'x_PASS=', 'x_PASS="', '--token ', '--a-', 'postgres://', 'postgres://a:', 'postgres://a:b', 'a://:', 'a+',
+    'curl ', 'curl -u ', ' -u a:b', ' -u a:b\\\n', '비밀번호', '비밀번호 ', '비밀번호는 ', '비밀번호는 a1', '비밀번호는 a1b2.', 'password is ', 'password is a1',
+    '주민번호', '주민번호 1', '901231-', '010-', '010-1234-', '+82 ', '+1 ', '123-', 'Bearer ', 'Bearer a', 'eyJ', '-eyJ', 'eyJaaaaaaaa.', 'sk-', '-sk-', 'ghp_',
+    'github_pat_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----BEGIN A A ', 'service-account', 'commit ', 'Aa1', 'f', 'f'.repeat(31) + ' ', '<', '${', '$(', 'a.b',
+  ];
+
+  it.each(units.map((unit) => [JSON.stringify(unit), unit]))('32KB 를 채운 %s 를 짧은 시간에 끝낸다', (_name, unit) => {
+    const text = unit.repeat(Math.ceil(32 * 1024 / unit.length));
+    const startedAt = performance.now();
+    redactText(text);
+    redactText(`${text}!`);
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+});

@@ -21,10 +21,13 @@ redaction 전 payload를 logger, telemetry, error, retry metadata에 전달하�
 | --- | --- |
 | `API_KEY`, `TOKEN`, `PASSWORD`, `CREDENTIAL` | `[REDACTED:<RULE>]` |
 | `EMAIL`, `PHONE` | `[REDACTED:<RULE>]` |
+| 주민등록번호 | `[REDACTED:CREDENTIAL]` |
 | `PRIVATE_KEY_MATERIAL` | field 또는 observation drop |
 | `SENSITIVE_PATH` | content drop; path category만 유지 |
 | `BINARY_CONTENT` | content drop |
 | `HIGH_ENTROPY_SECRET` | placeholder 또는 fail-closed drop |
+
+글 안의 값은 `packages/memento-agent-integration/src/text-redaction.ts` 의 규칙으로 가린다. 훅 수집, 서버 수집, 세션 요약이 같은 규칙을 쓴다. 범위는 패키지 README 의 「저장 전 마스킹」에 있다.
 
 metadata에는 `{ rule, count }`만 남기며 matched value/prefix/suffix를 저장하지 않는다.
 

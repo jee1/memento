@@ -1,13 +1,9 @@
 import { randomUUID } from 'crypto';
+import { redactStructured, redactText } from '@memento/agent-integration';
 import type { AgentIntegrationRepository } from '../repositories/agent-integration-repository.js';
 import type { AgentObservation, AgentSession } from '../types.js';
 
 const MAX_SUMMARY_BYTES = 16 * 1024;
-const SECRET_PATTERNS = [
-  /\bsk-[A-Za-z0-9_-]{20,}\b/g,
-  /\b(?:api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,;"'}]+/gi,
-  /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/gi,
-];
 
 export interface AgentSummaryTelemetryEvent {
   outcome: 'success' | 'failure' | 'empty';
@@ -35,25 +31,21 @@ export type AgentSessionSummaryResult =
       reason: 'NO_USABLE_OBSERVATIONS';
     };
 
-function redactSecrets(value: string): string {
-  return SECRET_PATTERNS.reduce(
-    (redacted, pattern) => redacted.replace(pattern, '[REDACTED]'),
-    value,
-  );
-}
-
 function truncateUtf8(value: string, maxBytes: number): string {
   const buffer = Buffer.from(value, 'utf8');
   if (buffer.byteLength <= maxBytes) return value;
   return `${buffer.subarray(0, Math.max(0, maxBytes - 32)).toString('utf8')}\n[TRUNCATED]`;
 }
 
+/** 수집과 같은 규칙으로 가린다. JSON 이면 이름과 값을 함께 보고, 아니면 글로 본다. */
 function formatPayload(payloadJson: string): string {
+  let payload: unknown;
   try {
-    return JSON.stringify(JSON.parse(payloadJson), null, 2);
+    payload = JSON.parse(payloadJson);
   } catch {
-    return payloadJson;
+    return redactText(payloadJson);
   }
+  return JSON.stringify(redactStructured(payload), null, 2);
 }
 
 function buildAgentSessionSummary(
@@ -79,13 +71,13 @@ function buildAgentSessionSummary(
     const metadata = [
       `event=${observation.eventType}`,
       `sequence=${observation.sequenceNo}`,
-      observation.toolName ? `tool=${observation.toolName}` : null,
+      observation.toolName ? `tool=${redactText(observation.toolName)}` : null,
       observation.outcome ? `outcome=${observation.outcome}` : null,
     ].filter(Boolean).join(' ');
     const remainingBytes = MAX_SUMMARY_BYTES - usedBytes;
     if (remainingBytes <= 64) break;
     const section = truncateUtf8(
-      redactSecrets(`## ${metadata}\n${formatPayload(observation.payloadJson!)}`),
+      `## ${metadata}\n${formatPayload(observation.payloadJson!)}`,
       remainingBytes,
     );
     parts.push(section);
@@ -94,7 +86,7 @@ function buildAgentSessionSummary(
   }
 
   return {
-    content: truncateUtf8(redactSecrets(parts.join('\n')), MAX_SUMMARY_BYTES),
+    content: truncateUtf8(parts.join('\n'), MAX_SUMMARY_BYTES),
     observationIds,
   };
 }
