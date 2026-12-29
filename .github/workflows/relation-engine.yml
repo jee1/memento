@@ -6,6 +6,10 @@ on:
     paths:
       - 'packages/memento-core/src/domains/relation/**/*.ts'
       - 'packages/memento-core/src/shared/types/relation*.ts'
+      - 'packages/memento-core/src/shared/constants/relation-constants.ts'
+      - 'packages/memento-core/src/shared/utils/relation-visualizer.ts'
+      - 'packages/memento-core/src/shared/config/relation-extraction-seat.ts'
+      - 'packages/memento-core/src/infrastructure/relation-graph-factory.ts'
       - 'packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/005-relation-engine-schema.*'
       - 'tests/fixtures/relation_testset.json'
       - 'scripts/generate-relation-report.ts'
@@ -15,6 +19,10 @@ on:
     paths:
       - 'packages/memento-core/src/domains/relation/**/*.ts'
       - 'packages/memento-core/src/shared/types/relation*.ts'
+      - 'packages/memento-core/src/shared/constants/relation-constants.ts'
+      - 'packages/memento-core/src/shared/utils/relation-visualizer.ts'
+      - 'packages/memento-core/src/shared/config/relation-extraction-seat.ts'
+      - 'packages/memento-core/src/infrastructure/relation-graph-factory.ts'
       - 'packages/memento-core/src/infrastructure/database/sqlite/migration/migrations/005-relation-engine-schema.*'
       - 'tests/fixtures/relation_testset.json'
       - 'scripts/generate-relation-report.ts'
