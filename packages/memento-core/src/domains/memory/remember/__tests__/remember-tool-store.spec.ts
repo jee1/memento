@@ -377,6 +377,39 @@ describe('보관을 켠 설치: 다시 보냄', () => {
     expect((await remember({ content: '켜고', attachments: [b] })).deduplicated.stored).toBe(false);
     expect([rows(db).length, copies().length, stages()]).toEqual([1, 1, []]);
   });
+
+  describe('하위 폴더 이름이 바뀐 뒤', () => {
+    const renameFolder = () => db.prepare('UPDATE attachment_store_id SET id = ?').run('f'.repeat(32));
+
+    it('같은 소리의 stored 는 옛 하위 폴더의 복사본을 보고, 행과 파일은 그대로 둔다', async () => {
+      mementoConfig.sttCommand = STT;
+      await remember({ content: '회의', attachments: [put('a.wav', wav(1, 1))] });
+      const [file, before, kept] = [copyOf(wav(1, 1), 'wav'), rows(db), copies()];
+      renameFolder();
+      expect(copyOf(wav(1, 1), 'wav')).not.toBe(file);
+      expect((await remember({ content: '다른 말', attachments: [{ path: 'a.wav' }] })).deduplicated.stored).toBe(true);
+      expect([rows(db), copies(), stages()]).toEqual([before, kept, []]);
+      rmSync(file);
+      expect((await remember({ content: '또 다른 말', attachments: [{ path: 'a.wav' }] })).deduplicated.stored).toBe(false);
+    });
+
+    it('보관 폴더 설정만 옮겨 복사본이 거기 없으면 같은 소리의 stored 는 false 다', async () => {
+      mementoConfig.sttCommand = STT;
+      await remember({ content: '회의', attachments: [put('a.wav', wav(1, 1))] });
+      mementoConfig.attachmentStoreDir = path.join(base, 'data', 'copies');
+      expect((await remember({ content: '다른 말', attachments: [{ path: 'a.wav' }] })).deduplicated.stored).toBe(false);
+    });
+
+    it('상한보다 커서 이번에 두지 않은 파일도 옛 복사본이 있으면 다시 확인됨의 stored 가 true 다', async () => {
+      await remember({ content: '가게', attachments: [put('a.png', png(1, 2 * MIB))] });
+      renameFolder();
+      mementoConfig.attachmentStoreMaxBytes = MIB;
+      const again = await remember({ content: '가게', attachments: [{ path: 'a.png' }] });
+      expect(again.reconfirmed).toBeDefined();
+      expect(again.attachments[0].stored).toBe(true);
+      expect(rows(db)).toHaveLength(1);
+    });
+  });
 });
 
 describe('보관을 켠 설치: 쓰는 동안 여유가 줄어듦', () => {

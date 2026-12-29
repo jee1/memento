@@ -6,10 +6,11 @@ import type Database from 'better-sqlite3';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { AttachmentError } from './attachment-errors.js';
 import { hashOpenedAttachment, type OpenedInboxAttachment } from './attachment-path-guard.js';
-import { hasStoredSize, storedMediaTypeOf, storedSourceShas } from './attachment-store-rows.js';
+import { hasStoredSize, storedMediaTypeOf, storedRowsOf } from './attachment-store-rows.js';
 import {
   assertStoreRoom,
   discardStagedCopy,
+  hasStoredFile,
   lacksRow,
   openStoreStage,
   placeHeldCopy,
@@ -165,8 +166,13 @@ export async function discardStagedCopies(copies: readonly PendingCopy[]): Promi
   await Promise.all(stagedOf(copies).map(discardStagedCopy));
 }
 
-/** 그 기억이 지금 보관 폴더에 둔 복사본의 원본 sha256 들 */
+/**
+ * 그 기억이 지금 보관 폴더에 둔 복사본의 원본 sha256 들. DB 이름이나 자리가 바뀌면 하위 폴더 이름도 바뀌지만 옛 복사본은 그대로 남는다.
+ * 다른 하위 폴더의 행은 파일까지 본다: 보관 폴더 설정만 옮겼으면 행은 있고 파일은 없다
+ */
 export function storedSourcesOf(db: Database.Database, memoryId: string): Set<string> {
   const root = resolveStoreRoot(db.name);
-  return root ? storedSourceShas(db, memoryId, storeFolderFor(db, root)) : new Set();
+  if (!root) return new Set();
+  const folder = storeFolderFor(db, root);
+  return new Set(storedRowsOf(db, memoryId).filter((row) => row.store_folder === folder || hasStoredFile(root, row)).map((row) => row.source_sha256));
 }

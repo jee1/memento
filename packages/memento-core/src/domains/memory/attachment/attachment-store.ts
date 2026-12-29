@@ -382,6 +382,13 @@ export function removeStoredFile(dir: string, sha256: string, mediaType: string)
   return target !== null && unlinkOwned(target);
 }
 
+/** 행에 적힌 하위 폴더에 복사본이 있는가(일반 파일, 크기 일치). 파일을 열지 않고 권한도 바꾸지 않는다 */
+export function hasStoredFile(root: string, row: Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>): boolean {
+  const dir = storeDirFor(root, row.store_folder);
+  const target = dir && storedPathFor(dir, row.sha256, row.media_type);
+  return target !== null && isPlainFile(target, row.size_bytes);
+}
+
 /** 복사본을 읽기로 연다. 링크, 크기가 행과 다른 파일, 없는 파일은 null */
 export async function openStoredCopy(root: string, row: Pick<StoredCopyRow, 'sha256' | 'store_folder' | 'media_type' | 'size_bytes'>): Promise<FileHandle | null> {
   const dir = storeDirFor(root, row.store_folder);
