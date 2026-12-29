@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { checkMissingTargets } from './check-missing-targets.js';
+import { listTreeFiles, readTreeFile } from './lib/source-scan.js';
 
 function rules(files: Record<string, string>): string[] {
   return checkMissingTargets({ paths: Object.keys(files), read: (path) => files[path] ?? '' }).map((f) => `${f.rule}:${f.file}:${f.line}`);
@@ -315,5 +317,15 @@ describe('checkMissingTargets 안 잡는 예', () => {
       'packages/core/package.json': '{"scripts": {"b": "node tools/x.mjs"}}',
       'packages/core/tools/x.mjs': '',
     })).toEqual([]);
+  });
+});
+
+describe('이 저장소', () => {
+  it('workflow 의 paths 필터와 실행 파일이 없는 파일을 가리키지 않는다', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const paths = listTreeFiles(root);
+    const findings = checkMissingTargets({ paths, read: (path) => readTreeFile(root, path) })
+      .filter((f) => f.rule === 'workflow-path-missing');
+    expect(findings).toEqual([]);
   });
 });
