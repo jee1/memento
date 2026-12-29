@@ -2142,7 +2142,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
-  margin: 0 0 var(--spacing-sm);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2161,7 +2161,6 @@ body {
 }
 
 .memory-finder-attachment__note {
-  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 

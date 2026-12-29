@@ -63,14 +63,16 @@ const stored = { index: 1, kind: 'image', path: 'trip/<b>.png', copy: { state: '
 
 describe('기억 찾기 상세의 첨부', () => {
   it('화면 마크업에 처음에는 숨긴 첨부 자리가 있다', () => {
-    expect(read('static/dashboard.html')).toMatch(/<ul id="mf-d-attachments" class="[^"]*\bhidden\b[^"]*" aria-label="첨부">/);
+    expect(read('static/dashboard.html')).toContain(
+      '<div id="mf-d-attachments-row" class="hidden"><dt>첨부</dt><dd><ul id="mf-d-attachments" class="memory-finder-attachments"></ul></dd></div>',
+    );
   });
 
   it('보관한 복사본은 파일 이름과 내려받기 링크를 보인다', async () => {
     const { el, open } = harness();
     await open({ ...memory, attachments: [stored] });
     const list = el('mf-d-attachments');
-    expect(list.hidden).toBe(false);
+    expect(el('mf-d-attachments-row').hidden).toBe(false);
     expect(list.textContent).toContain('trip/<b>.png');
     const [link] = list.links();
     expect(link!.textContent).toBe('복사본 내려받기');
@@ -94,7 +96,7 @@ describe('기억 찾기 상세의 첨부', () => {
     await open({ ...memory, attachments: [stored] });
     await open(memory);
     expect(el('mf-d-attachments').textContent).toBe('');
-    expect(el('mf-d-attachments').hidden).toBe(true);
+    expect(el('mf-d-attachments-row').hidden).toBe(true);
   });
 
   it('다른 자리를 가리키는 주소로는 링크를 만들지 않는다', async () => {

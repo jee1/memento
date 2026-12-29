@@ -117,7 +117,7 @@
     attachments.forEach(function (attachment) {
       list.appendChild(renderAttachment(attachment));
     });
-    setHidden(list, attachments.length === 0);
+    setHidden($('mf-d-attachments-row'), attachments.length === 0);
   }
 
   function renderDetail(mem) {
