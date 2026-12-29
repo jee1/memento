@@ -13,8 +13,8 @@ export const STORED_COPY_EXTENSIONS: ReadonlyMap<string, string> = new Map([
   ['audio/mp4', 'm4a'],
 ]);
 
-/** JSON 안에서는 역슬래시가 겹친다 */
-const SEPARATOR = String.raw`(?:/|\\{1,4})`;
+/** JSON 안에서는 역슬래시가 겹친다. 뜻이 같은 구분자는 하나로 본다 */
+const SEPARATOR = String.raw`[/\\]+(?:\.[/\\]+)*`;
 
 // eslint-disable-next-line security/detect-non-literal-regexp -- 위 표의 상수로만 만든다
 const STORED_COPY_PATH = new RegExp(

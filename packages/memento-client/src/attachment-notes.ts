@@ -19,9 +19,9 @@ export interface AttachmentLocation {
 
 const STATE_WORD: Record<NonNullable<AttachmentLocation['state']>, string> = { present: '있음', missing: '없음', changed: '바뀜' };
 
-/** 원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리 */
+/** 원본이 없거나 바뀌었다고 확인됐고 복사본이 있으면 복사본의 자리. 원본의 상태를 모르면 원본의 자리를 쓴다 */
 function copyLocation({ state, copy }: AttachmentLocation): string | undefined {
-  if (state === 'present' || copy?.state !== 'stored') return undefined;
+  if ((state !== 'missing' && state !== 'changed') || copy?.state !== 'stored') return undefined;
   const at: unknown = copy.path ?? copy.download;
   return typeof at === 'string' && at !== '' ? at : undefined;
 }

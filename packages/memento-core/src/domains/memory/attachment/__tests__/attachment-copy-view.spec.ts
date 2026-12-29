@@ -1,5 +1,5 @@
 /** 조회와 주입이 싣는 복사본 상태 (#1937 spec 10.7). 파일 DB, 실제 보관 폴더. 검색만 가짜다 */
-import { mkdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -202,6 +202,18 @@ describe.skipIf(process.platform === 'win32')('recall 의 copy 칸', () => {
     expect(second.copy).toEqual({ state: 'not_stored' });
   });
 
+  it.skipIf(process.getuid?.() === 0)('읽기 권한이 없는 복사본은 stored 도 missing 도 아니고 copy 칸이 없다. 권한이 돌아오면 다시 싣는다', async () => {
+    const { memoryId, file } = await storedMemory();
+    chmodSync(file, 0o000);
+    for (const ctx of [STDIO, {}]) {
+      const [entry] = (await recall(memoryId, ctx)).attachments;
+      expect(entry).toMatchObject({ state: 'missing', host_path: path.join(sb.inbox, 'a.png') });
+      expect(entry).not.toHaveProperty('copy');
+    }
+    chmodSync(file, 0o600);
+    expect((await recall(memoryId, STDIO)).attachments[0].copy).toEqual({ state: 'stored', path: file });
+  });
+
   it('본문을 읽지 못하거나 소유하지 않은 호출자에게는 싣지 않는다', async () => {
     const { memoryId, root } = await storedMemory();
     db.prepare("UPDATE memory_item SET owner_id = 'agent-other' WHERE id = ?").run(memoryId);
@@ -237,11 +249,21 @@ describe.skipIf(process.platform === 'win32')('주입 줄의 복사본', () => {
     expect(await inject(memoryId, STDIO)).toContain(`1번 기억 첨부 1 (없음): "${original}"`);
   });
 
-  it('원본이 바뀌었거나 첨부 기능을 꺼 상태가 없어도 복사본을 적는다', async () => {
+  it('원본이 바뀌었으면 복사본의 자리를 적는다', async () => {
     const { memoryId } = await storedMemory();
     writeFileSync(path.join(sb.inbox, 'a.png'), 'changed photo');
     expect(await inject(memoryId)).toContain(`1번 기억 첨부 1 (복사본 있음): "${linkOf()}"`);
+  });
+
+  it('첨부 기능을 꺼 원본의 상태를 모르면 복사본이 있어도 원본의 자리를 그대로 적는다', async () => {
+    const { memoryId } = await storedMemory();
+    const original = path.join(sb.inbox, 'a.png');
+    writeFileSync(original, 'photo');
     mementoConfig.attachmentsEnabled = false;
-    expect(await inject(memoryId)).toContain(`1번 기억 첨부 1 (복사본 있음): "${linkOf()}"`);
+    for (const ctx of [STDIO, {}]) {
+      const text = await inject(memoryId, ctx);
+      expect(text).toContain(`1번 기억 첨부 1: "${original}"`);
+      expect(text).not.toContain('복사본 있음');
+    }
   });
 });

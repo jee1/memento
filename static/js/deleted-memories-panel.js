@@ -143,7 +143,7 @@
 
   function restoredMessage(data) {
     const message = searchableMessage(data);
-    return data.copy_missing ? message + ' 복사본은 이미 지워졌어요.' : message;
+    return data.copy_missing ? message + ' 복사본은 지워졌거나 이 서버에 없어요.' : message;
   }
 
   function searchableMessage(data) {

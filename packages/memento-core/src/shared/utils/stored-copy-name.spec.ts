@@ -21,6 +21,22 @@ describe('복사본의 파일 이름 (#1937)', () => {
     expect(opensInboxFile(JSON.stringify({ command: `cat "${at('/').toUpperCase()}"를 읽고` }))).toBe(true);
   });
 
+  it('같은 파일을 가리키는 다른 표기도 같은 꼴로 본다', () => {
+    for (const sep of ['//', '/./', '/././/', '\\.\\']) {
+      expect(namesStoredCopy(at(sep)), sep).toBe(true);
+      expect(namesStoredCopy(JSON.stringify(JSON.stringify(at(sep)))), sep).toBe(true);
+    }
+  });
+
+  it('구분자가 길게 이어진 글도 바로 끝난다', () => {
+    const long = '/'.repeat(100_000);
+    const started = performance.now();
+    for (const text of [`${FOLDER}${long}`, `${FOLDER}/ab${long}x`, `${FOLDER}${'/.'.repeat(50_000)}`, `${FOLDER}/ab/`.repeat(5_000)]) {
+      expect(namesStoredCopy(text)).toBe(false);
+    }
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('두 글자가 이름과 다르거나, 확장자가 없거나 다르거나, 길이가 다르면 아니다', () => {
     const others = [at('/', SHA, 'png', 'cd'), at('/', SHA, 'txt'), at('/', SHA, 'pngx'), at('/', SHA.slice(2)), at('/').slice(0, -4), `/data/ab/${SHA}.png`, `sha256 ${SHA}`, `/repo/.git/objects/ab/${SHA}`];
     expect(others.filter(namesStoredCopy)).toEqual([]);

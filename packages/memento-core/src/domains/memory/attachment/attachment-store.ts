@@ -8,7 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { lstat, open, stat, statfs, unlink } from 'node:fs/promises';
+import { access, lstat, open, stat, statfs, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
@@ -397,7 +397,7 @@ export function hasStoredFile(root: string, row: StoredFileRow): boolean {
 
 /**
  * 파일이 있는 첫 행. 하위 폴더 이름이 바뀐 DB 에는 폴더만 다른 행이 둘이기도 하다.
- * openStoredCopy 가 열 수 있는 파일만 있는 것으로 본다. 파일을 열지 않고 권한도 바꾸지 않는다. 비동기라 멈춘 디스크에서도 부르는 쪽이 끊는다.
+ * openStoredCopy 가 열 수 있는 파일만 있는 것으로 보아 읽기 권한까지 확인한다. 파일을 열지 않고 권한도 바꾸지 않는다. 비동기라 멈춘 디스크에서도 부르는 쪽이 끊는다.
  * 찾은 행이 없고 읽지 못한 행이 있으면 그 오류를 던진다: 끊긴 디스크의 EIO 나 EACCES 는 「없음」 이 아니다
  */
 export async function findStoredCopy<T extends StoredFileRow>(root: string, rows: readonly T[]): Promise<T | null> {
@@ -422,7 +422,9 @@ async function isReadableCopy(root: string, row: StoredFileRow): Promise<boolean
       if (!isOwnedDir(await lstat(dir))) return false;
     }
     const st = await lstat(target);
-    return st.isFile() && st.size === row.size_bytes;
+    if (!st.isFile() || st.size !== row.size_bytes) return false;
+    await access(target, fsConstants.R_OK);
+    return true;
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'ENOENT' || code === 'ENOTDIR') return false;

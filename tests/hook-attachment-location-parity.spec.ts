@@ -62,7 +62,7 @@ const COMBOS: readonly [string, Combo, string][] = [
   ['transcription 과 described', { transcription: 'running', described: 'failed' }, '받아쓰는 중, 설명 실패'],
   ['copy path', { state: 'missing', copy: { state: 'stored', path: '/보관/a "b".png' } }, '복사본 있음'],
   ['copy download', { state: 'changed', copy: { state: 'stored', download: '/admin/attachments/x' } }, '복사본 있음'],
-  ['copy 만', { copy: { state: 'stored', download: '/admin/attachments/x' } }, '복사본 있음'],
+  ['copy 만', { copy: { state: 'stored', download: '/admin/attachments/x' } }, ''],
   ['copy 와 원본', { state: 'present', copy: { state: 'stored', download: '/admin/attachments/x' } }, '있음'],
   ['copy missing', { state: 'missing', copy: { state: 'missing' } }, '없음'],
   ['copy 와 나머지', { state: 'missing', transcription: 'cancelled', described: 'running', copy: { state: 'stored', path: '/a.wav' } }, '복사본 있음, 받아쓰기 취소, 설명 쓰는 중'],

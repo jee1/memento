@@ -200,9 +200,16 @@ function buildAttachmentViews(
 /** 복사본 하나의 상태를 실제 파일을 보고 정하는 확인. 파일을 열지 않는다 */
 type CopyProbe = { ref: AttachmentRef; look: () => Promise<AttachmentCopy> };
 
+const isTracked = (refs: readonly AttachmentRef[]): boolean => refs.length > 0 && (isStoringEnabled() || refs.some((ref) => ref.stored));
+
+/** 이 기억의 첨부에 복사본 상태를 묻는가. 보관이 켜졌거나 보관한 적 있는 기억이다 */
+export function tracksCopies(originSource: unknown): boolean {
+  return isTracked(parseAttachmentRefs(originSource));
+}
+
 /** 보관을 켠 적 없는 설치의 기억은 행도 파일도 보지 않는다 */
 function copyProbesFor(db: Database.Database, refsById: ReadonlyMap<string, AttachmentRef[]>, pointer: CopyPointer): CopyProbe[] {
-  const asked = [...refsById].filter(([, refs]) => isStoringEnabled() || refs.some((ref) => ref.stored));
+  const asked = [...refsById].filter(([, refs]) => isTracked(refs));
   if (asked.length === 0) return [];
   const root = possibleStoreRoot(db);
   const rows = root ? storedRowsOfAll(db, asked.map(([id]) => id)) : [];

@@ -1,5 +1,5 @@
 /** GET /admin/attachments/:id (#1937 spec 10.7). 실제 서버, 임시 폴더의 파일 DB */
-import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -196,6 +196,33 @@ describe.skipIf(process.platform === 'win32')('GET /admin/attachments/:id', () =
 
       rmSync(file);
       expect((await detail(memoryId)).attachments[0].copy).toEqual({ state: 'missing' });
+    });
+
+    it.skipIf(process.getuid?.() === 0)('보관 폴더를 읽지 못해도 상세에 첨부를 남기고 copy 칸만 뺀다. 되살리기는 지워졌다고 하지 않는다', async () => {
+      const { memoryId, file } = await kit.saveCopy(ctx!.db, 'photo');
+      originOf(memoryId, [entry('a.png', 'photo', { stored: true }), entry('b.png', 'never kept')]);
+      const shard = path.dirname(file);
+      chmodSync(shard, 0o000);
+      try {
+        expect((await detail(memoryId)).attachments).toEqual([
+          { index: 1, kind: 'image', path: 'a.png' },
+          { index: 2, kind: 'image', path: 'b.png', copy: { state: 'not_stored' } },
+        ]);
+        kit.forget(ctx!.db, memoryId);
+        const restored = await undelete(memoryId);
+        expect(restored).toMatchObject({ ok: true });
+        expect(restored).not.toHaveProperty('copy_missing');
+      } finally {
+        chmodSync(shard, 0o700);
+      }
+    });
+
+    it.skipIf(process.getuid?.() === 0)('읽기 권한이 없는 복사본은 상세에서 상태를 모르는 첨부이고 내려받기는 503 이다', async () => {
+      const { memoryId, file } = await kit.saveCopy(ctx!.db, 'photo');
+      originOf(memoryId, [entry('a.png', 'photo', { stored: true })]);
+      chmodSync(file, 0o000);
+      expect((await detail(memoryId)).attachments).toEqual([{ index: 1, kind: 'image', path: 'a.png' }]);
+      expect((await request(`/admin/attachments/${firstId()}`)).status).toBe(503);
     });
 
     it('보관한 적 없는 설치의 상세와 첨부 없는 기억의 상세에는 첨부 칸이 없다', async () => {

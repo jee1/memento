@@ -75,6 +75,7 @@
     missing: '복사본이 지워졌거나 이 서버에 없어요.',
     not_stored: '복사본을 보관하지 않았어요.',
   };
+  const COPY_UNKNOWN = '복사본을 확인하지 못했어요.';
   const DOWNLOAD_PREFIX = '/admin/attachments/';
 
   // fetch 로 받으면 큰 파일이 메모리에 다 올라오므로 브라우저의 내려받기에 맡긴다
@@ -99,10 +100,10 @@
     row.appendChild(name);
     if (copy.state === 'stored' && String(copy.download).indexOf(DOWNLOAD_PREFIX) === 0) {
       row.appendChild(downloadLink(attachment, copy.download));
-    } else if (COPY_NOTE[copy.state]) {
+    } else {
       const note = doc.createElement('span');
       note.className = 'memory-finder-attachment__note';
-      note.textContent = COPY_NOTE[copy.state];
+      note.textContent = COPY_NOTE[copy.state] || COPY_UNKNOWN;
       row.appendChild(note);
     }
     return row;

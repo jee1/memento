@@ -40,13 +40,14 @@ export async function attachmentViewsForMemoryIds(
   reader: AttachmentReader,
   ids: readonly string[],
   /** 복사본의 상태도 묻는다. 부른 쪽이 찾은 기억에만 쓰고, 딸려 온 기억(연관, 이웃)에는 쓰지 않는다 */
-  opts: { copies?: boolean } = {},
+  opts: { copies?: boolean; /** 보관과 상관없는 기억을 뺀다 */ onlyTracked?: boolean } = {},
 ): Promise<Map<string, RecallAttachment[]>> {
   try {
-    const rows = selectAttachmentOriginSources(reader.db, ids);
+    const found = selectAttachmentOriginSources(reader.db, ids);
     // 첨부 기록이 든 기억이 없으면 조회 보기 모듈(가드, fs)을 불러오지 않는다
-    if (rows.length === 0) return new Map();
-    const { attachmentViewsForOrigins } = await import('../attachment/attachment-read-view.js');
+    if (found.length === 0) return new Map();
+    const { attachmentViewsForOrigins, tracksCopies } = await import('../attachment/attachment-read-view.js');
+    const rows = opts.onlyTracked ? found.filter((row) => tracksCopies(row.originSource)) : found;
     const owned = filterCallerReadableOwnedIds(reader, rows.map((row) => row.id));
     return await attachmentViewsForOrigins(
       rows.map((row) => ({ id: row.id, originSource: row.originSource })),
@@ -72,12 +73,12 @@ export function attachmentReaderOf(db: Database.Database, scope: CallerMemorySco
   return { db, boundAgentId: scope.owner_id, boundProjectId: scope.project_id };
 }
 
-export type DashboardAttachment = Pick<RecallAttachment, 'index' | 'kind' | 'path'> & { copy: NonNullable<RecallAttachment['copy']> };
+export type DashboardAttachment = Pick<RecallAttachment, 'index' | 'kind' | 'path' | 'copy'>;
 
-/** 대시보드에 로그인한 운영자에게 보일 복사본 상태(10.7). 보관과 상관없는 기억은 빈 목록이다 */
+/** 대시보드에 로그인한 운영자에게 보일 복사본 상태(10.7). 보관과 상관없는 기억은 빈 목록이고, 상태를 모르는 첨부는 copy 만 없다 */
 export async function dashboardAttachmentsOf(db: Database.Database, memoryId: string): Promise<DashboardAttachment[]> {
-  const views = await attachmentViewsForMemoryIds(attachmentReaderOf(db, {}), [memoryId], { copies: true });
-  return (views.get(memoryId) ?? []).flatMap(({ index, kind, path, copy }) => (copy ? [{ index, kind, path, copy }] : []));
+  const views = await attachmentViewsForMemoryIds(attachmentReaderOf(db, {}), [memoryId], { copies: true, onlyTracked: true });
+  return (views.get(memoryId) ?? []).map(({ index, kind, path, copy }) => ({ index, kind, path, ...(copy ? { copy } : {}) }));
 }
 
 /** 위치를 볼 수 있는 첨부 기억에만 `attachments` 칸을 더한다 */
@@ -95,11 +96,12 @@ export async function withAttachmentLocations<T extends object>(
 
 /**
  * 서버 표시 경계의 위치 줄. 가리키는 기억은 주입 본문의 번호로, 번호가 없는 글(브리프, 연관 기억)은 id 로 적는다.
- * 기능이 꺼져 state 가 없으면 상태 낱말을 뺀다. 원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리를 적는다(10.7)
+ * 기능이 꺼져 state 가 없으면 상태 낱말을 빼고 원본의 자리를 적는다.
+ * 원본이 없거나 바뀌었다고 확인됐고 복사본이 있으면 복사본의 자리를 적는다(10.7)
  */
 export function attachmentLocationLines(memory: number | string, views: readonly RecallAttachment[] = []): string[] {
   return views.map((v) => {
-    const copyAt = v.state !== 'present' && v.copy?.state === 'stored' ? v.copy.path ?? v.copy.download : undefined;
+    const copyAt = v.state && v.state !== 'present' && v.copy?.state === 'stored' ? v.copy.path ?? v.copy.download : undefined;
     const words = [
       copyAt ? '복사본 있음' : v.state && STATE_WORD[v.state],
       v.transcription && TRANSCRIPTION_WORD[v.transcription.state],

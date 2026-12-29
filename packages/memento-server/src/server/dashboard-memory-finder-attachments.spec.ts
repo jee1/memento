@@ -91,6 +91,14 @@ describe('기억 찾기 상세의 첨부', () => {
     expect(el('mf-d-attachments').links()).toHaveLength(0);
   });
 
+  it('상태를 모르는 첨부도 파일 이름을 남기고 확인하지 못했다고 보인다', async () => {
+    const { el, open } = harness();
+    await open({ ...memory, attachments: [{ index: 1, kind: 'image', path: 'a.png' }, { ...stored, index: 2 }] });
+    const list = el('mf-d-attachments');
+    expect(el('mf-d-attachments-row').hidden).toBe(false);
+    expect(list.children.map((row) => row.textContent)).toEqual(['a.png|복사본을 확인하지 못했어요.', 'trip/<b>.png|복사본 내려받기']);
+  });
+
   it('첨부가 없는 기억을 열면 앞 기억의 줄을 지우고 자리를 숨긴다', async () => {
     const { el, open } = harness();
     await open({ ...memory, attachments: [stored] });

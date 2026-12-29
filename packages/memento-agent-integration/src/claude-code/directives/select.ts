@@ -136,8 +136,8 @@ const quoted = (text: string): string => JSON.stringify(text.replace(/[\p{Cc}\p{
  */
 function renderLocationLine(id: CaseId, { index, hostPath, state, transcription, described, copyAt }: CaseLocation): string {
   const shownId = /^[A-Za-z0-9_.:-]{1,128}$/.test(id) ? id : quoted(id);
-  // 원본이 그대로 있지 않고 복사본이 있으면 복사본의 자리를 적는다
-  const useCopy = state !== 'present' && copyAt !== undefined;
+  // 원본이 없거나 바뀌었다고 확인됐고 복사본이 있으면 복사본의 자리를 적는다
+  const useCopy = state !== undefined && state !== 'present' && copyAt !== undefined;
   const words = [
     useCopy ? '복사본 있음' : state && LOCATION_STATE_WORD[state],
     transcription && LOCATION_TRANSCRIPTION_WORD[transcription],
