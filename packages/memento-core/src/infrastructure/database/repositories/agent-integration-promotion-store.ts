@@ -102,7 +102,7 @@ export class AgentIntegrationPromotionStore {
     preferredId?: string | null;
   }): string | null {
     const sql = `
-      SELECT m.id, m.content, m.created_at AS createdAt FROM memory_item m
+      SELECT m.id, m.content, COALESCE(m.created_at, '') AS createdAt FROM memory_item m
       WHERE m.type = ?
         AND m.owner_id IS ?
         AND m.project_id IS ?

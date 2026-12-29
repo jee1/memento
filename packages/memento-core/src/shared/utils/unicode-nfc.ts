@@ -15,11 +15,13 @@ const KEPT_AS_GIVEN = /([\u{2000}-\u{2FFF}\u{F900}-\u{FAFF}\u{2F800}-\u{2FAFF}]+
 const MAX_MARK_RUN = 30;
 /** 구간의 첫 글자부터 31개. 수는 MAX_MARK_RUN + 1 이다 */
 const LONG_MARK_RUN = /(?<![\p{M}\u{FF9E}\u{FF9F}])[\p{M}\u{FF9E}\u{FF9F}]{31}/u;
+/** 결합 문자가 하나도 없는 글(대부분)은 LONG_MARK_RUN 의 뒤돌아보기 검사를 건너뛴다. 그 검사는 글자마다 돌아 몇 배 비싸다 */
+const ANY_MARK = /[\p{M}\u{FF9E}\u{FF9F}]/u;
 const NOT_MARK = /[^\p{M}\u{FF9E}\u{FF9F}]/u;
 
 /** 상한을 넘는 결합 문자 구간은 onRun 이, 그 사이 글은 onText 가 맡는다. */
 function mapAroundLongMarkRuns(text: string, onText: (part: string) => string, onRun: (run: string) => string): string {
-  if (!LONG_MARK_RUN.test(text)) return onText(text);
+  if (!ANY_MARK.test(text) || !LONG_MARK_RUN.test(text)) return onText(text);
   const runStart = new RegExp(LONG_MARK_RUN, 'gu');
   const notMark = new RegExp(NOT_MARK, 'gu');
   const parts: string[] = [];
