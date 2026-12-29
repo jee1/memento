@@ -321,7 +321,7 @@ describe('checkMissingTargets 안 잡는 예', () => {
 });
 
 describe('이 저장소', () => {
-  it('relation-engine.yml 의 paths 필터와 실행 파일이 없는 파일을 가리키지 않는다', () => {
+  it('relation-engine.yml 의 paths 필터가 없는 파일을 가리키지 않는다', () => {
     const workflow = '.github/workflows/relation-engine.yml';
     const root = fileURLToPath(new URL('..', import.meta.url));
     const paths = listTreeFiles(root);
