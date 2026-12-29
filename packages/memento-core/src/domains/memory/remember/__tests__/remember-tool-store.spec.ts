@@ -543,6 +543,20 @@ describe('보관을 켠 설치: 실패하면 아무것도 남지 않는다', () 
     expect([rows(db), copies(), stages()]).toEqual([[], [], []]);
   });
 
+  it('같은 소리를 찾다가 DB 가 디스크를 다 써도 같은 답이고 아무것도 남지 않는다', async () => {
+    const list = [sound()[0]!];
+    mementoConfig.attachmentStoreMaxBytes = 0;
+    await remember({ content: '회의', attachments: list });
+    mementoConfig.attachmentStoreMaxBytes = 200 * MIB;
+    const before = memories();
+    // 받아쓴 글이 없는 done 표지는 찾는 트랜잭션이 cancelled 로 바꾼다
+    db.exec(`UPDATE attachment_transcription_job SET state = 'done'; CREATE TABLE filler (b BLOB);
+      CREATE TRIGGER full_disk AFTER UPDATE ON attachment_transcription_job BEGIN INSERT INTO filler VALUES (zeroblob(1000000)); END`);
+    db.pragma(`max_page_count = ${(db.pragma('page_count', { simple: true }) as number) + 60}`);
+    expect((await call({ content: '다시', attachments: list })).error).toBe(FULL);
+    expect([memories(), rows(db), copies(), stages()]).toEqual([before, [], [], []]);
+  });
+
   it('전부터 있던 행 없는 파일은 덮은 호출이 실패해도 남는다', async () => {
     const first = await remember({ content: '가게', attachments: [put('a.png', png())] });
     db.prepare('DELETE FROM memory_attachment').run();

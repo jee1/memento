@@ -49,6 +49,7 @@ import { discardSpooledAudio, spoolInboxAudio, type SpooledAudio } from '../atta
 import { describeSpoolRoot } from '../attachment/attachment-stt-spool.js';
 import { createJobDir, removeJobDir, sweepStaleTemp, writeJobFile } from '../attachment/attachment-temp.js';
 import { assertQueueRoom, findSameAudio, type SameAudioHit, type SameAudioKey, type SpoolExt } from '../attachment/attachment-transcription-job.js';
+import { withStorageFullError } from './remember-tool-job-commit.js';
 
 export { discardDescribeCopy, discardSpooledAudio };
 
@@ -394,7 +395,8 @@ async function ingestOpenedFirst(
       const { opened, audio: ext } = classified[audioAt]!;
       const sameAudioAs = async (sha256: string): Promise<SameAudioFound | null> => {
         // 확인에서 어긋난 표지를 cancelled 로 바꾸는 쓰기라 트랜잭션 안에서 부른다
-        const hit = await DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
+        const find = () => DatabaseUtils.runTransaction(context.db, () => findSameAudio(context.db, { ...scope, sha256 }));
+        const hit = await (store ? withStorageFullError(find) : find());
         return hit && { kind: 'same_audio', hit, ...(store ? { stored: storedSourcesOf(context.db, hit.memoryId).has(sha256) } : {}) };
       };
       // 여유가 모자라 sha256 을 미리 센 소리는 받아쓰기 사본도 쓰기 전에 찾는다
