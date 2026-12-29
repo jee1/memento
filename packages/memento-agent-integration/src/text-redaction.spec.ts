@@ -132,12 +132,32 @@ const MASKED: Array<[text: string, expected: string]> = [
   ['credentials={"token":{"user":"madeup"}}', 'credentials=[REDACTED:CREDENTIAL]"}}'],
   ['credentials={"password":"abcd"}&next=madeup', 'credentials=[REDACTED:CREDENTIAL]'],
   ['secret={token:"x"madeup', 'secret=[REDACTED:CREDENTIAL]'],
+  ['secret={token:""\\"made-up-words', 'secret=[REDACTED:CREDENTIAL]'],
+  ['pwd=secret: "secret=n""made!up@words', 'pwd=secret: "[REDACTED:CREDENTIAL]"'],
+  ['pwd=secret: "secret=n""지어낸값', 'pwd=secret: "[REDACTED:CREDENTIAL]"'],
+  ['pwd=secret: "secret=n"""$made-up', 'pwd=secret: "[REDACTED:CREDENTIAL]"'],
+  [`{"secret":"key: a"}{"b":"c"} --token "${PW}"`, '{"secret":"[REDACTED:CREDENTIAL]" --token "[REDACTED:TOKEN]"'],
+  [`secret="key: a"/DB_PASS="${PW}"`, 'secret="[REDACTED:CREDENTIAL]"/DB_PASS="[REDACTED:PASSWORD]"'],
+  [`secret="key: a"|curl -u me:${PW} http://h`, 'secret="[REDACTED:CREDENTIAL]"|curl -u me:[REDACTED:PASSWORD] http://h'],
+  [`password="key=a"--token ${PW}`, 'password="[REDACTED:PASSWORD]"--token [REDACTED:TOKEN]'],
+  ['password={token:""\\")made-up-words', 'password=[REDACTED:PASSWORD]'],
+  [`secret='key=n'&password='made up words' x`, `secret='[REDACTED:CREDENTIAL]'&password='[REDACTED:PASSWORD]' x`],
+  ['secret={token:""\\"\\"made-up-words', 'secret=[REDACTED:CREDENTIAL]'],
   [`"password=")${PW}"`, '"password="[REDACTED:PASSWORD]"'],
   ['rows.map(secret=>hmac(secret+"made-up-words"))', 'rows.map(secret=>[REDACTED:CREDENTIAL]"))'],
   [`api-key="".${PW}`, 'api-key=[REDACTED:CREDENTIAL]'],
   [`password="token:""${PW}"`, 'password="[REDACTED:PASSWORD]"'],
   ['password: 지어낸값', 'password: [REDACTED:PASSWORD]'],
   ['token: 지어낸값 (임시)', 'token: [REDACTED:TOKEN] (임시)'],
+  ['password=지어낸값은 배포용', 'password=[REDACTED:PASSWORD] 배포용'],
+  ['token: 지어낸값을 쓴다', 'token: [REDACTED:TOKEN] 쓴다'],
+  ['api_key=필수', 'api_key=[REDACTED:API_KEY]'],
+  ['secret={password:"ab"}지어낸값', 'secret=[REDACTED:CREDENTIAL]'],
+  ['token: {password:""}:made-up-words', 'token: [REDACTED:TOKEN]'],
+  ['password={token:"a b"made-up-words', 'password=[REDACTED:PASSWORD]'],
+  [`api_key=token: "password="${PW} 끝`, 'api_key=token: "[REDACTED:TOKEN]" 끝'],
+  [`token: "password=")${PW} 끝`, 'token: "[REDACTED:TOKEN]" 끝'],
+  ['key={token:""\\지어낸값', 'key=[REDACTED:CREDENTIAL]'],
   [`key=="${PW}"`, 'key=="[REDACTED:CREDENTIAL]"'],
   [`\`REDIS_PASS=${PW}\``, '`REDIS_PASS=[REDACTED:PASSWORD]`'],
   [`\`run --token ${PW}\`, next`, '`run --token [REDACTED:TOKEN]`, next'],
@@ -260,7 +280,6 @@ const PLAIN: string[] = [
   'API 키를 넣으면 켜진다',
   'The password is required.',
   'password is at least 8 characters',
-  'token: 세션을 가리키는 값',
   '| password | string | 로그인 비밀번호 |',
   'if (token == other1) return;',
   'if (token==null) return;',
@@ -315,6 +334,8 @@ const PLAIN: string[] = [
   '`E2E_PASS=1`',
   'password: 없음',
   'x.startsWith("password:") && y',
+  'self.assertIn("key=", matches)',
+  'token: {password:""}',
 ];
 
 describe('글 정리 규칙', () => {
@@ -332,6 +353,20 @@ describe('글 정리 규칙', () => {
       const once = redactText(text);
       expect(redactText(once)).toBe(once);
     }
+  });
+
+  it.each([
+    ['const id = url.split("token=")[1]; // 둘째 마디', 'const id = url.split("token="[REDACTED:TOKEN]; // 둘째 마디'],
+    ["if (line.includes('token:')||line.includes(x)) { go(); }", "if (line.includes('token:'[REDACTED:TOKEN] { go(); }"],
+    ["expect(text).toContain('password:').and more", "expect(text).toContain('password:'[REDACTED:PASSWORD] more"],
+    [`echo "password:" ${PW}`, 'echo "password:"[REDACTED:PASSWORD]'],
+    ['print("name: token=" + repr(raw))', 'print("name: token=" + repr(raw))'],
+    ['f(token="key: a").then(x)', 'f(token="[REDACTED:TOKEN]").then(x)'],
+    ['api_key="key=a"&&run b', 'api_key="[REDACTED:API_KEY]"&&run b'],
+    ['token: "key: x"를 쓴다', 'token: "[REDACTED:TOKEN]"를 쓴다'],
+  ])('이름만 든 글 뒤에 코드가 이어지는 줄: %s', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
   });
 
   it('여러 값이 섞인 긴 글에서 값만 바뀐다', () => {
@@ -372,6 +407,18 @@ describe('구조가 있는 값', () => {
     expect(redactStructured({ request_id: `password=${PW}`, [`token: ${PW}`]: 1, session_id: 'cache_key:12' })).toEqual({
       request_id: 'password=[REDACTED:PASSWORD]', 'token: [REDACTED:TOKEN]': 1, session_id: 'cache_key:12',
     });
+  });
+
+  it.each([
+    'arn:aws:secretsmanager:us-east-1:000000000000:secret:prod/app-AbCdEf',
+    'arn:aws:secretsmanager:us-east-1:000000000000:secret:web-Ab3dEf', 'user:password:reset', 'repo:secret:scan',
+    'k8s:default:secret:web-tls', 'token:read', 'session-token:12',
+  ])('`:` 로 마디를 이은 이름과 식별자는 그대로 둔다: %s', (id) => {
+    expect(redactStructured({ [id]: true, session_id: id })).toEqual({ [id]: true, session_id: id });
+  });
+
+  it('빈칸 없이 붙은 값은 영문과 숫자가 섞인 긴 글이면 가린다', () => {
+    expect(redactStructured({ session_id: `token:${PW}` })).toEqual({ session_id: 'token:[REDACTED:TOKEN]' });
   });
 
   it('이름과 식별자 칸은 토큰 모양인 값만 가리고 항목 수를 지킨다', () => {

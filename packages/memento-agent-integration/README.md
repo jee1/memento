@@ -22,12 +22,12 @@
 - 모양으로 아는 값: AWS, GitHub, GitLab, npm, Hugging Face, Slack, Google, `sk-`/`pk-` 계열 키, JWT, PEM 개인 키, 32자 이상 16진수, 대소문자와 숫자가 섞인 32자 이상 문자열
 - 개인정보: 이메일, 전화번호, 주민등록번호
 
-JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으로 아는 토큰, PEM 개인 키, `password=<값>` 처럼 이름을 함께 적은 값만 본다.
+JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으로 아는 토큰, PEM 개인 키, 이름을 함께 적은 값만 본다. 이 자리에서 보는 이름은 `api_key`, `token`, `password`, `passwd`, `pwd`, `secret`, `credential`, `authorization` 으로 끝나는 것이고, `password=<값>` 과 `token: <값>` 모양을 가린다. `user:password:reset` 처럼 `:` 로 마디를 이은 글은 그대로 두고, 빈칸 없는 `:` 뒤에는 영문과 숫자가 섞인 8자 이상만 값으로 본다. 그 8자 안에 `/` 가 있으면 경로로 보고, `arn:aws:secretsmanager:…` 자원 이름 하나만 적은 글도 그대로 둔다.
 
 이름이 붙은 자리에 온 글이 값인지 참조인지 애매하면 가린다. 아래처럼 모양이 확실한 글만 그대로 둔다.
 
-- 타입과 리터럴, 상태를 적은 한글, 조사 뒤에 문장이 이어지는 한글: `token: string`, `password: null`, `password: 없음`, `token: 세션을 가리키는 값`. 그 밖의 한글은 값으로 본다
-- `key` 를 글과 비교하는 코드: `event.key === 'Enter'`
+- 타입과 리터럴, `:` 와 빈칸 뒤에 상태를 적은 한글: `token: string`, `password: null`, `password: 없음`. 그 밖의 한글은 값으로 본다
+- 빈칸을 두고 `key` 를 글과 비교하는 코드: `event.key === 'Enter'`
 - 이름이 비밀을 가리키거나 `_` 로 나뉜 변수 참조: `$DB_PASSWORD`, `${TOKEN}`, `process.env.DB_PASSWORD`, `{{ secrets.TOKEN }}`. 작은따옴표 안의 `$이름` 은 값으로 본다
 - 따옴표로 싼, 비밀을 꺼내는 명령: `"$(cat ~/.token)"`, `"$(op read op://vault/item)"`. 그 밖의 명령 치환은 가린다
 - 선언이나 인자처럼 코드 안에 있는 호출과 멤버 참조: `const password = readPassword()`, `login(password=form.password)`. 숫자나 대문자로 시작하는 낱말이 섞이면 가리고, `이름=값` 만 있는 줄에서도 가린다

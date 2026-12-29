@@ -5,11 +5,11 @@
  * `text-redaction-exemptions.ts` 에 더한다.
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
-import { applyRanges, assignedRanges, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
+import { applyRanges, assignedRanges, endAfterName, gluedText, hasQuotedName, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
 import {
-  CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, INDENTED, isAlreadyMasked, isAssignedReference,
+  CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainLiteral, isPlainValue, isReference,
-  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NAMED_SECRET, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH,
+  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH, withinClosedName,
 } from './text-redaction-exemptions.js';
 import type { RedactionRule } from './types.js';
 
@@ -87,8 +87,6 @@ const ASSIGNMENT = pattern(
 const ASSIGNED_QUOTED_VALUE = pattern(QUOTED_VALUE, 'y');
 const ASSIGNED_BARE_VALUE = pattern(String.raw`[^\s,;]{1,${MAX_JUDGED_VALUE}}`, 'y');
 const REST_OF_BARE_VALUE = /[^\s,;]*/y;
-/** `password="$DB""값"` 처럼 빈 글이나 변수의 따옴표 바로 뒤에 붙은 글 */
-const GLUED_VALUE = /(?=["']?[\w!@#%^*~])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;"'])+/y;
 const NESTED_QUOTED_NAME_LIMIT = 100;
 const [MAX_TAIL, NAME_LOOKBACK] = [200, 80];
 /** YAML 의 `password: |` 아래 들여 쓴 글 */
@@ -215,23 +213,24 @@ function maskQuotedValue(value: string, rule: RedactionRule, separator: string, 
   return `${quoted.open}${innerScheme}[REDACTED:${rule}]${quoted.close}`;
 }
 
+/** namedEnd 는 이름을 적은 따옴표 글이 끝난 자리다. */
+type Assigned = { masked: string; end: number; namedEnd?: number; rule: RedactionRule };
+
 /** 이름 뒤의 값을 바꾼 글과 값이 끝난 자리. 비밀이 아니면 undefined 이고, 부르는 쪽이 값 안쪽을 이어서 본다. */
-function maskAssignedValue(text: string, found: RegExpExecArray): { masked: string; end: number; rule: RedactionRule } | undefined {
+function maskAssignedValue(text: string, found: RegExpExecArray): Assigned | undefined {
   const [head, name = '', digits = '', keyQuote, separator = ''] = found;
-  const lowerName = name.toLowerCase();
   // `{"key": "Enter"}`, `event.key === "Enter"` 는 흔한 모양이라 따옴표로 싼 key 와 비교하는 key 는 보지 않는다.
-  if (lowerName === 'key' && (keyQuote || digits || /==\s/.test(separator))) return undefined;
+  if (/^key$/i.test(name) && (keyQuote || digits || /==\s/.test(separator))) return undefined;
   const rule = assignedRule(name);
   const start = found.index + head.length;
-  const quotedValue = matchAt(ASSIGNED_QUOTED_VALUE, text, start);
+  const quotedValue = withinClosedName(text, found, matchAt(ASSIGNED_QUOTED_VALUE, text, start));
   // `startsWith("password:")`, `hasPassword: "false"`
   if ((quotedValue && !keyQuote && closesNameLiteral(text, found.index, start)) || /^(["'])(?:true|false)\1$/i.test(quotedValue)) return undefined;
   if (quotedValue) {
     const end = start + quotedValue.length;
     const masked = maskQuotedValue(quotedValue, rule, separator, text.slice(end, end + 9));
-    // 가린 값 뒤에는 따옴표로 이어 붙은 글만 읽는다.
-    const glued = masked === undefined || /["']/.test(text.charAt(end)) ? matchAt(GLUED_VALUE, text, end) : '';
-    if (masked !== undefined) return { masked, end: end + glued.length, rule };
+    const glued = gluedText(text, end, masked !== undefined);
+    if (masked !== undefined) return { masked, end: end + glued.length, namedEnd: hasQuotedName(quotedValue) ? end : undefined, rule };
     return glued ? { masked: `${quotedValue}[REDACTED:${rule}]`, end: end + glued.length, rule } : undefined;
   }
   const value = matchAt(ASSIGNED_BARE_VALUE, text, start);
@@ -267,7 +266,7 @@ function isKeptValue(text: string, { index, name, separator, value, rule }: Assi
 
 function redactAssignments(text: string, counts: RedactionCounts): string {
   const ranges: MaskedRange[] = [];
-  let done = 0;
+  let [done, covered] = [0, 0]; // covered 는 뒤에 붙어 함께 가리는 글의 끝. 다음 이름은 done 부터 찾는다.
   ASSIGNMENT.lastIndex = 0;
   for (let found = ASSIGNMENT.exec(text); found; found = ASSIGNMENT.exec(text)) {
     const start = found.index + found[0].length;
@@ -277,7 +276,8 @@ function redactAssignments(text: string, counts: RedactionCounts): string {
       if (start < done) ASSIGNMENT.lastIndex = found.index + (found[1]?.length ?? 1);
       continue;
     }
-    ranges.push({ start, ...value });
+    if (value.namedEnd !== undefined && value.namedEnd >= covered) covered = endAfterName(text, value.namedEnd);
+    ranges.push({ start, ...value, end: Math.max(value.end, value.namedEnd === undefined ? 0 : covered) });
     done = value.end;
     ASSIGNMENT.lastIndex = Math.max(start, done - NAME_LOOKBACK); // 끝에 걸친 이름을 다시 찾는다
   }
@@ -440,7 +440,7 @@ export function redactString(value: string, counts: RedactionCounts): string {
 /** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값과 `password=값` 처럼 이름을 함께 적은 값만 바꾼다. */
 export function redactIdentifier(value: string, counts: RedactionCounts = new Map()): string {
   const known = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK], ...STANDALONE_RULES], counts);
-  const text = (NAMED_SECRET.test(known) ? redactAssignments(known, counts) : known).replace(KEY_BY_PREFIX, (match: string) => {
+  const text = (hasNamedSecret(known) ? redactAssignments(known, counts) : known).replace(KEY_BY_PREFIX, (match: string) => {
     // `sk-learn-platform-demo`, `pk_table_index` 처럼 낱말을 이은 이름은 키가 아니다.
     if (!/[A-Za-z0-9]{16}/.test(match) || !/\d/.test(match)) return match;
     increment(counts, 'API_KEY');
