@@ -2,11 +2,14 @@
  * 전화번호와 주민등록번호의 모양.
  *
  * 번호 안의 빈칸은 다른 규칙이 값의 끝으로 읽는다. 규칙을 돌리기 전에 빈칸을 JOINER 로 바꿔 번호를 한 덩이로 두고,
- * 번호의 모양은 빈칸과 JOINER 를 같게 본다.
+ * 번호의 모양은 빈칸과 JOINER 를 같게 본다. 빈칸의 종류마다 다른 JOINER 를 써서 원래 글로 되돌린다.
  */
 
-/** 글에는 쓰지 않는 코드 값(U+FDD0). 정규식에 넣는 글로 적는다. */
-export const JOINER = String.raw`\uFDD0`;
+/** 글에는 쓰지 않는 코드 값(U+FDD0 부터 32개). 정규식의 `[]` 안에 넣는 글로 적는다. */
+export const JOINER = String.raw`\uFDD0-\uFDEF`;
+const FIRST_JOINER = 0xfdd0;
+/** 정규식의 `\s` 가 받는 글자 */
+const SPACES = ' \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 const GAP = String.raw`\s${JOINER}`;
 
 function pattern(source: string): RegExp {
@@ -17,7 +20,7 @@ function pattern(source: string): RegExp {
 /** 숫자 값의 첫머리. 낱말, `-`, 소수점 뒤에서는 시작하지 않는다. 다른 번호를 끝맺은 마침표 뒤에서는 시작한다. */
 const NUMBER_START = String.raw`(?:(?<![\w-]|\d\.)|(?<=\\[nrt]|\d{3}[${GAP}-]\d{4}\.|-[${GAP}]?\d{7}\.))`;
 /** `order id`, `run id` 뒤의 숫자는 사람이 아니라 일의 번호다. */
-const NOT_AFTER_JOB_ID = String.raw`(?<!\b(?:order|run|build|job|invoice|ticket)\s?(?:id|no\.?|number)[\s:#=]{1,3})`;
+export const NOT_AFTER_JOB_ID = String.raw`(?<!\b(?:order|run|build|job|invoice|ticket)\s?(?:id|no\.?|number)[\s:#=]{1,3})`;
 
 export const RESIDENT_NUMBER = pattern(
   String.raw`${NOT_AFTER_JOB_ID}${NUMBER_START}\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[${GAP}]?-[${GAP}]?[1-8]\d{6}(?![\w-])`,
@@ -28,12 +31,18 @@ export const PHONE_NUMBERS = [
   pattern(String.raw`(?:(?<!\w)(?:\+\d{1,3}[${GAP}.-]?)?\d{3}|(?:(?<!\w)\+\d{1,3}[${GAP}.-]?)?\(\d{3}\))[${GAP}.-]\d{3}[${GAP}.-]\d{4}(?!\w)`),
 ];
 /** 다른 규칙이 앞이나 뒤를 가져가고 남은 번호 */
-export const PART_OF_NUMBER = pattern(String.raw`(?<![\d.()+-])[\d.()+-]*${JOINER}[\d.()+${JOINER}-]*`);
+export const PART_OF_NUMBER = pattern(String.raw`(?<![\d.()+-])[\d.()+-]*[${JOINER}][\d.()+${JOINER}-]*`);
 
 /** 번호 안의 빈칸을 같은 길이의 JOINER 로 바꾼다. 빈칸이 든 번호가 없으면 받은 글 그대로다. */
 export function joinNumbers(text: string): string {
-  const own = text.replace(/\uFDD0/g, '\uFFFD');
+  const own = text.replace(/[\uFDD0-\uFDEF]/g, '\uFFFD');
   const joined = [RESIDENT_NUMBER, ...PHONE_NUMBERS].reduce((current, number) =>
-    current.replace(number, (match: string) => match.replace(/\s/g, '\uFDD0')), own);
+    current.replace(number, (match: string) =>
+      match.replace(/\s/g, (space) => String.fromCharCode(FIRST_JOINER + SPACES.indexOf(space)))), own);
   return joined === own ? text : joined;
+}
+
+/** joinNumbers 가 바꾼 빈칸을 되돌린다. */
+export function splitNumbers(text: string): string {
+  return text.replace(/[\uFDD0-\uFDEF]/g, (joiner) => SPACES.charAt(joiner.charCodeAt(0) - FIRST_JOINER));
 }

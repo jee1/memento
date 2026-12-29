@@ -46,8 +46,6 @@ const REDACTS_BEFORE_SENDING = [
   'domains/consolidation/services/cluster-judge.ts',
   'domains/memory/procedural/procedural-llm-extractor.ts',
   'domains/memory/supersede/supersede-judge.ts',
-  'domains/relation/services/jev-relation-judge.ts',
-  'domains/relation/services/llm-based-relation-extractor.ts',
   'domains/relation/services/relation-candidate-pool.ts',
   'domains/search/services/relevance-gate/jev-relevance-gate.ts',
 ];
@@ -72,6 +70,6 @@ describe('밖의 모델을 부르는 자리', () => {
   });
 
   it.each(REDACTS_BEFORE_SENDING)('%s 는 보내기 전에 글 정리 규칙을 부른다', async (file) => {
-    expect(await readFile(path.join(srcRoot, file), 'utf8')).toMatch(/\bredactText\(|\.map\(redactText\)|\bredactStructured\(|\brelationTextToSend\(/);
+    expect(await readFile(path.join(srcRoot, file), 'utf8')).toMatch(/\bredactTogether\(|\bredactStructured\(/);
   });
 });

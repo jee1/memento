@@ -181,6 +181,16 @@ describe('JevRelationJudge', () => {
 });
 
 describe('JevRelationJudge 가 보내는 글', () => {
+  it('새 기억과 후보의 값이 서로 다르면 표식의 번호도 다르다', async () => {
+    const ask = vi.fn().mockResolvedValueOnce(scored([['r0', 0.1], ['r1', 0.1]]));
+    await new JevRelationJudge({ ask } as unknown as SystemOneClient, embedding).judge(memory('new', '담당 kim@example.com'), [
+      memory('target-1', '담당 lee@example.com'), memory('target-2', '담당 kim@example.com'),
+    ]);
+    expect(ask.mock.calls[0]![0]).toEqual({
+      s: '담당 [REDACTED:EMAIL#1]', t0: '담당 [REDACTED:EMAIL#2]', t1: '담당 [REDACTED:EMAIL#1]',
+    });
+  });
+
   it('새 기억과 후보의 비밀 값을 표식으로 바꾸고 관계는 원래 기억의 id 로 돌려준다', async () => {
     const value = 'Kx7mQ2vLp9RtW4';
     const ask = vi.fn()

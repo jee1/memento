@@ -285,6 +285,14 @@ describe('JevRelevanceGate 가 보내는 글', () => {
     expect(scores).toEqual([0.1, 0.2, 0.3]);
   });
 
+  it('질의와 후보의 값이 서로 다르면 표식의 번호도 다르다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(2));
+    await makeGate().score('kim@example.com 연락처', ['담당 lee@example.com', '담당 kim@example.com']);
+    expect(parsed(bodies()[0]!).state).toEqual({
+      query: '[REDACTED:EMAIL#1] 연락처', c0: '담당 [REDACTED:EMAIL#2]', c1: '담당 [REDACTED:EMAIL#1]',
+    });
+  });
+
   it('막힌 뒤 코드 울타리를 바꿔 다시 보내는 글도 같다', async () => {
     globalThis.fetch = vi.fn()
       .mockResolvedValueOnce(new Response('blocked', { status: 403 }))

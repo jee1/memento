@@ -147,7 +147,7 @@ When one of these features runs, it sends memory text to that feature's provider
 | `SUPERSEDE_CANDIDATE_SCAN_ENABLED=true` | the two memories being compared |
 | `PROCEDURAL_EXTRACTION_STRATEGY=llm_first` | the failure record and reflection notes |
 
-Right before sending, parts that look like secrets or personal data are replaced with `[REDACTED:<RULE>]`. Stored memories do not change. The rules are the ones listed under "저장 전 마스킹" in the [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md). Only known shapes are masked, so if some text must never leave the machine, turn the feature off or use a local provider (Ollama). `typesafe` has no local option.
+Right before sending, parts that look like secrets or personal data are replaced with `[REDACTED:<RULE>]`. Different values in one request are told apart by number, as in `[REDACTED:EMAIL#1]`. Stored memories do not change. The rules are the ones listed under "저장 전 마스킹" in the [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md). Only known shapes are masked, so if some text must never leave the machine, turn the feature off or use only a local provider (Ollama). If Ollama cannot be reached, a feature may fall back to another provider that has a key, so remove those keys as well. `typesafe` has no local option.
 
 ## Fallback Behavior
 

@@ -23,7 +23,7 @@ function memory(id: string, content: string, type: MemoryType = 'episodic'): Mem
 describe('compressRelationMemories', () => {
   it('keeps ten memories and clips each body to 200 characters plus an ellipsis', () => {
     const memories = Array.from({ length: 12 }, (_, index) => memory(`id-${index}`, 'x'.repeat(250)));
-    const compressed = compressRelationMemories(memories);
+    const { pool: compressed } = compressRelationMemories(memory('new', 'source'), memories);
 
     expect(compressed).toHaveLength(10);
     expect(compressed[0]?.content).toBe(`${'x'.repeat(RELATION_TEXT_CHARS)}...`);
@@ -64,7 +64,7 @@ describe('filterRelationCandidatesByEmbedding (#1473)', () => {
     expect(filtered[0]?.id).toBe('existing-0');
     expect(generateEmbedding).not.toHaveBeenCalled();
 
-    const pool = await prepareRelationCandidatePool(embeddingService, source, existing, 30);
+    const { pool } = await prepareRelationCandidatePool(embeddingService, source, existing, 30);
     expect(pool).toHaveLength(10);
     expect(generateEmbedding).not.toHaveBeenCalled();
   });

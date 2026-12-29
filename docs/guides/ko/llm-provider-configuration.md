@@ -149,7 +149,7 @@ LLM_PROVIDER_CONSOLIDATION=
 | `SUPERSEDE_CANDIDATE_SCAN_ENABLED=true` | 비교하는 두 기억의 본문 |
 | `PROCEDURAL_EXTRACTION_STRATEGY=llm_first` | 실패 기록과 되짚기 메모 |
 
-보내기 직전에 비밀 값과 개인정보로 보이는 부분을 `[REDACTED:<종류>]` 표식으로 바꿉니다. 저장된 기억은 바뀌지 않습니다. 가리는 범위는 [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md)의 「저장 전 마스킹」과 같습니다. 정해진 모양만 가리므로, 밖으로 보내면 안 되는 글이 있으면 해당 기능을 끄거나 로컬 제공자(Ollama)를 씁니다. `typesafe` 는 로컬로 바꿀 수 없습니다.
+보내기 직전에 비밀 값과 개인정보로 보이는 부분을 `[REDACTED:<종류>]` 표식으로 바꿉니다. 한 요청에 서로 다른 값이 있으면 `[REDACTED:EMAIL#1]` 처럼 번호로 구별합니다. 저장된 기억은 바뀌지 않습니다. 가리는 범위는 [`@memento/agent-integration` README](../../../packages/memento-agent-integration/README.md)의 「저장 전 마스킹」과 같습니다. 정해진 모양만 가리므로, 밖으로 보내면 안 되는 글이 있으면 해당 기능을 끄거나 로컬 제공자(Ollama)만 씁니다. Ollama 를 골라도 연결이 안 되면 키가 있는 다른 제공자로 넘어가기도 하므로, 이때는 다른 제공자의 키도 지웁니다. `typesafe` 는 로컬로 바꿀 수 없습니다.
 
 ## 폴백 동작
 

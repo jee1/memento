@@ -4,7 +4,7 @@
  * #1095
  */
 
-import { redactText } from '@memento/agent-integration';
+import { redactTogether } from '@memento/agent-integration';
 import type { IRelevanceGatePort } from '../../ports/relevance-gate-port.js';
 import {
   SystemOneClient,
@@ -47,8 +47,7 @@ export class JevRelevanceGate implements IRelevanceGatePort {
 
     return runWithLlmUsageLogicalContext('relevance_gate', null, async () => {
       const candidateIds = docs.map((_, index) => `c${index}`);
-      const sentQuery = redactText(query);
-      const sentDocs = docs.map(redactText);
+      const [sentQuery = '', ...sentDocs] = redactTogether([query, ...docs]).texts;
       const questions: NoulQuestion[] = candidateIds.map((candidateId) => ({
         id: candidateId,
         instructions: buildNoulInstructions(candidateId, sentQuery),

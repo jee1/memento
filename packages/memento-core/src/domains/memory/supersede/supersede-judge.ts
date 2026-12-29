@@ -8,7 +8,7 @@
  * 이 모듈은 판정만 돌려주고 기억을 바꾸지 않는다. 예외를 던지지 않는다.
  */
 import { createHash } from 'node:crypto';
-import { redactText } from '@memento/agent-integration';
+import { redactTogether, type RedactedTogether } from '@memento/agent-integration';
 import type { Outbound } from '../../../shared/utils/attachment-egress.js';
 import { ChatLlmInputError, type ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
@@ -112,13 +112,17 @@ function neutralizeDelimiters(text: string): string {
   return text.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
 }
 
-function buildUserPrompt(old: Outbound<ScopedMemory>, next: Outbound<ScopedMemory>): string {
+function buildUserPrompt(
+  old: Outbound<ScopedMemory>,
+  next: Outbound<ScopedMemory>,
+  [oldText = '', nextText = '']: readonly string[],
+): string {
   const values: Record<string, string> = {
     type: next.type,
     old_at: old.createdAt,
-    old: neutralizeDelimiters(redactText(old.content)),
+    old: neutralizeDelimiters(oldText),
     new_at: next.createdAt,
-    new: neutralizeDelimiters(redactText(next.content)),
+    new: neutralizeDelimiters(nextText),
   };
   return USER_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => values[key] ?? '');
 }
@@ -167,10 +171,10 @@ function parseJsonObject(content: string): Record<string, unknown> | null {
 
 /**
  * 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다.
- * 가린 표식이 든 인용은 저장된 본문에 없는 글이라 남기지 않는다. 적용할 때 저장된 본문과 다시 대조하기 때문이다.
+ * 가린 표식도 원래 값으로 되돌린다. 인용은 이 서버에만 남고, 적용할 때 저장된 본문과 다시 대조한다.
  */
-function quoteIn(quote: unknown, content: string): string | null {
-  const trimmed = typeof quote === 'string' ? quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>') : '';
+function quoteIn(quote: unknown, content: string, restore: RedactedTogether['restore']): string | null {
+  const trimmed = typeof quote === 'string' ? restore(quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>')) : '';
   return trimmed !== '' && content.includes(trimmed) ? trimmed : null;
 }
 
@@ -196,7 +200,12 @@ function clipRationale(text: string): string {
   return text.length <= MAX_RATIONALE_CHARS ? text : `${text.slice(0, MAX_RATIONALE_CHARS - CLIPPED_MARK.length)}${CLIPPED_MARK}`;
 }
 
-function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): SupersedeJudgment | null {
+function parseJudgment(
+  content: string,
+  old: ScopedMemory,
+  next: ScopedMemory,
+  restore: RedactedTogether['restore'],
+): SupersedeJudgment | null {
   const parsed = parseJsonObject(content);
   if (!parsed) {
     return null;
@@ -209,8 +218,8 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
     return null;
   }
   const oldOnlyFacts = readOldOnlyFacts(parsed.old_only_facts);
-  const evidenceQuote = quoteIn(parsed.new_quote, next.content);
-  const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content);
+  const evidenceQuote = quoteIn(parsed.new_quote, next.content, restore);
+  const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content, restore);
   // 두 본문에 똑같이 있는 문장은 바뀐 값을 보여 주지 못한다.
   const sameSentence = evidenceQuote !== null && evidenceQuote === oldEvidenceQuote;
   if (oldOnlyFacts.length > 0 && (verdict === 'confirmed' || verdict === 'pending')) {
@@ -243,13 +252,14 @@ export async function judgeSupersedePair(
   old: Outbound<ScopedMemory>,
   next: Outbound<ScopedMemory>,
 ): Promise<SupersedeJudgeOutcome> {
+  const redacted = redactTogether([old.content, next.content]);
   let content: string;
   try {
     const result = await port.complete({
       model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: buildUserPrompt(old, next) },
+        { role: 'user', content: buildUserPrompt(old, next, redacted.texts) },
       ],
       temperature: 0,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -266,6 +276,6 @@ export async function judgeSupersedePair(
       : { kind: 'failed', reason: 'llm_failed' };
   }
 
-  const judgment = parseJudgment(content, old, next);
+  const judgment = parseJudgment(content, old, next, redacted.restore);
   return judgment ? { kind: 'judged', judgment } : { kind: 'failed', reason: 'parse_failed' };
 }

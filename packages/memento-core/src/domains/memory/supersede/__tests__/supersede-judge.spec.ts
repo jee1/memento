@@ -290,12 +290,23 @@ describe('judgeSupersedePair 가 보내는 글', () => {
 
     const sent = JSON.stringify(port.calls[0]!.messages);
     expect(sent).not.toContain(VALUE);
-    expect(sent.match(/DB_PASSWORD=\[REDACTED:PASSWORD\]/g)).toHaveLength(2);
+    expect(sent).toContain('DB_PASSWORD=[REDACTED:PASSWORD#1] 이고 회의실은 3층이다.');
+    expect(sent).toContain('DB_PASSWORD=[REDACTED:PASSWORD#2] 이고 회의실은 4층으로 옮겼다.');
     expect(outcome).toMatchObject({ judgment: { verdict: 'confirmed', evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: '3층이다' } });
   });
 
-  it('표식이 든 인용은 저장된 본문에 없는 글이라 남기지 않고 pending 으로 둔다', async () => {
-    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', 'DB_PASSWORD=[REDACTED:PASSWORD] 이고 회의실은 3층이다'));
+  it('표식이 든 인용은 원래 값으로 되돌려 저장된 본문과 대조한다', async () => {
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', 'DB_PASSWORD=[REDACTED:PASSWORD#2]', 'DB_PASSWORD=[REDACTED:PASSWORD#1] 이고 회의실은 3층이다'));
+    expect(await judgeSupersedePair(port, 'm', oldWithValue, nextWithValue)).toMatchObject({
+      judgment: { verdict: 'confirmed', evidenceQuote: `DB_PASSWORD=${VALUE}8`, oldEvidenceQuote: `DB_PASSWORD=${VALUE} 이고 회의실은 3층이다` },
+    });
+  });
+
+  it.each([
+    ['다른 쪽 본문의 표식', 'DB_PASSWORD=[REDACTED:PASSWORD#2] 이고'],
+    ['보낸 적 없는 표식', 'DB_PASSWORD=[REDACTED:PASSWORD#9] 이고'],
+  ])('%s 이 든 인용은 남기지 않고 pending 으로 둔다', async (_name, oldQuote) => {
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', oldQuote));
     expect(await judgeSupersedePair(port, 'm', oldWithValue, nextWithValue)).toMatchObject({
       judgment: { verdict: 'pending', evidenceQuote: '4층으로 옮겼다', oldEvidenceQuote: null },
     });

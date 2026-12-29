@@ -571,6 +571,18 @@ describe('JevClusterJudge 가 보내는 글', () => {
     expect(scores.map(s => s.score)).toEqual([0.2, 0.9]);
   });
 
+  it('값만 다른 짝은 표식의 번호가 다르고, 값이 같으면 번호를 붙이지 않는다', async () => {
+    const sent = stubScores();
+    await new JevClusterJudge({ apiKey: 'key' }).scorePairs([
+      { a: '담당 kim@example.com', b: '담당 lee@example.com' },
+      { a: '담당 kim@example.com', b: '문의 kim@example.com' },
+    ]);
+    expect(sent).toEqual([
+      { a0: '담당 [REDACTED:EMAIL#1]', b0: '담당 [REDACTED:EMAIL#2]' },
+      { a0: '담당 [REDACTED:EMAIL]', b0: '문의 [REDACTED:EMAIL]' },
+    ]);
+  });
+
   it('400자에서 자르는 자리에 비밀 값이 걸려도 값의 앞부분이 남지 않는다', async () => {
     const sent = stubScores();
     const head = ' DB_PASSWORD=';

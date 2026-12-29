@@ -97,4 +97,13 @@ describe('LlmProceduralExtractor 가 보내는 글', () => {
     };
     expect(await sentFor(notes)).toBe(JSON.stringify({ reflection_notes: notes }, null, 2));
   });
+
+  it('가린 값을 표식째 옮겨 적은 응답은 쓰지 않아 규칙 추출로 넘어간다', async () => {
+    const reply = (steps: string) => vi.fn().mockResolvedValue(JSON.stringify({ workflow_name: '배포', skill_name: null, steps, trigger_conditions: null, task_goal: null }));
+    const extract = (steps: string, task: string) => new LlmProceduralExtractor({ completion: reply(steps) }).extract({ original_task: task });
+    const masked = `DB_PASSWORD=${VALUE} 로 배포`;
+    expect(await extract('DB_PASSWORD=[REDACTED:PASSWORD] 를 넣는다', masked)).toBeNull();
+    expect(await extract('환경 변수를 넣는다', masked)).toMatchObject({ steps: '환경 변수를 넣는다' });
+    expect(await extract('로그의 [REDACTED:PASSWORD] 를 찾는다', '로그의 [REDACTED:PASSWORD] 찾기')).toMatchObject({ steps: '로그의 [REDACTED:PASSWORD] 를 찾는다' });
+  });
 });

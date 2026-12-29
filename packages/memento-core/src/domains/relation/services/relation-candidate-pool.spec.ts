@@ -32,7 +32,7 @@ describe('compressRelationMemories', () => {
     const head = ' DB_PASSWORD=';
     const source = memory('m1', `${'가'.repeat(RELATION_TEXT_CHARS - head.length - 6)}${head}${value} 뒤`);
     const before = source.content;
-    const [sent] = compressRelationMemories([source], 500);
+    const { pool: [sent] } = compressRelationMemories(memory('new', '새 글'), [source], 500);
     expect(sent!.content).not.toContain(value.slice(0, 4));
     expect(sent!.id).toBe('m1');
     expect(source.content).toBe(before);
@@ -40,7 +40,8 @@ describe('compressRelationMemories', () => {
 
   it('비밀 값이 없는 글은 길이만 줄이고 순서를 지킨다', () => {
     const long = '토큰 수를 줄이는 법. '.repeat(30);
-    const sent = compressRelationMemories([memory('m1', '비밀번호는 석 달마다 바꾼다  🏠\n'), memory('m2', long)], 500);
+    const { sourceText, pool: sent } = compressRelationMemories(memory('new', long), [memory('m1', '비밀번호는 석 달마다 바꾼다  🏠\n'), memory('m2', long)], 500);
+    expect(sourceText).toBe(long);
     expect(sent.map((m) => [m.id, m.content])).toEqual([
       ['m1', '비밀번호는 석 달마다 바꾼다  🏠\n'],
       ['m2', clipRelationText(long, RELATION_TEXT_CHARS)],

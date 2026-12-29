@@ -191,6 +191,8 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`service-name-01.eyJ${'aB3'.repeat(5)}.${'cD4'.repeat(5)}.${'eF5'.repeat(5)}`, 'service-name-01.[REDACTED:TOKEN]'],
   ['one@example.com-two@example.com', '[REDACTED:EMAIL]'],
   [`https://${ghToken}@git.example/a.git`, 'https://[REDACTED:TOKEN]@git.example/a.git'],
+  [`http://a[REDACTED:TOKEN]:${PW}@git.example/a.git`, 'http://a[REDACTED:TOKEN]:[REDACTED:PASSWORD]@git.example/a.git'],
+  ['("password=a[REDACTED:TOKEN]")', '("password=[REDACTED:PASSWORD]")'],
   [`--password : "${PW}"`, '--password : "[REDACTED:PASSWORD]"'],
   [`--password ="${PW} ${PW}"`, '--password ="[REDACTED:PASSWORD]"'],
   [`--password api-key: ${PW}`, '--password api-key: [REDACTED:API_KEY]'],
