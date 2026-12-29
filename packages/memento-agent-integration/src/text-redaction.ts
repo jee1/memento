@@ -127,7 +127,7 @@ const KOREAN_SECRET = pattern(
 );
 const KOREAN_PASSWORD_LABEL = /^(?:비밀번호|비번|패스워드|암호)$/;
 const ENGLISH_PASSWORD =
-  /(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'`]?)([!#-&(-_a-~]{6,128})(?=["'`]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))/gim;
+  /(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'`]?)((?:(?!["'`])[!-~]){6,128})(?=["'`]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))/gim;
 /** 비밀번호가 아니라 그 처리 방법이나 길이를 말하는 낱말 */
 const PASSWORD_PROPERTY = /^(?:sha|md\d|base\d|bcrypt|scrypt|argon|pbkdf|aes|rsa|utf|hmac)|^\d+-?[a-z]+$/i;
 
@@ -337,16 +337,20 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
     increment(counts, rule);
     return `[REDACTED:${rule}]`;
   };
+  const maskLogin = (): string => {
+    increment(counts, 'PASSWORD');
+    return '[REDACTED:PASSWORD]';
+  };
   const maskCurlUser = (
     match: string, flag: string, quote: string, user: string, password: string, offset: number, whole: string,
   ): string =>
     isReference(password) || password.startsWith('[REDACTED:') || /^\d+:\d+$/.test(`${user}${password}`)
       || !isCurlCommand(whole, offset)
       ? match
-      : `${flag}${quote}${user}${mask('PASSWORD')}`;
+      : `${flag}${quote}${user}${maskLogin()}`;
   return text
     .replace(URL_PASSWORD, (match: string, prefix: string, password: string) =>
-      isReference(password) ? match : `${prefix}${mask('PASSWORD')}`)
+      isReference(password) ? match : `${prefix}${maskLogin()}`)
     .replace(CURL_USER_QUOTED, maskCurlUser)
     .replace(CURL_USER, maskCurlUser)
     .replace(CLI_SECRET_FLAG, (match: string, flag: string, value: string) => {
@@ -359,7 +363,7 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
       const quoted = unquote(value);
       const inner = quoted?.inner ?? value;
       if (isCodeOrProse(inner) || (name !== 'PASS=' && !(looksLikePassword(inner) && hasMixedCharacters(inner)))) return match;
-      return `${name}${quoted?.open ?? ''}${mask('PASSWORD')}${quoted?.close ?? ''}`;
+      return `${name}${quoted?.open ?? ''}${maskLogin()}${quoted?.close ?? ''}`;
     })
     .replace(ENV_FALLBACK, (match: string, head: string, name: string, _quote: string, value: string) =>
       SECRET_ENV_NAME.test(name) && looksLikePassword(value) ? `${head}${mask(assignedRule(name))}` : match)
@@ -369,7 +373,7 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
     .replace(YAML_BLOCK, (match: string, head: string, indent: string, body: string) =>
       body.startsWith('[REDACTED:') ? match : `${head}${indent}${mask('CREDENTIAL')}`)
     .replace(PASS_FIELD, (match: string, head: string, value: string) =>
-      looksLikePassword(value) ? `${head}${mask('PASSWORD')}` : match);
+      looksLikePassword(value) ? `${head}${maskLogin()}` : match);
 }
 
 function redactSentences(text: string, counts: RedactionCounts): string {
