@@ -652,4 +652,36 @@ describe('supersede candidates panel: request failures', () => {
     await flushPromises();
     expect(selectedOldId(page)).toBe('mem_old');
   });
+
+  it('처리 뒤 목록을 못 읽었으면 표를 비우고, 새로고침은 확인하지 않은 다른 후보를 고르지 않는다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    page.fetchMock.mockImplementation(async (_url: string, init?: { body?: string }) => {
+      if (init?.body) return { ok: true, status: 200, json: async () => ({}) };
+      throw new TypeError('Failed to fetch');
+    });
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(page.tbody.children).toHaveLength(0);
+    serve(page, [other], async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    await click(page, 'sc-refresh-btn');
+    expect(selectedOldId(page)).toBeUndefined();
+  });
+
+  it('쓰기 전에 시작한 조회가 늦게 성공해도 결과 미확인 안내와 고정한 쌍을 지우지 않는다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    let finishOld = () => {};
+    page.fetchMock.mockImplementationOnce(() => new Promise((done) => {
+      finishOld = () => done({ ok: true, status: 200, json: async () => ({ candidates: [CANDIDATE, other] }) });
+    }));
+    await click(page, 'sc-refresh-btn');
+    serve(page, [other], () => Promise.reject(new TypeError('Failed to fetch')));
+    await pressDismiss(page);
+    finishOld();
+    await flushPromises();
+    expect(status(page)).toContain('결과를 확인하지 못했습니다');
+    await click(page, 'sc-refresh-btn');
+    expect(selectedOldId(page)).toBeUndefined();
+  });
 });

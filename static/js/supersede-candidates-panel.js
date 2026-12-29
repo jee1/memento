@@ -303,8 +303,11 @@
       }
       // 승인 뒤 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
       const loaded = await loadList(action === 'apply' ? selectNone : undefined);
+      if (loaded !== true) {
+        state.pinnedPair = pairOf(row);
+      }
       if (loaded === false) {
-        clearSelection();
+        clearList();
         setStatus(S.doneButListFailed);
       } else if (loaded && action === 'apply') {
         setStatus(S.applied);
@@ -326,12 +329,17 @@
   function pinIfUnknown(status, row) {
     if (status < 400 || status >= 500) {
       state.pinnedPair = pairOf(row);
+      // 쓰기 전에 시작한 조회의 낡은 응답은 버린다.
+      state.loadSeq += 1;
     }
   }
 
-  function clearSelection() {
-    state.selectedId = null;
-    renderDetail(undefined);
+  /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. */
+  function clearList() {
+    state.candidates = [];
+    state.pagination = null;
+    state.selectedId = '';
+    renderList();
   }
 
   async function postRestore(row, reason) {
@@ -356,8 +364,12 @@
         pinIfUnknown(result.status, row);
         return;
       }
-      if ((await loadList()) === false) {
-        clearSelection();
+      const loaded = await loadList();
+      if (loaded !== true) {
+        state.pinnedPair = pairOf(row);
+      }
+      if (loaded === false) {
+        clearList();
         setStatus(S.doneButListFailed);
       }
     } finally {
@@ -380,7 +392,7 @@
     if (loaded) {
       setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
     } else if (loaded === false) {
-      clearSelection();
+      clearList();
       setStatus(S.judgedAgainListFailed);
     }
   }
@@ -397,11 +409,11 @@
     setStatus('불러오는 중…');
     const seq = ++state.loadSeq;
     const result = await ns.request(ns.buildListUrl());
+    // 늦게 도착한 이전 요청은 최신 요청의 결과를 덮지 않게 버린다.
+    if (seq !== state.loadSeq) {
+      return null;
+    }
     if (!result.ok) {
-      // 늦게 실패한 이전 요청이 최신 요청의 결과를 덮지 않게 한다.
-      if (seq !== state.loadSeq) {
-        return null;
-      }
       setStatus(S.loadFailed);
       return false;
     }
