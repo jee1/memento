@@ -13,6 +13,7 @@ import { currentDbPath } from './attachment-db-path.js';
 import { AttachmentError } from './attachment-errors.js';
 import { inboxStep } from './attachment-inbox-lane.js';
 import { READ_CHUNK_BYTES } from './attachment-path-guard.js';
+import { toStoreError } from './attachment-store.js';
 import { ensureSpoolRoot, removeJobFiles, resolveSpoolRoot, spoolPathFor } from './attachment-stt-spool.js';
 import { SPOOL_EXTENSIONS, TRANSCRIPTION_QUEUE_LIMIT, type SpoolExt } from './attachment-transcription-job.js';
 
@@ -38,6 +39,8 @@ export interface SpoolLimits {
   maxBytes: number;
   maxSeconds: number;
   signal?: AbortSignal;
+  /** 같은 바이트를 받을 곳(복사본 보관). 버퍼를 다시 쓰므로 끝날 때까지 기다린다 */
+  tee?: (chunk: Uint8Array) => Promise<void>;
 }
 
 /** 크기 상한은 실제로 읽은 바이트로 건다. 열 때 잰 크기는 그 뒤 파일이 자라면 맞지 않는다 */
@@ -64,6 +67,7 @@ async function copyCounted(source: FileHandle, target: string, limits: SpoolLimi
       for (let written = 0; written < bytesRead;) {
         written += (await out.write(chunk, written, bytesRead - written)).bytesWritten;
       }
+      await limits.tee?.(chunk);
     }
     // 작업 행이 커밋된 뒤 서버가 죽어도 일꾼이 사본을 찾게 한다
     await out.datasync();
@@ -116,7 +120,9 @@ export async function spoolInboxAudio(source: FileHandle, ext: SpoolExt, limits:
     return { jobId, spoolRoot, ext, sha256, sizeBytes, durationMs };
   } catch (error) {
     removeJobFiles(spoolRoot, jobId);
-    throw error instanceof AttachmentError ? error : new AttachmentError('attachment_conversion_failed');
+    if (error instanceof AttachmentError) throw error;
+    // 보관하는 호출은 받아쓰기 사본이 디스크를 채워도 같은 답을 준다. 보관을 끈 설치의 답은 그대로다
+    throw limits.tee ? toStoreError(error) : new AttachmentError('attachment_conversion_failed');
   }
 }
 

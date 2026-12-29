@@ -7,7 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, stat, statfs } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
@@ -22,6 +22,8 @@ const STAGE_DIR = 'tmp';
 const FILE_MODE = 0o600;
 const MARK_MAX_BYTES = 8192;
 const SYNC_EVERY_BYTES = 64 * 1024 * 1024;
+/** 복사본을 두고도 남겨야 할 디스크 여유의 최솟값. DB 파일이 더 크면 그만큼 남긴다 */
+const MIN_ROOM_BYTES = 512 * 1024 * 1024;
 const STAGE_NAME = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const STORE_FOLDER = /^[0-9a-f]{32}$/;
@@ -46,7 +48,7 @@ function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
-function toStoreError(error: unknown): AttachmentError {
+export function toStoreError(error: unknown): AttachmentError {
   if (error instanceof AttachmentError) return error;
   const code = errnoOf(error);
   return new AttachmentError(code === 'ENOSPC' || code === 'EDQUOT' ? 'attachment_storage_full' : 'attachment_conversion_failed');
@@ -156,6 +158,25 @@ function claimStoreMark(db: Database.Database, root: string, dir: string): void 
   syncDir(dir);
 }
 
+/** 아직 없는 보관 폴더는 만들지 않고, 있는 가장 가까운 윗폴더의 디스크를 본다 */
+async function freeBytesAt(target: string): Promise<number> {
+  for (let dir = target; ; dir = path.dirname(dir)) {
+    try {
+      const { bavail, bsize } = await statfs(dir);
+      return bavail * bsize;
+    } catch (error) {
+      if (errnoOf(error) !== 'ENOENT' || dir === path.dirname(dir)) throw toStoreError(error);
+    }
+  }
+}
+
+/** 복사본 bytes 를 쓰고도 DB 가 쓸 자리가 남는지 본다(spec 10.5). 모자라면 아무것도 쓰지 않고 attachment_storage_full */
+export async function assertStoreRoom(root: string, dbName: string, bytes: number): Promise<void> {
+  const free = await freeBytesAt(root);
+  const dbBytes = (await stat(dbName).catch(() => null))?.size ?? 0;
+  if (free - bytes < Math.max(MIN_ROOM_BYTES, dbBytes)) throw new AttachmentError('attachment_storage_full');
+}
+
 /** 다 쓴 임시 파일. 커밋까지 쥐고 있다가 placeStagedCopy 로 제자리에 놓고, 어디서 끝나든 undoStagedCopy 로 놓는다 */
 export interface StagedCopy {
   readonly root: string;
@@ -229,6 +250,11 @@ function removeStagePath(stagePath: string): void {
   }
 }
 
+/** 제자리에 놓지 않은 복사본의 임시 파일을 지운다. 이미 놓았으면 할 일이 없다 */
+export function discardStagedCopy(staged: StagedCopy): void {
+  removeStagePath(staged.stagePath);
+}
+
 /** 없는 경로만 false. 보지 못하는 경로는 있는 것으로 본다 */
 export function pathExists(target: string): boolean {
   try {
@@ -275,6 +301,11 @@ export function placeStagedCopy(db: Database.Database, staged: StagedCopy, row: 
   insertStoredRow(db, { ...row, id: randomUUID(), sha256: staged.sha256, store_folder: folder, media_type: mediaType, size_bytes: staged.sizeBytes });
 }
 
+/** 이 호출이 제자리에 새로 놓은 파일인데 행이 없는가. 트랜잭션이 되돌려졌거나 다시 돌며 다른 길로 끝났다 */
+export function lacksRow(db: Database.Database, { createdPath, sha256 }: StagedCopy): boolean {
+  return createdPath !== null && storedMediaTypeOf(db, path.basename(path.dirname(path.dirname(createdPath))), sha256) === null;
+}
+
 /**
  * 어디서 끝나든 부른다. 임시 파일을 지우고, 이 호출이 새로 만든 제자리 파일은 그 하위 폴더에 그 sha256 의 행이 없을 때만 지운다.
  * 표지가 없거나 다르면 남긴다. 새 쓰기 트랜잭션 안에서 부른다. 커밋된 뒤에 불러도 행이 있어 파일이 남는다
@@ -282,9 +313,8 @@ export function placeStagedCopy(db: Database.Database, staged: StagedCopy, row: 
 export function undoStagedCopy(db: Database.Database, staged: StagedCopy): void {
   if (!db.inTransaction) throw new Error('undoStagedCopy must run inside a write transaction');
   removeStagePath(staged.stagePath);
-  if (!staged.createdPath) return;
+  if (!staged.createdPath || !lacksRow(db, staged)) return;
   const dir = path.dirname(path.dirname(staged.createdPath));
-  if (storedMediaTypeOf(db, path.basename(dir), staged.sha256) !== null) return;
   if (!narrowOwnedDir(staged.root) || !narrowOwnedDir(dir) || readStoreMark(dir, db.name) !== 'match') return;
   unlinkOwned(staged.createdPath);
 }

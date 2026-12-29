@@ -21,6 +21,8 @@ export interface AudioJobPlan {
   key: SameAudioKey;
   /** 같은 소리로 걸렸을 때 응답의 unsaved: 이번 호출이 보낸 인자 이름(type 밖) */
   unsaved: string[];
+  /** 보관을 켠 설치에서만. 걸린 기억에 이 소리의 복사본이 있는지 본다 */
+  hasCopy?: (memoryId: string) => boolean;
 }
 
 /** 넣는 트랜잭션 안에서 같은 소리를 다시 찾아 걸렸다. 트랜잭션을 되돌리고 같은 소리 응답으로 바꾼다 */
@@ -48,10 +50,10 @@ export function enqueueAudioJob(db: Database.Database, memoryId: string, plan: A
 }
 
 /** 같은 소리 응답(19.1 규칙 2). 그 기억의 본문과 version 은 바꾸지 않고, 이번 호출의 인자는 하나도 저장하지 않는다 */
-export function sameAudioPayload(hit: SameAudioHit, unsaved: readonly string[]): Record<string, unknown> {
+export function sameAudioPayload(hit: SameAudioHit, unsaved: readonly string[], stored?: boolean): Record<string, unknown> {
   return {
     memory_id: hit.memoryId,
-    deduplicated: { reason: 'same_audio', type: hit.type, transcription: hit.state, privacy_scope: hit.privacyScope },
+    deduplicated: { reason: 'same_audio', type: hit.type, transcription: hit.state, privacy_scope: hit.privacyScope, ...(stored === undefined ? {} : { stored }) },
     unsaved,
     message: `같은 소리를 품은 기억이 있어 새 기억을 만들지 않았습니다: ${hit.memoryId}. 보낸 인자는 저장하지 않았습니다. 덧붙일 글은 이 memory_id 로 갱신하십시오`,
   };
@@ -81,7 +83,7 @@ export async function persistAudioMemory<T>(
     }, maxWaitMs);
   } catch (error) {
     // 같은 소리를 동시에 두 번 보낸 경합: 기억 행은 쓰지 않았거나 되돌려졌다
-    if (error instanceof SameAudioRaceError) return { sameAudio: sameAudioPayload(error.hit, plan.unsaved) };
+    if (error instanceof SameAudioRaceError) return { sameAudio: sameAudioPayload(error.hit, plan.unsaved, plan.hasCopy?.(error.hit.memoryId)) };
     throw error;
   }
   wakeWorker(worker);

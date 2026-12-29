@@ -64,6 +64,12 @@ export function insertStoredRow(db: Database.Database, row: StoredCopyRow): void
   );
 }
 
+/** 그 기억이 하위 폴더에 둔 복사본의 원본 sha256 들 */
+export function storedSourceShas(db: Database.Database, memoryId: string, storeFolder: string): Set<string> {
+  const rows = db.prepare('SELECT source_sha256 FROM memory_attachment WHERE memory_id = ? AND store_folder = ?').all(memoryId, storeFolder) as Array<{ source_sha256: string }>;
+  return new Set(rows.map((r) => r.source_sha256));
+}
+
 export function deleteStoredRows(db: Database.Database, ids: readonly string[]): void {
   withSecureDelete(db, () => db.prepare('DELETE FROM memory_attachment WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(ids)));
 }

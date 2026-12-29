@@ -24,6 +24,8 @@ export interface OriginAttachment {
   describe_error?: DescriptionErrorCode;
   /** 작업 id. 일꾼이 이 값으로 항목을 찾는다 */
   describe_job?: string;
+  /** 보관을 켠 설치에서만. 복사본을 두었는가 (spec 10.4) */
+  stored?: boolean;
 }
 
 /**
@@ -40,6 +42,26 @@ export interface OriginAudioAttachment {
   caller_description: boolean;
   transcription: 'queued' | 'done' | 'failed';
   transcription_error?: TranscriptionErrorCode;
+  /** 보관을 켠 설치에서만. 복사본을 두었는가 (spec 10.4) */
+  stored?: boolean;
+}
+
+/** 응답의 첨부에 싣는 복사본 칸. 보관을 끈 설치에는 없다 (spec 10.1) */
+export interface StoredSummary {
+  stored?: boolean;
+  stored_notice?: string;
+}
+
+const NOT_STORED_NOTICE = '파일이 보관 상한보다 커서 복사본을 만들지 않았습니다. 원본은 받는 폴더에 있습니다';
+
+export function storedSummaryOf(stored: boolean | undefined): StoredSummary {
+  if (stored === undefined) return {};
+  return stored ? { stored } : { stored, stored_notice: NOT_STORED_NOTICE };
+}
+
+/** 다시 확인된 기억의 응답. 이번 파일이 상한을 넘었어도 그 기억에 앞서 둔 복사본(sources)이 있으면 stored 다 */
+export function withStoredSources<T extends { sha256: string }>(summaries: readonly T[], sources: ReadonlySet<string>): T[] {
+  return summaries.map((s) => (sources.has(s.sha256) ? { ...s, stored: true, stored_notice: undefined } : s));
 }
 
 
@@ -61,9 +83,11 @@ export interface ConvertedAttachment {
   describe?: { jobId: string; describer: string };
   /** 자식이 이미 잘라 보냈다(공백 정리 뒤 예산 안이어도 잘린 것으로 표시한다) */
   sourceTruncated?: boolean;
+  /** 복사본을 두었는가. 보관을 끈 설치에는 없다 */
+  stored?: boolean;
 }
 
-export interface AttachmentSummary {
+export interface AttachmentSummary extends StoredSummary {
   index: number;
   kind: AttachmentKind;
   sha256: string;
@@ -159,6 +183,7 @@ export function buildAttachmentBlocks(
         ? { image_dropped_lines: item.imageDroppedLines, ...(item.description || item.describe ? {} : { image_dropped_notice: IMAGE_DROPPED_NOTICE }) }
         : {}),
       ...(item.describe ? { described: 'queued' as const } : {}),
+      ...storedSummaryOf(item.stored),
     });
   });
   const origin = items.map((item) => ({
@@ -169,6 +194,7 @@ export function buildAttachmentBlocks(
     converter: item.converter,
     caller_description: !!item.description,
     ...(item.describe ? { described: 'queued' as const, describer: item.describe.describer, describe_job: item.describe.jobId } : {}),
+    ...(item.stored === undefined ? {} : { stored: item.stored }),
   }));
   return { body: blocks.join('\n\n'), blocks, summaries, origin };
 }
@@ -317,6 +343,7 @@ function attachmentsOf(originSource: string | null | undefined): OriginAttachmen
 /**
  * 제자리 갱신이 origin_source 를 새 값으로 덮어도 옛 첨부 기록이 남게 합친다 (spec 4.2).
  * 같은 항목은 sha256 과 path 가 모두 같은 것이고 새 값을 쓰되 caller_description 은 둘 중 하나라도 true 면 true.
+ * 복사본의 행은 기억과 원본 sha256 마다 하나라, 한쪽이라도 복사본을 두었으면 같은 sha256 의 항목은 모두 stored 다 (spec 10.5)
  */
 export function mergeOriginAttachments(previous: string | null | undefined, next: string): string {
   const old = attachmentsOf(previous);
@@ -335,5 +362,7 @@ export function mergeOriginAttachments(previous: string | null | undefined, next
     if (same) same.caller_description ||= item.caller_description;
     else merged.push(item);
   }
+  const stored = new Set([...old, ...merged].filter((a) => a.stored).map((a) => a.sha256));
+  for (const item of merged) if (stored.has(item.sha256)) item.stored = true;
   return JSON.stringify({ ...parsed, attachments: merged });
 }
