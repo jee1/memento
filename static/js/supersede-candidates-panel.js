@@ -246,7 +246,13 @@
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
       tr.addEventListener('click', function () {
-        state.pinnedPair = null;
+        if (state.inFlight) {
+          setStatus(S.busy);
+          return;
+        }
+        if (state.pinnedPair) {
+          state.pinnedPair = pairOf(row);
+        }
         state.selectedId = row.id;
         renderList();
         renderDetail(row);
@@ -280,6 +286,7 @@
 
   async function postAction(action, id, reason, extra) {
     if (state.inFlight) {
+      setStatus(S.busy);
       return;
     }
     beginWrite();
@@ -353,6 +360,7 @@
 
   async function postRestore(row, reason) {
     if (state.inFlight) {
+      setStatus(S.busy);
       return;
     }
     beginWrite();
@@ -385,16 +393,12 @@
 
   /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
   async function reloadSamePair(staleId) {
-    const pair = pairOf(
+    state.pinnedPair = pairOf(
       state.candidates.find(function (c) {
         return c.id === staleId;
       }),
     );
-    // 조회 실패에 대비해 pin 도 남긴다. 조회 중의 행 클릭은 pin 을 풀기 때문에 고를 때는 pair 를 직접 쓴다.
-    state.pinnedPair = pair;
-    const loaded = await loadList(function (candidates) {
-      return pair ? findPairId(candidates, pair) : '';
-    });
+    const loaded = await loadList(state.pinnedPair ? undefined : selectNone);
     if (loaded) {
       setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
     } else {

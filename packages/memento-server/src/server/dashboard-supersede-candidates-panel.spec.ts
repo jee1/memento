@@ -709,4 +709,28 @@ describe('supersede candidates panel: request failures', () => {
     expect(status(page)).toContain('승인했습니다');
     expect(selectedOldId(page)).toBeUndefined();
   });
+
+  it('결과 미확인 뒤 처리하려던 행을 다시 눌러도 새로고침은 다른 후보를 고르지 않는다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    serve(page, [other], () => Promise.reject(new TypeError('Failed to fetch')));
+    await pressDismiss(page);
+    page.tbody.children[0]!.listeners.click![0]!();
+    await click(page, 'sc-refresh-btn');
+    expect(selectedOldId(page)).toBeUndefined();
+  });
+
+  it('처리 중에 다른 행이나 버튼을 누르면 처리 중이라고 알리고 선택을 바꾸지 않는다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    serve(page, [CANDIDATE, other], () => new Promise<never>(() => {}));
+    await pressDismiss(page);
+    page.fetchMock.mockClear();
+    page.tbody.children[1]!.listeners.click![0]!();
+    expect(status(page)).toContain('처리하는 중');
+    expect(selectedOldId(page)).toBe('mem_old');
+    await pressDismiss(page);
+    expect(status(page)).toContain('처리하는 중');
+    expect(page.fetchMock).not.toHaveBeenCalled();
+  });
 });
