@@ -239,6 +239,7 @@ const tablesToCopy = tableNames(tgt).filter((table) => {
 // Attachment rows depend on the outcome of memory_item, so they go last.
 if (tablesToCopy.includes('memory_attachment')) tablesToCopy.push(...tablesToCopy.splice(tablesToCopy.indexOf('memory_attachment'), 1));
 
+let droppedAttachments = 0;
 for (const table of tablesToCopy) {
   const isAttachment = table === 'memory_attachment';
   // Covers a failed copy and a source without the table.
@@ -253,10 +254,9 @@ for (const table of tablesToCopy) {
   const colList = common.map((col) => `"${col}"`).join(', ');
   const selectList = common.map((col) => selectExpr(col, targetInfo)).join(', ');
   const onlyWithMemory = isAttachment ? ' WHERE memory_id IN (SELECT id FROM main.memory_item)' : '';
-  // Merging memory_item alone into a live DB leaves attachment rows whose memories are gone, and the server would delete their files.
-  // Without the row the file stays, and startup reports it.
-  const dropsAttachments = table === 'memory_item' && !tablesToCopy.includes('memory_attachment') && tableNames(tgt).includes('memory_attachment');
-  let droppedAttachments = 0;
+  // Replacing memory_item in a live DB leaves attachment rows whose memories are gone, and the server would delete their files.
+  // Without the row the file stays, and startup reports it. Dropped even when memory_attachment is copied next: that copy can fail.
+  const dropsAttachments = table === 'memory_item' && tableNames(tgt).includes('memory_attachment');
   try {
     dropVecTriggers(tgt, table);
     // One transaction per table: a failed INSERT leaves the table's old rows in place (the live DB with --only-tables).
@@ -273,12 +273,13 @@ for (const table of tablesToCopy) {
       rows: info.changes,
       ...(missing ? { skipped_missing_memory: missing } : {}),
     });
-    if (droppedAttachments) results.push({ table: 'memory_attachment', status: 'partial', removed_missing_memory: droppedAttachments });
+    if (droppedAttachments && dropsAttachments && !tablesToCopy.includes('memory_attachment')) results.push({ table: 'memory_attachment', status: 'partial', removed_missing_memory: droppedAttachments });
   } catch (error) {
     results.push({
       table,
       status: 'error',
       error: error instanceof Error ? error.message : String(error),
+      ...(isAttachment && droppedAttachments ? { removed_missing_memory: droppedAttachments } : {}),
     });
   }
 }
