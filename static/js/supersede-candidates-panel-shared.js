@@ -31,7 +31,7 @@
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
     },
-    busy: '요청을 처리하는 중입니다. 끝난 뒤 다시 눌러 주세요.',
+    busy: '요청을 처리하는 중입니다. 끝난 뒤 다시 누르세요.',
     actionUnknown: function (code) {
       return '요청 결과를 확인하지 못했습니다(' + code + '). 「새로고침」으로 상태를 확인한 뒤 필요하면 다시 누르세요.';
     },
