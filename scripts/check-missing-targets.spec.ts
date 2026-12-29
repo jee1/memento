@@ -45,6 +45,16 @@ describe('checkMissingTargets 잡는 예', () => {
       'packages/core/src/db.ts': '',
     })).toEqual(['image-file-not-shipped:scripts/fix.ts:1', 'image-file-not-shipped:package.json:3']);
   });
+
+  it('DB 를 여는 명령이 한 단계 건너 이미지에 없는 소스를 가리킴', () => {
+    expect(rules({
+      Dockerfile: lines('FROM node', 'COPY scripts/ ./scripts/'),
+      'package.json': '{"scripts": {"a": "tsx scripts/fix.ts"}}',
+      'scripts/fix.ts': "import './lib/run.js';\nopenDb();",
+      'scripts/lib/run.ts': lines("import type { Db } from '../../packages/core/src/db.js';", "import { open } from '../../packages/core/src/db.js';", "import '../fix.js';"),
+      'packages/core/src/db.ts': '',
+    })).toEqual(['image-file-not-shipped:scripts/lib/run.ts:2']);
+  });
 });
 
 describe('checkMissingTargets 안 잡는 예', () => {

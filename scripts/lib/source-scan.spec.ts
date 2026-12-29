@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,17 @@ describe('source-scan', () => {
         writeFileSync(join(root, dir, 'a.ts'), '');
       }
       expect(listTreeFiles(root)).toEqual(['src/a.ts']);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  it('git 작업 트리에서는 gitignore 에 적힌 파일을 뺀다', () => {
+    const root = mkdtempSync(join(tmpdir(), 'memento-source-scan-'));
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      for (const [name, text] of [['.gitignore', 'local.ts'], ['a.ts', ''], ['local.ts', '']]) writeFileSync(join(root, name!), text!);
+      expect(listTreeFiles(root)).toEqual(['.gitignore', 'a.ts']);
     } finally {
       rmSync(root, { recursive: true });
     }

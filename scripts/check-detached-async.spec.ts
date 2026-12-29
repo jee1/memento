@@ -42,6 +42,25 @@ describe('checkDetachedAsync 잡는 예', () => {
       'detached-call-unhandled:a.ts:2',
     ]);
   });
+
+  it('async 호출을 그대로 돌려주는 화살표 콜백', () => {
+    expect(rules('async function flush() { await write(); }\nconst t = setInterval(() => flush(), 5);')).toEqual([
+      'async-interval-overlap:a.ts:2',
+      'async-callback-unhandled:a.ts:2',
+    ]);
+  });
+
+  it('도는 중인지와 무관한 조건은 겹침을 막지 않는다', () => {
+    const body = (guard: string): string => `const t = setInterval(async () => { ${guard} try { await save(); } catch { log(); } }, 5);`;
+    expect(rules(body('if (pending.length === 0) return;'))).toEqual(['async-interval-overlap:a.ts:1']);
+    expect(rules(body('if (running) log();'))).toEqual(['async-interval-overlap:a.ts:1']);
+  });
+
+  it('.catch 뒤에 이은 .then 은 거부를 받지 않는다', () => {
+    expect(rules('async function flush() { await write(); }\nvoid flush().catch(log).then(apply);')).toEqual([
+      'detached-call-unhandled:a.ts:2',
+    ]);
+  });
 });
 
 describe('checkDetachedAsync 안 잡는 예', () => {
@@ -66,6 +85,15 @@ describe('checkDetachedAsync 안 잡는 예', () => {
 
   it('이름이 같은 동기 함수가 있어 어느 쪽인지 모르는 호출', () => {
     expect(rules('flush();', { 'b.ts': 'async function flush() { await write(); }', 'c.ts': 'function flush() { return 1; }' })).toEqual([]);
+  });
+
+  it('매개변수나 지역 변수로 받은 같은 이름의 함수', () => {
+    const defs = { 'b.ts': 'export async function flush() { await write(); }' };
+    expect(rules('function f(flush: () => void) { flush(); }\nfunction g() { const { flush } = deps; flush(); }', defs)).toEqual([]);
+  });
+
+  it('도는 중이 아닐 때만 await 를 감싼 주기 콜백', () => {
+    expect(rules('const t = setInterval(async () => { if (!busy) { busy = true; await save().catch(log); busy = false; } }, 5);')).toEqual([]);
   });
 
   it('안쪽 함수의 await 는 바깥 콜백의 것이 아니다', () => {

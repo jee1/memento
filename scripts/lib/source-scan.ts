@@ -2,9 +2,10 @@
  * 되풀이 실수 검사가 함께 쓰는 파일 훑기와 구문 도우미.
  * 타입 체커를 쓰지 않으므로 의존성을 설치하지 않은 옛 커밋 트리도 읽는다.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
+import { listRepoFiles } from './repo-files.js';
 
 export interface RuleFinding<Rule extends string = string> {
   rule: Rule;
@@ -18,8 +19,15 @@ const TEST_DIR = new Set(['__tests__', 'test', 'tests']);
 const SOURCE_FILE = /\.(?:ts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]s$/;
 
-/** root 아래 모든 파일의 상대 경로('/' 구분). 산출물과 설치 폴더는 뺀다. */
+/**
+ * root 아래 모든 파일의 상대 경로('/' 구분). 산출물과 설치 폴더는 뺀다.
+ * root 가 git 작업 트리의 맨 위면 gitignore 대상도 빼고, 풀어 놓은 옛 커밋이면 폴더를 그대로 훑는다.
+ */
 export function listTreeFiles(root: string): string[] {
+  if (existsSync(join(root, '.git'))) {
+    return listRepoFiles(root).map((file: { relPath: string }) => file.relPath)
+      .filter((path: string) => !path.split('/').some((part) => SKIP_DIR.has(part))).sort();
+  }
   const out: string[] = [];
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {

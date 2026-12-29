@@ -43,7 +43,13 @@ interface Context extends Tree {
   report: (rule: MissingTargetRule, file: string, line: number, snippet: string) => void;
 }
 
-interface ImportRef { specifier: string; line: number; snippet: string }
+interface ImportRef {
+  specifier: string;
+  /** `import type` 이나 `export type` 이라 실행할 때는 지워지는가 */
+  typeOnly: boolean;
+  line: number;
+  snippet: string;
+}
 
 const RUNNER = /(?:^|[\s;&|"'(])(?:node|tsx|bash|sh|python3)\s+((?:\.\/)?[\w@.-]+(?:\/[\w@.-]+)+\.(?:ts|js|mjs|cjs|sh|py))\b/g;
 const REPO_PATH = /\b((?:packages|apps|scripts|static|config|src)\/[\w@./-]+\.(?:ts|js|mjs|cjs|sh|json))\b/g;
@@ -84,11 +90,12 @@ function createContext(tree: Tree, findings: MissingTargetFinding[]): Context {
 function importsOf(path: string, text: string): ImportRef[] {
   const source = parseSource(path, text);
   const refs: ImportRef[] = [];
-  const add = (node: ts.Node | undefined): void => {
-    if (node && ts.isStringLiteralLike(node)) refs.push({ specifier: node.text, ...lineAt(source, node.getStart(source)) });
+  const add = (node: ts.Node | undefined, typeOnly = false): void => {
+    if (node && ts.isStringLiteralLike(node)) refs.push({ specifier: node.text, typeOnly, ...lineAt(source, node.getStart(source)) });
   };
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier);
+    if (ts.isImportDeclaration(node)) add(node.moduleSpecifier, node.importClause?.isTypeOnly);
+    else if (ts.isExportDeclaration(node)) add(node.moduleSpecifier, node.isTypeOnly);
     else if (ts.isCallExpression(node)
       && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
       add(node.arguments[0]);
@@ -221,6 +228,22 @@ function checkImageCommands(ctx: Context): void {
     .flatMap((c) => c.sources.map((s) => repoPathOfCopy(c, s)))
     .filter((p) => p !== undefined);
   const { scripts = {} } = JSON.parse(ctx.read('package.json')) as { scripts?: Record<string, string> };
+  const visited = new Set<string>();
+  /** 명령 파일에서 상대 import 를 끝까지 따라가며 이미지 밖을 가리키는 줄을 적는다. */
+  const follow = (path: string): void => {
+    if (visited.has(path)) return;
+    visited.add(path);
+    for (const ref of importsOf(path, ctx.read(path))) {
+      if (ref.typeOnly || !ref.specifier.startsWith('.')) continue;
+      const resolved = trimDot(posix.join(posix.dirname(path), ref.specifier));
+      if (!under(resolved, shipped)) {
+        ctx.report('image-file-not-shipped', path, ref.line, ref.snippet);
+        continue;
+      }
+      const next = [resolved, resolved.replace(/\.js$/, '.ts')].find((p) => ctx.isFile(p) && isSourceFile(p));
+      if (next !== undefined) follow(next);
+    }
+  };
   const targets = new Set(Object.values(scripts).flatMap((c) => [...c.matchAll(RUNNER)].map((m) => trimDot(m[1] ?? ''))));
   for (const target of targets) {
     if (!/\.ts$/.test(target) || !ctx.has(target)) continue;
@@ -232,11 +255,7 @@ function checkImageCommands(ctx: Context): void {
       ctx.report('image-file-not-shipped', 'package.json', at.line, at.snippet);
       continue;
     }
-    for (const ref of importsOf(target, text)) {
-      if (!ref.specifier.startsWith('.')) continue;
-      const resolved = trimDot(posix.join(posix.dirname(target), ref.specifier));
-      if (!under(resolved, shipped)) ctx.report('image-file-not-shipped', target, ref.line, ref.snippet);
-    }
+    follow(target);
   }
 }
 
