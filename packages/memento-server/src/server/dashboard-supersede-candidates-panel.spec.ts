@@ -583,4 +583,56 @@ describe('supersede candidates panel: request failures', () => {
     await flushPromises();
     expect(status(page)).toBe('요청 실패: SUPERSEDE_APPLY_DISABLED');
   });
+
+  const other = { ...CANDIDATE, id: 'c2', old_memory_id: 'mem_other_old', new_memory_id: 'mem_other_new' };
+  const serve = (page: Harness, rows: unknown[], write: () => Promise<MemoryResponse>) => {
+    page.fetchMock.mockImplementation(async (url: string, init?: { body?: string }) => {
+      if (init?.body) return write();
+      if (url.startsWith('/admin/memory/items/')) return memoryResponse(OLD_CONTENT);
+      return { ok: true, status: 200, json: async () => ({ candidates: [...rows] }) };
+    });
+  };
+  const pressDismiss = async (page: Harness) => {
+    page.detail.querySelector('.sc-btn-dismiss')!.listeners.click![0]!();
+    await flushPromises();
+  };
+  const selectedOldId = (page: Harness) => page.detail.querySelector('.sc-memory-id')?.textContent;
+
+  it.each([
+    { after: '그 쌍이 목록에서 빠졌으면 아무 행도 고르지 않는다', rows: [other], selected: undefined },
+    { after: '그 쌍이 남아 있으면 순서가 밀려도 같은 쌍을 고른다', rows: [other, { ...CANDIDATE, id: 'c3' }], selected: 'mem_old' },
+  ])('결과 미확인 뒤의 새로고침: $after', async ({ rows, selected }) => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    serve(page, rows, () => Promise.reject(new TypeError('Failed to fetch')));
+    await pressDismiss(page);
+    await click(page, 'sc-refresh-btn');
+    expect(selectedOldId(page)).toBe(selected);
+  });
+
+  it('쓰기는 성공하고 목록 조회만 실패하면 처리했다고 알리고 낡은 버튼을 치운다', async () => {
+    const page = createHarness();
+    await page.init();
+    page.fetchMock.mockImplementation(async (_url: string, init?: { body?: string }) => {
+      if (init?.body) return { ok: true, status: 200, json: async () => ({}) };
+      throw new TypeError('Failed to fetch');
+    });
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toContain('요청은 처리했지만');
+    expect(status(page)).toContain('「새로고침」');
+    expect(page.detail.querySelector('.sc-btn-apply')).toBeNull();
+  });
+
+  it('늦게 실패한 이전 목록 요청은 새 요청의 결과를 덮지 않는다', async () => {
+    const page = createHarness();
+    await page.init();
+    let failFirst = (_error: Error) => {};
+    page.fetchMock.mockImplementationOnce(() => new Promise<never>((_resolve, reject) => { failFirst = reject; }));
+    await click(page, 'sc-refresh-btn');
+    await click(page, 'sc-filter-apply');
+    failFirst(new TypeError('Failed to fetch'));
+    await flushPromises();
+    expect(status(page)).toBe('총 1건');
+  });
 });

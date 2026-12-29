@@ -246,6 +246,7 @@
       tr.appendChild(tdOld);
       tr.appendChild(tdNew);
       tr.addEventListener('click', function () {
+        state.pinnedPair = null;
         state.selectedId = row.id;
         renderList();
         renderDetail(row);
@@ -282,6 +283,9 @@
       return;
     }
     state.inFlight = true;
+    const row = state.candidates.find(function (c) {
+      return c.id === id;
+    });
     try {
       const result = await ns.request('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
         method: 'POST',
@@ -294,12 +298,15 @@
       }
       if (!result.ok) {
         setStatus(actionFailureText(result.status, result.data));
+        pinIfUnknown(result.status, row);
         return;
       }
-      if (action !== 'apply') {
-        await loadList();
-      } else if (await loadList(selectNone)) {
-        // 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
+      // 승인 뒤 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
+      const loaded = await loadList(action === 'apply' ? selectNone : undefined);
+      if (loaded === false) {
+        clearSelection();
+        setStatus(S.doneButListFailed);
+      } else if (loaded && action === 'apply') {
         setStatus(S.applied);
       }
     } finally {
@@ -309,6 +316,22 @@
 
   function selectNone() {
     return '';
+  }
+
+  function pairOf(row) {
+    return row ? { old_memory_id: row.old_memory_id, new_memory_id: row.new_memory_id } : null;
+  }
+
+  /** 4xx 가 아닌 실패는 쓰기가 적용됐을 수 있다. 다음 조회가 다른 쌍을 대신 고르면 다시 누를 때 그 쌍이 처리된다. */
+  function pinIfUnknown(status, row) {
+    if (status < 400 || status >= 500) {
+      state.pinnedPair = pairOf(row);
+    }
+  }
+
+  function clearSelection() {
+    state.selectedId = null;
+    renderDetail(undefined);
   }
 
   async function postRestore(row, reason) {
@@ -330,9 +353,13 @@
       );
       if (!result.ok) {
         setStatus(actionFailureText(result.status, result.data));
+        pinIfUnknown(result.status, row);
         return;
       }
-      await loadList();
+      if ((await loadList()) === false) {
+        clearSelection();
+        setStatus(S.doneButListFailed);
+      }
     } finally {
       state.inFlight = false;
     }
@@ -340,27 +367,37 @@
 
   /** 다시 판정된 행은 id 가 바뀐다. 다른 쌍이 대신 선택되면 두 번째 클릭이 그 쌍을 승인하므로 같은 쌍만 고른다. */
   async function reloadSamePair(staleId) {
-    const stale = state.candidates.find(function (c) {
-      return c.id === staleId;
-    });
-    let found = false;
-    const loaded = await loadList(function (candidates) {
-      const same = candidates.find(function (c) {
-        return stale && c.old_memory_id === stale.old_memory_id && c.new_memory_id === stale.new_memory_id;
-      });
-      found = Boolean(same);
-      return same ? same.id : '';
-    });
+    state.pinnedPair = pairOf(
+      state.candidates.find(function (c) {
+        return c.id === staleId;
+      }),
+    );
+    const loaded = await loadList(state.pinnedPair ? undefined : selectNone);
     if (loaded) {
-      setStatus(found ? S.judgedAgain : S.judgedAgainGone);
+      setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
+    } else if (loaded === false) {
+      clearSelection();
+      setStatus(S.judgedAgainListFailed);
     }
+  }
+
+  function findPairId(candidates, pair) {
+    const same = candidates.find(function (c) {
+      return c.old_memory_id === pair.old_memory_id && c.new_memory_id === pair.new_memory_id;
+    });
+    return same ? same.id : '';
   }
 
   /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
   async function loadList(pickSelected) {
     setStatus('불러오는 중…');
+    const seq = ++state.loadSeq;
     const result = await ns.request(ns.buildListUrl());
     if (!result.ok) {
+      // 늦게 실패한 이전 요청이 최신 요청의 결과를 덮지 않게 한다.
+      if (seq !== state.loadSeq) {
+        return null;
+      }
       setStatus(S.loadFailed);
       return false;
     }
@@ -369,7 +406,10 @@
     state.pagination = data.pagination || null;
     if (pickSelected) {
       state.selectedId = pickSelected(state.candidates);
+    } else if (state.pinnedPair) {
+      state.selectedId = findPairId(state.candidates, state.pinnedPair);
     }
+    state.pinnedPair = null;
     renderList();
     return true;
   }
