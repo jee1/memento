@@ -107,6 +107,25 @@ describe('checkMissingTargets 경계', () => {
     })).toEqual([2, 3, 4].map((line) => `package-script-missing:package.json:${line}`));
   });
 
+  it('직접 실행하거나 복사하는 .js 는 같은 이름의 .ts 로 대신하지 않는다', () => {
+    expect(rules({
+      'package.json': '{"scripts": {"a": "node scripts/x.js", "b": "node packages/a/dist/i.js"}}',
+      '.github/workflows/ci.yml': '  - run: node scripts/x.js',
+      Dockerfile: lines('FROM n', 'COPY scripts/x.js ./', 'COPY --from=b /app/packages/a/dist/i.js ./'),
+      'scripts/x.ts': 'openDb();',
+      'packages/a/src/i.ts': '',
+      'a.ts': "import './scripts/x.js';",
+    })).toEqual(['package-script-missing:package.json:1', 'workflow-path-missing:.github/workflows/ci.yml:1', 'docker-copy-missing:Dockerfile:2']);
+  });
+
+  it('내용이 객체가 아니거나 값의 형식이 다른 package.json 이 있어도 나머지를 검사한다', () => {
+    const others = { Dockerfile: 'FROM n', 'a.ts': "import './gone.js';" };
+    for (const manifest of ['null', '[]', '"x"', '{"scripts": null}', '{"scripts": {"a": 1, "b": null}}', '{"name": 1, "files": "x", "main": 1, "bin": {"a": 1}}', '{"files": [1], "bin": null}']) {
+      expect(rules({ ...others, 'package.json': manifest, 'packages/a/package.json': manifest })).toEqual(['import-missing:a.ts:1']);
+    }
+    expect(rules({ 'package.json': '{"scripts": {"a": 1, "b": "node gone.js"}}' })).toEqual(['package-script-missing:package.json:1']);
+  });
+
   it('옵션이 많은 명령도 바로 끝난다', () => {
     const started = performance.now();
     rules({ 'package.json': JSON.stringify({ scripts: { a: `node${' --abc'.repeat(40)}` } }) });
@@ -238,6 +257,15 @@ describe('checkMissingTargets 일부러 둔 곳', () => {
 
   it('소스를 먼저 빌드하는 명령은 이미지에서 쓰는 명령이 아니다', () => {
     expect(rules({ ...image, 'package.json': '{"scripts": {"a": "npm run build -w core && tsx scripts/fix.ts"}}' })).toEqual([]);
+  });
+
+  it('이름이 build 로 시작할 뿐인 다른 명령은 빌드로 치지 않는다', () => {
+    for (const first of ['build:docs', 'build-info', 'build.docs', 'build:packages:docs']) {
+      expect(rules({ ...image, 'package.json': `{"scripts": {"a": "npm run ${first} && tsx scripts/fix.ts"}}` })).toEqual(['image-file-not-shipped:scripts/fix.ts:1']);
+    }
+    for (const first of ['build &&', 'build:packages &&', 'build;']) {
+      expect(rules({ ...image, 'package.json': `{"scripts": {"a": "npm run ${first} tsx scripts/fix.ts"}}` })).toEqual([]);
+    }
   });
 
   it('같은 파일을 빌드 없이 부르는 명령이 하나라도 있으면 잡는다', () => {
