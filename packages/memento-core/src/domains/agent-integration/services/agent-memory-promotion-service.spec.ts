@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentIntegrationSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/035-agent-integration-schema.js';
 import { AgentMemoryPromotionSchemaMigration } from '../../../infrastructure/database/sqlite/migration/migrations/036-agent-memory-promotion-schema.js';
 import { SqliteAgentIntegrationRepository } from '../../../infrastructure/database/repositories/sqlite-agent-integration-repository.js';
-import { softDeleteMemoryItem } from '../../forgetting/repositories/memory-delete-transitions.js';
+import { softDeleteMemoryItem, undeleteMemoryItem } from '../../forgetting/repositories/memory-delete-transitions.js';
 import { setupTestDatabase } from '../../../test/helpers/test-database.js';
 import { MEMORY_ID_PATTERN } from '../../../shared/validation/memory-id.js';
 import type { PersistedAgentEventInput } from '../types.js';
@@ -387,6 +387,28 @@ describe('AgentMemoryPromotionService', () => {
 
       expectNewMemory(candidate.id, 'stale');
     });
+
+    it('keeps the suggested target when another memory with the same content comes back', () => {
+      insertMemory('earlier');
+      forget('earlier');
+      insertMemory('suggested');
+      const candidate = extract();
+      expect(candidate.mergeTargetMemoryId).toBe('suggested');
+      undeleteMemoryItem(db, 'earlier', { actor: null });
+
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('suggested');
+    });
+
+    it.each(['owner_id', 'project_id', 'process_id'])(
+      'does not merge into the same content saved under another %s after extraction',
+      column => {
+        const candidate = extract();
+        insertMemory('elsewhere');
+        db.prepare(`UPDATE memory_item SET ${column} = 'other' WHERE id = 'elsewhere'`).run();
+
+        expectNewMemory(candidate.id, 'elsewhere');
+      },
+    );
 
     function extractInSecondSession() {
       const second = { ...startEvent, sessionId: 'session-second', eventId: 'evt-second-start' };

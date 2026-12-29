@@ -87,6 +87,8 @@ export class AgentIntegrationPromotionStore {
     ownerId: string | null;
     projectId: string | null;
     processId: string | null;
+    /** 본문이 같은 기억이 여럿이면 이 id 를 먼저 고른다. */
+    preferredId?: string | null;
   }): string | null {
     const rows = this.db.prepare(`
       SELECT m.id, m.content FROM memory_item m
@@ -102,7 +104,8 @@ export class AgentIntegrationPromotionStore {
       input.processId,
     ) as Array<{ id: string; content: string }>;
     const normalized = comparablePromotionContent(input.content);
-    return rows.find(row => comparablePromotionContent(row.content) === normalized)?.id ?? null;
+    const matches = rows.filter(row => comparablePromotionContent(row.content) === normalized);
+    return (matches.find(row => row.id === input.preferredId) ?? matches[0])?.id ?? null;
   }
 
   approve(
@@ -127,6 +130,7 @@ export class AgentIntegrationPromotionStore {
         ownerId: session.ownerId,
         projectId: session.projectId,
         processId: session.processId,
+        preferredId: candidate.mergeTargetMemoryId,
       });
       const approvedMemoryId = mergeTargetId ?? memoryId;
       if (mergeTargetId === null) {
