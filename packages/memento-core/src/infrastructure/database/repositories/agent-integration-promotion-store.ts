@@ -19,6 +19,18 @@ import {
 const CURRENT_MEMORY_SQL =
   `COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`;
 
+/** 후보 행에 병합 대상의 지금 상태를 붙여 읽는다. */
+const CANDIDATE_SELECT_SQL = `
+  SELECT c.*, CASE
+    WHEN c.merge_target_memory_id IS NULL THEN NULL
+    WHEN m.id IS NULL OR COALESCE(m.is_deleted, 0) <> 0 THEN 'deleted'
+    WHEN ${supersedeByActiveTargetSql('m')} THEN 'superseded'
+    ELSE 'current'
+  END AS merge_target_status
+  FROM agent_memory_promotion_candidate c
+  LEFT JOIN memory_item m ON m.id = c.merge_target_memory_id
+`;
+
 export class AgentIntegrationPromotionStore {
   constructor(
     private readonly db: Database.Database,
@@ -27,9 +39,8 @@ export class AgentIntegrationPromotionStore {
   ) {}
 
   findByFingerprint(fingerprint: string): AgentMemoryPromotionCandidate | null {
-    const row = this.db.prepare(`
-      SELECT * FROM agent_memory_promotion_candidate WHERE fingerprint = ?
-    `).get(fingerprint) as PromotionCandidateRow | undefined;
+    const row = this.db.prepare(`${CANDIDATE_SELECT_SQL} WHERE c.fingerprint = ?`)
+      .get(fingerprint) as PromotionCandidateRow | undefined;
     return row ? mapPromotionCandidate(row) : null;
   }
 
@@ -64,19 +75,19 @@ export class AgentIntegrationPromotionStore {
     const conditions: string[] = [];
     const parameters: string[] = [];
     if (query.sessionId) {
-      conditions.push('session_id = ?');
+      conditions.push('c.session_id = ?');
       parameters.push(query.sessionId);
     }
     if (query.status) {
-      conditions.push('status = ?');
+      conditions.push('c.status = ?');
       parameters.push(query.status);
     }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     return (
       this.db.prepare(`
-        SELECT * FROM agent_memory_promotion_candidate
+        ${CANDIDATE_SELECT_SQL}
         ${where}
-        ORDER BY confidence DESC, created_at, id
+        ORDER BY c.confidence DESC, c.created_at, c.id
       `).all(...parameters) as PromotionCandidateRow[]
     ).map(mapPromotionCandidate);
   }
@@ -87,25 +98,34 @@ export class AgentIntegrationPromotionStore {
     ownerId: string | null;
     projectId: string | null;
     processId: string | null;
-    /** 본문이 같은 기억이 여럿이면 이 id 를 먼저 고른다. */
+    /** 지금도 합칠 수 있고 본문이 같으면 이 id 를 먼저 고른다. */
     preferredId?: string | null;
   }): string | null {
-    const rows = this.db.prepare(`
-      SELECT m.id, m.content FROM memory_item m
+    const sql = `
+      SELECT m.id, m.content, m.created_at AS createdAt FROM memory_item m
       WHERE m.type = ?
         AND m.owner_id IS ?
         AND m.project_id IS ?
         AND m.process_id IS ?
         AND ${CURRENT_MEMORY_SQL}
-    `).all(
-      input.targetType,
-      input.ownerId,
-      input.projectId,
-      input.processId,
-    ) as Array<{ id: string; content: string }>;
+    `;
+    const scope = [input.targetType, input.ownerId, input.projectId, input.processId];
+    type Row = { id: string; content: string; createdAt: string };
     const normalized = comparablePromotionContent(input.content);
-    const matches = rows.filter(row => comparablePromotionContent(row.content) === normalized);
-    return (matches.find(row => row.id === input.preferredId) ?? matches[0])?.id ?? null;
+    const sameContent = (row: Row): boolean => comparablePromotionContent(row.content) === normalized;
+    if (input.preferredId) {
+      const preferred = this.db.prepare(`${sql} AND m.id = ?`).get(...scope, input.preferredId) as Row | undefined;
+      if (preferred && sameContent(preferred)) return preferred.id;
+    }
+    // 같은 본문이 여럿이면 reconfirmSameContentMemory 처럼 가장 최근 것, 시각까지 같으면 id 순
+    let best: Row | null = null;
+    for (const row of this.db.prepare(sql).iterate(...scope) as IterableIterator<Row>) {
+      if (!sameContent(row)) continue;
+      if (!best || row.createdAt > best.createdAt || (row.createdAt === best.createdAt && row.id < best.id)) {
+        best = row;
+      }
+    }
+    return best?.id ?? null;
   }
 
   approve(
@@ -114,9 +134,7 @@ export class AgentIntegrationPromotionStore {
     now: string,
   ): AgentMemoryPromotionCandidate {
     return this.runInTransaction(() => {
-      const row = this.db.prepare(`
-        SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
-      `).get(candidateId) as PromotionCandidateRow | undefined;
+      const row = this.db.prepare(`${CANDIDATE_SELECT_SQL} WHERE c.id = ?`).get(candidateId) as PromotionCandidateRow | undefined;
       if (!row) throw new Error(`Agent memory promotion candidate not found: ${candidateId}`);
       const candidate = mapPromotionCandidate(row);
       if (candidate.status !== 'pending') return candidate;
@@ -186,9 +204,8 @@ export class AgentIntegrationPromotionStore {
         candidateId,
       );
       return mapPromotionCandidate(
-        this.db.prepare(`
-          SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
-        `).get(candidateId) as PromotionCandidateRow,
+        this.db.prepare(`${CANDIDATE_SELECT_SQL} WHERE c.id = ?`)
+          .get(candidateId) as PromotionCandidateRow,
       );
     });
   }
@@ -199,9 +216,7 @@ export class AgentIntegrationPromotionStore {
     now: string,
   ): AgentMemoryPromotionCandidate {
     return this.runInTransaction(() => {
-      const row = this.db.prepare(`
-        SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
-      `).get(candidateId) as PromotionCandidateRow | undefined;
+      const row = this.db.prepare(`${CANDIDATE_SELECT_SQL} WHERE c.id = ?`).get(candidateId) as PromotionCandidateRow | undefined;
       if (!row) throw new Error(`Agent memory promotion candidate not found: ${candidateId}`);
       const candidate = mapPromotionCandidate(row);
       if (candidate.status !== 'pending') return candidate;
@@ -211,9 +226,8 @@ export class AgentIntegrationPromotionStore {
         WHERE id = ? AND status = 'pending'
       `).run(reason, now, now, candidateId);
       return mapPromotionCandidate(
-        this.db.prepare(`
-          SELECT * FROM agent_memory_promotion_candidate WHERE id = ?
-        `).get(candidateId) as PromotionCandidateRow,
+        this.db.prepare(`${CANDIDATE_SELECT_SQL} WHERE c.id = ?`)
+          .get(candidateId) as PromotionCandidateRow,
       );
     });
   }

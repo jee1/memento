@@ -166,6 +166,8 @@ export interface AgentMemoryPromotionCandidate {
   confidence: number;
   evidenceObservationIds: string[];
   mergeTargetMemoryId: string | null;
+  /** 읽는 시점의 병합 대상 상태. 대상이 없으면 null. */
+  mergeTargetStatus: 'current' | 'deleted' | 'superseded' | null;
   status: AgentMemoryPromotionStatus;
   memoryId: string | null;
   rejectionReason: string | null;

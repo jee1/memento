@@ -138,6 +138,7 @@ export function promotionCandidateDto(candidate: AgentMemoryPromotionCandidate) 
     confidence: candidate.confidence,
     evidence_observation_ids: candidate.evidenceObservationIds,
     merge_target_memory_id: candidate.mergeTargetMemoryId,
+    merge_target_status: candidate.mergeTargetStatus,
     status: candidate.status,
     memory_id: candidate.memoryId,
     rejection_reason: candidate.rejectionReason,
