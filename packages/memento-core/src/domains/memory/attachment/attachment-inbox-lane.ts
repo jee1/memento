@@ -71,7 +71,7 @@ export function inboxStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) =>
   return laneStep(inboxLane, op, late, signal);
 }
 
-/** 복사본 정리가 보관 폴더, DB 옆 폴더, 정적 경로를 확인할 때 쓴다. 규칙은 laneStep */
+/** 복사본 정리가 보관 폴더, DB 옆 폴더, 정적 경로를 확인할 때와 내려받기가 복사본을 읽을 때 쓴다. 규칙은 laneStep */
 export function storeStep<T>(op: () => Promise<T>, late?: (value: NoInfer<T>) => void, signal?: AbortSignal): Promise<T> {
   return laneStep(storeLane, op, late, signal);
 }
@@ -146,10 +146,23 @@ function laneStep<T>(lane: Lane, op: () => Promise<T>, late?: (value: NoInfer<T>
 }
 
 /** 받는 폴더의 핸들을 닫는다. 읽기가 멈춘 핸들의 close 는 그 읽기가 돌아와야 끝나므로 기다리지 않는다 */
-export function closeInboxHandle(handle: { close(): Promise<void> }): void {
+export function closeInboxHandle(handle: Closable): void {
+  closeOn(inboxLane, handle);
+}
+
+/** 내려받기가 연 복사본의 핸들을 닫는다. 기다리지 않는 까닭은 closeInboxHandle 과 같다 */
+export function closeStoreHandle(handle: Closable): void {
+  closeOn(storeLane, handle);
+}
+
+interface Closable {
+  close(): Promise<void>;
+}
+
+function closeOn(lane: Lane, handle: Closable): void {
   const run = async (): Promise<void> => {
     await handle.close().catch(() => undefined);
   };
-  inboxLane.closing.push({ run, giveUp: () => undefined });
-  void drain(inboxLane);
+  lane.closing.push({ run, giveUp: () => undefined });
+  void drain(lane);
 }

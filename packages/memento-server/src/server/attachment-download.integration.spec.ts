@@ -1,0 +1,175 @@
+/** GET /admin/attachments/:id (#1937 spec 10.7). 실제 서버, 임시 폴더의 파일 DB */
+import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createMementoCore } from '@memento/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTestDatabase, type TestDatabaseContext } from './test/helpers/test-database.js';
+
+const KEY = 'attachment-download-admin-key-0123456789';
+const TOKEN = 'attachment-download-token-0123456789';
+const BOUND_TOKEN = 'attachment-download-bound-0123456789';
+const UNKNOWN = '22222222-2222-4222-8222-222222222222';
+
+type Kit = typeof import('@memento/core/domains/memory/attachment/__tests__/store-test-kit.js');
+
+let base: string;
+let ctx: TestDatabaseContext | null = null;
+let kit: Kit;
+let port = 0;
+let cookie = '';
+let closeServer: (() => Promise<void>) | null = null;
+
+beforeEach(async () => {
+  base = mkdtempSync(path.join(tmpdir(), 'memento-download-'));
+  mkdirSync(path.join(base, 'inbox'));
+  vi.stubEnv('ADMIN_API_KEY', KEY);
+  vi.stubEnv('MEMENTO_API_TOKENS', JSON.stringify([
+    { id: 't', secret: TOKEN, scopes: ['tools:invoke', 'admin:destructive'] },
+    { id: 'b', secret: BOUND_TOKEN, scopes: ['tools:invoke'], agent_id: 'agent-me', project_id: 'proj-a' },
+  ]));
+  vi.stubEnv('MEMENTO_ATTACHMENTS_ENABLED', 'true');
+  vi.stubEnv('MEMENTO_ATTACHMENT_INBOX_DIR', path.join(base, 'inbox'));
+  vi.resetModules();
+  const core = await createMementoCore({ dbPath: path.join(base, 'memory.db') });
+  ctx = { db: core.db, services: core.services };
+  await ctx.services.batchScheduler?.stop();
+  kit = await import('@memento/core/domains/memory/attachment/__tests__/store-test-kit.js');
+  const { __test, cleanup } = await import('./http-server.js');
+  __test.setTestDependencies({ database: ctx.db, serverServices: ctx.services });
+  await __test.initializeServer();
+  const server = __test.getServer() as http.Server;
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  port = (server.address() as AddressInfo).port;
+  closeServer = async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cleanup();
+  };
+  const login = await fetch(`http://127.0.0.1:${port}/auth/session`, {
+    method: 'POST', headers: { 'X-API-Key': KEY },
+  });
+  cookie = login.headers.getSetCookie()[0]!.split(';')[0]!;
+});
+
+afterEach(async () => {
+  await closeServer?.();
+  closeServer = null;
+  await cleanupTestDatabase(ctx);
+  ctx = null;
+  vi.unstubAllEnvs();
+  rmSync(base, { recursive: true, force: true });
+});
+
+interface Answer { status: number; headers: http.IncomingHttpHeaders; body: Buffer }
+
+/** fetch 는 주소의 `..` 를 먼저 풀어서 그대로 보내지 못한다 */
+function request(target: string, headers: Record<string, string> = { Cookie: cookie }, method = 'GET'): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: target, method, headers: { Connection: 'close', ...headers } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const firstId = (): string => kit.rows(ctx!.db)[0]!.id;
+/** 요청마다 달라지는 머리를 뺀다 */
+const steady = ({ status, headers, body }: Answer) => ({
+  status,
+  body: body.toString(),
+  headers: Object.fromEntries(Object.entries(headers).filter(([name]) => !/^(date|x-?ratelimit|ratelimit)/.test(name))),
+});
+
+describe.skipIf(process.platform === 'win32')('GET /admin/attachments/:id', () => {
+  it('로그인한 브라우저에 파일을 그대로 주고 정한 머리를 붙인다', async () => {
+    const photo = Buffer.alloc(700_001, 'photo-');
+    const { sha256 } = await kit.saveCopy(ctx!.db, photo);
+    const got = await request(`/admin/attachments/${firstId()}`);
+    expect(got.status).toBe(200);
+    expect(kit.shaOf(got.body)).toBe(sha256);
+    expect(got.headers).toMatchObject({
+      'content-disposition': `attachment; filename="${sha256.slice(0, 12)}.png"`,
+      'content-type': 'image/png',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+      'content-length': String(photo.length),
+    });
+    expect(got.headers).not.toHaveProperty('etag');
+
+    const head = await request(`/admin/attachments/${firstId()}`, { Cookie: cookie }, 'HEAD');
+    expect(head).toMatchObject({ status: 200, headers: { 'content-length': String(photo.length) } });
+    expect(head.body).toHaveLength(0);
+  });
+
+  it('쿠키가 없거나 API 토큰, 묶인 토큰만 있으면 401 이고 있는 id 와 없는 id 의 답이 같다', async () => {
+    await kit.saveCopy(ctx!.db, 'photo');
+    const callers: Array<Record<string, string>> = [
+      {}, { Authorization: `Bearer ${TOKEN}` }, { 'X-API-Key': TOKEN }, { Authorization: `Bearer ${BOUND_TOKEN}` },
+      { Authorization: `Bearer ${KEY}` }, { Cookie: 'memento_admin_session=forged' },
+    ];
+    for (const headers of callers) {
+      for (const id of [firstId(), UNKNOWN]) {
+        const got = await request(`/admin/attachments/${id}`, headers);
+        expect(got.status, JSON.stringify(headers)).toBe(401);
+        expect(got.body.toString()).not.toContain('photo');
+      }
+    }
+  });
+
+  it('지운 기억, 없는 id, 이상한 id, 사라진 파일은 본문과 머리가 같은 404 다', async () => {
+    const { memoryId } = await kit.saveCopy(ctx!.db, 'photo');
+    const forgotten = firstId();
+    kit.forget(ctx!.db, memoryId);
+    const gone = await kit.saveCopy(ctx!.db, 'other');
+    const goneId = kit.rows(ctx!.db).find((r) => r.sha256 === gone.sha256)!.id;
+    rmSync(gone.file);
+
+    const expected = steady(await request(`/admin/attachments/${UNKNOWN}`));
+    expect(expected).toMatchObject({ status: 404, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+    const odd = [forgotten, goneId, '', 'x', '%zz', '%00', '../../memory.db', '..%2F..%2Fmemory.db', `${goneId}/more`, `${goneId}%0A`, 'a'.repeat(4000)];
+    for (const id of odd) expect(steady(await request(`/admin/attachments/${id}`)), id).toEqual(expected);
+    expect(steady(await request('/admin/attachments'))).toEqual(expected);
+  });
+
+  it('받는 폴더와 겹쳐 열지 않은 파일은 503 이다', async () => {
+    const { root } = await kit.saveCopy(ctx!.db, 'photo');
+    const { mementoConfig } = await import('@memento/core/shared/config/index.js');
+    mementoConfig.attachmentInboxDir = root;
+    const got = await request(`/admin/attachments/${firstId()}`);
+    expect(got.status).toBe(503);
+    expect(got.headers['cache-control']).toBe('no-store');
+    expect(got.body.toString()).not.toContain(base);
+  });
+
+  it.skipIf(process.platform !== 'linux')('받다가 끊거나 머리만 물어도 연 파일을 닫는다', async () => {
+    const { file } = await kit.saveCopy(ctx!.db, Buffer.alloc(40 * 1024 * 1024, 'x'));
+    const openCount = (): number =>
+      readdirSync('/proc/self/fd').filter((fd) => {
+        try {
+          return readlinkSync(`/proc/self/fd/${fd}`) === file;
+        } catch {
+          return false;
+        }
+      }).length;
+    await new Promise<void>((resolve, reject) => {
+      const req = http.get({ hostname: '127.0.0.1', port, path: `/admin/attachments/${firstId()}`, headers: { Cookie: cookie } }, (res) => {
+        res.once('data', () => {
+          res.pause();
+          expect(openCount()).toBe(1);
+          req.destroy();
+          resolve();
+        });
+      });
+      req.on('error', reject);
+    });
+    await vi.waitFor(() => expect(openCount()).toBe(0));
+    await request(`/admin/attachments/${firstId()}`, { Cookie: cookie }, 'HEAD');
+    await vi.waitFor(() => expect(openCount()).toBe(0));
+  });
+});

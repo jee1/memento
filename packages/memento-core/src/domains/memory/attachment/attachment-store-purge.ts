@@ -81,7 +81,7 @@ const UNSAFE_DIR = '복사본 보관 폴더나 그 안의 이 DB 폴더가 링�
  * 받는 폴더와 보관 폴더는 멈춤뿐 아니라 EIO, ENOTCONN, EACCES 도 「겹치지 않음」 이 아니다: 틀리면 받는 폴더의 원본을 지운다.
  * 나머지 폴더의 오류는 적힌 경로로 견준다. 들어가지 못하는 backups 하나 때문에 지운 기억의 복사본이 남지 않게 한다
  */
-async function overlapOf(storeDir: string, dbPath: string, signal?: AbortSignal): Promise<string | null | undefined> {
+export async function overlapOf(storeDir: string, dbPath: string, signal?: AbortSignal): Promise<string | null | undefined> {
   const other: FileStep = (op, late) => storeStep(op, late, signal);
   const known = (step: FileStep): FileStep => (op, late) => step(op, late).catch((error: unknown) => {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;

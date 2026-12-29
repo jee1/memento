@@ -9,6 +9,7 @@ import { logger } from '../../../shared/utils/logger.js';
 import type { CallerMemoryScope } from '../../../shared/utils/owned-ids.js';
 import { selectAttachmentOriginSources } from '../repositories/memory-item-repository.js';
 import { SERVER_LINE_HEADS } from '../../../shared/utils/server-line-heads.js';
+import type { AttachmentDownload } from '../attachment/attachment-download.js';
 import type { CopyPointer, DescriptionStatus, RecallAttachment } from '../attachment/attachment-read-view.js';
 import type { TranscriptionStatus } from '../attachment/attachment-transcription-job.js';
 
@@ -58,6 +59,12 @@ export async function attachmentViewsForMemoryIds(
     logger.warn('첨부 위치를 조회하지 못했다', { error: error instanceof Error ? error.message : String(error) });
     return new Map();
   }
+}
+
+/** 복사본 하나를 연다(10.7). 소유를 보지 않으므로 대시보드에 로그인한 운영자의 요청에서만 부른다 */
+export async function openAttachmentDownload(db: Database.Database, id: string, signal?: AbortSignal): Promise<AttachmentDownload> {
+  const download = await import('../attachment/attachment-download.js');
+  return download.openAttachmentDownload(db, id, signal);
 }
 
 /** 도구 밖 경로(`/api/v1/agent`, MCP 자원)의 부른 쪽. 읽기 스코프는 그 경로가 먼저 확인한다 */
