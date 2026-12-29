@@ -5,12 +5,12 @@
  * - import-missing: 상대 경로 import 나 @memento/ workspace 패키지의 이름과 하위 경로
  * - package-script-missing: package.json scripts 가 부르는 파일
  * - workflow-path-missing: GitHub workflow 의 paths 필터와 실행 파일
- * - docker-copy-missing: 저장소 맨 위 Dockerfile COPY 의 원본(빌드 산출물은 소스 폴더로 바꿔 본다). 하위 폴더의 Dockerfile 은 빌드 기준 폴더를 알 수 없어 보지 않는다
+ * - docker-copy-missing: 저장소 맨 위 Dockerfile COPY, ADD 의 원본(빌드 산출물은 소스 폴더로 바꿔 본다). 하위 폴더의 Dockerfile 은 빌드 기준 폴더를 알 수 없어 보지 않는다
  * - npm-file-not-shipped: npm `files` 로 나가는 스크립트가 안 나가는 저장소 파일을 가리킴
  * - image-file-not-shipped: DB 를 여는 npm 명령이 마지막 이미지에 없는 파일을 가리킴
  *
  * dist 는 빌드 산출물이라 같은 자리의 src 파일이 있으면 있다고 본다.
- * `.dockerignore` 와, `paths: [` 뒤에 줄을 바꾼 배열은 읽지 않는다.
+ * `.dockerignore` 와, `paths: [` 뒤에 줄을 바꾼 배열은 읽지 않는다. 실행 명령은 첫 파일 인자만 본다.
  * 일부러 없는 파일을 가리키는 줄은 EXPECTED 에 까닭과 함께 적는다.
  *
  * 사용법: npx tsx scripts/check-missing-targets.ts [--root=<폴더>] [--format=text|json] [--ci]
@@ -80,7 +80,7 @@ const EXPECTED: readonly { rule: MissingTargetRule; file: string; snippet: strin
 
 const DIST = /(^|\/)dist(?=\/|$)/;
 const sourceOfDist = (path: string): string => path.replace(DIST, '$1src');
-const trimDot = (path: string): string => posix.normalize(path).replace(/^\.\//, '').replace(/\/$/, '');
+const trimDot = (path: string): string => posix.normalize(path).replace(/^\.\//, '').replace(/\/$/, '') || '.';
 
 /** 깨진 JSON 은 알리고 빈 값으로 넘겨 나머지 검사를 잇는다. */
 function readManifest(tree: Tree, path: string): { name?: string; files?: string[]; main?: string; bin?: string | Record<string, string>; scripts?: Record<string, string> } {
@@ -195,7 +195,7 @@ function checkImports(ctx: Context): void {
 function runsMissing(ctx: Context, text: string, baseDirs: readonly string[]): boolean {
   return [...text.matchAll(RUNNER)].map((m) => m[1] ?? '').filter((target) => !target.includes('node_modules/')).some((target) => {
     const candidates = baseDirs.map((dir) => trimDot(posix.join(dir, target)));
-    return !candidates.some((path) => path.startsWith('..') || ctx.provides(path));
+    return candidates.some((path) => !path.startsWith('..')) && !candidates.some((path) => ctx.provides(path));
   });
 }
 
@@ -215,10 +215,10 @@ function checkPackageScripts(ctx: Context): void {
 const unquote = (text: string): string => text.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 function checkWorkflows(ctx: Context): void {
-  // GitHub 필터의 `*` 는 점으로 시작하는 이름도 맞추고 `?` 는 앞 글자가 0~1개라는 뜻이라, matchesGlob 에 맞게 바꾼다.
+  // GitHub 필터의 `*` 는 점으로 시작하는 이름도 맞추고, `**.js` 는 하위 폴더까지 보고, `?` 는 앞 글자가 0~1개라는 뜻이라 matchesGlob 에 맞게 바꾼다.
   const candidates = ctx.paths.flatMap((p) => [p, p.replace(/(^|\/)\./g, '$1')]);
   const globMissing = (filter: string): boolean => {
-    const glob = filter.replace(/([^*/])\?/g, '{$1,}');
+    const glob = filter.replace(/(^|\/)\*\*(?=[^/])/g, '$1**/*').replace(/([^*/])\?/g, '{$1,}');
     return glob !== '' && !glob.startsWith('!') && !candidates.some((p) => matchesGlob(p, glob));
   };
   for (const path of ctx.paths.filter((p) => /^\.github\/workflows\/.+\.ya?ml$/.test(p))) {
@@ -268,19 +268,19 @@ function readDockerfile(text: string): { copies: CopyLine[]; finalStages: Set<nu
   for (const { command, line, snippet } of dockerCommands(text)) {
     const stageLine = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(command);
     if (stageLine) stages.push({ base: (stageLine[1] ?? '').toLowerCase(), name: stageLine[2]?.toLowerCase() });
-    const args = /^COPY\s+((?:--\S+\s+)*)(.+)$/i.exec(command);
+    const args = /^(?:COPY|ADD)\s+((?:--\S+\s+)*)(.+)$/i.exec(command);
     if (!args) continue;
     const from = /--from=(\S+)/.exec(args[1] ?? '')?.[1];
     const rest = (args[2] ?? '').trim();
     const words = rest.startsWith('[') ? [...rest.matchAll(/"([^"]*)"/g)].map((m) => m[1] ?? '') : rest.split(/\s+/);
     // `COPY <<EOF` 는 파일이 아니라 이어지는 글을 넣는다.
-    copies.push({ sources: words.slice(0, -1).filter((w) => !w.startsWith('<<')), from, line, snippet, stage: stages.length - 1 });
+    copies.push({ sources: words.slice(0, -1).filter((w) => !/^(?:<<|https?:|git@)/.test(w)), from, line, snippet, stage: stages.length - 1 });
   }
   const finalStages = new Set(stages.length > 0 ? [stages.length - 1] : []);
   for (const i of finalStages) {
     const wholeCopies = copies.filter((c) => c.stage === i && c.sources.some((source) => /^\/app\/?$/.test(source)));
     for (const name of [stages[i]?.base, ...wholeCopies.map((c) => c.from?.toLowerCase())]) {
-      const from = stages.slice(0, i).findLastIndex((stage) => stage.name !== undefined && stage.name === name);
+      const from = /^\d+$/.test(name ?? '') ? Number(name) : stages.slice(0, i).findLastIndex((stage) => stage.name !== undefined && stage.name === name);
       if (from >= 0) finalStages.add(from);
     }
   }
@@ -290,7 +290,7 @@ function readDockerfile(text: string): { copies: CopyLine[]; finalStages: Set<nu
 /** 이미지 안 `/app/...` 경로를 저장소 경로로 바꾼다. 저장소와 무관한 경로는 undefined. */
 function repoPathOfCopy(copy: CopyLine, source: string): string | undefined {
   const path = copy.from === undefined ? source.replace(/^\/(?=.)/, '') : /^\/app\/(.+)$/.exec(source)?.[1];
-  return path === undefined || path.startsWith('node_modules') || path.includes('$') ? undefined : trimDot(path);
+  return path === undefined || /(?:^|\/)node_modules(?:\/|$)/.test(path) || path.includes('$') ? undefined : trimDot(path);
 }
 
 function checkDockerfiles(ctx: Context): void {
@@ -322,10 +322,12 @@ function checkNpmFiles(ctx: Context): void {
     const source = parseSource(path, text);
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
+        const relative = trimDot(posix.join(posix.dirname(path), node.text));
+        // 상대 경로가 산출물이면 파일 목록에 없으므로 경로 그대로 나가는지 본다.
         const targets = /^\.\.?\/./.test(node.text)
-          ? [ctx.resolveModule(trimDot(posix.join(posix.dirname(path), node.text))) ?? '']
-          : [...node.text.matchAll(REPO_PATH)].map((m) => m[1] ?? '');
-        if (targets.some((t) => ctx.isFile(t) && !isShipped(t))) {
+          ? [ctx.resolveModule(relative) ?? (DIST.test(relative) && ctx.providesModule(relative) ? relative : undefined)]
+          : [...node.text.matchAll(REPO_PATH)].map((m) => m[1] ?? '').filter(ctx.isFile);
+        if (targets.some((t) => t !== undefined && !isShipped(t))) {
           const at = lineAt(source, node.getStart(source));
           ctx.report('npm-file-not-shipped', path, at.line, at.snippet);
         }

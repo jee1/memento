@@ -201,6 +201,27 @@ describe('checkMissingTargets 무늬와 복사 방식', () => {
     })).toEqual(['npm-file-not-shipped:scripts/a.js:4']);
   });
 
+  it('cd .. 가 있어도 다른 명령의 없는 파일을 잡고, ** 가 붙은 무늬는 하위 폴더까지 본다', () => {
+    expect(rules({
+      '.github/workflows/ci.yml': lines("paths: ['**.js']", '  - run: cd ..', '  - run: node scripts/gone.mjs'),
+      'src/a.js': '',
+    })).toEqual(['workflow-path-missing:.github/workflows/ci.yml:3']);
+  });
+
+  it('npm 으로 나가는 스크립트가 안 나가는 dist 를 가리킴', () => {
+    const files = { 'scripts/a.js': "import '../packages/a/dist/i.js';", 'packages/a/src/i.ts': '' };
+    expect(rules({ ...files, 'package.json': '{"files": ["scripts/a.js"]}' })).toEqual(['npm-file-not-shipped:scripts/a.js:1']);
+    expect(rules({ ...files, 'package.json': '{"files": ["scripts/a.js", "packages/a/dist"]}' })).toEqual([]);
+  });
+
+  it('ADD, 패키지 안 node_modules, ./ 전체 복사, 번호로 적은 단계', () => {
+    expect(rules({ Dockerfile: lines('FROM n', 'ADD gone/ ./', 'ADD https://a.b/c.tgz ./', 'COPY --from=b /app/packages/a/node_modules ./x') }))
+      .toEqual(['docker-copy-missing:Dockerfile:2']);
+    const files = { 'package.json': '{"scripts": {"a": "tsx scripts/a.ts"}}', 'scripts/a.ts': 'openDb();' };
+    expect(rules({ ...files, Dockerfile: lines('FROM n', 'COPY ./ ./') })).toEqual([]);
+    expect(rules({ ...files, Dockerfile: lines('FROM n', 'COPY . .', 'FROM n', 'COPY --from=0 /app ./') })).toEqual([]);
+  });
+
   it('따옴표로 감싼 파일과 scripts 안의 줄 번호', () => {
     expect(rules({
       'package.json': lines('{"version": "1",', '"scripts": {', '"version": "node \\"scripts/gone.js\\""', '}}'),
