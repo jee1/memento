@@ -188,15 +188,14 @@
     status.textContent = '전체 본문을 불러오는 중…';
     try {
       const contents = await Promise.all([row.old_memory_id, row.new_memory_id].map(async function (id) {
-        const response = await ns.apiFetch('/admin/memory/items/' + encodeURIComponent(id));
-        if (!response.ok) {
+        const result = await ns.request('/admin/memory/items/' + encodeURIComponent(id));
+        if (!result.ok) {
           throw new Error('Memory body request failed');
         }
-        const data = await response.json();
-        if (!data.memory || typeof data.memory.content !== 'string') {
+        if (!result.data.memory || typeof result.data.memory.content !== 'string') {
           throw new Error('Memory body is missing');
         }
-        return data.memory.content;
+        return result.data.memory.content;
       }));
       const bodies = wrap.querySelectorAll('.sc-preview');
       contents.forEach(function (content, index) {
@@ -270,26 +269,31 @@
     }
   }
 
+  /** 쓰기 실패 문구를 고른다. 4xx 는 실패로 단정, 그 밖(연결 실패, 2xx 인데 JSON 아님, 5xx)은 결과를 모른다고 알린다. */
+  function actionFailureText(status, data) {
+    if (status >= 400 && status < 500) {
+      return S.actionFailed(data.code || data.error || String(status));
+    }
+    return S.actionUnknown(data.code || data.error || (status ? String(status) : '연결 실패'));
+  }
+
   async function postAction(action, id, reason, extra) {
     if (state.inFlight) {
       return;
     }
     state.inFlight = true;
     try {
-      const response = await ns.apiFetch('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
+      const result = await ns.request('/admin/memory/supersede-candidates/' + encodeURIComponent(id) + '/' + action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ reason: reason || 'dashboard' }, extra)),
       });
-      const data = await response.json().catch(function () {
-        return {};
-      });
-      if (data.code === 'judged_again') {
+      if (result.data.code === 'judged_again') {
         await reloadSamePair(id);
         return;
       }
-      if (!response.ok) {
-        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
+      if (!result.ok) {
+        setStatus(actionFailureText(result.status, result.data));
         return;
       }
       if (action !== 'apply') {
@@ -313,7 +317,7 @@
     }
     state.inFlight = true;
     try {
-      const response = await ns.apiFetch(
+      const result = await ns.request(
         '/admin/memory/items/' + encodeURIComponent(row.old_memory_id) + '/supersede/restore',
         {
           method: 'POST',
@@ -324,11 +328,8 @@
           }),
         },
       );
-      const data = await response.json().catch(function () {
-        return {};
-      });
-      if (!response.ok) {
-        setStatus(S.actionFailed(data.code || data.error || String(response.status)));
+      if (!result.ok) {
+        setStatus(actionFailureText(result.status, result.data));
         return;
       }
       await loadList();
@@ -358,12 +359,12 @@
   /** pickSelected 가 '' 를 돌려주면 아무 행도 고르지 않는다. */
   async function loadList(pickSelected) {
     setStatus('불러오는 중…');
-    const response = await ns.apiFetch(ns.buildListUrl());
-    if (!response.ok) {
+    const result = await ns.request(ns.buildListUrl());
+    if (!result.ok) {
       setStatus(S.loadFailed);
       return false;
     }
-    const data = await response.json();
+    const data = result.data;
     state.candidates = data.candidates || [];
     state.pagination = data.pagination || null;
     if (pickSelected) {

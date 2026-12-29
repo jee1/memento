@@ -502,3 +502,85 @@ describe('supersede candidates dashboard panel (#1618)', () => {
     expect(page.applyBodies.map((body) => JSON.parse(body))).toEqual([{ reason: 'dashboard' }]);
   });
 });
+
+describe('supersede candidates panel: request failures', () => {
+  type Harness = ReturnType<typeof createHarness>;
+  const brokenBody = async () => {
+    throw new SyntaxError('Unexpected token <');
+  };
+  const failures: Array<{ failure: string; respond: () => Promise<MemoryResponse> }> = [
+    { failure: 'network', respond: () => Promise.reject(new TypeError('Failed to fetch')) },
+    { failure: '500', respond: async () => ({ ok: false, status: 500, json: brokenBody }) },
+    { failure: '200 non-JSON', respond: async () => ({ ok: true, status: 200, json: brokenBody }) },
+  ];
+  const status = (page: Harness) => page.elements.get('sc-status-line')!.textContent;
+  const click = async (page: Harness, id: string) => {
+    page.elements.get(id)!.listeners.click![0]!();
+    await flushPromises();
+  };
+  const reads = [
+    { path: '새로고침', run: (page: Harness) => click(page, 'sc-refresh-btn') },
+    { path: '필터', run: (page: Harness) => click(page, 'sc-filter-apply') },
+    {
+      path: '펼치기',
+      run: async (page: Harness) => {
+        page.section.listeners.toggle![0]!();
+        await flushPromises();
+      },
+    },
+    { path: '초기화', run: (page: Harness) => page.init() },
+  ];
+
+  it.each(reads.flatMap((read) => failures.map((f) => ({ ...read, ...f }))))(
+    '$path: $failure 면 불러오기 실패와 다시 할 방법을 알린다',
+    async ({ run, respond }) => {
+      const page = createHarness();
+      await page.init();
+      page.fetchMock.mockImplementation(respond);
+      await run(page);
+      expect(status(page)).toContain('불러오지 못했습니다');
+      expect(status(page)).toContain('「새로고침」');
+    },
+  );
+
+  const writes = [
+    { button: '.sc-btn-apply', row: CANDIDATE },
+    { button: '.sc-btn-restore', row: { ...CANDIDATE, lifecycle_status: 'applied' } },
+    { button: '.sc-btn-dismiss', row: CANDIDATE },
+    { button: '.sc-btn-keep', row: { ...CANDIDATE, lifecycle_status: 'applied', restore_review: true } },
+  ];
+
+  it.each(writes.flatMap((write) => failures.map((f) => ({ ...write, ...f }))))(
+    '$button: $failure 면 결과 미확인을 알리고, 다시 누를 때만 다시 보낸다',
+    async ({ button, row, respond }) => {
+      const page = createHarness(undefined, [row]);
+      await page.init();
+      page.fetchMock.mockClear();
+      page.fetchMock.mockImplementation(respond);
+      const press = async () => {
+        page.detail.querySelector(button)!.listeners.click![0]!();
+        await flushPromises();
+      };
+
+      await press();
+      expect(status(page)).toContain('결과를 확인하지 못했습니다');
+      expect(status(page)).toContain('「새로고침」');
+      expect(page.fetchMock).toHaveBeenCalledTimes(1);
+
+      await press();
+      expect(page.fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('4xx 거절은 다시 누르라고 하지 않고 코드만 알린다', async () => {
+    const page = createHarness(undefined, [CANDIDATE], {
+      ok: false,
+      status: 403,
+      json: async () => ({ code: 'SUPERSEDE_APPLY_DISABLED' }),
+    });
+    await page.init();
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    expect(status(page)).toBe('요청 실패: SUPERSEDE_APPLY_DISABLED');
+  });
+});

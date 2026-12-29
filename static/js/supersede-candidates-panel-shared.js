@@ -5,7 +5,7 @@
 
   ns.LIST_URL = '/admin/memory/supersede-candidates?page_size=25&page=1';
   ns.S = {
-    loadFailed: '대체 후보 목록을 불러오지 못했습니다.',
+    loadFailed: '대체 후보 목록을 불러오지 못했습니다. 잠시 뒤 「새로고침」을 눌러 다시 시도하세요.',
     empty: '표시할 후보가 없습니다.',
     applyDisabled: '대체 승인이 꺼져 있어 승인할 수 없습니다. 설정 탭에서 켜세요.',
     verdictNotApplicable: '양립 판정 같은 비승인 판정은 서버에서 거절됩니다.',
@@ -28,6 +28,9 @@
     judgedAgainGone: '이 쌍이 다시 판정되어 처리하지 않았습니다. 지금 판정은 이 목록에 없습니다. 필터를 바꿔 확인하세요.',
     actionFailed: function (code) {
       return code ? '요청 실패: ' + code : '요청 실패';
+    },
+    actionUnknown: function (code) {
+      return '요청 결과를 확인하지 못했습니다(' + code + '). 「새로고침」으로 상태를 확인한 뒤 필요하면 다시 누르세요.';
     },
     verdictLabel: {
       confirmed: '확정 대체',
@@ -63,9 +66,25 @@
     }
   };
 
-  ns.apiFetch = function (path, options) {
+  /** 절대 reject 하지 않는다. 연결 실패는 { ok: false, status: 0, data: {} }, 본문이 JSON 객체가 아니면 { ok: false, status: response.status, data: {} }. */
+  ns.request = async function (path, options) {
     const doFetch = typeof mementoAdminFetch === 'function' ? mementoAdminFetch : fetch;
-    return doFetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
+    let response;
+    try {
+      response = await doFetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
+    } catch {
+      return { ok: false, status: 0, data: {} };
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      return { ok: false, status: response.status, data: {} };
+    }
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, status: response.status, data: {} };
+    }
+    return { ok: response.ok, status: response.status, data };
   };
 
   ns.buildListUrl = function () {
