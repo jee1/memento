@@ -684,4 +684,29 @@ describe('supersede candidates panel: request failures', () => {
     await click(page, 'sc-refresh-btn');
     expect(selectedOldId(page)).toBeUndefined();
   });
+
+  it('승인 뒤 재조회 중의 새로고침, 필터, 펼치기는 조회를 더 보내지 않고 처리 중이라고 알린다', async () => {
+    const page = createHarness(undefined, [CANDIDATE, other]);
+    await page.init();
+    let finishList = () => {};
+    serve(page, [other], async () => {
+      page.fetchMock.mockImplementationOnce(() => new Promise((done) => {
+        finishList = () => done({ ok: true, status: 200, json: async () => ({ candidates: [other] }) });
+      }));
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    page.detail.querySelector('.sc-btn-apply')!.listeners.click![0]!();
+    await flushPromises();
+    page.fetchMock.mockClear();
+    await click(page, 'sc-refresh-btn');
+    await click(page, 'sc-filter-apply');
+    page.section.listeners.toggle![0]!();
+    await flushPromises();
+    expect(page.fetchMock).not.toHaveBeenCalled();
+    expect(status(page)).toContain('처리하는 중');
+    finishList();
+    await flushPromises();
+    expect(status(page)).toContain('승인했습니다');
+    expect(selectedOldId(page)).toBeUndefined();
+  });
 });

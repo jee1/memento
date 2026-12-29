@@ -282,7 +282,7 @@
     if (state.inFlight) {
       return;
     }
-    state.inFlight = true;
+    beginWrite();
     const row = state.candidates.find(function (c) {
       return c.id === id;
     });
@@ -302,14 +302,11 @@
         return;
       }
       // 승인 뒤 다음 행을 대신 고르면 빠른 두 번째 클릭이 보지 않은 쌍을 승인한다.
-      const loaded = await loadList(action === 'apply' ? selectNone : undefined);
-      if (loaded !== true) {
+      if (!(await loadList(action === 'apply' ? selectNone : undefined))) {
         state.pinnedPair = pairOf(row);
-      }
-      if (loaded === false) {
         clearList();
         setStatus(S.doneButListFailed);
-      } else if (loaded && action === 'apply') {
+      } else if (action === 'apply') {
         setStatus(S.applied);
       }
     } finally {
@@ -329,9 +326,21 @@
   function pinIfUnknown(status, row) {
     if (status < 400 || status >= 500) {
       state.pinnedPair = pairOf(row);
-      // 쓰기 전에 시작한 조회의 낡은 응답은 버린다.
-      state.loadSeq += 1;
     }
+  }
+
+  /** 처리 중의 조회는 refreshList 가 막고, 앞서 시작한 조회의 응답은 여기서 버린다. */
+  function beginWrite() {
+    state.inFlight = true;
+    state.loadSeq += 1;
+  }
+
+  function refreshList() {
+    if (state.inFlight) {
+      setStatus(S.busy);
+      return;
+    }
+    void loadList();
   }
 
   /** 쓰기 뒤에 목록을 못 읽었으면 화면의 행은 쓰기 전 상태라 눌러서 다시 처리할 수 없게 비운다. */
@@ -346,7 +355,7 @@
     if (state.inFlight) {
       return;
     }
-    state.inFlight = true;
+    beginWrite();
     try {
       const result = await ns.request(
         '/admin/memory/items/' + encodeURIComponent(row.old_memory_id) + '/supersede/restore',
@@ -364,11 +373,8 @@
         pinIfUnknown(result.status, row);
         return;
       }
-      const loaded = await loadList();
-      if (loaded !== true) {
+      if (!(await loadList())) {
         state.pinnedPair = pairOf(row);
-      }
-      if (loaded === false) {
         clearList();
         setStatus(S.doneButListFailed);
       }
@@ -391,7 +397,7 @@
     });
     if (loaded) {
       setStatus(state.selectedId ? S.judgedAgain : S.judgedAgainGone);
-    } else if (loaded === false) {
+    } else {
       clearList();
       setStatus(S.judgedAgainListFailed);
     }
@@ -436,26 +442,22 @@
       state.wired = true;
       const refresh = ns.$('sc-refresh-btn');
       if (refresh) {
-        refresh.addEventListener('click', function () {
-          void loadList();
-        });
+        refresh.addEventListener('click', refreshList);
       }
       const applyFilter = ns.$('sc-filter-apply');
       if (applyFilter) {
-        applyFilter.addEventListener('click', function () {
-          void loadList();
-        });
+        applyFilter.addEventListener('click', refreshList);
       }
       if (section) {
         section.addEventListener('toggle', function () {
           if (section.open) {
-            void loadList();
+            refreshList();
           }
         });
       }
     }
     if (section && section.open) {
-      void loadList();
+      refreshList();
     }
   }
 
