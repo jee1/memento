@@ -13,7 +13,7 @@ import { overlapOf } from './attachment-store-purge.js';
 import type { StoredCopyRow } from './attachment-store-rows.js';
 
 const ROW_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** 1GiB 를 보내는 동안 RSS 증가가 256KB 조각은 73~108MiB, 64KB 조각은 66~71MiB 였다(상한 100MB) */
+/** 1GiB 를 보내는 동안 RSS 증가가 256KB 조각은 73~108MiB, 64KB 조각은 일곱 번에 10~95MiB 였다(상한 100MB) */
 const CHUNK_BYTES = 64 * 1024;
 /** 줄에서 기다린 시간까지 센, 첫 바이트를 보내기 전의 상한 */
 const OPEN_LIMIT_MS = 30_000;
