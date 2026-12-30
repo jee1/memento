@@ -60,9 +60,11 @@ const SEPARATED = separatedNumber({ gap: GAP, beside: `${GAP}?`, afterMonth: `(?
 
 const DAY = String.raw`${YEAR}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])`;
 const GAPS = `${GAP}{1,2}`;
-/** 날짜나 시각에 이어진 숫자는 번호로 보지 않는다. 다른 번호에 빗금으로 이어지거나 `본사1:` 뒤에 적은 숫자는 날짜나 시각이 아니다. */
+/** 앞선 규칙이 남긴 표식 */
+const MASKED = String.raw`\[REDACTED:[A-Z_]{1,40}(?:#\d{1,9})?\]`;
+/** 날짜나 시각에 이어진 숫자는 번호로 보지 않는다. 다른 번호나 표식에 빗금으로 이어지거나 `본사1:` 뒤에 적은 숫자는 날짜나 시각이 아니다. */
 const NOT_AFTER_DATE = String.raw`(?:(?<!\d[-/:])|(?<=[a-z가-힣](?<!\dt|오[전후]|새벽|아침|저녁|밤|낮)\d{1,3}:)|(?<=\d:)(?=0\d{8})`
-  + String.raw`|(?<=(?:\d{3}[${HYPHEN}.) \t\u00a0${JOINER}]{1,3}|\d{5})\d{4}\/)|(?<=[${HYPHEN}.) \t\u00a0${JOINER}](?!${DAY})\d{8}\/))`;
+  + String.raw`|(?<=(?:(?:\d{3}|${MASKED}\d{0,2})[${HYPHEN}.) \t\u00a0${JOINER}]{1,3}\d{4}|\d{9}|${MASKED}\d{1,8})\/)|(?<=[${HYPHEN}.) \t\u00a0${JOINER}](?!${DAY})\d{8}\/))`;
 /** 표에서 옮긴 글처럼 빈칸을 넓게 두고 적은 번호 */
 const WIDE = separatedNumber({ gap: GAPS, beside: `${GAP}{0,2}`, afterMonth: `(?<=(?:${MONTH})${GAP}?)`, notAfterDate: NOT_AFTER_DATE, abroad: SERVICE_ABROAD });
 /** 휴대전화 앞의 두세 자리는 목록 번호다. 뒤의 번호를 따로 찾는다. 소수점처럼 붙은 점 뒤에서는 번호가 시작하지 않으므로 함께 본다. */

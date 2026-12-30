@@ -153,6 +153,7 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     }
     const glued = [['900101', '8210246'].join(''), '1357'].join(' ');
     expect(numberEnds(glued)(4)).toBe(glued.length);
+    expect(numberEnds(['8210246021023', '1357'].join(' '))(1)).toBe('8210246021023'.length);
     for (const after of [' 1024 2048', '\n20261231 143000', ' 512 1024']) {
       expect(numberEnds(`02 2468 3070${after}`)(2)).toBe('02 2468 3070'.length);
       expect(redactOutboundText(`--password 0412\uFF10\uFF11\uFF10 2468 3070${after} 끝`).endsWith(`${after} 끝`)).toBe(true);
@@ -189,6 +190,23 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
           if (last !== '0505' || !head.includes('415')) expect(redactOutboundText(text)).toBe(masked);
         }
       }
+    }
+  });
+
+  it('가린 자리 뒤에 숫자와 빗금을 두고 적은 번호도 가린다', () => {
+    const next = ['02 465 7913', '031  465 7913'];
+    for (const number of next) {
+      for (const text of [`--password 0412\uFF10\uFF11\uFF10 2468 1357 1024/${number} 끝`, `--password 0412\uFF10\uFF11\uFF10 2468 \uFF11\uFF13\uFF15\uFF17 1024/${number} 끝`]) {
+        for (const masked of [redactOutboundText(text), redactOutboundText(redactText(text))]) {
+          expect(masked).toMatch(/ 1024\/\[REDACTED:PHONE\] 끝$/);
+        }
+      }
+      for (const before of ['[REDACTED:PHONE]1/', '[REDACTED:PHONE]35794682/', '[REDACTED:PHONE]12 1024/', '[REDACTED:PHONE#2] 1024/', '246135792/']) {
+        expect(redactOutboundText([before, number].join(''))).toBe(`${before}[REDACTED:PHONE]`);
+      }
+    }
+    for (const date of ['2026/12/31', '2026/02/03 14:30', '2026/02 1430 1530']) {
+      expect(redactOutboundText(`token=ab12cd34 ${date} 끝`)).toBe(`token=[REDACTED:TOKEN] ${date} 끝`);
     }
   });
 
