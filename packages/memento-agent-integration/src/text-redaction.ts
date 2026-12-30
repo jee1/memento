@@ -6,6 +6,7 @@
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
+import { JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER } from './number-patterns.js';
 import {
   CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainField, isPlainLiteral, isPlainValue, isReference,
@@ -33,8 +34,6 @@ const IDENTIFIER_KEY = /(?:^|_)(?:id|sha256|hash)$/i;
 
 /** 낱말의 첫머리. 글자로 적힌 `\\n` 바로 뒤도 첫머리로 본다. */
 const START = String.raw`(?:\b|(?<=\\[nrt]))`;
-/** 숫자 값의 첫머리. 낱말, `-`, 소수점 뒤에서는 시작하지 않는다. */
-const NUMBER_START = String.raw`(?:(?<![\w-]|\d\.)|(?<=\\[nrt]))`;
 
 function pattern(source: string, flags = 'g'): RegExp {
   // eslint-disable-next-line security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다
@@ -112,7 +111,7 @@ const PASS_FIELD = pattern(
   'gi',
 );
 const CLI_SECRET_FLAG =
-  /(--(?:[a-z0-9]{1,20}-){0,3}(?:password|passwd|token|secret(?:-(?:access-)?key)?|access-key|api-?key)\s{1,8})(?![:=])("[^"\n]*"|'[^'\n]*'|[!-~]+)/gi;
+  /(--(?:[a-z0-9]{1,20}-){0,3}(?:password|passwd|token|secret(?:-(?:access-)?key)?|access-key|api-?key)\s{1,8})(?![:=])("[^"\n]*"|'[^'\n]*'|[!-~\uFDD0]+)/gi;
 /** curl 의 `-u user:password`. 다른 명령의 `-u uid:gid` 와 가르려고 앞에 curl 이 있는지 따로 본다. */
 const CURL_USER_QUOTED =
   /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)(\\{0,4}["'])([^:"'\n[]{1,200}:)((?:(?!\2)[^\n]){1,300})(?=\2)/g;
@@ -122,13 +121,13 @@ const CURL_USER =
 const CURL_USER_INNER_QUOTED =
   /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)()([^\s:"'[]{1,200}:(\\{0,4}["']))((?:(?!\4)[^\n]){1,300})(?=\4)/g;
 const CURL_LOOKBACK = 2_000;
-const BEARER_VALUE = pattern(String.raw`(${START}Bearer\s{1,8})([A-Za-z0-9._~+/-]{16,}=*)`, 'gi');
+const BEARER_VALUE = pattern(String.raw`(${START}Bearer\s{1,8})([A-Za-z0-9._~+/${JOINER}-]{16,}=*)`, 'gi');
 
 const KOREAN_SECRET = pattern(
   String.raw`(비밀번호|비번|패스워드|암호|토큰|시크릿|(?:API|인증|접속|비밀|액세스|보안)\s?키)`
   + String.raw`(\s?(?:는|은|가|이|를|을)\s{0,3}|\s{0,3}[:=]\s{0,3}|\s{1,3})`
   + '(["\'`「『*(]{0,3})'
-  + '([!#-&(-_a-~]{4,128})'
+  + String.raw`([!#-&(-_a-~${JOINER}]{4,128})`
   + '(?=["\'`」』*).,!?]{0,3}(?:\\s{0,3}'
   + '(?:(입니다|이에요|예요|이야(?!기)|이다|임(?![가-힣])|이고|이며|이었|였|인데|이니까|에요|(?:야|고)(?![가-힣]))'
   + '|((?:으로|로)(?![가-힣])|라고|이라)'
@@ -138,12 +137,7 @@ const KOREAN_SECRET = pattern(
 );
 const KOREAN_PASSWORD_LABEL = /^(?:비밀번호|비번|패스워드|암호)$/;
 const ENGLISH_PASSWORD =
-  /(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'`]?)((?:(?!["'`])[!-~]){6,128})(?=["'`]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))/gim;
-/** `order id`, `run id` 뒤의 숫자는 사람이 아니라 일의 번호다. */
-const NOT_AFTER_JOB_ID = String.raw`(?<!\b(?:order|run|build|job|invoice|ticket)\s?(?:id|no\.?|number)[\s:#=]{1,3})`;
-const RESIDENT_NUMBER = pattern(
-  String.raw`${NOT_AFTER_JOB_ID}${NUMBER_START}\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\s?-\s?[1-8]\d{6}(?![\w-])`,
-);
+  /(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'`]?)((?:(?!["'`])[!-~\uFDD0]){6,128})(?=["'`]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))/gim;
 const LABELED_RESIDENT_NUMBER = /(주민(?:등록)?\s?번호[^\d\n]{0,12})\d{6}[\s-]{0,3}\d{7}(?!\d)/g;
 
 const COMMIT_CONTEXT = /(?:\b(?:commit|HEAD|tree|parent|merge)\s{1,3}|\/(?:commit|commits|blob|tree)\/|커밋\s{1,3})$/i;
@@ -164,15 +158,9 @@ const THREE_PARTS = /(?<![\w-])([\w-]{11,})\.[\w-]{8,}\.[\w-]{8,}\b/g;
 const EMAIL_ADDRESS = String.raw`[A-Z0-9_][A-Z0-9._%+-]*@[A-Z0-9.-]+\.[A-Z]{2,}\b`;
 const TRAILING_RULES: Array<[RedactionRule, RegExp]> = [
   ['EMAIL', pattern(String.raw`(?<![A-Z0-9._%+-])(?<lead>[.%+-]*)${EMAIL_ADDRESS}(?:[.%+-]+${EMAIL_ADDRESS})*`, 'gi')],
-  ['PHONE', pattern(String.raw`${NOT_AFTER_JOB_ID}${NUMBER_START}(?:(?:\+?82[\s.-]?)(?:\(0\))?0?1[016789]|01[016789])[\s.-]\d{3,4}[\s.-]\d{4}(?![\w-])`)],
-  ['PHONE', pattern(String.raw`${NUMBER_START}(?:010|\+82\s?10)\d{8}(?![\w-])`)],
-  ['PHONE', /(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}(?!\w)/g],
+  ...PHONE_NUMBERS.map((number): [RedactionRule, RegExp] => ['PHONE', number]),
   ['HIGH_ENTROPY_SECRET', /\b(?=[A-Za-z0-9]{32,}\b)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]+\b/g],
 ];
-
-/** 띄어 쓴 번호는 먼저 통째로 바꾼다. */
-const SPACED_NUMBERS = [['CREDENTIAL', RESIDENT_NUMBER] as const, ...TRAILING_RULES.filter(([rule]) => rule === 'PHONE')]
-  .map(([rule, number]): [RedactionRule, RegExp] => [rule, pattern(String.raw`(?:${number.source})(?!@[\w.-]{1,100}\.[A-Za-z]{2})`)]);
 
 function increment(counts: RedactionCounts, rule: RedactionRule): void {
   counts.set(rule, (counts.get(rule) ?? 0) + 1);
@@ -305,7 +293,7 @@ function redactCredentialsInCommands(text: string, counts: RedactionCounts): str
   const maskCurlUser = (
     match: string, flag: string, quote: string, user: string, password: string, offset: number, whole: string,
   ): string =>
-    isReference(password) || password.startsWith('[REDACTED:') || /^\d+:\d+$/.test(`${user}${password}`)
+    isReference(password) || isAlreadyMasked(password) || /^\d+:\d+$/.test(`${user}${password}`)
       || !isCurlCommand(whole, offset)
       ? match
       : `${flag}${quote}${user}${maskLogin()}`;
@@ -373,10 +361,8 @@ function redactSentences(text: string, counts: RedactionCounts): string {
     });
 }
 
-/** @param only 이 모양이 든 자리만 바꾼다 */
-function redactMatches(text: string, rules: Array<[RedactionRule, RegExp]>, counts: RedactionCounts, only?: RegExp): string {
+function redactMatches(text: string, rules: Array<[RedactionRule, RegExp]>, counts: RedactionCounts): string {
   return rules.reduce((current, [rule, pattern]) => current.replace(pattern, (...args: unknown[]) => {
-    if (only && !only.test(String(args[0]))) return String(args[0]);
     increment(counts, rule);
     const groups = args.at(-1);
     const lead = typeof groups === 'object' && groups !== null ? (groups as Record<string, string>).lead ?? '' : '';
@@ -405,9 +391,9 @@ function redactJwt(text: string, counts: RedactionCounts): string {
 }
 
 export function redactString(value: string, counts: RedactionCounts): string {
-  let text = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK]], counts);
-  text = redactMatches(text, SPACED_NUMBERS, counts, /\s/);
-  text = redactSecretMaps(text, counts);
+  const spaced = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK]], counts);
+  const joined = joinNumbers(spaced);
+  let text = redactSecretMaps(joined, counts);
   text = redactAssignments(text, counts);
   text = redactCredentialsInCommands(text, counts);
   text = redactSentences(text, counts);
@@ -420,7 +406,8 @@ export function redactString(value: string, counts: RedactionCounts): string {
     increment(counts, 'CREDENTIAL');
     return `${label}[REDACTED:CREDENTIAL]`;
   });
-  return redactShapes(text, counts);
+  text = redactShapes(text, counts);
+  return joined === spaced ? text : redactMatches(text, [['PHONE', PART_OF_NUMBER]], counts);
 }
 
 /** 이름이 없어도 모양만으로 아는 값을 바꾼다. */
