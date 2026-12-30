@@ -124,14 +124,40 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
   });
 
   it('번호의 가운데에서 끝난 자리는 번호의 끝까지 넓힌다', () => {
-    for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357', ['+82', '(0)', '10', '2468', '1357'].join('  -  ')]) {
+    for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357', '\uFF0B\uFF18\uFF12 \uFF08\uFF10\uFF09\uFF11\uFF10 2468 1357', ['+82', '(0)', '10', '2468', '1357'].join('  -  ')]) {
       const text = `${MIXED} ${number}, 다음`;
       const [start, end] = [text.indexOf(number), text.indexOf(',')];
       expect([start + 3, start, end].map(numberEnds(text))).toEqual([end, start, end]);
     }
     const listed = ['01) ', ['010', '2468', '1357'].join('  -  ')].join('');
     for (const at of [6, 12, 18]) expect(numberEnds(listed)(at)).toBe(listed.length);
-    for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468', '0412 1024 2048', '123456 1024000']) expect(numberEnds(text)(4)).toBe(4);
+    for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468', '0412 1024 2048', '123456 1024000', '1202 2468 1024', '02 2468 10240']) expect(numberEnds(text)(4)).toBe(4);
+    const joined = ['415', '010', '2468', '1357'].join(' ');
+    expect([5, 12].map(numberEnds(joined))).toEqual([joined.length, joined.length]);
+  });
+
+  it('한 자리에서 여러 꼴로 읽히는 번호는 온전하게 끝나는 꼴의 끝을 쓴다', () => {
+    const wide = (written: string): string => written.replace(/\d/g, (char) => String.fromCharCode(char.charCodeAt(0) + 0xfee0));
+    const [birth, rest] = ['021023', '1357946'];
+    for (const between of [' - ', '-', ' ']) expect(numberEnds(birth + between + rest)(4)).toBe((birth + between + rest).length);
+    expect([6, 11].map(numberEnds(`${birth} 1357${wide('946')}`))).toEqual([14, 14]);
+    expect(numberEnds(`02 2461357${wide('23')}`)(2)).toBe(10);
+    for (const masked of [redactOutboundText, (text: string) => redactOutboundText(redactText(text))]) {
+      expect(masked(`--password 0412${wide(birth)} - ${rest} 끝`)).not.toMatch(/1357|946/);
+    }
+  });
+
+  it('번호의 마지막 토막 가운데서는 다음 번호를 찾지 않는다', () => {
+    for (const joined of [['02 2460505', '246', '1357'].join(' '), ['02 2460505', '2010', '2468', '1357'].join(' ')]) {
+      expect(numberEnds(joined)(2)).toBe(joined.length);
+    }
+    const glued = [['900101', '8210246'].join(''), '1357'].join(' ');
+    expect(numberEnds(glued)(4)).toBe(glued.length);
+    for (const after of [' 1024 2048', '\n20261231 143000', ' 512 1024']) {
+      expect(numberEnds(`02 2468 3070${after}`)(2)).toBe('02 2468 3070'.length);
+      expect(redactOutboundText(`--password 0412\uFF10\uFF11\uFF10 2468 3070${after} 끝`).endsWith(`${after} 끝`)).toBe(true);
+      expect(numberEnds(`900101 1802674${after}`)(4)).toBe('900101 1802674'.length);
+    }
   });
 
   it('값 뒤에 번호나 다른 숫자를 이어 적어도 값과 번호의 끝을 섞지 않는다', () => {
@@ -150,6 +176,36 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
         }
       }
       for (const after of [' 1024 2048', '\n20261231 끝', '\n- 2048 4096']) expect(redactText(`${name}q0412${after}`).endsWith(after)).toBe(true);
+    }
+  });
+
+  it('온전한 번호 뒤에 이어 적은 숫자는 그대로 둔다', () => {
+    for (const head of ['010-2468-', '031-246-', '+82 10-2468-', '415-555-', '(415) 555-']) {
+      for (const last of ['1357', '0505', '0212', '8231']) {
+        for (const after of [' 1024 2048 끝', '\n20261231 143000 끝', '\n2026 1230 끝', ' 512 256 끝']) {
+          const [text, masked] = [`문의 ${head}${last}${after}`, `문의 [REDACTED:PHONE]${after}`];
+          expect(redactText(text)).toBe(masked);
+          // 보내는 글에서는 해외 번호의 끝 네 자리가 050x 이면 뒤의 숫자까지 번호로 읽는다.
+          if (last !== '0505' || !head.includes('415')) expect(redactOutboundText(text)).toBe(masked);
+        }
+      }
+    }
+  });
+
+  it('전각과 반각을 붙여 적거나 두 번호를 이어 적어도 번호를 끝까지 가린다', () => {
+    const wide = (written: string): string => written.replace(/[\d_]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 0xfee0));
+    const [first, second] = [['2468', '1357'].join('-'), ['3579', '4681'].join('-')];
+    for (const text of [
+      `--password 02${wide('010')} ${second.replace('-', ' ')}`,
+      ...['010', '070'].flatMap((area) => [
+        `/+82 10-${second.replace('-', wide('_'))} 끝`,
+        `/82 10  ${second.replace('-', '.')}${wide('1')}`,
+        `/031) ${second}, 끝`,
+      ].map((next) => `--password 0412${wide(area)} ${first}${next}`)),
+    ]) {
+      for (const masked of [redactOutboundText(text), redactOutboundText(redactText(text))]) {
+        expect(masked, text).not.toMatch(/2468|1357|3579|4681/);
+      }
     }
   });
 
