@@ -37,6 +37,8 @@ beforeEach(async () => {
   const core = await createMementoCore({ dbPath: path.join(base, 'memory.db') });
   ctx = { db: core.db, services: core.services };
   await ctx.services.batchScheduler?.stop();
+  // 기동 때의 첫 복사본 정리는 기다리지 않고 돈다. 늦게 돌면 시험이 지운 기억의 복사본을 되살리기 전에 지운다. 멈추며 끝까지 기다린다
+  await ctx.services.attachmentStore?.stop();
   kit = await import('@memento/core/domains/memory/attachment/__tests__/store-test-kit.js');
   const { __test, cleanup } = await import('./http-server.js');
   __test.setTestDependencies({ database: ctx.db, serverServices: ctx.services });
