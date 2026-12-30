@@ -3,10 +3,10 @@
  *
  * 저장된 글은 바뀌지 않으므로, 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다.
  */
-import { JOINER, NOT_AFTER_JOB_ID, type ReplaceNumbers } from './number-patterns.js';
+import { JOINER, LONG_DASH, NOT_AFTER_JOB_ID, type ReplaceNumbers } from './number-patterns.js';
 import { mapEntries, plainMark, redactValue, redactWith, type Mark } from './text-redaction.js';
 
-const HYPHEN = String.raw`\-\u2010-\u2015\u2212\uff0d`;
+const HYPHEN = String.raw`\-${LONG_DASH}`;
 const GAP = String.raw`[ \t\u00a0${JOINER}]`;
 const BREAK = String.raw`(?:${GAP}?[${HYPHEN}._]${GAP}?|\)${GAP}?|${GAP})`;
 const DASH = String.raw`${GAP}?[${HYPHEN}]${GAP}?`;

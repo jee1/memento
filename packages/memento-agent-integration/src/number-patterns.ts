@@ -9,6 +9,8 @@ import type { RedactionRule } from './types.js';
 
 /** 글에는 쓰지 않는 코드 값(U+FDD0 부터 32개). 정규식의 `[]` 안에 넣는 글로 적는다. */
 export const JOINER = String.raw`\uFDD0-\uFDEF`;
+/** `-` 말고 번호를 나누는 데 쓰는 줄표 */
+export const LONG_DASH = String.raw`\u2010-\u2015\u2212\uff0d`;
 const FIRST_JOINER = 0xfdd0;
 /** 정규식의 `\s` 가 받는 글자 */
 const SPACES = ' \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';

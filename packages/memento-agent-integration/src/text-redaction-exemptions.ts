@@ -65,14 +65,14 @@ const HANGUL_ONLY = /^[가-힣ㄱ-ㅎㅏ-ㅣ.,!?()~]+$/;
 /** `password: 없음` 처럼 값 대신 상태나 종류를 적은 한글. `=` 뒤의 한글은 값으로 본다. */
 const HANGUL_STATE = /^(?:없음|있음|필수|선택|생략|미정|미설정|문자열|숫자|비밀번호|토큰|시크릿)[.,!?)]{0,2}$/;
 /** `/etc/app`, `~/keys`, `C:\work` */
-export const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
-export const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
+const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
+const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
 const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|html?|css|py|sh|txt|log|xml|csv|png|jpe?g|svg|pdf|sql|toml)$/;
 /** 마디가 낱말로만 된 주소: `https://example.test/reset`. 질의나 긴 무작위 글이 든 주소는 아니다. */
-export const PLAIN_URL = /^https?:\/\/[a-z0-9.-]{1,100}(?::\d{1,5})?(?:\/[a-z_.-]{0,40}\d{0,3}){0,10}$/;
+const PLAIN_URL = /^https?:\/\/[a-z0-9.-]{1,100}(?::\d{1,5})?(?:\/[a-z_.-]{0,40}\d{0,3}){0,10}$/;
 const COUNT_WORD =
   /(?:^|[^a-z])(?:max|min|next|prev|last|num|total|used|per|input|output|prompt|completion|context|cached|pad|eos|bos|unk|sep|stop|start|end)[_-]?$/;
-export const FILE_OR_NAME = /\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
+const FILE_OR_NAME = /\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
 
 /**
  * 식별자 안의 `password=값`, `token: 값`. `user:password:reset` 처럼 `:` 로 마디를 잇는 식별자가 있어,
@@ -88,7 +88,7 @@ export const CLOSING_BACKTICK = /`[)}\].,:;]{0,3}$/;
 const FLAG_PROSE =
   /^(?:options?|flags?|arguments?|args?|parameters?|params?|values?|is|are|was|and|or|for|to|with|if|in|on|must|should|can|from|as|when|will|not)[.,:;)]?$/i;
 /** 비밀번호가 아니라 그 처리 방법이나 길이를 말하는 낱말 */
-export const PASSWORD_PROPERTY = /^(?:sha|md\d|base\d|bcrypt|scrypt|argon|pbkdf|aes|rsa|utf|hmac)|^\d+-?[a-z]+$/i;
+const PASSWORD_PROPERTY = /^(?:sha|md\d|base\d|bcrypt|scrypt|argon|pbkdf|aes|rsa|utf|hmac)|^\d+-?[a-z]+$/i;
 
 /** 식별자에 이름을 붙인 값이 들었는지 */
 export function hasNamedSecret(identifier: string): boolean {
@@ -303,4 +303,24 @@ export function isPlainField(before: string, value: string, rule: RedactionRule)
 export function isCliSecret(flag: string, value: string): boolean {
   if (/^\d{1,7}$/.test(value) && isCountPrefix(flag.replace(/token\s+$/i, ''))) return false;
   return /passw(?:or)?d\s/i.test(flag) ? !FLAG_PROSE.test(value) && !isPlainLiteral(value) : /\d/.test(value);
+}
+
+/** 값 끝의 문장 부호. 부호뿐인 값에서는 빈 글이다. */
+export function trailingMarks(value: string): string {
+  const marks = /[.,;)*]+$/.exec(value)?.[0] ?? '';
+  return marks.length < value.length ? marks : '';
+}
+
+/** 「비밀번호는 값」 의 값이 비밀인지. isStated 는 값이라고 못 박은 문장인지, isAside 는 뒤에 다른 말이 이어지는지다. */
+export function isSpokenSecret(value: string, isPassword: boolean, isStated: boolean, isAside: boolean): boolean {
+  const secret = value.slice(0, value.length - trailingMarks(value).length);
+  if (isAside && (secret.length < 8 || !hasMixedCharacters(secret) || PASSWORD_PROPERTY.test(secret))) return false;
+  const isPath = ROOTED_PATH.test(secret) || (RELATIVE_PATH.test(secret) && !(isStated && /\d/.test(secret)));
+  if (isReference(secret) || isNamedHolder(secret) || PLAIN_WORD.test(secret) || PLAIN_URL.test(secret) || FILE_OR_NAME.test(secret) || isPath) return false;
+  return isPassword ? isStated || hasMixedCharacters(secret) : secret.length >= 8 && hasMixedCharacters(secret);
+}
+
+export function isEnglishPassword(value: string, isAside: boolean): boolean {
+  if (!hasMixedCharacters(value) || PLAIN_WORD.test(value)) return false;
+  return !isAside || (value.length >= 8 && /\d/.test(value) && !PASSWORD_PROPERTY.test(value));
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { redactOutboundText } from './outbound-patterns.js';
 import { redactText } from './text-redaction.js';
 
 /**
@@ -75,5 +76,72 @@ describe('이름과 값을 엮은 글', () => {
         expect(output).toContain('port: 5432');
       }
     }
+  });
+});
+
+/** 앞의 이름, 앞의 값, 구분, 다음 이름을 엮는다. 다음 이름마다 규칙이 다르다. */
+const LEADING_NAMES = ['토큰: ', '비밀번호: ', '암호: ', 'password: ', 'DB_PASSWORD=', '--token ', '--password ', 'curl -u admin:'];
+const LEADING_VALUES = [['010', '2468', '1357'].join(' '), ['010', '2468', '1357'].join('-'), VALUES[0] ?? ''];
+const DIGITS = ['2468', '1357'].join('');
+const MARKS = [',', ';', '/', '|', ')', ']', '}', '.', '<br>', '),'];
+const FOLLOWING_NAMES = [
+  '비밀번호는 ', '비번 ', '토큰: ', 'API 키: ', 'password is ', 'passcode is: ', '--password ', '--db-token ', '--api-key ', 'Bearer ', 'curl -u admin:',
+];
+const FOLLOWING_VALUE = ['Kx7mQ2vL', 'p9RtW4aB', '3cD'].join('');
+const DASHES = ['-', '\u2010', '\u2013', '\u2014', '\u2212', '\uff0d'];
+const PATHS: Array<[string, (text: string) => string]> = [['저장하는 글', redactText], ['보내는 글', redactOutboundText]];
+
+describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) => {
+  it.each(FOLLOWING_NAMES)('앞의 값과 %s 뒤의 값이 모두 남지 않는다', (following) => {
+    const left: string[] = [];
+    for (const leading of LEADING_NAMES) {
+      for (const value of [...LEADING_VALUES, DIGITS]) {
+        for (const mark of [...MARKS, ...MARKS.map((one) => `${one} `)]) {
+          const output = redact(`${leading}${value}${mark}${following}${FOLLOWING_VALUE}`);
+          // 숫자뿐인 앞의 값은 이름에 따라 비밀로 보지 않기도 한다.
+          if (output.includes(FOLLOWING_VALUE) || (value !== DIGITS && output.includes(value))) left.push(leading + value + mark + following);
+        }
+      }
+    }
+    expect(left).toEqual([]);
+  });
+
+  it('숫자뿐인 값도 뒤에 영문 이름이 붙으면 함께 가린다', () => {
+    for (const leading of ['토큰: ', 'password is ']) {
+      for (const mark of MARKS) {
+        for (const following of ['password is ', '--password ']) {
+          expect(redact(`${leading}${DIGITS}${mark}${following}${FOLLOWING_VALUE}`)).not.toContain(DIGITS);
+        }
+      }
+    }
+  });
+
+  it.each(['password is:', 'passcode is:'])('%s 를 거듭 적어도 값이 남지 않는다', (name) => {
+    for (const following of ['password is ', 'passcode is: ']) {
+      expect(redact(name + following + FOLLOWING_VALUE)).not.toContain(FOLLOWING_VALUE);
+    }
+  });
+
+  it.each(DASHES)('번호의 줄표가 %s 여도 이웃한 값이 남지 않는다', (dash) => {
+    const number = ['010', '2468', '1357'].join(dash);
+    for (const name of ['비밀번호: ', '토큰: ', 'password is ', 'password: ']) {
+      for (const mark of ['/', ',', ';', '|', '+']) {
+        expect(redact(`${name}${FOLLOWING_VALUE}${mark}${number}`)).not.toContain(FOLLOWING_VALUE);
+      }
+    }
+  });
+});
+
+describe('이름을 이어 적었지만 값이 없는 글', () => {
+  it.each([
+    '설정/비밀번호 정책, 인증/토큰 갱신, 화면(비밀번호 변경)',
+    '담당:비번 근무표, 버전 1.4.2/토큰 수 1200',
+    'see docs/password is optional; auth,password is required.',
+    '`npm run login`,--token 은 선택 항목, a|--password 는 필수 항목',
+    '방식(Bearer 인증), 도구/curl 사용법',
+    'const user = req.body.token,password is hashed later',
+    '2026-12-30 14:00,토큰 만료 /비밀번호 변경 14:30, #464;토큰 한도 32000',
+  ])('그대로 둔다: %s', (text) => {
+    for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
   });
 });

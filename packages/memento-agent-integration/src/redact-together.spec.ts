@@ -106,6 +106,13 @@ describe('redactTogether', () => {
     }
   });
 
+  it('이름을 적은 글이 값 안에 들어도 원래대로 되돌린다', () => {
+    const originals = ['password="Zx9madeupQ7,비번 made" 확인', 'token="abc12made,password is made" 확인'];
+    const { texts, restore } = redactTogether(originals);
+    expect(texts).toEqual(['password="[REDACTED:PASSWORD]" 확인', 'token="[REDACTED:TOKEN]" 확인']);
+    expect(texts.map(restore)).toEqual(originals);
+  });
+
   it('빈칸이 다른 번호는 다른 값으로 센다', () => {
     const { texts } = redactTogether(['010 1234 5678', '010\u00a01234\u00a05678', '010 1234 5678']);
     expect(texts).toEqual(['[REDACTED:PHONE#1]', '[REDACTED:PHONE#2]', '[REDACTED:PHONE#1]']);

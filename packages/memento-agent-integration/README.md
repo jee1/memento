@@ -14,7 +14,7 @@
 
 ## 저장 전 마스킹
 
-규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
+규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 다음 이름이 시작하는 자리는 `src/next-names.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
 
 판정기로 보내는 글에는 여기에 `src/outbound-patterns.ts` 의 번호 모양을 더해 쓴다. 저장된 글을 바꾸지 않는 자리라 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다. 한 요청에 여러 글을 실을 때는 `prepareRedaction` 과 `combineRedactions` 가 서로 다른 값에 `[REDACTED:<RULE>#1]`, `[REDACTED:<RULE>#2]` 처럼 번호를 붙인다. 뒤에 붙은 문장 부호만 다른 값이 함께 있으면 같은 번호를 쓰고 부호는 글에 남긴다.
 
