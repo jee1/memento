@@ -136,6 +136,17 @@ describe('redactTogether', () => {
     expect(combineRedactions([far]).texts[0]).toContain('[REDACTED:EMAIL#2]');
   });
 
+  it('가린 자리를 원래 글의 자리로 알려 준다', () => {
+    const original = '담당 kim@example.com, [REDACTED:PHONE] 010-2468-1357 끝';
+    const { texts: [text], spans } = redactTogether([original]);
+    expect(text).toBe('담당 [REDACTED:EMAIL], [REDACTED:PHONE] [REDACTED:PHONE#1] 끝');
+    expect(spans(text!).map(({ start, end, marker }) => [original.slice(start, end), marker])).toEqual([
+      ['kim@example.com', '[REDACTED:EMAIL]'],
+      ['010-2468-1357', '[REDACTED:PHONE#1]'],
+    ]);
+    expect(spans('값이 없는 글 [REDACTED:PHONE]')).toEqual([]);
+  });
+
   it('가릴 값이 없는 글은 한 글자도 바꾸지 않는다', () => {
     const texts = ['', '비밀번호는 석 달마다 바꾼다  🏠\n', '커밋 3078fb26 $& $1 [REDACTED:', '토큰 수 1200'];
     expect(redactTogether(texts).texts).toEqual(texts);

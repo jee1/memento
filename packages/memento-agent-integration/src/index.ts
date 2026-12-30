@@ -35,6 +35,6 @@ export * from './schema.js';
 export * from './size-policy.js';
 export { redactOutboundStructured } from './outbound-patterns.js';
 export { combineRedactions, prepareRedaction } from './redact-together.js';
-export type { PreparedText, RedactedTogether } from './redact-together.js';
+export type { MaskedSpan, PreparedText, RedactedTogether } from './redact-together.js';
 export { redactIdentifier, redactStructured, redactText } from './text-redaction.js';
 export * from './types.js';

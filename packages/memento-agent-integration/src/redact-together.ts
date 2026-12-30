@@ -10,6 +10,7 @@ import { redactOutboundText, redactOutboundWith } from './outbound-patterns.js';
 import type { Mark } from './text-redaction.js';
 
 const MARKER = /\[REDACTED:([A-Z_]+)(?:#(\d{1,9}))?\]/g;
+const MARKER_PIECE = /(\[REDACTED:[A-Z_]+(?:#\d{1,9})?\])/;
 /** 임시 표식의 이름과 번호에 쓰는 글자. 낱말이 되지 않아 규칙의 판정을 바꾸지 않는다. */
 const TAG = '_ZQZ';
 const DIGITS = 'QXZJVWKHFB';
@@ -19,6 +20,15 @@ export interface RedactedTogether {
   texts: string[];
   /** 가린 글에서 옮겨 적은 글의 표식을 원래 값으로 되돌린다. 밖으로 보내는 글에는 쓰지 않는다. */
   restore(text: string): string;
+  /** texts 의 한 글에서 가린 자리를 차례로 준다. 자리는 `restore(text)` 에서 센다. */
+  spans(text: string): MaskedSpan[];
+}
+
+/** 원래 글의 [start, end) 가 marker 로 바뀌었다. */
+export interface MaskedSpan {
+  start: number;
+  end: number;
+  marker: string;
 }
 
 /** value 는 표식으로 바뀔 원래 글이다. */
@@ -176,13 +186,23 @@ export function combineRedactions(whole: readonly PreparedText[], chars = Infini
     for (const [value, name] of names) originalOf.set(name, value);
   }
 
+  const restore = (text: string): string => text.replace(MARKER, (marker) => originalOf.get(marker) ?? marker);
   return {
     texts: texts.map(({ parts }) => parts.map((part) => {
       if (typeof part === 'string') return part;
       const value = shared(part);
       return markerOf.get(part.rule)!.get(value)! + part.value.slice(value.length);
     }).join('').slice(0, chars)),
-    restore: (text) => text.replace(MARKER, (marker) => originalOf.get(marker) ?? marker),
+    restore,
+    spans: (text) => {
+      let end = 0;
+      return text.split(MARKER_PIECE).flatMap((piece) => {
+        const original = restore(piece);
+        const start = end;
+        end += original.length;
+        return original === piece ? [] : [{ start, end, marker: piece }];
+      });
+    },
   };
 }
 

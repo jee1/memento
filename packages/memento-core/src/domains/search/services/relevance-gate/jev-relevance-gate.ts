@@ -4,6 +4,7 @@
  * #1095
  */
 
+import type { RedactedTogether } from '@memento/agent-integration';
 import type { IRelevanceGatePort } from '../../ports/relevance-gate-port.js';
 import {
   SystemOneClient,
@@ -50,14 +51,15 @@ export class JevRelevanceGate implements IRelevanceGatePort {
       // 글자를 빼는 일은 가리기 전에 끝낸다. 다시 보낼 글도 같은 번호를 쓰도록 함께 가린다.
       const [cleanQuery = '', ...cleanDocs] = [query, ...docs].map(dropLoneSurrogates);
       const unfencedDocs = cleanDocs.some((doc) => doc.includes('```')) ? cleanDocs.map(neutralizeCodeFences) : [];
-      const [sentQuery = '', ...sent] = redactOutboundTexts([cleanQuery, ...cleanDocs, ...unfencedDocs]).texts;
+      const redacted = redactOutboundTexts([cleanQuery, ...cleanDocs, ...unfencedDocs]);
+      const [sentQuery = '', ...sent] = redacted.texts;
       const questions: NoulQuestion[] = candidateIds.map((candidateId) => ({
         id: candidateId,
         instructions: buildNoulInstructions(candidateId, sentQuery),
       }));
-      const state = this.buildState(sentQuery, sent.slice(0, docs.length));
+      const state = this.buildState(sentQuery, sent.slice(0, docs.length), redacted);
       const retryState = unfencedDocs.length > 0
-        ? this.buildState(sentQuery, sent.slice(docs.length))
+        ? this.buildState(sentQuery, sent.slice(docs.length), redacted)
         : undefined;
 
       const startedAt = Date.now();
@@ -78,12 +80,11 @@ export class JevRelevanceGate implements IRelevanceGatePort {
     });
   }
 
-  private buildState(query: string, docs: string[]): SystemOneState {
+  /** 질의의 낱말은 가리기 전의 글에서 찾고, 보내는 글은 가린 글에서 자른다. */
+  private buildState(query: string, docs: string[], { restore, spans }: RedactedTogether): SystemOneState {
     const state: Record<string, string> = { query };
-    // 표식의 이름은 질의의 낱말이 아니다. 구간을 고를 때는 뺀다.
-    const words = query.replace(/\[REDACTED:[A-Z_]{1,40}(?:#\d{1,9})?\]/g, ' ');
     for (const [index, doc] of docs.entries()) {
-      state[`c${index}`] = selectPassage(words, doc, this.docChars);
+      state[`c${index}`] = selectPassage(restore(query), restore(doc), this.docChars, { query: spans(query), doc: spans(doc) });
     }
     return state;
   }
