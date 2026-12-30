@@ -170,6 +170,14 @@ describe('redactTogether', () => {
     }
   }, 30_000);
 
+  it('빈칸과 글자의 폭이 섞인 번호도 원래 적힌 대로 되돌린다', () => {
+    const wide = (digits: string) => digits.replace(/\d/g, (digit) => String.fromCharCode(digit.charCodeAt(0) + 0xfee0));
+    const originals = [wide('010-2468-1357'), [wide('02'), '246', wide('1357')].join('\u3000'), ['031', '246', '1357'].join(' \t'), ['010', '1357', '2468'].join('/')].map((number) => `담당 ${number} 로, 다음 줄\n`);
+    const { texts, restore } = redactTogether(originals);
+    expect(texts).toEqual([1, 2, 3, 4].map((order) => `담당 [REDACTED:PHONE#${order}] 로, 다음 줄\n`));
+    expect(texts.map(restore)).toEqual(originals);
+  });
+
   it('값이 다르면 보내는 글도 다르다', () => {
     for (const make of [(v: string) => `DB_PASSWORD=${v} 이고 3층`, (v: string) => `${v}@example.com`, (v: string) => `curl -u kim:${v} https://example.com`]) {
       const [a, b] = redactTogether([make(VALUE), make(`${VALUE}8`)]).texts;
