@@ -55,12 +55,10 @@ export function splitNumbers(text: string): string {
 }
 
 const BETWEEN = String.raw`\)?\s{0,2}[\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{0,3}\s{0,2}`;
-/** `02) 010-…` 처럼 휴대전화 앞에 붙은 목록 번호 */
-const ITEM = String.raw`0\d{1,2}${BETWEEN}(?:01[016789]|070|050\d)${BETWEEN}\d{3,4}${BETWEEN}\d{4}(?!\d)`;
 /** 0 이나 국가번호 뒤의 지역번호, 이동전화와 서비스 번호 */
 const AREA = String.raw`(?:2|[3-6][1-5]|1[016789]|[3678]0|50\d)`;
 /** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. */
-const WHOLE_NUMBER = String.raw`(?<!\d)(?!${ITEM})(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?|0)${AREA}${BETWEEN}\d{3,4}${BETWEEN}\d{4}`
+const WHOLE_NUMBER = String.raw`(?<!\d)(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?|0)${AREA}${BETWEEN}\d{3,4}${BETWEEN}\d{4}`
   + String.raw`|\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])${BETWEEN}[1-8]\d{6})(?!\d)`;
 
 /**
