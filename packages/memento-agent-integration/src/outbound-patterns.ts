@@ -65,8 +65,8 @@ const NOT_AFTER_DATE = String.raw`(?:(?<!\d[-/:])|(?<=[a-z가-힣](?<!\dt|오[�
   + String.raw`|(?<=(?:\d{3}[${HYPHEN}.) \t\u00a0${JOINER}]{1,3}|\d{5})\d{4}\/)|(?<=[${HYPHEN}.) \t\u00a0${JOINER}](?!${DAY})\d{8}\/))`;
 /** 표에서 옮긴 글처럼 빈칸을 넓게 두고 적은 번호 */
 const WIDE = separatedNumber({ gap: GAPS, beside: `${GAP}{0,2}`, afterMonth: `(?<=(?:${MONTH})${GAP}?)`, notAfterDate: NOT_AFTER_DATE, abroad: SERVICE_ABROAD });
-/** 휴대전화 앞의 두세 자리는 목록 번호다. 뒤의 번호를 따로 찾는다. */
-const NOT_ITEM = String.raw`(?!0${AREA}${WIDE.between}(?:01[016789]|070|050\d)${WIDE.between}\d{3,4}${WIDE.between}\d{4}(?!\d))`;
+/** 휴대전화 앞의 두세 자리는 목록 번호다. 뒤의 번호를 따로 찾는다. 소수점처럼 붙은 점 뒤에서는 번호가 시작하지 않으므로 함께 본다. */
+const NOT_ITEM = String.raw`(?!0${AREA}${WIDE.between}(?<!\d\.)(?:01[016789]|070|050\d)${WIDE.between}\d{3,4}${WIDE.between}\d{4}(?!\d))`;
 const SPACED_SERVICE = String.raw`${NOT_AFTER_DATE}0${SERVICE}(?:${WIDE.dash}|${GAPS})\d{3,4}${GAPS}\d{4}`;
 
 /** 붙여 쓰거나 한쪽만 나눈 번호. 국번의 첫 숫자로 다른 숫자와 가른다. 떼어 적은 연월일, 연월일 뒤의 시각, 영문자가 섞인 식별자는 둔다. */

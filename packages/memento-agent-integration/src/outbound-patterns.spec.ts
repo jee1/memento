@@ -183,6 +183,10 @@ describe('redactOutboundText', () => {
     }
   });
 
+  it('전각 점으로 이어 적은 번호를 찾는다', () => {
+    expect(redactOutboundText(fullWidth(['02', '010', '2468', '1357'].join('.')))).toContain(M);
+  });
+
   it('주소 뒤에 이어 적은 번호는 가린다', () => {
     const number = ['02', '2468', '1357'].join('');
     for (const mark of [')', '(', ',', '|', '"', "'", '`', '<', '>', ']', '}', ';', '*', '\\n', '。', '、', '，', '에 ', '로', ' ']) {
