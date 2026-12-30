@@ -30,7 +30,7 @@ const BREAK = '\n';
 
 export interface SplitText {
   text: string;
-  /** 가린 자리를 나누기 전의 자리로 옮긴다. ranges 는 앞에서부터 차례로 놓인다. */
+  /** 가린 자리를 나누기 전의 자리로 옮긴다. 새로 적는 따옴표는 뺀다. ranges 는 앞에서부터 차례로 놓인다. */
   toOriginal(ranges: MaskedRange[]): MaskedRange[];
 }
 
@@ -65,5 +65,5 @@ function withoutBreaks(ranges: MaskedRange[], breaks: number[]): MaskedRange[] {
     while (passed < breaks.length && breaks[passed]! < position) passed += 1;
     return position - passed;
   };
-  return ranges.map((range) => ({ ...range, start: original(range.start), end: original(range.end) }));
+  return ranges.map((range) => ({ ...range, close: '', start: original(range.start), end: original(range.end) }));
 }

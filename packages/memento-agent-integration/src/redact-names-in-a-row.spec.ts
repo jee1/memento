@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { applyRanges } from './assigned-ranges.js';
 import { maskedRanges } from './masked-ranges.js';
 import { splitBeforeNames } from './next-names.js';
+import { endOfNumberAt, type ReplaceNumbers } from './number-patterns.js';
 import { redactOutboundStructured, redactOutboundText } from './outbound-patterns.js';
+import { redactTogether } from './redact-together.js';
 import { plainMark, redactOnce, redactStructured, redactText, redactWith } from './text-redaction.js';
 
 /**
@@ -115,10 +117,39 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     expect(redactText('`DB_PASS=`, `"pass: "').match(/\[REDACTED:PASSWORD\]/g)).toHaveLength(1);
   });
 
+  it('자리를 찾지 못하는 글은 한 번 읽은 결과를 쓴다', () => {
+    const text = `token=${MIXED},비번: ${MIXED} \uFDD0 010 2468 1357`;
+    expect(splitBeforeNames(text)).toBeDefined();
+    expect(redactText(text)).toBe(redactOnce(text, plainMark));
+  });
+
+  it('번호의 가운데에서 끝난 자리는 번호의 끝까지 넓힌다', () => {
+    for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357']) {
+      const text = `${MIXED} ${number}, 다음`;
+      const [start, end] = [text.indexOf(number), text.indexOf(',')];
+      expect(endOfNumberAt(text, start + 3)).toBe(end);
+      expect([start, end].map((at) => endOfNumberAt(text, at))).toEqual([start, end]);
+    }
+    for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468']) expect(endOfNumberAt(text, 4)).toBe(4);
+  });
+
+  it('저장한 글을 보낼 때 번호의 한 토막도 남지 않는다', () => {
+    for (const [name] of LEADING) {
+      for (const number of ['010-2468-1357', '010\u20132468\u20131357', '(02) 524 6366', '+82 10 2468 1357']) {
+        const stored = redactText(`token: ${MIXED})${name}${number}/비번: ${number}`);
+        for (const part of number.split(/\D+/).slice(-2)) {
+          expect(redactOutboundText(stored), name).not.toContain(part);
+          expect(redactOutboundText(redactText(stored)), name).not.toContain(part);
+        }
+      }
+    }
+  });
+
   const pieces = [
     ...LEADING.map(([name]) => name), ...FOLLOWING, ...FIELDS, ...MARKS, MIXED, LETTERS, SNAKE, DIGITS, DOTTED, LAST, RESIDENT,
     ' ', '\n', '"', "'", '{', '}', '(', ')', '","', '": "', '_pass: ', '\u2005', '\u2014', '한글', '010-2468-1357', '[REDACTED:TOKEN]', '[REDACTED:AAAAA]',
   ];
+  const moreNumbers: ReplaceNumbers = (text, change) => text.replace(/0\d{1,2}[-\u2014]\d{3,4}[-\u2014]\d{4}/g, (number) => change(number, 'PHONE'));
   const texts = [1, 2, 3].flatMap((seed) => {
     const next = sequence(seed * 7_919);
     return Array.from({ length: 1_500 }, () => Array.from({ length: 3 + next(8) }, () => pieces[next(pieces.length)] ?? '').join(''));
@@ -129,13 +160,24 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     for (const text of texts) {
       if (!splitBeforeNames(text)) continue;
       split += 1;
-      const [whole, both] = [redactOnce, redactWith].map((redact) => maskedRanges(text, (one, mark) => redact(one, mark)));
-      expect(whole).toBeDefined();
-      for (const { start, end } of whole ?? []) {
-        expect(both?.some((range) => range.start <= start && end <= range.end), text).toBe(true);
+      for (const more of [undefined, moreNumbers]) {
+        const [whole, both] = [redactOnce, redactWith].map((redact) => maskedRanges(text, (one, mark) => redact(one, mark, more)));
+        expect(whole).toBeDefined();
+        for (const { start, end } of whole ?? []) {
+          expect(both?.some((range) => range.start <= start && end <= range.end), text).toBe(true);
+        }
       }
     }
     expect(split).toBeGreaterThan(1_000);
+  });
+
+  it('가린 글을 되돌리면 받은 글이다', () => {
+    for (const text of ["api key=''curl ", ...texts]) {
+      // 규칙이 닫는 따옴표를 새로 적는 글은 한 번 읽어도 되돌아오지 않는다.
+      if (text.includes('[REDACTED:') || maskedRanges(text, (one, mark) => redactOnce(one, mark))?.some(({ close }) => close !== '')) continue;
+      const { texts: [sent = ''], restore } = redactTogether([text, MIXED]);
+      expect(restore(sent), text).toBe(text);
+    }
   });
 
   it('찾은 자리로 다시 만든 글이 규칙을 바로 쓴 결과와 같다', () => {

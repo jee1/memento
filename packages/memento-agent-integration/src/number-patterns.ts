@@ -53,3 +53,21 @@ export function joinNumbers(text: string, replaceMore: ReplaceNumbers): string {
 export function splitNumbers(text: string): string {
   return text.replace(/[\uFDD0-\uFDEF]/g, (joiner) => SPACES.charAt(joiner.charCodeAt(0) - FIRST_JOINER));
 }
+
+const BETWEEN = String.raw`[\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{0,3}`;
+/** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. */
+const WHOLE_NUMBER = pattern(
+  String.raw`(?<!\d)(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:0\)${BETWEEN})?0?\d{1,3}|0\d{1,3})${BETWEEN}\d{3,4}${BETWEEN}\d{4}|\d{6}${BETWEEN}[1-8]\d{6})(?!\d)`,
+);
+const LONGEST_NUMBER = 32;
+
+/** at 이 번호의 가운데이면 그 번호의 끝, 아니면 at. 번호의 앞부분만 가리고 나머지를 남기지 않는 데 쓴다. */
+export function endOfNumberAt(text: string, at: number): number {
+  const from = Math.max(0, at - LONGEST_NUMBER);
+  const near = text.slice(from, at + LONGEST_NUMBER)
+    .replace(/[\uff08\uff0b\uff10-\uff19]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+  for (const { 0: { length }, index } of near.matchAll(WHOLE_NUMBER)) {
+    if (from + index < at && at < from + index + length) return from + index + length;
+  }
+  return at;
+}
