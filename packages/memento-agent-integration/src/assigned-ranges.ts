@@ -127,7 +127,7 @@ export function assignedRanges(text: string, isKept: (found: AssignedValue) => b
 
 /** 겹치는 자리를 하나로 묶어 글을 만든다. 같은 자리에서 시작하면 먼저 받은 쪽의 표기를 쓴다. */
 export function applyRanges(
-  text: string, ranges: MaskedRange[], mark: (found: { rule: RedactionRule; value: string }) => string,
+  text: string, ranges: MaskedRange[], mark: (found: { rule: RedactionRule; value: string; added: string }) => string,
 ): string {
   let result = '';
   let done = 0;
@@ -138,8 +138,9 @@ export function applyRanges(
     for (i += 1; i < sorted.length && sorted[i]!.start < end; i += 1) end = Math.max(end, sorted[i]!.end);
     // 묶은 자리의 끝이 close 와 다르면 끝까지 값이다.
     const from = start + open.length;
-    const to = end - close.length >= from && text.startsWith(close, end - close.length) ? end - close.length : end;
-    result += text.slice(done, start) + open + mark({ rule, value: text.slice(from, to) }) + close;
+    const closed = end - close.length >= from && text.startsWith(close, end - close.length);
+    const to = closed ? end - close.length : end;
+    result += text.slice(done, start) + open + mark({ rule, value: text.slice(from, to), added: closed ? '' : close }) + close;
     done = end;
   }
   return result + text.slice(done);
