@@ -21,8 +21,8 @@ Memento는 **npm workspaces 모노레포**로 구성되어 있습니다. 도메�
 ### 워크스페이스 의존 (package.json 기준)
 
 ```
-@memento/core                    (memento-* 내부 의존 없음)
 @memento/agent-integration       (memento-* 의존 없음)
+@memento/core                  → @memento/agent-integration
 @jee1/memento-client             (memento-* 의존 없음)
 @jee1/memento-assistant        → @jee1/memento-client
 memento-server                 → @memento/core, @memento/agent-integration
@@ -30,7 +30,7 @@ experimental-example           → @memento/core
 experimental-assistant-example → @jee1/memento-assistant
 ```
 
-`client`·`assistant`·`agent-integration`이 `core`에 의존한다고 쓰지 않는다.
+`client`·`assistant`·`agent-integration`이 `core`에 의존한다고 쓰지 않는다. `core` 는 글 정리 규칙(`text-redaction.ts`)을 쓰려고 `agent-integration` 에 의존하고, `core` 의 `build` 가 `agent-integration` 을 먼저 빌드한다.
 
 ### MCP 도구 등록
 
@@ -56,7 +56,7 @@ experimental-assistant-example → @jee1/memento-assistant
 
 ## Workspace 의존성 pin 정책
 
-루트 `package.json`은 `@memento/core`·`@memento/agent-integration`을 의존성으로 **선언하지 않습니다**. 두 패키지는 registry 에 없는 비공개 워크스페이스라 이름이 발행 매니페스트에 남으면 소비자의 `npm audit signatures`가 404 로 실패합니다(#1038). 대신 `prepack`이 `dist/node_modules/@memento/*`로 복사해 tarball 에 싣고, 설치 후 `dist/server/*.js` 기준 상위 탐색으로 해석됩니다. `packages/memento-server`와 `apps/experimental-example`은 `"*"`로 선언해 모노레포 내부 개발 시 항상 로컬 workspace 빌드를 참조합니다.
+루트 `package.json`은 `@memento/core`·`@memento/agent-integration`을 의존성으로 **선언하지 않습니다**. 두 패키지는 registry 에 없는 비공개 워크스페이스라 이름이 발행 매니페스트에 남으면 소비자의 `npm audit signatures`가 404 로 실패합니다(#1038). 대신 `prepack`이 `dist/node_modules/@memento/*`로 복사해 tarball 에 싣고, 설치 후 `dist/server/*.js` 기준 상위 탐색으로 해석됩니다. `packages/memento-core`, `packages/memento-server`, `apps/experimental-example`은 `"*"`로 선언해 모노레포 내부 개발 시 항상 로컬 workspace 빌드를 참조합니다.
 
 `dependencies`에 `@memento/*`를 다시 넣지 마세요. `verify-pack-bundle`이 발행 매니페스트에서 그 이름을 발견하면 실패합니다.
 

@@ -132,7 +132,7 @@ logger.info('Request processed', {
 - 비밀번호 할당 (`password`/`pwd`/`passwd`)
 - 기타 credential: `secret=`/`key=`/`credential=` 할당, 32자 이상 hex 문자열, 대소문자와 숫자가 섞인 32자 이상 문자열
 
-에이전트 이벤트 redaction(`packages/memento-agent-integration/src/redaction.ts`)도 같은 비밀값 집합을 가립니다. `tests/secret-redaction-parity.spec.ts` 가 두 경로를 같은 샘플로 검사합니다.
+에이전트 이벤트와 세션 요약의 redaction(`packages/memento-agent-integration/src/text-redaction.ts`)도 위 비밀값을 가립니다. 전체 범위는 [패키지 README](../../../packages/memento-agent-integration/README.md)의 「저장 전 마스킹」에 있습니다. `tests/secret-redaction-parity.spec.ts` 가 두 경로를 같은 샘플로 검사합니다.
 
 ## 로깅 정책
 

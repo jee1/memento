@@ -21,6 +21,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/memento-core/src/index.ts'),
       },
       {
+        find: '@memento/agent-integration',
+        replacement: path.resolve(__dirname, 'packages/memento-agent-integration/src/index.ts'),
+      },
+      {
         find: '@jee1/memento-client',
         replacement: path.resolve(__dirname, 'packages/memento-client/src/index.ts'),
       },

@@ -139,11 +139,12 @@
     }
   },
   "scripts": {
-    "build": "tsc && npm run copy:assets",
+    "build": "tsc -p ../memento-agent-integration/tsconfig.build.json && tsc && npm run copy:assets",
     "copy:assets": "node scripts/copy-assets.js",
-    "type-check": "tsc --declaration --emitDeclarationOnly"
+    "type-check": "tsc -p ../memento-agent-integration/tsconfig.build.json && tsc --declaration --emitDeclarationOnly"
   },
   "dependencies": {
+    "@memento/agent-integration": "*",
     "zod": "^4.6.7"
   },
   "engines": {
