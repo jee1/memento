@@ -18,7 +18,7 @@
 
 이름과 값을 이어 적은 글은 두 번 읽는다. 그대로 한 번, 다음 이름 앞에서 줄을 나눠 한 번 읽고 가릴 자리를 합친다. 나눠 읽은 글은 자리를 찾는 데만 쓰고 결과에는 남기지 않는다. 이름 뒤에 나눠 적은 번호는 끝까지 한 자리로 가린다.
 
-판정기로 보내는 글에는 여기에 `src/outbound-patterns.ts` 의 번호 모양을 더해 쓴다. 저장된 글을 바꾸지 않는 자리라 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다. 한 요청에 여러 글을 실을 때는 `prepareRedaction` 과 `combineRedactions` 가 서로 다른 값에 `[REDACTED:<RULE>#1]`, `[REDACTED:<RULE>#2]` 처럼 번호를 붙인다. 뒤에 붙은 문장 부호만 다른 값이 함께 있으면 같은 번호를 쓰고 부호는 글에 남긴다.
+판정기로 보내는 글에는 여기에 `src/outbound-patterns.ts` 의 번호 모양을 더해 쓴다. 저장된 글을 바꾸지 않는 자리라 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다. 날짜, 커밋, 기억 ID 처럼 번호와 구별되는 숫자는 그대로 둔다. 한 요청에 여러 글을 실을 때는 `prepareRedaction` 과 `combineRedactions` 가 서로 다른 값에 `[REDACTED:<RULE>#1]`, `[REDACTED:<RULE>#2]` 처럼 번호를 붙인다. 뒤에 붙은 문장 부호만 다른 값이 함께 있으면 같은 번호를 쓰고 부호는 글에 남긴다.
 
 - 이름이 붙은 값: `password=`, `token:`, `"api_key": "..."`, `DB_SECRET=`, `REDIS_PASS=`, `pass: "..."`, `--password <값>`, 숫자가 든 `--token <값>` 과 `--api-key <값>`, `curl -u user:<값>`, `scheme://user:<값>@host`, `Authorization` 과 `Bearer` 뒤의 값. `credential` 은 앞에 다른 낱말이 붙으면(`db_credential=`) 보지 않는다
 - 여러 겹으로 적은 값: `credentials:` 아래 줄의 `password:`, `password: |` 아래 들여 쓴 글, `APP_SECRETS={"이름":"<값>"}`, `"$(echo <값>)"` 처럼 글자 값이 든 명령 치환, `process.env.DB_PASSWORD || "<값>"` 처럼 이름이 비밀을 가리키는 환경 변수의 기본값
