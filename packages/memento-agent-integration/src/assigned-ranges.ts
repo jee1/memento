@@ -135,7 +135,7 @@ export function applyRanges(
   for (let i = 0; i < sorted.length;) {
     const { start, open, close, rule } = sorted[i]!;
     let { end } = sorted[i]!;
-    for (i += 1; i < sorted.length && sorted[i]!.start < end; i += 1) end = Math.max(end, sorted[i]!.end);
+    for (i += 1; i < sorted.length && (sorted[i]!.start < end || sorted[i]!.start === start); i += 1) end = Math.max(end, sorted[i]!.end);
     // 묶은 자리의 끝이 close 와 다르면 끝까지 값이다.
     const from = start + open.length;
     const closed = end - close.length >= from && text.startsWith(close, end - close.length);

@@ -109,6 +109,12 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     expect(maskedRanges(MIXED, (one, mark) => mark({ rule: 'TOKEN', value: one.slice(1) }))).toBeUndefined();
   });
 
+  it('두 번 읽어 같은 빈자리를 찾아도 표식은 하나다', () => {
+    const empty = { start: 3, end: 3, open: '', close: '', rule: 'PASSWORD' } as const;
+    expect(applyRanges('암호=', [empty, empty], plainMark)).toBe('암호=[REDACTED:PASSWORD]');
+    expect(redactText('`DB_PASS=`, `"pass: "').match(/\[REDACTED:PASSWORD\]/g)).toHaveLength(1);
+  });
+
   const pieces = [
     ...LEADING.map(([name]) => name), ...FOLLOWING, ...FIELDS, ...MARKS, MIXED, LETTERS, SNAKE, DIGITS, DOTTED, LAST, RESIDENT,
     ' ', '\n', '"', "'", '{', '}', '(', ')', '","', '": "', '_pass: ', '\u2005', '\u2014', '한글', '010-2468-1357', '[REDACTED:TOKEN]', '[REDACTED:AAAAA]',
