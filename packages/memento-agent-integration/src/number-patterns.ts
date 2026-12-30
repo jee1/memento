@@ -54,12 +54,14 @@ export function splitNumbers(text: string): string {
   return text.replace(/[\uFDD0-\uFDEF]/g, (joiner) => SPACES.charAt(joiner.charCodeAt(0) - FIRST_JOINER));
 }
 
-const BETWEEN = String.raw`[\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{0,3}`;
+const BETWEEN = String.raw`\)?\s{0,2}[\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{0,3}\s{0,2}`;
+/** `02) 010-…` 처럼 휴대전화 앞에 붙은 목록 번호 */
+const ITEM = String.raw`0\d{1,2}${BETWEEN}(?:01[016789]|070|050\d)${BETWEEN}\d{3,4}${BETWEEN}\d{4}(?!\d)`;
 /** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. */
 const WHOLE_NUMBER = pattern(
-  String.raw`(?<!\d)(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:0\)${BETWEEN})?0?\d{1,3}|0\d{1,3})${BETWEEN}\d{3,4}${BETWEEN}\d{4}|\d{6}${BETWEEN}[1-8]\d{6})(?!\d)`,
+  String.raw`(?<!\d)(?!${ITEM})(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?\d{1,3}|0\d{1,3})${BETWEEN}\d{3,4}${BETWEEN}\d{4}|\d{6}${BETWEEN}[1-8]\d{6})(?!\d)`,
 );
-const LONGEST_NUMBER = 32;
+const LONGEST_NUMBER = 48;
 
 /** at 이 번호의 가운데이면 그 번호의 끝, 아니면 at. 번호의 앞부분만 가리고 나머지를 남기지 않는 데 쓴다. */
 export function endOfNumberAt(text: string, at: number): number {
@@ -71,3 +73,7 @@ export function endOfNumberAt(text: string, at: number): number {
   }
   return at;
 }
+
+/** 나눠 적은 번호가 든 글인지 */
+export const hasSeparatedNumber = (text: string): boolean =>
+  /[\d\uff10-\uff19][\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{1,7}[\d\uff10-\uff19]/.test(text);

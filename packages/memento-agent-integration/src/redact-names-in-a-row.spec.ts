@@ -124,12 +124,14 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
   });
 
   it('번호의 가운데에서 끝난 자리는 번호의 끝까지 넓힌다', () => {
-    for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357']) {
+    for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357', ['+82', '(0)', '10', '2468', '1357'].join('  -  ')]) {
       const text = `${MIXED} ${number}, 다음`;
       const [start, end] = [text.indexOf(number), text.indexOf(',')];
       expect(endOfNumberAt(text, start + 3)).toBe(end);
       expect([start, end].map((at) => endOfNumberAt(text, at))).toEqual([start, end]);
     }
+    const listed = ['01) ', ['010', '2468', '1357'].join('  -  ')].join('');
+    for (const at of [6, 12, 18]) expect(endOfNumberAt(listed, at)).toBe(listed.length);
     for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468']) expect(endOfNumberAt(text, 4)).toBe(4);
   });
 
@@ -140,6 +142,19 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
         for (const part of number.split(/\D+/).slice(-2)) {
           expect(redactOutboundText(stored), name).not.toContain(part);
           expect(redactOutboundText(redactText(stored)), name).not.toContain(part);
+        }
+      }
+    }
+  });
+
+  it('이름 뒤에 적은 번호는 나누는 기호가 달라도 자리가 하나다', () => {
+    for (const name of ['pw: ', 'token=', 'password: ']) {
+      for (const [first, second] of [['-', '-'], [' ', ' '], ['  ', '  '], ['/', '/'], [' - ', '  '], ['  -  ', '  -  ']]) {
+        for (const head of ['02', '010', '+82 10']) {
+          const text = `${name}${head}${first}2468${second}1357`;
+          for (const masked of [redactText(text), redactOutboundText(text), JSON.stringify(redactOutboundStructured({ note: text }))]) {
+            expect(masked.replace(/\[REDACTED:\w+\]/g, ''), text).not.toMatch(/\d/);
+          }
         }
       }
     }
