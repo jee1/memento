@@ -8,7 +8,10 @@
  * 이 모듈은 판정만 돌려주고 기억을 바꾸지 않는다. 예외를 던지지 않는다.
  */
 import { createHash } from 'node:crypto';
+import type { RedactedTogether } from '@memento/agent-integration';
 import type { Outbound } from '../../../shared/utils/attachment-egress.js';
+import { redactOutboundTexts } from '../../../shared/utils/outbound-redaction.js';
+import { toNfc } from '../../../shared/utils/unicode-nfc.js';
 import { ChatLlmInputError, type ChatLlmPort } from '../../../shared/services/chat-llm/chat-llm-port.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
 
@@ -106,18 +109,22 @@ export function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
-/** 본문이 구분자를 흉내 내어 밖으로 나오지 못하게 한다. */
+/** 본문이 구분자를 흉내 내어 밖으로 나오지 못하게 한다. 값에 붙은 `<<<` 도 규칙이 그대로 읽도록 가린 뒤에 부른다. */
 function neutralizeDelimiters(text: string): string {
   return text.replaceAll('<<<', '‹‹‹').replaceAll('>>>', '›››');
 }
 
-function buildUserPrompt(old: Outbound<ScopedMemory>, next: Outbound<ScopedMemory>): string {
+function buildUserPrompt(
+  old: Outbound<ScopedMemory>,
+  next: Outbound<ScopedMemory>,
+  [oldText = '', nextText = '']: readonly string[],
+): string {
   const values: Record<string, string> = {
     type: next.type,
     old_at: old.createdAt,
-    old: neutralizeDelimiters(old.content),
+    old: neutralizeDelimiters(oldText),
     new_at: next.createdAt,
-    new: neutralizeDelimiters(next.content),
+    new: neutralizeDelimiters(nextText),
   };
   return USER_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => values[key] ?? '');
 }
@@ -164,10 +171,34 @@ function parseJsonObject(content: string): Record<string, unknown> | null {
   }
 }
 
-/** 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다. */
-function quoteIn(quote: unknown, content: string): string | null {
-  const trimmed = typeof quote === 'string' ? quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>') : '';
-  return trimmed !== '' && content.includes(trimmed) ? trimmed : null;
+/**
+ * 인용이 본문의 글자 그대로인 부분 문자열일 때만 남긴다. 모델은 구분자를 바꾼 본문을 봤으니 되돌려 대조한다.
+ * 가린 표식도 원래 값으로 되돌린다. 인용은 이 서버에만 남고, 적용할 때 저장된 본문과 다시 대조한다.
+ */
+function quoteIn(quote: unknown, content: string, restore: RedactedTogether['restore']): string | null {
+  const trimmed = typeof quote === 'string' ? restore(quote.trim().replaceAll('‹‹‹', '<<<').replaceAll('›››', '>>>')) : '';
+  return trimmed === '' ? null : storedQuote(trimmed, content);
+}
+
+/** 본문에 적힌 바이트 그대로의 인용. 모델은 NFC 로 맞춘 글을 봤으니, 본문이 NFC 가 아니면 맞춘 글에서 찾아 본문의 자리로 옮긴다. */
+function storedQuote(quote: string, content: string): string | null {
+  if (content.includes(quote)) return quote;
+  const [sent, wanted] = [toNfc(content), toNfc(quote)];
+  if (sent === content || !sent.includes(wanted)) return null;
+  /** 맞춘 글의 자리에서 본문의 자리. 글자의 가운데는 없다. */
+  const places = new Map<number, number>();
+  let read = 0;
+  for (const { segment, index } of new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(content)) {
+    places.set(read, index);
+    read += toNfc(segment).length;
+  }
+  places.set(read, content.length);
+  for (let start = sent.indexOf(wanted); start >= 0; start = sent.indexOf(wanted, start + 1)) {
+    // 자리가 없으면 더 긴 글이 되어 아래에서 걸러진다.
+    const found = content.slice(places.get(start), places.get(start + wanted.length));
+    if (toNfc(found) === wanted) return found;
+  }
+  return null;
 }
 
 const NO_FACT_PLACEHOLDER = /^(없음|없다|해당 없음|none|n\/a|-)[.。]?$/i;
@@ -192,7 +223,12 @@ function clipRationale(text: string): string {
   return text.length <= MAX_RATIONALE_CHARS ? text : `${text.slice(0, MAX_RATIONALE_CHARS - CLIPPED_MARK.length)}${CLIPPED_MARK}`;
 }
 
-function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): SupersedeJudgment | null {
+function parseJudgment(
+  content: string,
+  old: ScopedMemory,
+  next: ScopedMemory,
+  restore: RedactedTogether['restore'],
+): SupersedeJudgment | null {
   const parsed = parseJsonObject(content);
   if (!parsed) {
     return null;
@@ -205,10 +241,10 @@ function parseJudgment(content: string, old: ScopedMemory, next: ScopedMemory): 
     return null;
   }
   const oldOnlyFacts = readOldOnlyFacts(parsed.old_only_facts);
-  const evidenceQuote = quoteIn(parsed.new_quote, next.content);
-  const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content);
+  const evidenceQuote = quoteIn(parsed.new_quote, next.content, restore);
+  const oldEvidenceQuote = quoteIn(parsed.old_quote, old.content, restore);
   // 두 본문에 똑같이 있는 문장은 바뀐 값을 보여 주지 못한다.
-  const sameSentence = evidenceQuote !== null && evidenceQuote === oldEvidenceQuote;
+  const sameSentence = evidenceQuote !== null && oldEvidenceQuote !== null && toNfc(evidenceQuote) === toNfc(oldEvidenceQuote);
   if (oldOnlyFacts.length > 0 && (verdict === 'confirmed' || verdict === 'pending')) {
     // 모델이 스스로 적은 잃는 사실이 결론보다 우선한다 (#1977). partial 은 옛 기억을 숨기지 않아 인용이 없어도 둔다.
     // pending 은 사람이 적용할 수 있어 판정은 두고 잃을 사실만 앞에 보인다.
@@ -239,13 +275,14 @@ export async function judgeSupersedePair(
   old: Outbound<ScopedMemory>,
   next: Outbound<ScopedMemory>,
 ): Promise<SupersedeJudgeOutcome> {
+  const redacted = redactOutboundTexts([old.content, next.content]);
   let content: string;
   try {
     const result = await port.complete({
       model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: buildUserPrompt(old, next) },
+        { role: 'user', content: buildUserPrompt(old, next, redacted.texts) },
       ],
       temperature: 0,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -262,6 +299,6 @@ export async function judgeSupersedePair(
       : { kind: 'failed', reason: 'llm_failed' };
   }
 
-  const judgment = parseJudgment(content, old, next);
+  const judgment = parseJudgment(content, old, next, redacted.restore);
   return judgment ? { kind: 'judged', judgment } : { kind: 'failed', reason: 'parse_failed' };
 }

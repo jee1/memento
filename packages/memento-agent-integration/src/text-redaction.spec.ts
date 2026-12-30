@@ -8,6 +8,33 @@ const PW = ['made', 'up', 'Pw9'].join('');
 const LONG = `madeUp${'x7'.repeat(12)}`;
 const ghToken = `ghp_${'a1B2'.repeat(9)}`;
 
+/** 빈칸을 넣어 쓴 번호가 다른 값과 이웃한 글 */
+const SPACED_NUMBERS: Array<[text: string, expected: string]> = [
+  ['901231 - 1234567', '[REDACTED:CREDENTIAL]'],
+  ['+82 10 1234 5678 로', '[REDACTED:PHONE] 로'],
+  ['전화는 +82 1012345678.', '전화는 [REDACTED:PHONE].'],
+  ['+1 (555) 123 4567 로', '[REDACTED:PHONE] 로'],
+  ['zk3made@example.test(555) 123-4567', '[REDACTED:EMAIL][REDACTED:PHONE]'],
+  ['555 123 4567.901231 - 1234567', '[REDACTED:PHONE].[REDACTED:CREDENTIAL]'],
+  ['901231 - 1234567.010 1234 5678', '[REDACTED:CREDENTIAL].[REDACTED:PHONE]'],
+  ['901231-1234567.010 1234 5678', '[REDACTED:CREDENTIAL].[REDACTED:PHONE]'],
+  [`curl -u "admin 555 123 4567:${PW}" x`, 'curl -u "admin [REDACTED:PHONE]:[REDACTED:PASSWORD]" x'],
+  [`curl -u "010 1234 5678:${PW}" x`, 'curl -u "[REDACTED:PHONE]:[REDACTED:PASSWORD]" x'],
+  [`curl -u admin:555 123 4567.${PW} x`, 'curl -u admin:[REDACTED:PASSWORD] x'],
+  [`the password is ${PW}-555 123 4567 ok`, 'the password is [REDACTED:PASSWORD] ok'],
+  [`비밀번호는 ${PW}.555 123 4567 이다`, '비밀번호는 [REDACTED:PASSWORD] 이다'],
+  [`비밀번호는 555 123 4567.${PW} 이다`, '비밀번호는 [REDACTED:PASSWORD] 이다'],
+  [`mysql --password 555 123 4567.${PW} x`, 'mysql --password [REDACTED:PASSWORD] x'],
+  [`Bearer 555 123 4567.${PW} x`, 'Bearer [REDACTED:TOKEN] x'],
+  [`msg="pw: "555 123 4567.${PW}" x`, 'msg="pw: "[REDACTED:PASSWORD]" x'],
+  ['password=901231 - 1234567 x', 'password=[REDACTED:PASSWORD] x'],
+  ['password=+82 1012345678 x', 'password=[REDACTED:PASSWORD] x'],
+  ['password=zk3made@example.test(555) 123-4567 x', 'password=[REDACTED:PASSWORD] x'],
+  ['password=901231 - 1234567.010 1234 5678 x', 'password=[REDACTED:PASSWORD] x'],
+  ['xoxb-Zk3made-555 123 4567 x', '[REDACTED:TOKEN][REDACTED:PHONE] x'],
+  ['555 123 4567.@example.test', '[REDACTED:PHONE][REDACTED:EMAIL]'],
+];
+
 const MASKED: Array<[text: string, expected: string]> = [
   [`{"password": "${PW}"}`, '{"password": "[REDACTED:PASSWORD]"}'],
   [`{"user":"a","api_key":"${PW}","port":1}`, '{"user":"a","api_key":"[REDACTED:API_KEY]","port":1}'],
@@ -164,6 +191,8 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`service-name-01.eyJ${'aB3'.repeat(5)}.${'cD4'.repeat(5)}.${'eF5'.repeat(5)}`, 'service-name-01.[REDACTED:TOKEN]'],
   ['one@example.com-two@example.com', '[REDACTED:EMAIL]'],
   [`https://${ghToken}@git.example/a.git`, 'https://[REDACTED:TOKEN]@git.example/a.git'],
+  [`http://a[REDACTED:TOKEN]:${PW}@git.example/a.git`, 'http://a[REDACTED:TOKEN]:[REDACTED:PASSWORD]@git.example/a.git'],
+  ['("password=a[REDACTED:TOKEN]")', '("password=[REDACTED:PASSWORD]")'],
   [`--password : "${PW}"`, '--password : "[REDACTED:PASSWORD]"'],
   [`--password ="${PW} ${PW}"`, '--password ="[REDACTED:PASSWORD]"'],
   [`--password api-key: ${PW}`, '--password api-key: [REDACTED:API_KEY]'],
@@ -174,6 +203,10 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`비밀번호는 ${PW}로만 접속돼`, '비밀번호는 [REDACTED:PASSWORD]로만 접속돼'],
   [`비밀번호는 ${PW}니까`, '비밀번호는 [REDACTED:PASSWORD]니까'],
   [`비밀번호는 ${PW}요`, '비밀번호는 [REDACTED:PASSWORD]요'],
+  [`https://token=${PW},Zp4hN8sTq2x@h/a`, 'https://token=[REDACTED:TOKEN],[REDACTED:PASSWORD]@h/a'],
+  [`postgres://api_key=${PW};Zp4hN8sTq2x@db/x`, 'postgres://api_key=[REDACTED:API_KEY];[REDACTED:PASSWORD]@db/x'],
+  ['https://[REDACTED:TOKEN]@h/a b@1.2', 'https://[REDACTED:TOKEN]@h/a b@1.2'],
+  ['https://[REDACTED:TOKEN].example/a@1.2.3', 'https://[REDACTED:TOKEN].example/a@1.2.3'],
   [`curl -u admin:'${PW}' https://x.test`, "curl -u admin:'[REDACTED:PASSWORD]' https://x.test"],
   [`curl -u admin:"${PW}" https://x.test`, 'curl -u admin:"[REDACTED:PASSWORD]" https://x.test'],
   ['http://localhost:3000,admin@example.com', 'http://localhost:3000,[REDACTED:EMAIL]'],
@@ -194,13 +227,18 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`{"nextToken": "${PW}"}`, '{"nextToken": "[REDACTED:TOKEN]"}'],
   [`{"pass": "${PW}/x"}`, '{"pass": "[REDACTED:PASSWORD]"}'],
   [`비밀번호: https://example.test/reset?code=${PW}`, '비밀번호: [REDACTED:PASSWORD]'],
-  ['pw: 555 123 4567 x', 'pw: [REDACTED:PHONE] x'],
+  ['pw: 555 123 4567 x', 'pw: [REDACTED:PASSWORD] x'],
   ['mysql --password (555) 123-4567', 'mysql --password [REDACTED:PASSWORD]'],
   [`password: |\n  555 123 4567\n  ${PW}\nname: a`, 'password: |\n  [REDACTED:CREDENTIAL]\nname: a'],
   [`"nextToken": "abc""${PW}" x`, '"nextToken": "[REDACTED:TOKEN]" x'],
+  ...SPACED_NUMBERS,
+  [`curl -u admin:[REDACTED:TOKEN]${PW} x`, 'curl -u admin:[REDACTED:PASSWORD] x'],
+  [`APP_SECRETS={"a":"[REDACTED:TOKEN]${PW}"}`, 'APP_SECRETS={"a":"[REDACTED:CREDENTIAL]"}'],
+  [`the password is [REDACTED:TOKEN]${PW}`, 'the password is [REDACTED:PASSWORD]'],
 ];
 
 const PLAIN: string[] = [
+  'curl -u admin:[REDACTED:TOKEN] x', 'APP_SECRETS={"a":"[REDACTED:TOKEN]"}', 'pass: "[REDACTED:TOKEN]"',
   // 코드
   'const token = await getToken();',
   'const token = getToken(user);',
@@ -362,6 +400,13 @@ describe('글 정리 규칙', () => {
     expect(redactText(`앞 문장입니다. ${text}\n뒤 문장입니다.`)).toBe(`앞 문장입니다. ${text}\n뒤 문장입니다.`);
   });
 
+  it('글에 없던 글자를 남기지 않는다', () => {
+    const own = 'a\uFDD0b';
+    expect(redactText(own)).toBe(own);
+    expect(redactText(`${own} 555 123 4567 c\n d`)).toBe('a\uFFFDb [REDACTED:PHONE] c\n d');
+    for (const [text] of SPACED_NUMBERS) expect(redactText(text)).not.toMatch(/\uFDD0/);
+  });
+
   it('이미 가린 글에 다시 써도 결과가 같다', () => {
     for (const [text] of MASKED) {
       const once = redactText(text);
@@ -469,6 +514,15 @@ describe('구조가 있는 값', () => {
     expect(redactStructured(input)).toEqual(input);
   });
 
+  it('빈칸을 넣어 쓴 번호가 든 값도 한 번 센다', () => {
+    const counts = (content: string) => redactAgentEvent(eventFixture('USER_PROMPT', {
+      payload: { content, content_format: 'text' },
+    })).metadata;
+
+    expect(counts('password="555 123 4567"')).toEqual([{ rule: 'PASSWORD', count: 1 }]);
+    expect(counts('901231 - 1234567, 010 1234 5678')).toEqual([{ rule: 'CREDENTIAL', count: 1 }, { rule: 'PHONE', count: 1 }]);
+  });
+
   it('수집 이벤트는 같은 규칙으로 가리고 센다', () => {
     const result = redactAgentEvent(eventFixture('USER_PROMPT', {
       payload: { content: `DB_PASSWORD=${PW}\n010-1234-5678`, content_format: 'text' },
@@ -484,7 +538,7 @@ describe('구조가 있는 값', () => {
 
 describe('긴 글', () => {
   const units = [
-    'a', '1', 'a.', 'a@', '@a.', '"', "'", '\\"', '\\', ' ', '\n', '-', '--', '_', '가', ':', '://', 'a:', '한 글 ',
+    'a', '1', 'a.', 'a@', '@a.', '"', "'", '\\"', '\\', ' ', '\n', '-', '--', '_', '가', ':', '://', 'a:', '한 글 ', '555 123 4567 ', '555 123 4567.', '901231 - 1234567.',
     'password', 'password ', 'password=', 'password="', "password='", 'password="\\', '"password":', 'password=" \\"', 'token: ', 'secret', 'secret_', 'secret=',
     'api key', 'api_', 'private_', 'x_PASS=', 'x_PASS="', '--token ', '--a-', 'postgres://', 'postgres://a:', 'postgres://a:b', 'a://:', 'a+',
     'curl ', 'curl -u ', ' -u a:b', ' -u a:b\\\n', '비밀번호', '비밀번호 ', '비밀번호는 ', '비밀번호는 a1', '비밀번호는 a1b2.', 'password is ', 'password is a1',

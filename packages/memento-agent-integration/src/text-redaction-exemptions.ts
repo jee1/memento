@@ -206,7 +206,7 @@ export function hasMixedCharacters(value: string): boolean {
 }
 
 export function looksLikePassword(value: string): boolean {
-  return /^\S{4,}$/.test(value) && !isReference(value) && !value.startsWith('[REDACTED:')
+  return /^\S{4,}$/.test(value) && !isReference(value) && !isAlreadyMasked(value)
     && (value.length >= 8 || hasMixedCharacters(value));
 }
 

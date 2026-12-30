@@ -6,7 +6,8 @@
  */
 import type { RedactionRule } from './types.js';
 
-export type MaskedRange = { start: number; end: number; masked: string; rule: RedactionRule };
+/** 가릴 자리. open 과 close 는 표식 앞뒤에 남길 글이다. */
+export type MaskedRange = { start: number; end: number; open: string; close: string; rule: RedactionRule };
 /** 이름과 구분, 그 뒤의 값. index 는 이름이 시작하는 자리다. */
 export type AssignedValue = { index: number; name: string; separator: string; value: string; rule: RedactionRule };
 
@@ -89,11 +90,6 @@ export function closingTail(value: string, isQuotedName: boolean): string {
   return quote >= 0 && `"'`.includes(value.charAt(quote)) ? value.slice(skipBack(quote, ')}]')) : '';
 }
 
-function render(value: string, rule: RedactionRule): string {
-  const quote = /^(["'])[\s\S]*\1$/.exec(value)?.[1] ?? '';
-  return `${quote}[REDACTED:${rule}]${quote}`;
-}
-
 /** 그대로 두지 않는 값의 자리. isKept 가 참인 값은 안쪽을 이어서 본다. */
 export function assignedRanges(text: string, isKept: (found: AssignedValue) => boolean): MaskedRange[] {
   const ranges: MaskedRange[] = [];
@@ -120,7 +116,8 @@ export function assignedRanges(text: string, isKept: (found: AssignedValue) => b
       if (isPlain) continue;
       // `token==값` 의 둘째 기호는 값이 아니라 구분이다.
       const from = start + (/^[=>]{1,2}(?=.)/.exec(value)?.[0].length ?? 0);
-      ranges.push({ start: from, end, masked: render(text.slice(from, end), rule), rule });
+      const quote = /^(["'])[\s\S]*\1$/.exec(text.slice(from, end))?.[1] ?? '';
+      ranges.push({ start: from, end, open: quote, close: quote, rule });
     }
     current = next + current.slice(done);
     shown = nextShown + shown.slice(done);
@@ -129,15 +126,21 @@ export function assignedRanges(text: string, isKept: (found: AssignedValue) => b
 }
 
 /** 겹치는 자리를 하나로 묶어 글을 만든다. 같은 자리에서 시작하면 먼저 받은 쪽의 표기를 쓴다. */
-export function applyRanges(text: string, ranges: MaskedRange[], onMask: (rule: RedactionRule) => void): string {
+export function applyRanges(
+  text: string, ranges: MaskedRange[], mark: (found: { rule: RedactionRule; value: string }) => string,
+): string {
   let result = '';
   let done = 0;
-  for (const range of [...ranges].sort((left, right) => left.start - right.start)) {
-    if (range.start >= done) {
-      result += text.slice(done, range.start) + range.masked;
-      onMask(range.rule);
-    }
-    done = Math.max(done, range.end);
+  const sorted = [...ranges].sort((left, right) => left.start - right.start);
+  for (let i = 0; i < sorted.length;) {
+    const { start, open, close, rule } = sorted[i]!;
+    let { end } = sorted[i]!;
+    for (i += 1; i < sorted.length && sorted[i]!.start < end; i += 1) end = Math.max(end, sorted[i]!.end);
+    // 묶은 자리의 끝이 close 와 다르면 끝까지 값이다.
+    const from = start + open.length;
+    const to = end - close.length >= from && text.startsWith(close, end - close.length) ? end - close.length : end;
+    result += text.slice(done, start) + open + mark({ rule, value: text.slice(from, to) }) + close;
+    done = end;
   }
   return result + text.slice(done);
 }

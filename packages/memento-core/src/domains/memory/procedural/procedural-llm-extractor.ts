@@ -6,6 +6,7 @@
 import { logger } from '../../../shared/utils/logger.js';
 import { mementoConfig } from '../../../shared/config/index.js';
 import { attachmentTextMayLeave, holdsAttachmentLines } from '../../../shared/utils/attachment-egress.js';
+import { redactOutboundJson } from '../../../shared/utils/outbound-redaction.js';
 import {
   resolveBoundLlmProvider,
   resolveLlmModel,
@@ -114,7 +115,7 @@ export class LlmProceduralExtractor implements IProceduralMemoryExtractor {
       return null;
     }
     return runWithLlmUsageLogicalContext('procedural_extraction', null, async () => {
-      const messages = this.buildMessages(notes, event);
+      const { messages, masked } = this.buildMessages(notes, event);
       let provider: string | null = null;
       let model: string | null = null;
       let raw: string;
@@ -149,6 +150,16 @@ export class LlmProceduralExtractor implements IProceduralMemoryExtractor {
         });
         return null;
       }
+      if (masked && JSON.stringify(parsed).includes('[REDACTED:')) {
+        // 표식을 옮겨 적은 절차는 저장해도 그대로 따라 할 수 없다. 규칙 추출은 원문을 본다.
+        recordLlmUsageLogicalFinal({
+          finalPath: 'deferred',
+          finalReason: 'masked_output',
+          provider,
+          model,
+        });
+        return null;
+      }
       recordLlmUsageLogicalFinal({
         finalPath: 'llm',
         provider,
@@ -161,16 +172,21 @@ export class LlmProceduralExtractor implements IProceduralMemoryExtractor {
   private buildMessages(
     notes: ReflectionNotes | Record<string, unknown>,
     event?: FailureEvent
-  ): Array<{ role: string; content: string }> {
+  ): { messages: Array<{ role: string; content: string }>; masked: boolean } {
     const payload: Record<string, unknown> = {
       reflection_notes: notes,
       ...(event && { event: { tool_name: event.tool_name, error_type: event.error_type, original_task: event.original_task } })
     };
-    const userContent = JSON.stringify(payload, null, 2);
-    return [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: userContent }
-    ];
+    // 이름이 붙은 값까지 보려고 JSON 값으로 가린다.
+    const { original, redacted } = redactOutboundJson(payload);
+    const userContent = JSON.stringify(redacted, null, 2);
+    return {
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: userContent }
+      ],
+      masked: userContent !== JSON.stringify(original, null, 2),
+    };
   }
 
   private async callLLM(messages: Array<{ role: string; content: string }>): Promise<{

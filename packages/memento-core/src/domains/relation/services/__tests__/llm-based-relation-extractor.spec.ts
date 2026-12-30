@@ -2178,4 +2178,29 @@ describe('LLMBasedRelationExtractor', () => {
       expect(candidates.some(c => c.target_id === 'foreign-mem99')).toBe(false);
     });
   });
+
+  it('새 기억과 후보의 비밀 값을 표식으로 바꿔 묻고, 비밀 값이 없는 글과 id 는 그대로 둔다', async () => {
+    mockConfig.openaiApiKey = 'test-key';
+    extractor = new LLMBasedRelationExtractor(mockEmbeddingService);
+    await (extractor as any).initializationPromise;
+    const ask = vi.spyOn(extractor as any, 'extractWithOpenAI').mockResolvedValue({
+      success: true,
+      relations: [{ target_id: 'mem2', relation_type: 'CAUSES', confidence: 0.9 }],
+    });
+    const value = 'Kx7mQ2vLp9RtW4';
+    const plain = '비밀번호는 석 달마다 바꾼다.  토큰 수 1200';
+
+    const candidates = await extractor.extractRelations(
+      createTestMemory('mem1', `새 글 DB_PASSWORD=${value}`),
+      [createTestMemory('mem2', `후보 DB_PASSWORD=${value}`), createTestMemory('mem3', plain)],
+      { immediate: true },
+    );
+
+    const prompt = ask.mock.calls[0]![0] as string;
+    expect(prompt).not.toContain(value);
+    expect(prompt).toContain('ID: mem1\n타입: episodic\n내용: 새 글 DB_PASSWORD=[REDACTED:PASSWORD]\n');
+    expect(prompt).toContain('ID: mem2\n   내용: 후보 DB_PASSWORD=[REDACTED:PASSWORD]');
+    expect(prompt).toContain(`ID: mem3\n   내용: ${plain}\n`);
+    expect(candidates.map((c) => c.target_id)).toEqual(['mem2']);
+  });
 });

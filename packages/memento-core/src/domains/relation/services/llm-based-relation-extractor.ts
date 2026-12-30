@@ -45,7 +45,7 @@ import {
 } from '../../../shared/services/llm-usage/llm-usage-recorder.js';
 import { TokenBucketRateLimiter } from '../../../shared/utils/token-bucket-rate-limiter.js';
 import { determineLlmProvider } from './llm-provider-selection.js';
-import { prepareRelationCandidatePool } from './relation-candidate-pool.js';
+import { prepareRelationCandidatePool, type RelationTextsToSend } from './relation-candidate-pool.js';
 import { UnifiedEmbeddingService } from '../../embedding/index.js';
 import { RelationCache } from './relation-cache.js';
 import { RelationRetryManager } from './relation-retry-manager.js';
@@ -278,11 +278,11 @@ export class LLMBasedRelationExtractor implements IRelationExtractor {
    */
   private buildPrompt(
     newMemory: MemoryItem,
-    existingMemories: MemoryItem[],
+    { sourceText, pool }: RelationTextsToSend,
     applicableTypes: RelationType[]
   ): string {
     const relationTypesList = applicableTypes.join(', ');
-    const memoryList = existingMemories
+    const memoryList = pool
       .map((mem, idx) => `[${idx + 1}] ID: ${mem.id}\n   내용: ${mem.content}`)
       .join('\n\n');
 
@@ -291,7 +291,7 @@ export class LLMBasedRelationExtractor implements IRelationExtractor {
 새로운 기억:
 ID: ${newMemory.id}
 타입: ${newMemory.type}
-내용: ${newMemory.content}
+내용: ${sourceText}
 
 기존 기억 목록:
 ${memoryList}
@@ -417,7 +417,7 @@ ${memoryList}
       return [];
     }
 
-    const compressedMemories = await prepareRelationCandidatePool(
+    const textsToSend = await prepareRelationCandidatePool(
       this.embeddingService,
       newMemory,
       existingMemories,
@@ -425,7 +425,7 @@ ${memoryList}
     );
 
     // 프롬프트 생성
-    const prompt = this.buildPrompt(newMemory, compressedMemories, applicableTypes);
+    const prompt = this.buildPrompt(newMemory, textsToSend, applicableTypes);
 
     // Provider 결정 (fallback 로직 포함)
     // preferredProvider가 null이거나 클라이언트가 초기화되지 않았을 때 

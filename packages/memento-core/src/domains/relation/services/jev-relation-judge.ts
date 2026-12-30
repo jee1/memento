@@ -88,7 +88,7 @@ export class JevRelationJudge {
    */
   async judge(source: Outbound<MemoryItem>, existing: ReadonlyArray<Outbound<MemoryItem>>): Promise<JevJudgeResult> {
     try {
-      const pool = await prepareRelationCandidatePool(
+      const { sourceText, pool, unfenced } = await prepareRelationCandidatePool(
         this.embedding,
         source,
         existing,
@@ -99,11 +99,15 @@ export class JevRelationJudge {
       }
 
       const state: Record<string, string> = {
-        s: clipRelationText(source.content, RELATION_TEXT_CHARS),
+        s: clipRelationText(sourceText, RELATION_TEXT_CHARS),
       };
       pool.forEach((memory, index) => {
         state[`t${index}`] = memory.content;
       });
+      // 막히면 울타리를 뺀 글을 다시 보낸다. 보낸 글에 울타리가 없으면 다시 보내지 않는다.
+      const retryState = Object.values(state).some((text) => text.includes('```'))
+        ? Object.fromEntries(Object.keys(state).map((key, i) => [key, clipRelationText(unfenced[i]!, RELATION_TEXT_CHARS)]))
+        : undefined;
 
       const relevanceStartedAt = Date.now();
       const relevance = await this.client.ask(
@@ -112,6 +116,7 @@ export class JevRelationJudge {
           id: `r${index}`,
           instructions: fill(RELEVANCE_QUESTION, `t${index}`),
         })),
+        retryState,
       );
       recordSystemOneUsageAttempt(this.model, relevance, Math.max(0, Date.now() - relevanceStartedAt));
       if (relevance.ok === false) {
@@ -141,6 +146,7 @@ export class JevRelationJudge {
           id: `y${index}_${type}`,
           instructions: fill(TYPE_QUESTION[type], `t${index}`),
         }))),
+        retryState,
       );
       recordSystemOneUsageAttempt(this.model, typed, Math.max(0, Date.now() - typedStartedAt));
       if (typed.ok === false) {
