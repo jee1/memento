@@ -393,7 +393,7 @@ export function redactWith(value: string, mark: Mark, replaceMore = noMore): str
   const joined = joinNumbers(spaced, replaceMore);
   const isJoined = joined !== spaced;
   const markSpaced: Mark = isJoined ? (found) => mark({ ...found, value: splitNumbers(found.value) }) : mark;
-  const text = replaceMore(redactJoined(joined, markSpaced), (number) => markSpaced({ rule: 'PHONE', value: number }));
+  const text = replaceMore(redactJoined(joined, markSpaced), (number, rule) => markSpaced({ rule, value: number }));
   return isJoined ? redactMatches(text, [['PHONE', PART_OF_NUMBER]], markSpaced) : text;
 }
 

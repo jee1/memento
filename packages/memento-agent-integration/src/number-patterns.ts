@@ -5,6 +5,8 @@
  * 번호의 모양은 빈칸과 JOINER 를 같게 본다. 빈칸의 종류마다 다른 JOINER 를 써서 원래 글로 되돌린다.
  */
 
+import type { RedactionRule } from './types.js';
+
 /** 글에는 쓰지 않는 코드 값(U+FDD0 부터 32개). 정규식의 `[]` 안에 넣는 글로 적는다. */
 export const JOINER = String.raw`\uFDD0-\uFDEF`;
 const FIRST_JOINER = 0xfdd0;
@@ -34,7 +36,7 @@ export const PHONE_NUMBERS = [
 export const PART_OF_NUMBER = pattern(String.raw`(?<![\d.()+-])[\d.()+-]*[${JOINER}][\d.()+${JOINER}-]*`);
 
 /** 글에서 번호를 찾아 change 가 준 글로 바꾼다. */
-export type ReplaceNumbers = (text: string, change: (number: string) => string) => string;
+export type ReplaceNumbers = (text: string, change: (number: string, rule: RedactionRule) => string) => string;
 
 /**
  * 번호 안의 빈칸을 같은 길이의 JOINER 로 바꾼다. 빈칸이 든 번호가 없으면 받은 글 그대로다.

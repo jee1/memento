@@ -64,6 +64,8 @@ describe('redactTogether', () => {
     const text = 'Authorization: \\"lee@example.com=\\"비밀번호는 ';
     const { texts } = redactTogether([text, 'kim@example.com', `token=${VALUE}`]);
     expect(texts).toEqual([redactOutboundText(text), '[REDACTED:EMAIL]', 'token=[REDACTED:TOKEN#1]']);
+    const long = `비밀번호는 ${'a1'.repeat(49)}password=${VALUE}`;
+    expect(redactTogether([long, 'lee@example.com', 'jun@example.com']).texts[0]).toBe(redactOutboundText(long));
   });
 
   it('뒤에 붙은 문장 부호와 괄호만 다르면 같은 번호를 쓰고 그 글자는 글에 남긴다', () => {
