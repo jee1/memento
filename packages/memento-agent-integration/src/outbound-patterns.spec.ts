@@ -5,6 +5,10 @@ import { redactText } from './text-redaction.js';
 
 const M = '[REDACTED:PHONE]';
 const R = '[REDACTED:CREDENTIAL]';
+const SEPARATORS = ['-', ' ', '  ', '  -  ', '/', '  /  ', ''];
+const toFullWidth = (char: string): string => String.fromCharCode(char.charCodeAt(0) + 0xfee0);
+const fullWidthDigits = (text: string): string => text.replace(/\d/g, toFullWidth);
+const fullWidth = (text: string): string => text.replace(/[\d()+./]/g, toFullWidth).replaceAll(' ', '\u3000');
 
 describe('redactOutboundText', () => {
   it.each([
@@ -96,6 +100,69 @@ describe('redactOutboundText', () => {
     expect(redactOutboundStructured({ note: [text] })).toEqual({ note: [expected] });
   });
 
+  it.each([
+    ['010', '2468'], ['011', '246'], ['02', '246'], ['02', '2468'], ['031', '246'], ['051', '2468'], ['070', '2468'], ['080', '246'], ['0505', '246'], ['0507', '2468'], ['+82 10', '2468'], ['+82 2', '246'], ['+82/10', '2468'], ['+82/2', '246'],
+  ])('%s, %s 로 시작하는 번호는 나누는 기호와 글자의 폭이 달라도 같은 자리를 가린다', (head, middle) => {
+    for (const first of SEPARATORS) {
+      for (const second of SEPARATORS) {
+        const number = [head, first, middle, second, '1357'].join('');
+        for (const [before, after] of [['', ''], ['전화: ', ' 로'], ['담당 ', '입니다.'], ['Call_', '_20261230'], ['(', '), 끝']]) {
+          for (const written of [number, fullWidthDigits(number), fullWidth(number)]) {
+            expect(redactOutboundText(`${before}${written}${after}`)).toBe(`${before}${M}${after}`);
+          }
+        }
+      }
+    }
+  });
+
+  it.each([
+    [['02', '246', '1357'].join('-'), ['031', '2468', '1357'].join('-')],
+    [['02', '246', '1357'].join(''), ['031', '246', '1357'].join('')],
+  ])('빗금으로 이어 적은 두 번호를 모두 가린다 (%#)', (first, second) => {
+    expect(redactOutboundText(`${first}/${second}`)).toBe(`${M}/${M}`);
+  });
+
+  it.each([
+    [['구역 02-246/', ''], ['0505', '246', '1357'].join('-')],
+    [['번호 ', ''], ['02', '2077', '2012'].join('/')],
+    [['홍길동, ', ''], ['02) 2077', '2012'].join(' ')],
+    [['', ''], ['010', '2468', '1357'].join('\uff3f')],
+    [['https://example.com/', '/a'], ['010', '24681357'].join('-')],
+  ])('앞의 글과 붙은 기호가 달라도 번호의 자리만 가린다 (%#)', ([before, after], number) => {
+    expect(redactOutboundText(`${before}${number}${after}`)).toBe(`${before}${M}${after}`);
+  });
+
+  it.each([
+    ['이슈와 PR 번호', ['이슈 1834, PR 2208', '#0246', 'PR 2213/2208']],
+    ['붙여 쓴 날짜와 시각', ['20260224153045', '20260224153045123', '20260224-153045', '20260224_153045', '202602241530', '260224153045', '02241530', '2026-0224153045', '2026-02-24T15:30:45.246']],
+    ['초와 밀리초 시각', ['1798574616', '1798574616711', '1798574616711000']],
+    ['기억 ID', ['mem_1798572518169_dqeeu838b', 'mem_1798572518169_02468a357', 'mem_1798572518169_a24681357']],
+    ['커밋', ['0224681a', '022468135a', '0224681357ab', 'a0224681357', '3b0224681357', '3f0102ab-0102-4681-8357-01024681357a']],
+    ['포트와 IP', ['port 9001', '9001:9001', '10.0.24.68', '192.168.10.24/24', '02.24.68.13']],
+    ['버전', ['v1.22.0', '24.24.0', 'v02.246.13']],
+    ['금액과 소수', ['1,798,574,616원', '10 000 000', '0.0224681357', '3.0224681357', '0.022468 1357']],
+    ['빗금 날짜', ['2026/02/24', '02/24/2026', '02/2026', '2026/02/24 1530', '02/2026 1530', '02/2024-2025', '02/20261230', '2026/02/246/1357', '02/24 1530-1630']],
+    ['경로', ['/010/2468/1357/', 'data/010/2468/1357', '010/2468/1357/a.png', '010/2468/1357.png', 'src/02/2468/index.ts', String.raw`C:\031\246/1357`]],
+    ['주소', ['https://example.com/a/0224681357', 'https://example.com/?id=0224681357&x=1', 'http://example.com/010/2468/1357', 'https://example.com/p?d=010/2468/1357']],
+    ['시각 범위와 크기', ['회의 02 1030-1230', 'Dec 02 2030-2200', 'Dec 02  2030-2200', 'Dec 02 2030 2200', '12월 02 2030-2200', '02 0900-1800', '크기 031 1024 2048', '크기 031/1024/2048', '02 20261230', '02468 2026']],
+    ['대표번호', ['1588-2468', '1588 2468', '15882468', '1588/2468']],
+    ['목록', ['01) 2022 2023, 02) 2024 2025', '01) 2022 2023 예산, 02) 2024 2025 예산']],
+    ['긴 숫자', ['0800024681', '00224681357', '0224681357246', '02246813572468135724', '90224681357', '0315467913246', '010/2468/13579', '9010/2468/1357', '02  246  13579']],
+  ])('%s 는 빈칸이 두 개거나 전각으로 적어도 그대로 둔다', (_name, texts) => {
+    for (const text of texts) {
+      for (const written of [text, text.replaceAll(' ', '  '), fullWidthDigits(text), fullWidth(text)]) {
+        expect(redactOutboundText(written)).toBe(written);
+        expect(redactOutboundText(`기록 ${written} 확인`)).toBe(`기록 ${written} 확인`);
+      }
+    }
+  });
+
+  it('주소 뒤에 이어 적은 번호는 가린다', () => {
+    const number = ['02', '2468', '1357'].join('');
+    expect(redactOutboundText(`(https://example.com/a)${number}`)).toBe(`(https://example.com/a)${M}`);
+    expect(redactOutboundText(`{"url":"https://example.com","tel":"${number}"}`)).toBe(`{"url":"https://example.com","tel":"${M}"}`);
+  });
+
   it('저장할 때 쓰는 규칙의 결과에 이어서 쓴다', () => {
     const text = 'DB_PASSWORD=Kx7mQ2vLp9RtW4 담당 kim@example.com 010-2468-1357 010-24681357';
     expect(redactOutboundText(text)).toBe(redactText(text).replace('010-24681357', M));
@@ -108,6 +175,13 @@ describe('redactOutboundText', () => {
       redactOutboundText(text);
       expect(performance.now() - started).toBeLessThan(3_000);
     }
+  });
+
+  it.each(['  ', '/', '02  246  ', '010/2468/', '0222461357 ', '02246-', 'https://a/0222461357/', '０', '０２　　', '０１０／２４６８／', '01) 2024 2025, '])('%j 가 이어지는 글도 길이에 비례해 끝난다', (unit) => {
+    const text = unit.repeat(Math.ceil(400_000 / unit.length));
+    const started = performance.now();
+    redactOutboundText(text);
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 });
 
