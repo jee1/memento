@@ -1,4 +1,5 @@
 import type { MaskedRange } from './assigned-ranges.js';
+import { numberEnds } from './number-patterns.js';
 import type { Mark } from './text-redaction.js';
 import type { RedactionRule } from './types.js';
 
@@ -51,4 +52,10 @@ export function maskedRanges(text: string, redact: (text: string, mark: Mark) =>
   });
   const { original, ranges } = restore(draft);
   return original === text ? ranges : undefined;
+}
+
+/** 번호의 가운데에서 끝난 자리를 번호의 끝까지 넓힌다. */
+export function coverNumbers(text: string, ranges: MaskedRange[]): MaskedRange[] {
+  const endOf = numberEnds(text);
+  return ranges.map((range) => ({ ...range, end: endOf(range.end) }));
 }

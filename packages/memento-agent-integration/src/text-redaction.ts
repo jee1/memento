@@ -6,13 +6,13 @@
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
-import { endOfNumberAt, hasSeparatedNumber, JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
+import { hasSeparatedNumber, JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
 import {
   CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainField, isPlainLiteral, isPlainValue, isReference,
   isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_URL, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH, withinClosedName,
 } from './text-redaction-exemptions.js';
-import { maskedRanges } from './masked-ranges.js';
+import { coverNumbers, maskedRanges } from './masked-ranges.js';
 import { splitBeforeNames } from './next-names.js';
 import type { RedactionRule } from './types.js';
 
@@ -398,7 +398,7 @@ export function redactWith(value: string, mark: Mark, replaceMore = noMore): str
   if (!split && !hasSeparatedNumber(value)) return redactOnce(value, mark, replaceMore);
   const [whole, parted] = [value, split?.text ?? ''].map((text) => maskedRanges(text, (one, unique) => redactOnce(one, unique, replaceMore)));
   if (!whole || !parted) return redactOnce(value, mark, replaceMore);
-  return applyRanges(value, [...whole, ...(split?.toOriginal(parted) ?? [])].map((range) => ({ ...range, end: endOfNumberAt(value, range.end) })), mark);
+  return applyRanges(value, coverNumbers(value, [...whole, ...(split?.toOriginal(parted) ?? [])]), mark);
 }
 
 /** 글을 나누지 않고 규칙을 한 번씩 차례로 쓴다. */

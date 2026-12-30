@@ -57,21 +57,36 @@ export function splitNumbers(text: string): string {
 const BETWEEN = String.raw`\)?\s{0,2}[\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f]{0,3}\s{0,2}`;
 /** `02) 010-…` 처럼 휴대전화 앞에 붙은 목록 번호 */
 const ITEM = String.raw`0\d{1,2}${BETWEEN}(?:01[016789]|070|050\d)${BETWEEN}\d{3,4}${BETWEEN}\d{4}(?!\d)`;
+/** 0 이나 국가번호 뒤의 지역번호, 이동전화와 서비스 번호 */
+const AREA = String.raw`(?:2|[3-6][1-5]|1[016789]|[3678]0|50\d)`;
 /** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. */
-const WHOLE_NUMBER = pattern(
-  String.raw`(?<!\d)(?!${ITEM})(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?\d{1,3}|0\d{1,3})${BETWEEN}\d{3,4}${BETWEEN}\d{4}|\d{6}${BETWEEN}[1-8]\d{6})(?!\d)`,
-);
-const LONGEST_NUMBER = 48;
+const WHOLE_NUMBER = String.raw`(?<!\d)(?!${ITEM})(?:\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?|0)${AREA}${BETWEEN}\d{3,4}${BETWEEN}\d{4}`
+  + String.raw`|\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])${BETWEEN}[1-8]\d{6})(?!\d)`;
 
-/** at 이 번호의 가운데이면 그 번호의 끝, 아니면 at. 번호의 앞부분만 가리고 나머지를 남기지 않는 데 쓴다. */
-export function endOfNumberAt(text: string, at: number): number {
-  const from = Math.max(0, at - LONGEST_NUMBER);
-  const near = text.slice(from, at + LONGEST_NUMBER)
-    .replace(/[\uff08\uff0b\uff10-\uff19]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
-  for (const { 0: { length }, index } of near.matchAll(WHOLE_NUMBER)) {
-    if (from + index < at && at < from + index + length) return from + index + length;
+/**
+ * 받은 자리가 번호의 가운데이면 그 번호의 끝을, 아니면 받은 자리를 주는 함수를 만든다.
+ * 앞의 숫자를 번호의 일부로도 따로도 읽을 수 있으면 겹치는 번호를 하나로 묶어 가장 뒤의 끝을 준다.
+ */
+export function numberEnds(text: string): (at: number) => number {
+  const plain = text.replace(/[\uff08\uff0b\uff10-\uff19]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+  const numbers: Array<{ start: number; end: number }> = [];
+  const next = pattern(WHOLE_NUMBER);
+  for (let found = next.exec(plain); found; found = next.exec(plain)) {
+    const [start, end, last] = [found.index, found.index + found[0].length, numbers.at(-1)];
+    if (last && start < last.end) last.end = Math.max(last.end, end);
+    else numbers.push({ start, end });
+    next.lastIndex = start + 1;
   }
-  return at;
+  return (at) => {
+    let [low, high] = [0, numbers.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (numbers[middle]!.end <= at) low = middle + 1;
+      else high = middle;
+    }
+    const number = numbers[low];
+    return number && number.start < at ? number.end : at;
+  };
 }
 
 /** 나눠 적은 번호가 든 글인지 */

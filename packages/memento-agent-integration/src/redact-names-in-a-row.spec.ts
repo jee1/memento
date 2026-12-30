@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyRanges } from './assigned-ranges.js';
 import { maskedRanges } from './masked-ranges.js';
 import { splitBeforeNames } from './next-names.js';
-import { endOfNumberAt, type ReplaceNumbers } from './number-patterns.js';
+import { numberEnds, type ReplaceNumbers } from './number-patterns.js';
 import { redactOutboundStructured, redactOutboundText } from './outbound-patterns.js';
 import { redactTogether } from './redact-together.js';
 import { plainMark, redactOnce, redactStructured, redactText, redactWith } from './text-redaction.js';
@@ -127,12 +127,30 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     for (const number of ['010-2468-1357', '(02) 524 6366', '+82 (0)10 2468 1357', '900101 - 1234567', '\uFF10\uFF11\uFF10 2468 1357', ['+82', '(0)', '10', '2468', '1357'].join('  -  ')]) {
       const text = `${MIXED} ${number}, 다음`;
       const [start, end] = [text.indexOf(number), text.indexOf(',')];
-      expect(endOfNumberAt(text, start + 3)).toBe(end);
-      expect([start, end].map((at) => endOfNumberAt(text, at))).toEqual([start, end]);
+      expect([start + 3, start, end].map(numberEnds(text))).toEqual([end, start, end]);
     }
     const listed = ['01) ', ['010', '2468', '1357'].join('  -  ')].join('');
-    for (const at of [6, 12, 18]) expect(endOfNumberAt(listed, at)).toBe(listed.length);
-    for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468']) expect(endOfNumberAt(text, 4)).toBe(4);
+    for (const at of [6, 12, 18]) expect(numberEnds(listed)(at)).toBe(listed.length);
+    for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468', '0412 1024 2048', '123456 1024000']) expect(numberEnds(text)(4)).toBe(4);
+  });
+
+  it('값 뒤에 번호나 다른 숫자를 이어 적어도 값과 번호의 끝을 섞지 않는다', () => {
+    const [phone, area] = [['010', '2468', '1357'], ['031', '2468', '1357']];
+    for (const name of ['password: ', 'token=', '비밀번호: ']) {
+      for (const value of ['0412', '02', 'ab0412', '+82', '0101']) {
+        for (const gap of [' ', '\n', '\u3000', ' / ']) {
+          for (const [head, middle, last] of [phone, area]) {
+            for (const [first, second] of [['-', '-'], ['\u2013', ' '], [' ', '  '], ['\u2013', '  ']]) {
+              const text = [name, value, gap, head, first, middle, second, last].join('');
+              const [once, twice] = [redactOutboundText(text), redactOutboundText(redactText(text))];
+              // 번호를 통째로 두거나 통째로 가린다.
+              for (const masked of [once, twice]) expect(masked.includes(last ?? ''), text).toBe(masked.includes(middle ?? ''));
+            }
+          }
+        }
+      }
+      for (const after of [' 1024 2048', '\n20261231 끝', '\n- 2048 4096']) expect(redactText(`${name}q0412${after}`).endsWith(after)).toBe(true);
+    }
   });
 
   it('저장한 글을 보낼 때 번호의 한 토막도 남지 않는다', () => {
