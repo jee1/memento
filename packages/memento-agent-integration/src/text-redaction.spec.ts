@@ -189,6 +189,15 @@ const MASKED: Array<[text: string, expected: string]> = [
   [`비밀번호: ${['Made', 'Up', 'Secret'].join('.')}`, '비밀번호: [REDACTED:PASSWORD]'],
   [`{"cmd":"mysql --password ${PW}"}`, '{"cmd":"mysql --password [REDACTED:PASSWORD]"}'],
   [`redis://[::1]:${PW}@h`, 'redis://[:[REDACTED:PASSWORD]@h'],
+  [`token="Bearer token: "sk-${LONG}-pass x`, 'token="Bearer [REDACTED:TOKEN]" x'],
+  [`secret: """key: """${['eyJhbGciOiJub25lIn0', 'eyJtYWRlIjoidXAifQ', 'bWFkZVVwU2ln'].join('.')}.key x`, 'secret: """[REDACTED:CREDENTIAL]""" x'],
+  [`{"nextToken": "${PW}"}`, '{"nextToken": "[REDACTED:TOKEN]"}'],
+  [`{"pass": "${PW}/x"}`, '{"pass": "[REDACTED:PASSWORD]"}'],
+  [`비밀번호: https://example.test/reset?code=${PW}`, '비밀번호: [REDACTED:PASSWORD]'],
+  ['pw: 555 123 4567 x', 'pw: [REDACTED:PHONE] x'],
+  ['mysql --password (555) 123-4567', 'mysql --password [REDACTED:PASSWORD]'],
+  [`password: |\n  555 123 4567\n  ${PW}\nname: a`, 'password: |\n  [REDACTED:CREDENTIAL]\nname: a'],
+  [`"nextToken": "abc""${PW}" x`, '"nextToken": "[REDACTED:TOKEN]" x'],
 ];
 
 const PLAIN: string[] = [
@@ -336,6 +345,11 @@ const PLAIN: string[] = [
   'x.startsWith("password:") && y',
   'self.assertIn("key=", matches)',
   'token: {password:""}',
+  '{"pass": "tests/a.spec.ts"}',
+  '{"authorization": "required"}',
+  '{"nextToken": "abc"}',
+  'http://localhost:{port}/@vite',
+  '비밀번호: https://example.test/reset',
 ];
 
 describe('글 정리 규칙', () => {
@@ -436,6 +450,14 @@ describe('구조가 있는 값', () => {
   it('pass 와 token 칸은 값의 모양을 함께 본다', () => {
     expect(redactStructured({ smtp: { user: 'a', pass: PW }, accessToken: 482913, result: { pass: 12, fail: 0 } })).toEqual({
       smtp: { user: 'a', pass: '[REDACTED:PASSWORD]' }, accessToken: '[REDACTED:TOKEN]', result: { pass: 12, fail: 0 },
+    });
+    const states = {
+      pass: 'approved', E2E_PASS: 'completed', first_pass: 'successful', smoke_pass: 'tests/a.spec.ts',
+      hasPassword: 'false', hasToken: 'true', nextToken: 'abc', authorization: 'required',
+    };
+    expect(redactStructured(states)).toEqual(states);
+    expect(redactStructured({ app_pass: PW, nextToken: PW, authorization: PW })).toEqual({
+      app_pass: '[REDACTED:PASSWORD]', nextToken: '[REDACTED:TOKEN]', authorization: '[REDACTED:TOKEN]',
     });
   });
 

@@ -67,6 +67,9 @@ const HANGUL_STATE = /^(?:없음|있음|필수|선택|생략|미정|미설정|�
 /** `/etc/app`, `~/keys`, `C:\work` */
 export const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
 export const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
+const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|html?|css|py|sh|txt|log|xml|csv|png|jpe?g|svg|pdf|sql|toml)$/;
+/** 마디가 낱말로만 된 주소: `https://example.test/reset`. 질의나 긴 무작위 글이 든 주소는 아니다. */
+export const PLAIN_URL = /^https?:\/\/[a-z0-9.-]{1,100}(?::\d{1,5})?(?:\/[a-z_.-]{0,40}\d{0,3}){0,10}$/;
 const COUNT_WORD =
   /(?:^|[^a-z])(?:max|min|next|prev|last|num|total|used|per|input|output|prompt|completion|context|cached|pad|eos|bos|unk|sep|stop|start|end)[_-]?$/;
 export const FILE_OR_NAME = /\.[a-z]{1,5}$|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^#|^[A-Z]+-\d+$/;
@@ -160,9 +163,9 @@ export function isPlainLiteral(value: string): boolean {
     || HANGUL_ONLY.test(value);
 }
 
-/** `E2E_PASS=1`, `"pass": "approved"` 처럼 시험이나 검사의 결과를 적은 글인지 */
+/** `E2E_PASS=1`, `"pass": "approved"`, `"pass": "tests/a.spec.ts"` 처럼 시험이나 검사의 결과를 적은 글인지 */
 export function isCheckResult(value: string): boolean {
-  return /^(?:\d{1,3}|yes|no|ok|pass|passed|fail|failed|failure|success|successful|approved|rejected|skipped|pending|done|complete|completed|error)$/i.test(value);
+  return (FILE_EXTENSION.test(value) && (RELATIVE_PATH.test(value) || ROOTED_PATH.test(value))) || /^(?:\d{1,3}|yes|no|ok|pass|passed|fail|failed|failure|success|successful|approved|rejected|skipped|pending|done|complete|completed|error)$/i.test(value);
 }
 
 /** 문장에서 값을 담은 변수의 이름을 말하는 글인지: `process.env.DB_PASSWORD`, `config.password` */
@@ -286,6 +289,14 @@ export function isPlainValue(text: string, found: RegExpExecArray, value: string
   return isArrowBody(name, separator, value)
     || MEMBER_REFERENCE.test(withoutClosers(value))
     || isCall(value, separator, after);
+}
+
+/**
+ * 따옴표로 싼 이름의 값이 `"authorization": "required"`, `"nextToken": "abc"` 처럼 비밀이 아닌 낱말인지
+ * @param before 이름 가운데 `token` 앞의 글
+ */
+export function isPlainField(before: string, value: string, rule: RedactionRule): boolean {
+  return PLAIN_WORD.test(value) || (rule === 'TOKEN' && /^[a-z]{1,10}$/.test(value) && isCountPrefix(before));
 }
 
 /** 선택 항목 바로 뒤의 글이 비밀 값인지 */

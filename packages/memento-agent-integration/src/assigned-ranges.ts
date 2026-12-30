@@ -36,22 +36,45 @@ const NOT_VALUE = String.raw`[)\]}"'\x60\\.]{0,8}(?:[\s,;]|$)|&&|\|\||\)?\.[A-Za
 const NEXT_NAME = String.raw`[^\w\s]{1,4}[\w.-]{0,40}(?:key|token|pass|pwd|secret|credential|authorization|bearer)\w{0,40}["']?[\s:=]|[^\w\s]{0,4}(?:curl|key|token|[A-Z]{1,20}_PASS|password|passphrase|passwd|pwd|secret)["']?[\s:=]|비밀번호|비번|암호|토큰|시크릿`;
 // eslint-disable-next-line security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다
 const VALUE_AFTER_NAME = new RegExp(`(?!${NOT_VALUE})(?:(?!${NEXT_NAME})[^\\s,;])+`, 'iy');
+const TOKEN_CHARACTERS = /[\w.@%+-]+/y;
+
+export function matchAt(sticky: RegExp, text: string, index: number): string {
+  sticky.lastIndex = index;
+  return sticky.exec(text)?.[0] ?? '';
+}
+
+/** 따옴표로 싼 값이면 여는 쪽과 닫는 쪽을 떼어 돌려준다. 닫는 따옴표가 없으면 close 는 빈 글이다. */
+export function unquote(value: string): { open: string; inner: string; close: string } | null {
+  const open = (value.length > 4 ? /^(?:(?:\\{1,4}["']){2,3}|(["'])\1{1,2})(?=[^"'])/.exec(value)?.[0] : undefined)
+    ?? /^\\{0,4}["']/.exec(value)?.[0];
+  if (!open) return null;
+  const close = value.length >= open.length * 2 && value.endsWith(open) ? open : '';
+  return { open, inner: value.slice(open.length, value.length - close.length), close };
+}
 
 /** 따옴표로 싼 값에 따옴표로 이어 붙은 글. 가리지 않은 빈 글이나 변수 뒤에서는 바로 붙은 글도 읽는다. */
 export function gluedText(text: string, end: number, isMasked: boolean): string {
   if (isMasked && !/["']/.test(text.charAt(end))) return '';
-  GLUED_VALUE.lastIndex = end;
-  return GLUED_VALUE.exec(text)?.[0] ?? '';
+  return matchAt(GLUED_VALUE, text, end);
 }
 
 export function hasQuotedName(quotedValue: string): boolean {
   return QUOTED_NAME.test(quotedValue);
 }
 
-/** `"password="값` 처럼 이름을 적은 따옴표 글 바로 뒤에 붙은 글의 끝 */
-export function endAfterName(text: string, end: number): number {
-  VALUE_AFTER_NAME.lastIndex = end;
-  return end + (VALUE_AFTER_NAME.exec(text)?.[0].length ?? 0);
+/**
+ * `"password="값` 처럼 이름을 적은 따옴표 글 바로 뒤에 붙은 글의 끝. 끝이 토큰의 가운데면 토큰이 든 글의 끝까지다.
+ * @param maskShapes 모양만으로 아는 토큰을 바꾸는 규칙
+ */
+export function endAfterName(text: string, start: number, maskShapes: (part: string) => string): number {
+  const end = start + matchAt(VALUE_AFTER_NAME, text, start).length;
+  const right = matchAt(TOKEN_CHARACTERS, text, end);
+  let from = end;
+  while (from > start && /[\w.@%+-]/.test(text.charAt(from - 1))) from -= 1;
+  if (right === '' || from === end) return end;
+  const whole = text.slice(from, end + right.length);
+  const masked = maskShapes(whole);
+  return masked === whole || masked === maskShapes(text.slice(from, end)) + maskShapes(right) ? end : end + right.length;
 }
 
 /** 값 끝에 붙은 닫는 따옴표와 괄호. 이름을 따옴표로 싸지 않았으면 따옴표 하나까지만 센다. */
