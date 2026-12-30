@@ -10,7 +10,7 @@ const KEY_KIND = '(?:API|인증|접속|비밀|액세스|보안)';
 /** 문장에서 비밀 값 앞에 오는 한글 이름 */
 export const KOREAN_NAME = String.raw`비밀번호|비번|패스워드|암호|토큰|시크릿|${KEY_KIND}\s?키`;
 /** 값과 붙여 적은 한글 이름. 한글을 값으로 읽지 않는 문장 규칙은 여기서도 값을 끝낸다. */
-export const GLUED_NAME = String.raw`(?:${KOREAN_NAME})(?:\s?[:=]|[는은](?=[!-~]))`;
+export const GLUED_NAME = String.raw`(?:${KOREAN_NAME}|주민(?:등록)?\s?번호)(?:\s?[:=]|[는은](?=[!-~]))`;
 /**
  * 값과 사이를 띄어 적거나 이름 안에 빈칸이 든 이름. 빈칸 없이 적은 `이름:값` 은 앞의 값과 한 낱말로 가린다.
  * `authorization=Bearer 값` 처럼 `:` 나 `=` 바로 뒤의 `Bearer` 는 다음 이름이 아니라 그 값의 첫머리다.
@@ -35,7 +35,7 @@ const SEPARATORS = new RegExp(`${VALUE_END}${SEPARATOR}{0,3}$`, 'i');
 const SEPARATORS_AND_QUOTE = new RegExp(String.raw`${VALUE_END}${SEPARATOR}{1,3}\(?\\{0,4}["'\x60]$`, 'i');
 const MAX_BEFORE = 128;
 /** 끼워 넣을 빈칸의 후보. 글에 없는 것을 쓴다. */
-const RARE_SPACES = ['\u1680', '\u205f', '\u2008', '\u2006', '\u2005', '\u2004', '\u200a', '\u2029', '\v', '\f'];
+const RARE_SPACES = ['\u1680', '\u205f', '\u2008', '\u2006', '\u2005', '\u2004', '\u200a'];
 /** 끼운 빈칸 바로 앞. 짧게 잘린 값은 이 앞에서만 읽고, 이은 글로 판정한다. */
 export const CUT = `(?=[${RARE_SPACES.join('')}])`;
 
@@ -54,7 +54,9 @@ function closersOf(word: string, separators: string): number {
   for (let opener = OPENERS[separators.charAt(count)]; opener; opener = OPENERS[separators.charAt(count)]) {
     const value = word + separators.slice(0, count);
     if (value.split(opener).length <= value.split(separators.charAt(count)).length) break;
-    if (opener !== '{' && /[:=]/.test(value.slice(value.lastIndexOf(opener)))) break; // `(이름=값)` 의 닫는 괄호는 값이 아니다
+    const opened = value.lastIndexOf(opener);
+    // `(이름=값)` 의 닫는 괄호는 값이 아니다. `${이름:-값}` 과 `{{이름}}` 은 값이다.
+    if (/[:=]/.test(value.slice(opened)) && !/[${]\{/.test(value.slice(Math.max(0, opened - 1), opened + 1))) break;
     count += 1;
   }
   return count;
@@ -88,14 +90,15 @@ export function splitBeforeNames(text: string, original: string): { text: string
   return done === 0 ? { text, space: '' } : { text: split + text.slice(done), space };
 }
 
-/** 값이 끼운 빈칸에서 끝났으면 그 뒤에 붙어 있던 글을 돌려준다. */
-export function gluedAfter(text: string, end: number): string | undefined {
-  if (!RARE_SPACES.includes(text.charAt(end))) return undefined;
-  return /^\S*/.exec(text.slice(end, end + MAX_GLUED).replaceAll(text.charAt(end), ''))?.[0];
+/** 값이 끼운 빈칸에서 끝났으면 그 뒤에 붙어 있던 글을 돌려준다. 글에 원래 있던 빈칸은 세지 않는다. */
+export function gluedAfter(text: string, end: number, space: string): string | undefined {
+  if (!space || text.charAt(end) !== space) return undefined;
+  return /^\S*/.exec(text.slice(end, end + MAX_GLUED).replaceAll(space, ''))?.[0];
 }
 
 /** 다음 이름 앞에서 끝난 값에 남은 구분 기호. 부호뿐인 값에서는 빈 글이고, 이미 가린 자리의 닫는 괄호는 세지 않는다. */
 export function separatorsAtEnd(value: string): string {
   const separators = /(?<!\[REDACTED:[^\s\]]{0,80})(?:<br\s?\/?>|[,;/|)\]}.*(&])+$/i.exec(value)?.[0] ?? '';
-  return separators.length < value.length ? separators : '';
+  if (separators.length === value.length) return '';
+  return separators.slice(closersOf(value.slice(0, value.length - separators.length), separators));
 }

@@ -183,7 +183,7 @@ export function isAlreadyMasked(value: string): boolean {
 
 /** 가린 자리의 표식이나 `***` 뿐인 글인지. 두 번 가려도 결과가 같다. */
 export function isMarkOnly(value: string): boolean {
-  return /^(?:\[REDACTED:[A-Z_]+\]\W*|\*+)$/.test(value);
+  return /^(?:\[REDACTED:[A-Z_]+\]|\*)\W*$/.test(value);
 }
 
 /** 문장 규칙이 한 낱말로 읽는 글인지 */

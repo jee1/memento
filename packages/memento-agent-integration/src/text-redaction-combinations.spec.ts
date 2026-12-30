@@ -88,6 +88,7 @@ const FOLLOWING_NAMES = [
   '비밀번호는 ', '비번 ', '토큰: ', 'API 키: ', 'password is ', 'passcode is: ', '--password ', '--db-token ', '--api-key ', 'Bearer ', 'curl -u admin:',
 ];
 const FOLLOWING_VALUE = ['Kx7mQ2vL', 'p9RtW4aB', '3cD'].join('');
+const SHORT_VALUE = ['Ab12', 'xy'].join('!');
 const DASHES = ['-', '\u2010', '\u2013', '\u2014', '\u2212', '\uff0d'];
 const PATHS: Array<[string, (text: string) => string]> = [['저장하는 글', redactText], ['보내는 글', redactOutboundText]];
 
@@ -106,8 +107,8 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
     expect(left).toEqual([]);
   });
 
-  it.each(['비밀번호:', '비번=', '토큰은', 'API 키:', '인증 키=', 'DB_PASS= ', 'pass: "', '주민번호 '])('앞의 값과 %s 를 이어 적어도 모두 남지 않는다', (following) => {
-    const last = following === '주민번호 ' ? ['900101', '1234567'].join(' ') : FOLLOWING_VALUE;
+  it.each(['비밀번호:', '비번=', '토큰은', 'API 키:', '인증 키=', 'DB_PASS= ', 'pass: "', '주민번호 ', '주민번호:'])('앞의 값과 %s 를 이어 적어도 모두 남지 않는다', (following) => {
+    const last = following.startsWith('주민번호') ? ['900101', '1234567'].join(' ') : FOLLOWING_VALUE;
     for (const leading of ['토큰: ', '비밀번호는 ', 'password is ', 'password: ', '--token ']) {
       for (const mark of MARKS) {
         const output = redact(`${leading}${VALUES[0]}${mark}${following}${last}${following.endsWith('"') ? '"' : ''}`);
@@ -142,7 +143,8 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
           expect(redact(once)).toBe(once);
         }
       }
-      if (mark !== '=') expect(redact(`토큰: ${VALUES[0]}${mark}비번 ${FOLLOWING_VALUE}`)).toBe(`토큰: [REDACTED:TOKEN]${mark}비번 [REDACTED:PASSWORD]`);
+      const [leading, following] = [LEADING_NAMES[0], FOLLOWING_NAMES[1]];
+      if (mark !== '=') expect(redact(leading + VALUES[0] + mark + following + FOLLOWING_VALUE)).toBe(`${leading}[REDACTED:TOKEN]${mark}${following}[REDACTED:PASSWORD]`);
     }
   });
 
@@ -152,7 +154,7 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
 
   it('괄호 안에 이름과 값을 적어도 두 번 거친 결과가 같다', () => {
     for (const inner of ['--token=', 'password=']) {
-      const once = redact(`token: ${VALUES[0]}(${inner}${VALUES[1]})("API 키: ${FOLLOWING_VALUE}`);
+      const once = redact([OUTER_NAMES[1], ': ', VALUES[0], '(', inner, VALUES[1], ')("', FOLLOWING_NAMES[3], FOLLOWING_VALUE].join(''));
       expect(once).not.toContain(FOLLOWING_VALUE);
       expect(redact(once)).toBe(once);
     }
@@ -164,6 +166,24 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
         for (const following of ['password is ', '--password ']) {
           expect(redact(`${leading}${DIGITS}${mark}${following}${FOLLOWING_VALUE}`)).not.toContain(DIGITS);
         }
+      }
+    }
+  });
+
+  it.each(['\f', '\v', '\u1680', '\u2005', '\u2028', '\u2029', '\u205f'])('값 뒤의 빈칸이 %j 여도 값이 남지 않는다', (blank) => {
+    for (const leading of [LEADING_NAMES[1], '비밀번호는 ', 'password is ']) {
+      for (const mark of ['', ',', '.']) {
+        expect(redact(leading + SHORT_VALUE + mark + blank)).toBe(`${leading}[REDACTED:PASSWORD]${mark}${blank}`);
+      }
+    }
+  });
+
+  it('묶음의 닫는 괄호 뒤에 이름이 붙어도 괄호는 두고 값만 가린다', () => {
+    for (const [open, close] of [['{', '}'], ['(', ')'], ['[', ']']] as const) {
+      for (const mark of ['/', ',', ';']) {
+        const [name, following] = [OUTER_NAMES[0], FOLLOWING_NAMES[1]];
+        expect(redact([open, name, '=', VALUES[0], close, mark, following, FOLLOWING_VALUE].join('')))
+          .toBe(`${open}${name}=[REDACTED:PASSWORD]${close}${mark}${following}[REDACTED:PASSWORD]`);
       }
     }
   });
@@ -206,7 +226,16 @@ describe('이름을 이어 적었지만 값이 없는 글', () => {
     for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
   });
 
-  it.each(['${TOKEN}', '{{token}}', '<token>', 'env["TOKEN"]', '***'])('참조와 자리 표시 %s 뒤에 이름이 붙어도 그대로 둔다', (reference) => {
+  it.each(['null', 'string', '****', '${PW}', 'JWT'])('값이 아닌 %s 에 이름을 이어 적어도 그대로 둔다', (word) => {
+    for (const mark of ['/', ',', ';', '|', '(', '),(']) {
+      for (const following of ['토큰:', '토큰: ', '비번 ']) {
+        const text = `비밀번호: ${word}${mark}${following}${word}`;
+        for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
+      }
+    }
+  });
+
+  it.each(['${TOKEN}', '{{token}}', '{{vault:token}}', '<token>', 'env["TOKEN"]', '***'])('참조와 자리 표시 %s 뒤에 이름이 붙어도 그대로 둔다', (reference) => {
     for (const name of ['비밀번호: ', '토큰: ', 'password=', '--token=']) {
       for (const mark of ['/', ',', ';', '|', ')']) {
         for (const following of ['비번 확인', '토큰: 확인']) {
