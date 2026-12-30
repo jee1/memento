@@ -106,4 +106,17 @@ describe('LlmProceduralExtractor 가 보내는 글', () => {
     expect(await extract('환경 변수를 넣는다', masked)).toMatchObject({ steps: '환경 변수를 넣는다' });
     expect(await extract('로그의 [REDACTED:PASSWORD] 를 찾는다', '로그의 [REDACTED:PASSWORD] 찾기')).toMatchObject({ steps: '로그의 [REDACTED:PASSWORD] 를 찾는다' });
   });
+
+  it('자모로 나뉜 글은 맞춘 뒤에 가리고, 보내는 글에만 쓰는 모양도 표식으로 바꾼다', async () => {
+    const sent = await sentFor({ original_task: `비밀번호는 ${VALUE} 이다`.normalize('NFD'), files: [{ 'Call_01024681357_2026': '02-246-1357' }] });
+    expect(JSON.parse(sent)).toEqual({
+      reflection_notes: { original_task: '비밀번호는 [REDACTED:PASSWORD] 이다', files: [{ 'Call_[REDACTED:PHONE]_2026': '[REDACTED:PHONE]' }] },
+    });
+  });
+
+  it('글자 형태만 맞춘 기록은 가린 기록으로 보지 않는다', async () => {
+    const steps = '로그의 [REDACTED:PASSWORD] 를 찾는다';
+    const completion = vi.fn().mockResolvedValue(JSON.stringify({ workflow_name: '배포', skill_name: null, steps, trigger_conditions: null, task_goal: null }));
+    expect(await new LlmProceduralExtractor({ completion }).extract({ original_task: '로그 찾기'.normalize('NFD') })).toMatchObject({ steps });
+  });
 });

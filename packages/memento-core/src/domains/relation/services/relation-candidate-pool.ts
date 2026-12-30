@@ -1,6 +1,6 @@
-import { redactTogether } from '@memento/agent-integration';
 import { LIMITS } from '../../../shared/constants/relation-constants.js';
 import type { MemoryItem } from '../../../shared/types/memory.types.js';
+import { redactOutboundTexts } from '../../../shared/utils/outbound-redaction.js';
 import type { UnifiedEmbeddingService } from '../../embedding/index.js';
 import { filterRelationCandidatesByEmbedding } from './llm-relation-extractor/embedding-candidate-filter.js';
 
@@ -14,6 +14,8 @@ export interface RelationTextsToSend {
   /** 새 기억의 글. 자르지 않았다 */
   sourceText: string;
   pool: MemoryItem[];
+  /** 코드 울타리를 뺀 뒤에 가린 글. 새 기억, 후보의 순서다. 울타리가 없으면 비어 있다 */
+  unfenced: string[];
 }
 
 export function clipRelationText(text: string, chars: number): string {
@@ -32,9 +34,12 @@ export function compressRelationMemories(
   maxTokens: number = LIMITS.MAX_PROMPT_TOKENS,
 ): RelationTextsToSend {
   const kept = memories.slice(0, Math.floor(maxTokens / AVG_TOKENS_PER_MEMORY));
-  const [sourceText = '', ...texts] = redactTogether([source.content, ...kept.map((memory) => memory.content)]).texts;
+  const originals = [source, ...kept].map((memory) => memory.content);
+  const unfenced = originals.some((text) => text.includes('```')) ? originals.map((text) => text.replaceAll('```', '')) : [];
+  const [sourceText = '', ...texts] = redactOutboundTexts([...originals, ...unfenced]).texts;
   return {
     sourceText,
+    unfenced: texts.slice(kept.length),
     pool: kept.map((memory, i) => ({ ...memory, content: clipRelationText(texts[i]!, RELATION_TEXT_CHARS) })),
   };
 }

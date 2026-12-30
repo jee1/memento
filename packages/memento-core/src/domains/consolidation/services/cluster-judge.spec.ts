@@ -583,14 +583,14 @@ describe('JevClusterJudge 가 보내는 글', () => {
     ]);
   });
 
-  it('400자에서 자르는 자리에 비밀 값이 걸려도 값의 앞부분이 남지 않는다', async () => {
+  it.each([
+    [' DB_PASSWORD=', VALUE], [' 담당 ', 'kimlee@example.com'], [' 문의 ', '010-2468-1357'], [' postgres://kim:', `${VALUE}@db/x`],
+  ])('400자에서 자르는 자리에 %s 뒤의 값이 걸려도 값의 앞부분이 남지 않는다', async (head, value) => {
     const sent = stubScores();
-    const head = ' DB_PASSWORD=';
     await new JevClusterJudge({ apiKey: 'key' }).scorePairs([
-      { a: `${'가'.repeat(400 - head.length - 6)}${head}${VALUE} 뒤`, b: '보통 글' },
+      { a: `${'가'.repeat(400 - head.length - 6)}${head}${value} 뒤`, b: '보통 글' },
     ]);
-    expect(sent[0]!.a0).not.toContain(VALUE.slice(0, 4));
-    expect(sent[0]!.a0).toHaveLength(400);
+    expect(sent[0]!.a0).toBe(`${'가'.repeat(400 - head.length - 6)}${head}[REDAC`);
   });
 
   it('비밀 값이 없는 글은 라벨만 떼고 그대로 보내며, 저장된 점수의 열쇠가 그대로다', async () => {
@@ -603,5 +603,23 @@ describe('JevClusterJudge 가 보내는 글', () => {
     expect([...scoreCache.keys()]).toEqual([
       'jev-latest:1:1:3249dc665b55:89b2a1b710aacc87ad40b8398eab009aaad61f9eb1c7e3d47030f3bf02279bfa:acdda8bbf5785fba24769d241804b140da46556262d2fb0168c7d87b0012bf0a',
     ]);
+  });
+
+  it('자모로 나뉜 글은 맞춘 뒤에 가리고, 보내는 글에만 쓰는 모양도 표식으로 바꾼다', async () => {
+    const sent = stubScores();
+    await new JevClusterJudge({ apiKey: 'key' }).scorePairs([
+      { a: `비밀번호는 ${VALUE} 이다`.normalize('NFD'), b: '녹음 Call_01024681357_2026.m4a' },
+    ]);
+    expect(sent).toEqual([{ a0: '비밀번호는 [REDACTED:PASSWORD] 이다', b0: '녹음 Call_[REDACTED:PHONE]_2026.m4a' }]);
+  });
+
+  it('여러 짝에 드는 긴 글도 한 번만 읽는다', async () => {
+    const sent = stubScores();
+    const texts = Array.from({ length: 40 }, (_, i) => `${i}번 담당 user${i}@example.com ${'보통 글이 이어진다. '.repeat(4_000)}`);
+    const pairs = texts.flatMap((a, i) => texts.slice(i + 1).map(b => ({ a, b })));
+    const started = performance.now();
+    await new JevClusterJudge({ apiKey: 'key' }).scorePairs(pairs);
+    expect(sent).toHaveLength(780);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });

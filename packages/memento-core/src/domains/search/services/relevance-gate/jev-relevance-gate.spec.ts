@@ -321,4 +321,30 @@ describe('JevRelevanceGate 가 보내는 글', () => {
     const { state } = parsed(bodies()[0]!);
     expect(state).toEqual({ query: '토큰 수를  줄이는 법?', c0: docs[0], c1: docs[1] });
   });
+
+  it('구간은 질의의 낱말로 고르고 표식의 이름은 보지 않는다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(1));
+    const filler = '보통 글이 이어진다. '.repeat(40);
+    await makeGate({ docChars: 300 }).score('kim@example.com 배포 일정', [`${filler}배포 일정은 금요일 18시로 정했다. ${filler}문의 lee@example.com ${filler}`]);
+    expect(parsed(bodies()[0]!).state.c0).toContain('18시로 정했다');
+  });
+
+  it('자모로 나뉜 글은 맞춘 뒤에 가리고, 보내는 글에만 쓰는 모양도 표식으로 바꾼다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(answers(3));
+    await makeGate().score('Call_01024681357_2026 녹음', [
+      `비밀번호는 ${VALUE} 이다`.normalize('NFD'), '문의 02-246-1357', `비밀\ud83d번호는 ${VALUE} 이다`,
+    ]);
+    expect(parsed(bodies()[0]!).state).toEqual({
+      query: 'Call_[REDACTED:PHONE#1]_2026 녹음', c0: '비밀번호는 [REDACTED:PASSWORD] 이다', c1: '문의 [REDACTED:PHONE#2]', c2: '비밀번호는 [REDACTED:PASSWORD] 이다',
+    });
+  });
+
+  it('다시 보내는 글은 울타리를 뺀 뒤에 가리고 번호는 처음과 같다', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('blocked', { status: 403 }))
+      .mockResolvedValueOnce(answers(2));
+    await makeGate().score('kim@example.com 연락처', [`비밀\`\`\`번호는 ${VALUE} 이다`, '담당 lee@example.com']);
+    const [, again] = bodies().map((body) => parsed(body).state);
+    expect(again).toEqual({ query: '[REDACTED:EMAIL#1] 연락처', c0: '비밀번호는 [REDACTED:PASSWORD] 이다', c1: '담당 [REDACTED:EMAIL#2]' });
+  });
 });

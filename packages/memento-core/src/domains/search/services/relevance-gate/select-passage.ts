@@ -21,7 +21,7 @@ interface TermHits {
 }
 
 /** UTF-16 단위로 자르면 경계의 이모지가 반쪽이 된다. 짝 없는 반쪽은 버린다 */
-function dropLoneSurrogates(text: string): string {
+export function dropLoneSurrogates(text: string): string {
   return text.replace(/\p{Surrogate}/gu, '');
 }
 

@@ -6,9 +6,10 @@
  * This fetch stays private. SystemOneClient retries a WAF block with fences removed, and
  * that retry would change consolidation scores.
  */
-import { redactText, redactTogether } from '@memento/agent-integration';
+import { combineRedactions } from '@memento/agent-integration';
 import type { OutboundText } from '../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../shared/utils/logger.js';
+import { prepareOutboundText } from '../../../shared/utils/outbound-redaction.js';
 import { isClusterJudgeEnabled } from '../../../shared/config/cluster-judge-config.js';
 import { stripMemoryTemplateLabels } from '../../../shared/utils/template-label-normalizer.js';
 import { classifyLlmAttemptOutcome } from '../../../shared/services/llm-usage/llm-usage-classify.js';
@@ -69,19 +70,13 @@ const TEXT_CHARS = 400;
 const PROMPT_VERSION = 1;
 const instructionsFor = (k: number): string => `${QUESTION} (기억 A = a${k}, 기억 B = b${k})`;
 
-/** 짝마다 보낼 글을 만든다. 한 기억이 여러 짝에 나오므로 가릴 값이 있는 기억이 든 짝만 함께 가린다. */
+/** 짝마다 보낼 글을 만든다. 한 기억이 여러 짝에 나오므로 글은 한 번만 읽고, 번호는 짝마다 붙인다. */
 function toSentPairs(pairs: ClusterJudgePair[]): SentPair[] {
-  const cleaned = new Map([...new Set(pairs.flatMap(pair => [pair.a, pair.b]))].map(text => {
-    const stripped = stripMemoryTemplateLabels(text);
-    return [text, { stripped, plain: redactText(stripped) === stripped }] as const;
-  }));
+  const prepared = new Map([...new Set(pairs.flatMap(pair => [pair.a, pair.b]))]
+    .map(text => [text, prepareOutboundText(stripMemoryTemplateLabels(text))]));
   return pairs.map(pair => {
-    const a = cleaned.get(pair.a)!;
-    const b = cleaned.get(pair.b)!;
-    const [sentA = '', sentB = ''] = a.plain && b.plain
-      ? [a.stripped, b.stripped]
-      : redactTogether([a.stripped, b.stripped]).texts;
-    return { a: sentA.slice(0, TEXT_CHARS), b: sentB.slice(0, TEXT_CHARS) };
+    const [sentA = '', sentB = ''] = combineRedactions([prepared.get(pair.a)!, prepared.get(pair.b)!], TEXT_CHARS).texts;
+    return { a: sentA, b: sentB };
   });
 }
 

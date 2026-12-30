@@ -27,13 +27,13 @@ describe('compressRelationMemories', () => {
     id, type: 'episodic', content, importance: 0.5, privacy_scope: 'private', created_at: new Date('2026-01-01T00:00:00.000Z'), pinned: false,
   });
 
-  it('비밀 값을 표식으로 바꾼 뒤에 자르고 받은 기억은 바꾸지 않는다', () => {
-    const value = 'Kx7mQ2vLp9RtW4';
-    const head = ' DB_PASSWORD=';
+  it.each([
+    [' DB_PASSWORD=', 'Kx7mQ2vLp9RtW4'], [' 담당 ', 'kimlee@example.com'], [' 문의 ', '010-2468-1357'], [' postgres://kim:', 'Kx7mQ2vLp9RtW4@db/x'],
+  ])('%s 뒤의 값을 표식으로 바꾼 뒤에 자르고 받은 기억은 바꾸지 않는다', (head, value) => {
     const source = memory('m1', `${'가'.repeat(RELATION_TEXT_CHARS - head.length - 6)}${head}${value} 뒤`);
     const before = source.content;
     const { pool: [sent] } = compressRelationMemories(memory('new', '새 글'), [source], 500);
-    expect(sent!.content).not.toContain(value.slice(0, 4));
+    expect(sent!.content).toBe(`${before.slice(0, RELATION_TEXT_CHARS - 6)}[REDAC...`);
     expect(sent!.id).toBe('m1');
     expect(source.content).toBe(before);
   });
@@ -46,5 +46,13 @@ describe('compressRelationMemories', () => {
       ['m1', '비밀번호는 석 달마다 바꾼다  🏠\n'],
       ['m2', clipRelationText(long, RELATION_TEXT_CHARS)],
     ]);
+  });
+
+  it('자모로 나뉜 글은 맞춘 뒤에 가리고, 보내는 글에만 쓰는 모양도 표식으로 바꾼다', () => {
+    const { sourceText, pool } = compressRelationMemories(
+      memory('new', '비밀번호는 Kx7mQ2vLp9RtW4 이다'.normalize('NFD')), [memory('m1', '녹음 Call_01024681357_2026.m4a'), memory('m2', '문의 02-246-1357')], 500,
+    );
+    expect(sourceText).toBe('비밀번호는 [REDACTED:PASSWORD] 이다');
+    expect(pool.map((m) => m.content)).toEqual(['녹음 Call_[REDACTED:PHONE#1]_2026.m4a', '문의 [REDACTED:PHONE#2]']);
   });
 });

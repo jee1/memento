@@ -191,6 +191,18 @@ describe('JevRelationJudge 가 보내는 글', () => {
     });
   });
 
+  it('다시 보낼 글은 울타리를 뺀 뒤에 가리고, 보낸 글에 울타리가 없으면 만들지 않는다', async () => {
+    const ask = vi.fn().mockResolvedValue(scored([['r0', 0.8]]));
+    const judge = new JevRelationJudge({ ask } as unknown as SystemOneClient, embedding);
+    await judge.judge(memory('new', '담당 kim@example.com'), [memory('target-1', '비밀```번호는 Kx7mQ2vLp9RtW4 이다. 담당 lee@example.com')]);
+    expect(ask).toHaveBeenCalledTimes(2);
+    for (const [, , retryState] of ask.mock.calls) {
+      expect(retryState).toEqual({ s: '담당 [REDACTED:EMAIL#1]', t0: '비밀번호는 [REDACTED:PASSWORD] 이다. 담당 [REDACTED:EMAIL#2]' });
+    }
+    await judge.judge(memory('new', '새 글'), [memory('target-1', `${'가'.repeat(250)}\`\`\``)]);
+    expect(ask.mock.calls[2]![2]).toBeUndefined();
+  });
+
   it('새 기억과 후보의 비밀 값을 표식으로 바꾸고 관계는 원래 기억의 id 로 돌려준다', async () => {
     const value = 'Kx7mQ2vLp9RtW4';
     const ask = vi.fn()

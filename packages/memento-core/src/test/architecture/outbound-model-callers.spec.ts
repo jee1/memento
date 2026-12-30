@@ -70,6 +70,6 @@ describe('밖의 모델을 부르는 자리', () => {
   });
 
   it.each(REDACTS_BEFORE_SENDING)('%s 는 보내기 전에 글 정리 규칙을 부른다', async (file) => {
-    expect(await readFile(path.join(srcRoot, file), 'utf8')).toMatch(/\bredactTogether\(|\bredactStructured\(/);
+    expect(await readFile(path.join(srcRoot, file), 'utf8')).toMatch(/\b(?:redactOutboundTexts|prepareOutboundText|redactOutboundJson)\(/);
   });
 });

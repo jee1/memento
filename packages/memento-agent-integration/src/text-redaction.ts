@@ -45,9 +45,9 @@ function pattern(source: string, flags = 'g'): RegExp {
 const PRIVATE_KEY_BLOCK =
   /-----BEGIN (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY-----|$)/gi;
 
-/** `scheme://user:password@host` 의 password 자리. `localhost:${PORT}/@app`, `[::1]:80/@app` 의 `:` 뒤는 port 다. */
+/** `scheme://user:password@host` 의 password 자리. `localhost:${PORT}/@app`, `[::1]:80/@app` 의 `:` 뒤는 port 다. `:` 가 없어도 표식과 `@` 사이의 글은 가린다. */
 const URL_PASSWORD =
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,30}:\/\/(?!\[[0-9a-f:]{2,45}\](?::\d{1,5})?[/?#])(?:\[REDACTED:[A-Z_]{1,40}\]|(?!\[REDACTED:)[^\s:@/?#"'<>]){0,200}:)(?!\d{2,5},[\w.+-]{1,64}@[\w-]{1,63}\.|\$?\{\w{0,40}port\}[/?#])([^\s/?#"'<>]{1,300}|(?!\d{1,5}[/?#])[^\s"'<>]{1,300}?)(?=@)/gi;
+  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,30}:\/\/(?!\[[0-9a-f:]{2,45}\](?::\d{1,5})?[/?#])(?:\[REDACTED:[A-Z_]{1,40}\]|(?!\[REDACTED:)[^\s:@/?#"'<>]){0,200}(?::|(?<=\[REDACTED:[A-Z_]{1,40}\][,;]?)(?=[^\s:@/?#"'<>]{1,300}@)))(?!\d{2,5},[\w.+-]{1,64}@[\w-]{1,63}\.|\$?\{\w{0,40}port\}[/?#])([^\s/?#"'<>]{1,300}|(?!\d{1,5}[/?#])[^\s"'<>]{1,300}?)(?=@)/gi;
 
 const QUOTED_VALUE = [
   String.raw`"""[\s\S]*?"""`,
@@ -429,14 +429,15 @@ export function redactIdentifier(value: string, counts: RedactionCounts = new Ma
   return redactJwt(text, mark);
 }
 
-function redactEntries(value: object, counts: RedactionCounts): unknown {
+/** 칸의 이름과 값을 바꾼다. 바꾼 이름이 겹치면 순서를 붙여 칸을 잃지 않는다. */
+export function mapEntries(value: object, rename: (key: string) => string, change: (item: unknown, key: string) => unknown): unknown {
   const names = new Set<string>();
   return Object.fromEntries(Object.entries(value).map(([key, item], index) => {
-    const masked = redactIdentifier(key, counts);
-    let name = masked;
-    for (let number = index; names.has(name); number += 1) name = `${masked}#${number}`;
+    const renamed = rename(key);
+    let name = renamed;
+    for (let number = index; names.has(name); number += 1) name = `${renamed}#${number}`;
     names.add(name);
-    return [name, redactValue(item, counts, key)];
+    return [name, change(item, key)];
   }));
 }
 
@@ -465,7 +466,9 @@ export function redactValue(value: unknown, counts: RedactionCounts, key?: strin
     return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts);
   }
   if (Array.isArray(value)) return value.map((item) => redactValue(item, counts));
-  if (typeof value === 'object' && value !== null) return redactEntries(value, counts);
+  if (typeof value === 'object' && value !== null) {
+    return mapEntries(value, (name) => redactIdentifier(name, counts), (item, name) => redactValue(item, counts, name));
+  }
   return value;
 }
 

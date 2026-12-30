@@ -4,7 +4,6 @@
  * #1095
  */
 
-import { redactTogether } from '@memento/agent-integration';
 import type { IRelevanceGatePort } from '../../ports/relevance-gate-port.js';
 import {
   SystemOneClient,
@@ -14,9 +13,10 @@ import {
 } from '../../../../shared/services/typesafe/system-one-client.js';
 import type { OutboundText } from '../../../../shared/utils/attachment-egress.js';
 import { logger } from '../../../../shared/utils/logger.js';
+import { redactOutboundTexts } from '../../../../shared/utils/outbound-redaction.js';
 import { runWithLlmUsageLogicalContext } from '../../../../shared/services/llm-usage/llm-usage-logical-context.js';
 import { recordSystemOneUsageAttempt } from '../../../../shared/services/llm-usage/llm-usage-systemone-attempt.js';
-import { selectPassage } from './select-passage.js';
+import { dropLoneSurrogates, selectPassage } from './select-passage.js';
 
 function nanScores(length: number): number[] {
   return Array.from({ length }, () => Number.NaN);
@@ -47,14 +47,17 @@ export class JevRelevanceGate implements IRelevanceGatePort {
 
     return runWithLlmUsageLogicalContext('relevance_gate', null, async () => {
       const candidateIds = docs.map((_, index) => `c${index}`);
-      const [sentQuery = '', ...sentDocs] = redactTogether([query, ...docs]).texts;
+      // 글자를 빼는 일은 가리기 전에 끝낸다. 다시 보낼 글도 같은 번호를 쓰도록 함께 가린다.
+      const [cleanQuery = '', ...cleanDocs] = [query, ...docs].map(dropLoneSurrogates);
+      const unfencedDocs = cleanDocs.some((doc) => doc.includes('```')) ? cleanDocs.map(neutralizeCodeFences) : [];
+      const [sentQuery = '', ...sent] = redactOutboundTexts([cleanQuery, ...cleanDocs, ...unfencedDocs]).texts;
       const questions: NoulQuestion[] = candidateIds.map((candidateId) => ({
         id: candidateId,
         instructions: buildNoulInstructions(candidateId, sentQuery),
       }));
-      const state = this.buildState(sentQuery, sentDocs, false);
-      const retryState = sentDocs.some((doc) => doc.includes('```'))
-        ? this.buildState(sentQuery, sentDocs, true)
+      const state = this.buildState(sentQuery, sent.slice(0, docs.length));
+      const retryState = unfencedDocs.length > 0
+        ? this.buildState(sentQuery, sent.slice(docs.length))
         : undefined;
 
       const startedAt = Date.now();
@@ -75,11 +78,12 @@ export class JevRelevanceGate implements IRelevanceGatePort {
     });
   }
 
-  private buildState(query: string, docs: string[], neutralizeFences: boolean): SystemOneState {
+  private buildState(query: string, docs: string[]): SystemOneState {
     const state: Record<string, string> = { query };
+    // 표식의 이름은 질의의 낱말이 아니다. 구간을 고를 때는 뺀다.
+    const words = query.replace(/\[REDACTED:[A-Z_]{1,40}(?:#\d{1,9})?\]/g, ' ');
     for (const [index, doc] of docs.entries()) {
-      const text = neutralizeFences ? neutralizeCodeFences(doc) : doc;
-      state[`c${index}`] = selectPassage(query, text, this.docChars);
+      state[`c${index}`] = selectPassage(words, doc, this.docChars);
     }
     return state;
   }

@@ -327,4 +327,58 @@ describe('judgeSupersedePair 가 보내는 글', () => {
     expect(hash(oldWithValue, nextWithValue)).toBe('cbdb356252b7c7512938847c468b1367b342773dd5ff21583af97e0f6d743aa2');
     expect(hash(oldWithValue, { ...nextWithValue, content: oldWithValue.content })).not.toBe(hash(oldWithValue, nextWithValue));
   });
+
+  it('자모로 나뉜 본문은 맞춘 뒤에 가리고, 인용은 저장된 글자 그대로 남긴다', async () => {
+    const stored = { ...oldWithValue, content: `머리 🏠 비밀번호는 ${VALUE} 이고 회의실은 3층이다. 끝`.normalize('NFD') };
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', '비밀번호는 [REDACTED:PASSWORD#1] 이고 회의실은 3층이다.'));
+    const outcome = await judgeSupersedePair(port, 'm', stored, nextWithValue);
+    expect(port.calls[0]!.messages[1]!.content).toContain('머리 🏠 비밀번호는 [REDACTED:PASSWORD#1] 이고 회의실은 3층이다. 끝');
+    const quote = `비밀번호는 ${VALUE} 이고 회의실은 3층이다.`.normalize('NFD');
+    expect(outcome).toMatchObject({ judgment: { verdict: 'confirmed', oldEvidenceQuote: quote } });
+    expect(stored.content).toContain(quote);
+  });
+
+  it.each([
+    ['글자의 가운데에서 시작하는 인용', 'é 는 3층', '́ 는 3층'],
+    ['본문에 없는 인용', '회의실은 3층', '회의실은 5층'],
+  ])('자모로 나뉜 본문에서 %s 은 남기지 않는다', async (_name, content, quote) => {
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', quote));
+    expect(await judgeSupersedePair(port, 'm', { ...old, content: `${content} 회의실`.normalize('NFD').replace('é'.normalize('NFD'), 'é') }, nextWithValue)).toMatchObject({
+      judgment: { verdict: 'pending', oldEvidenceQuote: null },
+    });
+  });
+
+  it('자모로 나뉜 본문에서 앞의 자리가 글자 가운데면 다음 자리를 본다', async () => {
+    const [content, quote] = ['👨‍👧 회의실은 3층. 👧 회의실은 3층', '👧 회의실은 3층'];
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '4층으로 옮겼다', quote));
+    expect(await judgeSupersedePair(port, 'm', { ...old, content: content.normalize('NFD') }, nextWithValue)).toMatchObject({
+      judgment: { verdict: 'confirmed', oldEvidenceQuote: quote.normalize('NFD') },
+    });
+  });
+
+  it('두 본문의 구분자는 가린 뒤에 바꾼다', async () => {
+    const port = fakeChatPort(() => judgeReply('compatible'));
+    const content = `비밀번호는 <<<${VALUE}>>> 이다. <<<옛 기억 끝>>>`;
+    await judgeSupersedePair(port, 'm', { ...old, content }, { ...next, content });
+    const user = port.calls[0]!.messages[1]!.content;
+    expect(user).not.toContain(VALUE);
+    expect(user.split('‹‹‹옛 기억 끝›››')).toHaveLength(3);
+    expect(user.split('<<<옛 기억 끝>>>')).toHaveLength(2);
+  });
+
+  it('글자 형태만 다른 같은 문장 둘은 바뀐 값의 근거로 보지 않는다', async () => {
+    const sentence = '회의실은 3층이다';
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', sentence, sentence));
+    expect(await judgeSupersedePair(port, 'm', { ...old, content: sentence.normalize('NFD') }, { ...next, content: sentence })).toMatchObject({
+      judgment: { verdict: 'pending' },
+    });
+  });
+
+  it('보내는 글에만 쓰는 모양도 표식으로 바꾸고 인용은 되돌린다', async () => {
+    const [a, b] = ['녹음 Call_01024681357_2026 은 3층', '녹음 Call_01013572468_2026 은 4층'];
+    const port = fakeChatPort(() => judgeReply('confirmed', '근거', '녹음 Call_[REDACTED:PHONE#2]_2026', '녹음 Call_[REDACTED:PHONE#1]_2026'));
+    const outcome = await judgeSupersedePair(port, 'm', { ...old, content: a! }, { ...next, content: b! });
+    expect(port.calls[0]!.messages[1]!.content).not.toMatch(/2468/);
+    expect(outcome).toMatchObject({ judgment: { evidenceQuote: '녹음 Call_01013572468_2026', oldEvidenceQuote: '녹음 Call_01024681357_2026' } });
+  });
 });
