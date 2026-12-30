@@ -140,26 +140,69 @@ interface NumberBinding {
 }
 
 // 짝의 항목 이름은 짧은 것(PR, A안, v1)도 받는다. 사실, 낱말 추출과 달리 길이 하한이 없다
-const BINDING_WORD = /[\p{Script=Latin}\p{Script=Hangul}][\p{Script=Latin}\p{Script=Hangul}\p{Nd}_.-]*/gu;
+const LATIN_HANGUL_WORD = /[\p{Script=Latin}\p{Script=Hangul}][\p{Script=Latin}\p{Script=Hangul}\p{Nd}_.-]*/gu;
+// 띄어 쓰지 않는 글(한자, 가나, 태국어 등)의 글자. 문장 부호(「、」 등)도 Script_Extensions 에 들어 있어 글자와 결합 문자로 좁힌다
+const UNSPACED_LETTER =
+  '[[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}]&&[\\p{L}\\p{M}]]';
+// 모든 언어의 항목 이름(#2168). 띄어 쓰지 않는 글은 글자 덩어리로, 그 밖의 글은 낱말로 받는다.
+// Join_Control(ZWNJ, ZWJ)은 낱말을 끊지 않는다(페르시아어, 인도계 글)
+// 100,000자가 넘는 덩어리는 항목 이름으로 볼 뜻이 없어 거기서 끊는다
+const ANY_SCRIPT_WORD = new RegExp(
+  `${UNSPACED_LETTER}{1,100000}|\\p{L}[[\\p{L}--${UNSPACED_LETTER}]\\p{M}\\p{Nd}_.\\p{Join_Control}\\-]{0,100000}`,
+  'gv',
+);
+const STARTS_UNSPACED = new RegExp(`^${UNSPACED_LETTER}`, 'v');
+const OTHER_SCRIPT = /(?![\p{Script=Latin}\p{Script=Hangul}])[\p{L}\p{M}\p{Join_Control}]/u;
 
-function numberBindings(text: string): NumberBinding[] {
-  const normalized = normalizeText(text, 'NFKC');
-  const sino = sinoNumerals(normalized);
-  // 수사는 앞이 한글이 아닐 때만 잡히므로 항상 낱말의 첫 글자에서 시작한다
-  const sinoStarts = new Set(sino.map((n) => n.at));
-  const tokens = [
-    ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, end: m.index + m[0].length, number: m[0].toLowerCase(), forms: [] as string[] })),
-    ...sino.map((n) => ({ at: n.at, end: n.end, number: n.token, forms: [] as string[] })),
-    ...[...normalized.matchAll(BINDING_WORD)]
-      .filter((m) => !sinoStarts.has(m.index))
-      .map((m) => {
-        const word = trimEdge(m[0]).toLowerCase();
-        return { at: m.index, end: m.index + m[0].length, number: '', forms: word.length > 2 && /^\p{Script=Hangul}+$/u.test(word) ? [word, word.slice(0, -1)] : [word] };
-      }),
-  ].sort((a, b) => a.at - b.at);
-  const bindings: { forms: string[]; numbers: string[] }[] = [];
+// 낱말 전체가 일본어 조사거나 중국어 접속사면(workersを12 의 を) 항목 이름이 아니다. とり, かに 같은 이름은 남는다
+const PARTICLES = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'の', 'も', 'や', 'へ', 'から', 'まで', 'より', 'では', 'には', 'とは', 'でも', 'にも', 'へは', 'とも', '和', '与', '及', '或', '跟']);
+// 낱말 앞뒤에 붙은 일본어 조사. か, り 한 글자는 조사로 치지 않는다(ゆか 와 ゆり 가 같은 꼴이 된다)
+const EDGE_PARTICLES = /^(?:から|まで|より|[はがをにでとのもやへ]){1,3}(?!\p{Script=Hiragana})|(?:から|まで|より|[はがをにでとのもやへ]){1,3}$/gu;
+// 수 바로 뒤의 한자, 가타카나 한 글자는 단위(台)일 수도 다음 이름의 첫 글자(线程의 线)일 수도 있다
+const LEADING_UNIT = /^[\p{Script=Han}\p{Script=Katakana}]/u;
+
+/** 낱말과, 끝에 붙은 조사를 뗀 꼴. 한글은 3글자 이상일 때 끝 글자를, 가나는 앞뒤의 조사를 뗀다 */
+function wordForms(word: string): string[] {
+  if (word.length > 2 && /^\p{Script=Hangul}+$/u.test(word)) return [word, word.slice(0, -1)];
+  const stripped = word.replace(EDGE_PARTICLES, '');
+  // 히라가나 한 글자만 남으면 다른 이름과 겹친다(ひと, ひも)
+  return stripped === word || /^\p{Script=Hiragana}?$/u.test(stripped) ? [word] : [word, stripped];
+}
+
+interface BindingToken {
+  readonly at: number;
+  readonly end: number;
+  /** 낱말이면 빈 글자 */
+  readonly number: string;
+  readonly forms: readonly string[];
+}
+
+function wordTokens(normalized: string, pattern: RegExp): BindingToken[] {
+  const tokens: BindingToken[] = [];
+  let spaced: { readonly end: number; readonly word: string } | undefined;
+  for (const m of normalized.matchAll(pattern)) {
+    let word = trimEdge(m[0]).toLowerCase();
+    if (PARTICLES.has(word)) continue;
+    const afterNumber = /\p{Nd}/u.test(normalized.charAt(m.index - 1));
+    // 「12台、」의 台, 「12日和5日」의 日和 는 이름이 아니다
+    const rest = afterNumber ? word.replace(LEADING_UNIT, '') : word;
+    if (!rest || PARTICLES.has(rest)) continue;
+    const end = m.index + m[0].length;
+    if (!STARTS_UNSPACED.test(word)) spaced = { end, word };
+    // 「workers设为」는 한 이름으로 본다. 设为 만 남으면 연결어가 항목처럼 보인다
+    else if (spaced?.end === m.index) word = spaced.word + word;
+    const forms = wordForms(word);
+    // 「12台ワーカー」는 台ワーカー 와 ワーカー 를 함께 둔다. 한 글자만 남으면 두지 않는다
+    if (afterNumber && rest.length > 1 && rest !== word) forms.push(...wordForms(rest));
+    tokens.push({ at: m.index, end, number: '', forms });
+  }
+  return tokens;
+}
+
+function bindNumbers(numbers: readonly BindingToken[], words: readonly BindingToken[]): NumberBinding[] {
+  const bindings: { forms: readonly string[]; numbers: string[] }[] = [];
   let wordEnd = -1;
-  for (const token of tokens) {
+  for (const token of [...numbers, ...words].sort((a, b) => a.at - b.at)) {
     if (!token.number) {
       bindings.push({ forms: token.forms, numbers: [] });
       wordEnd = token.end;
@@ -169,6 +212,25 @@ function numberBindings(text: string): NumberBinding[] {
     }
   }
   return bindings.filter((binding) => binding.numbers.length > 0);
+}
+
+/**
+ * 짝 목록 두 벌. 앞은 라틴, 한글 이름만 찾은 것이고 뒤는 모든 언어의 이름을 찾은 것이다.
+ * 라틴 이름과 수 사이에 다른 언어의 말이 끼면(「workers 设为 12」) 앞쪽만 workers 를 이름으로 잡는다
+ */
+function numberBindings(text: string): [NumberBinding[], NumberBinding[]] {
+  const normalized = normalizeText(text, 'NFKC');
+  const sino = sinoNumerals(normalized);
+  // 수사는 앞이 한글이 아닐 때만 잡히므로 항상 낱말의 첫 글자에서 시작한다
+  const sinoStarts = new Set(sino.map((n) => n.at));
+  const numbers: BindingToken[] = [
+    ...[...normalized.matchAll(NUMBER)].map((m) => ({ at: m.index, end: m.index + m[0].length, number: m[0].toLowerCase(), forms: [] })),
+    ...sino.map((n) => ({ at: n.at, end: n.end, number: n.token, forms: [] })),
+  ];
+  const bind = (pattern: RegExp): NumberBinding[] =>
+    bindNumbers(numbers, wordTokens(normalized, pattern).filter((token) => !sinoStarts.has(token.at)));
+  const latinHangul = bind(LATIN_HANGUL_WORD);
+  return [latinHangul, OTHER_SCRIPT.test(normalized) ? bind(ANY_SCRIPT_WORD) : latinHangul];
 }
 
 /** 새 글의 짝을 수와 낱말 꼴로 찾는 색인. 옛 글 하나를 볼 때 짝마다 상수 시간이다 */
@@ -223,7 +285,7 @@ function wordContainment(oldWords: readonly string[][], newForms: ReadonlySet<st
 export function createMergeJudge(newText: string, thresholds: MergeJudgeThresholds): (oldText: string) => MergeJudgement {
   const newFacts = extractFactCandidates(newText);
   const newForms = extractWords(newText);
-  const newBindings = indexBindings(numberBindings(newText));
+  const newIndexes = numberBindings(newText).map(indexBindings);
   return (oldText: string): MergeJudgement => {
     const oldFacts = extractFactTokens(oldText);
     const oldWords = extractWordForms(oldText);
@@ -231,7 +293,7 @@ export function createMergeJudge(newText: string, thresholds: MergeJudgeThreshol
     const words = wordContainment(oldWords, newForms);
     // 옛 글에서 사실도 낱말도 못 뽑으면 비교할 것이 없다. 비어 있다는 이유로 덮어쓰지 않는다
     const comparable = oldFacts.size + oldWords.length > 0;
-    const swappedBinding = hasSwappedBinding(numberBindings(oldText), newBindings);
+    const swappedBinding = numberBindings(oldText).some((bindings, i) => hasSwappedBinding(bindings, newIndexes[i]!));
     return {
       accept: comparable && factContainment >= thresholds.factFloor && words >= thresholds.wordFloor && !swappedBinding,
       factContainment,
