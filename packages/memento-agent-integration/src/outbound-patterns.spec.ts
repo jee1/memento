@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { redactOutboundStructured, redactOutboundText } from './outbound-patterns.js';
+import { redactTogether } from './redact-together.js';
 import { redactText } from './text-redaction.js';
 
 const M = '[REDACTED:PHONE]';
@@ -118,6 +119,10 @@ describe('redactOutboundText', () => {
   it.each([
     [['02', '246', '1357'].join('-'), ['031', '2468', '1357'].join('-')],
     [['02', '246', '1357'].join(''), ['031', '246', '1357'].join('')],
+    ...['.', ' ', '\t', '\u00a0'].map((mark) => [['02', '246', '1357'].join(mark), ['031', '246', '1357'].join('-')]),
+    [['02) 246', '1357'].join('-'), ['031', '246', '1357'].join('-')],
+    [['02', '24681357'].join('-'), ['02', '24681358'].join('-')],
+    [['02', '2468', '1357'].join('  '), ['02', '2468', '1358'].join('  ')],
   ])('빗금으로 이어 적은 두 번호를 모두 가린다 (%#)', (first, second) => {
     expect(redactOutboundText(`${first}/${second}`)).toBe(`${M}/${M}`);
   });
@@ -128,13 +133,30 @@ describe('redactOutboundText', () => {
     [['홍길동, ', ''], ['02) 2077', '2012'].join(' ')],
     [['', ''], ['010', '2468', '1357'].join('\uff3f')],
     [['https://example.com/', '/a'], ['010', '24681357'].join('-')],
+    ...['02 ', '02  ', '02)  ', '010  ', '02  2468  '].map((before): [[string, string], string] => [[before, ''], ['0505', '246', '1357'].join('-')]),
+    [['1\uff0e', ''], ['010', '24681357'].join('-')],
+    [['2\uff0f', ''], ['02', '246', '1357'].join('-')],
+    [['3 ', '\uff11'], ['070', '2468', '1357'].join('-')],
+    [['\uff08', ''], fullWidth(['02) 246', '1357'].join('-'))],
+    [['101) 2022 2023, ', ''], ['02) 2077', '2012'].join(' ')],
+    [['지점 01) 2022 2023, ', ''], ['02) 2077', '2012'].join(' ')],
+    [['홍길동 01) 010, ', ''], ['02) 2022', '2012'].join(' ')],
+    [['연락 ', ''], ['+82 (0)  10', '2468', '1357'].join('-')],
+    [['', 'fax'], ['02', '2468', '1357'].join('')],
+    [['팩스F', ''], ['02', '2468', '1357'].join('')],
+    [['', 'F'], ['02', '2468', '1357'].join('')],
+    [['본사1:', ''], ['02', '2468', '1357'].join('')],
+    [['본사1:', ''], ['02', '24681357'].join('-')],
+    [['1:', ''], ['02', '2468', '1357'].join('')],
+    [['연락처/', ''], ['010', '2468', '1357'].join('/')],
+    [['', '\\n다음'], ['010', '2468', '1357'].join('/')],
   ])('앞의 글과 붙은 기호가 달라도 번호의 자리만 가린다 (%#)', ([before, after], number) => {
     expect(redactOutboundText(`${before}${number}${after}`)).toBe(`${before}${M}${after}`);
   });
 
   it.each([
     ['이슈와 PR 번호', ['이슈 1834, PR 2208', '#0246', 'PR 2213/2208']],
-    ['붙여 쓴 날짜와 시각', ['20260224153045', '20260224153045123', '20260224-153045', '20260224_153045', '202602241530', '260224153045', '02241530', '2026-0224153045', '2026-02-24T15:30:45.246']],
+    ['붙여 쓴 날짜와 시각', ['20260224153045', '20260224153045123', '20260224-153045', '20260224_153045', 'PXL_20260224_023045123.jpg', '20260224T023045123Z', '20260224T023045-0500', '20260224 042530-1357', '202602241530', '260224153045', '02241530', '2026-0224153045', '2026-02-24T15:30:45.246', '10:20:02 24681357', '오후3:02 24681357', '20260224/02-24681357']],
     ['초와 밀리초 시각', ['1798574616', '1798574616711', '1798574616711000']],
     ['기억 ID', ['mem_1798572518169_dqeeu838b', 'mem_1798572518169_02468a357', 'mem_1798572518169_a24681357']],
     ['커밋', ['0224681a', '022468135a', '0224681357ab', 'a0224681357', '3b0224681357', '3f0102ab-0102-4681-8357-01024681357a']],
@@ -142,11 +164,11 @@ describe('redactOutboundText', () => {
     ['버전', ['v1.22.0', '24.24.0', 'v02.246.13']],
     ['금액과 소수', ['1,798,574,616원', '10 000 000', '0.0224681357', '3.0224681357', '0.022468 1357']],
     ['빗금 날짜', ['2026/02/24', '02/24/2026', '02/2026', '2026/02/24 1530', '02/2026 1530', '02/2024-2025', '02/20261230', '2026/02/246/1357', '02/24 1530-1630']],
-    ['경로', ['/010/2468/1357/', 'data/010/2468/1357', '010/2468/1357/a.png', '010/2468/1357.png', 'src/02/2468/index.ts', String.raw`C:\031\246/1357`]],
+    ['경로', ['/010/2468/1357/', 'data/010/2468/1357', '010/2468/1357/a.png', '010/2468/1357.png', 'src/02/2468/index.ts', String.raw`C:\031/246/1357`, String.raw`010/2468/1357\a`, 'data/연락처/010/2468/1357']],
     ['주소', ['https://example.com/a/0224681357', 'https://example.com/?id=0224681357&x=1', 'http://example.com/010/2468/1357', 'https://example.com/p?d=010/2468/1357']],
     ['시각 범위와 크기', ['회의 02 1030-1230', 'Dec 02 2030-2200', 'Dec 02  2030-2200', 'Dec 02 2030 2200', '12월 02 2030-2200', '02 0900-1800', '크기 031 1024 2048', '크기 031/1024/2048', '02 20261230', '02468 2026']],
     ['대표번호', ['1588-2468', '1588 2468', '15882468', '1588/2468']],
-    ['목록', ['01) 2022 2023, 02) 2024 2025', '01) 2022 2023 예산, 02) 2024 2025 예산']],
+    ['목록', ['01) 2022 2023, 02) 2024 2025', '01) 2022 2023; 02) 2024 2025', '01) 2022 2023 / 02) 2024 2025', '01) 2022 2023 예산, 02) 2024 2025 예산']],
     ['긴 숫자', ['0800024681', '00224681357', '0224681357246', '02246813572468135724', '90224681357', '0315467913246', '010/2468/13579', '9010/2468/1357', '02  246  13579']],
   ])('%s 는 빈칸이 두 개거나 전각으로 적어도 그대로 둔다', (_name, texts) => {
     for (const text of texts) {
@@ -159,8 +181,24 @@ describe('redactOutboundText', () => {
 
   it('주소 뒤에 이어 적은 번호는 가린다', () => {
     const number = ['02', '2468', '1357'].join('');
-    expect(redactOutboundText(`(https://example.com/a)${number}`)).toBe(`(https://example.com/a)${M}`);
+    for (const mark of [')', '(', ',', '|', '"', "'", '`', '<', '>', ']', '}', ';', '*', '\\n', '。', '、', '，', '에 ', '로', ' ']) {
+      expect(redactOutboundText(`https://example.com/a${mark}${number}`)).toBe(`https://example.com/a${mark}${M}`);
+    }
     expect(redactOutboundText(`{"url":"https://example.com","tel":"${number}"}`)).toBe(`{"url":"https://example.com","tel":"${M}"}`);
+  });
+
+  it('번호를 함께 적어도 이름이 붙은 값은 저장할 때와 같이 가린다', () => {
+    const [first, second] = [['a8f3kd92', 'mmx01q'].join(''), ['Zebra', 'Kilo', '9931x'].join('-')];
+    for (const number of [['02', '24681357'].join(' '), ['02', '2468', '1357'].join('  '), ['010', '2468', '1357'].join('  -  ')]) {
+      for (const text of [`비밀번호: ${first},${number},홍길동`, `password=${first}|${number}:pass: "${second}"`, `token: ${first} ${number} 비밀번호는 ${second} 입니다`]) {
+        const { texts: [together = ''], restore } = redactTogether([text]);
+        for (const masked of [redactText(text), redactOutboundText(text), together, JSON.stringify(redactOutboundStructured({ note: text }))]) {
+          expect(masked).not.toContain(first);
+          expect(masked).not.toContain(second);
+        }
+        expect(restore(together)).toBe(text);
+      }
+    }
   });
 
   it('저장할 때 쓰는 규칙의 결과에 이어서 쓴다', () => {
@@ -175,14 +213,14 @@ describe('redactOutboundText', () => {
       redactOutboundText(text);
       expect(performance.now() - started).toBeLessThan(3_000);
     }
-  });
+  }, 30_000);
 
   it.each(['  ', '/', '02  246  ', '010/2468/', '0222461357 ', '02246-', 'https://a/0222461357/', '０', '０２　　', '０１０／２４６８／', '01) 2024 2025, '])('%j 가 이어지는 글도 길이에 비례해 끝난다', (unit) => {
     const text = unit.repeat(Math.ceil(400_000 / unit.length));
     const started = performance.now();
     redactOutboundText(text);
     expect(performance.now() - started).toBeLessThan(3_000);
-  });
+  }, 30_000);
 });
 
 describe('redactOutboundStructured', () => {
@@ -192,5 +230,10 @@ describe('redactOutboundStructured', () => {
     })).toEqual({
       call_id: `Call_${M}_2026`, file_id: `scan_${R}`, steps: [`${M} 로 건다`, { [`${M}_a`]: 1, [`${M}_a#1`]: 2 }], password: '[REDACTED:PASSWORD]', count: 3, none: null,
     });
+  });
+
+  it('식별자 칸과 칸의 이름에서도 번호의 자리만 가린다', () => {
+    const number = ['02', '2468', '1357'].join('/');
+    expect(redactOutboundStructured({ call_id: `tel_${number}`, [`${number}_a`]: 1 })).toEqual({ call_id: `tel_${M}`, [`${M}_a`]: 1 });
   });
 });
