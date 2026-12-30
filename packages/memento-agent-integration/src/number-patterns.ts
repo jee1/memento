@@ -33,12 +33,17 @@ export const PHONE_NUMBERS = [
 /** 다른 규칙이 앞이나 뒤를 가져가고 남은 번호 */
 export const PART_OF_NUMBER = pattern(String.raw`(?<![\d.()+-])[\d.()+-]*[${JOINER}][\d.()+${JOINER}-]*`);
 
-/** 번호 안의 빈칸을 같은 길이의 JOINER 로 바꾼다. 빈칸이 든 번호가 없으면 받은 글 그대로다. */
-export function joinNumbers(text: string): string {
+/** 글에서 번호를 찾아 change 가 준 글로 바꾼다. */
+export type ReplaceNumbers = (text: string, change: (number: string) => string) => string;
+
+/**
+ * 번호 안의 빈칸을 같은 길이의 JOINER 로 바꾼다. 빈칸이 든 번호가 없으면 받은 글 그대로다.
+ * @param replaceMore 이 파일의 모양 말고도 함께 묶을 번호
+ */
+export function joinNumbers(text: string, replaceMore: ReplaceNumbers): string {
+  const join = (number: string): string => number.replace(/\s/g, (space) => String.fromCharCode(FIRST_JOINER + SPACES.indexOf(space)));
   const own = text.replace(/[\uFDD0-\uFDEF]/g, '\uFFFD');
-  const joined = [RESIDENT_NUMBER, ...PHONE_NUMBERS].reduce((current, number) =>
-    current.replace(number, (match: string) =>
-      match.replace(/\s/g, (space) => String.fromCharCode(FIRST_JOINER + SPACES.indexOf(space)))), own);
+  const joined = replaceMore([RESIDENT_NUMBER, ...PHONE_NUMBERS].reduce((current, number) => current.replace(number, join), own), join);
   return joined === own ? text : joined;
 }
 

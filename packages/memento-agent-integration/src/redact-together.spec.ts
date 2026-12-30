@@ -143,7 +143,7 @@ describe('redactTogether', () => {
   it('되돌리면 원문이고, 번호와 표식 뒤의 부호를 떼면 글마다 가린 결과와 같다', () => {
     const pieces = [
       `DB_PASSWORD=${VALUE}`, `DB_PASSWORD=${VALUE}8,`, `--token ${VALUE}`, `password is ${VALUE}.`, 'kim@example.com', 'lee@example.com',
-      `Authorization: Bearer ${VALUE}abc`, `{"api_key": "${VALUE}"}`, `postgres://kim:${VALUE}@db/x`, '010-1234-5678', '010 9876 5432', '555\u00a0123\t4567', '900101\n-\u30001234567', 'Call_01024681357_2026', '[REDACTED:EMAIL]', '[REDACTED:EMAIL#1]',
+      `Authorization: Bearer ${VALUE}abc`, `{"api_key": "${VALUE}"}`, `postgres://kim:${VALUE}@db/x`, '010-1234-5678', '010 9876 5432', '555\u00a0123\t4567', '900101\n-\u30001234567', 'pw: 02 246-1357', '010 2468 1357_a', 'Call_01024681357_2026', '[REDACTED:EMAIL]', '[REDACTED:EMAIL#1]',
       `password: |\n  ${VALUE}\n  ${VALUE}\n`, `-----BEGIN PRIVATE KEY-----\n${VALUE}\n-----END PRIVATE KEY-----`, `비밀번호는 ${VALUE}를 쓴다`,
       'password=[REDACTED:PASSWORD]', '보통 글', '비밀번호', ' ', '\n', ',', '"', '$&',
     ];

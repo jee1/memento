@@ -6,7 +6,7 @@
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
-import { JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers } from './number-patterns.js';
+import { JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
 import {
   CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainField, isPlainLiteral, isPlainValue, isReference,
@@ -385,13 +385,16 @@ function redactJwt(text: string, mark: Mark): string {
   return result + text.slice(done);
 }
 
-/** 글 하나를 가린다. 가린 자리에 무엇을 적을지는 mark 가 정한다. */
-export function redactWith(value: string, mark: Mark): string {
+const noMore: ReplaceNumbers = (text) => text;
+
+/** 글 하나를 가린다. 가린 자리에 무엇을 적을지는 mark 가, 더 가릴 번호는 replaceMore 가 정한다. */
+export function redactWith(value: string, mark: Mark, replaceMore = noMore): string {
   const spaced = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK]], mark);
-  const joined = joinNumbers(spaced);
-  if (joined === spaced) return redactJoined(spaced, mark);
-  const markSpaced: Mark = (found) => mark({ ...found, value: splitNumbers(found.value) });
-  return redactMatches(redactJoined(joined, markSpaced), [['PHONE', PART_OF_NUMBER]], markSpaced);
+  const joined = joinNumbers(spaced, replaceMore);
+  const isJoined = joined !== spaced;
+  const markSpaced: Mark = isJoined ? (found) => mark({ ...found, value: splitNumbers(found.value) }) : mark;
+  const text = replaceMore(redactJoined(joined, markSpaced), (number) => markSpaced({ rule: 'PHONE', value: number }));
+  return isJoined ? redactMatches(text, [['PHONE', PART_OF_NUMBER]], markSpaced) : text;
 }
 
 function redactJoined(value: string, mark: Mark): string {
@@ -415,8 +418,8 @@ function redactShapes(value: string, mark: Mark): string {
   return redactMatches(redactJwt(redactMatches(text, [['API_KEY', KEY_BY_PREFIX]], mark), mark), TRAILING_RULES, mark);
 }
 
-export function redactString(value: string, counts: RedactionCounts): string {
-  return redactWith(value, countingMark(counts));
+export function redactString(value: string, counts: RedactionCounts, replaceMore = noMore): string {
+  return redactWith(value, countingMark(counts), replaceMore);
 }
 
 /** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값과 `password=값` 처럼 이름을 함께 적은 값만 바꾼다. */
@@ -457,17 +460,17 @@ function keyRuleFor(key: string, value: unknown): RedactionRule | undefined {
   return rule;
 }
 
-export function redactValue(value: unknown, counts: RedactionCounts, key?: string): unknown {
+export function redactValue(value: unknown, counts: RedactionCounts, key?: string, replaceMore = noMore): unknown {
   const keyRule = key ? keyRuleFor(key, value) : undefined;
   if (keyRule) {
     return countingMark(counts)({ rule: keyRule, value: '' });
   }
   if (typeof value === 'string') {
-    return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts);
+    return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts, replaceMore);
   }
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts));
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts, undefined, replaceMore));
   if (typeof value === 'object' && value !== null) {
-    return mapEntries(value, (name) => redactIdentifier(name, counts), (item, name) => redactValue(item, counts, name));
+    return mapEntries(value, (name) => redactIdentifier(name, counts), (item, name) => redactValue(item, counts, name, replaceMore));
   }
   return value;
 }

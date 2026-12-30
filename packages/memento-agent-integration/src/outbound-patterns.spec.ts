@@ -58,6 +58,18 @@ describe('redactOutboundText', () => {
     expect(redactOutboundText(text)).toBe(text);
   });
 
+  it.each([
+    ['pw: 010 - 2468 - 1357 로', 'pw: [REDACTED:PASSWORD] 로'],
+    ['token=010 2468 1357_a 끝', 'token=[REDACTED:TOKEN] 끝'],
+    ['password: 02 246-1357', 'password: [REDACTED:PASSWORD]'],
+    ['--password 031\t2468-1357 x', '--password [REDACTED:PASSWORD] x'],
+    ['key=(555) 123-4567:010 9876 5432- 끝', 'key=[REDACTED:CREDENTIAL] 끝'],
+    ['비밀번호는 +82 2 246 1357 이다', '비밀번호는 [REDACTED:PASSWORD] 이다'],
+  ])('이름이 붙은 번호 %j 도 다른 값과 같은 자리까지 가린다', (text, expected) => {
+    expect(redactOutboundText(text)).toBe(expected);
+    expect(redactOutboundStructured({ note: [text] })).toEqual({ note: [expected] });
+  });
+
   it('저장할 때 쓰는 규칙의 결과에 이어서 쓴다', () => {
     const text = 'DB_PASSWORD=Kx7mQ2vLp9RtW4 담당 kim@example.com 010-2468-1357 010-24681357';
     expect(redactOutboundText(text)).toBe(redactText(text).replace('010-24681357', M));
