@@ -178,6 +178,17 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
     }
   });
 
+  it('기호로만 된 값도 뒤에 이름이 붙으면 따로 적었을 때처럼 가린다', () => {
+    const value = ['****', '!@#', '$%^'].join('');
+    for (const leading of LEADING_NAMES.slice(0, 3)) {
+      for (const mark of MARKS) {
+        const output = redact(leading + value + mark + FOLLOWING_NAMES[6] + FOLLOWING_VALUE);
+        expect(output).not.toContain('!@#');
+        expect(output).not.toContain(FOLLOWING_VALUE);
+      }
+    }
+  });
+
   it('묶음의 닫는 괄호 뒤에 이름이 붙어도 괄호는 두고 값만 가린다', () => {
     for (const [open, close] of [['{', '}'], ['(', ')'], ['[', ']']] as const) {
       for (const mark of ['/', ',', ';']) {
@@ -221,13 +232,14 @@ describe('이름을 이어 적었지만 값이 없는 글', () => {
     '비밀번호: ***,password is 확인',
     '비밀번호: [REDACTED:PASSWORD]/--token 확인, password is [REDACTED:PASSWORD],--token 확인',
     'DB_PASS: [REDACTED:PASSWORD]/--token 확인',
+    ['DB_PASS: ', '[REDACTED:PHONE]', '=토큰 확인'].join(''),
     '2026-12-30 14:00,토큰 만료 /비밀번호 변경 14:30, #464;토큰 한도 32000',
   ])('그대로 둔다: %s', (text) => {
     for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
   });
 
-  it.each(['null', 'string', '****', '${PW}', 'JWT'])('값이 아닌 %s 에 이름을 이어 적어도 그대로 둔다', (word) => {
-    for (const mark of ['/', ',', ';', '|', '(', '),(']) {
+  it.each(['null', 'string', '****', '${PW}', 'JWT', 'ok', '8'])('값이 아닌 %s 에 이름을 이어 적어도 그대로 둔다', (word) => {
+    for (const mark of ['/', ',', ';', '|', '(', '),(', '},{', '],[']) {
       for (const following of ['토큰:', '토큰: ', '비번 ']) {
         const text = `비밀번호: ${word}${mark}${following}${word}`;
         for (const [, redact] of PATHS) expect(redact(text)).toBe(text);

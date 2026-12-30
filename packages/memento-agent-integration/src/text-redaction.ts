@@ -351,7 +351,7 @@ function redactSentences(text: string, mark: Mark, space: string): string {
       const isAside = runsOn || particle !== undefined || (isCut && !isNamed);
       const trailing = isCut ? separatorsAtEnd(value) : trailingMarks(value);
       const secret = isCut ? value.slice(0, value.length - trailing.length) : value;
-      const isSecret = (value.length >= 4 && !(isCut && isMarkOnly(value)) && isSpokenSecret(secret, isPassword, isStated, isAside))
+      const isSecret = (secret.length >= 4 && !(isCut && isMarkOnly(value)) && isSpokenSecret(secret, isPassword, isStated, isAside))
         || (isNamed && isAsciiWord(glued) && !isMarkOnly(value) && isSpokenSecret(value + glued, isPassword, isStated, true));
       if (!isSecret) return match;
       const rule: RedactionRule = isPassword ? 'PASSWORD' : label === '토큰' ? 'TOKEN' : 'CREDENTIAL';

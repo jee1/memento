@@ -98,7 +98,7 @@ export function gluedAfter(text: string, end: number, space: string): string | u
 
 /** 다음 이름 앞에서 끝난 값에 남은 구분 기호. 부호뿐인 값에서는 빈 글이고, 이미 가린 자리의 닫는 괄호는 세지 않는다. */
 export function separatorsAtEnd(value: string): string {
-  const separators = /(?<!\[REDACTED:[^\s\]]{0,80})(?:<br\s?\/?>|[,;/|)\]}.*(&])+$/i.exec(value)?.[0] ?? '';
+  const separators = /(?<!\[REDACTED:[^\s\]]{0,80})(?:<br\s?\/?>|[,;/|()[\]{}.*&])+$/i.exec(value)?.[0] ?? '';
   if (separators.length === value.length) return '';
   return separators.slice(closersOf(value.slice(0, value.length - separators.length), separators));
 }
