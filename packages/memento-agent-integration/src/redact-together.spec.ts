@@ -113,6 +113,13 @@ describe('redactTogether', () => {
     expect(texts.map(restore)).toEqual(originals);
   });
 
+  it.each(['\u1680', '\u205f', '\u2008'])('번호 안의 드문 빈칸도 원래대로 되돌린다', (space) => {
+    const originals = ['1357', '1358'].map((last) => `${['010', '2468', last].join(space)}/비번 ${VALUE}`);
+    const { texts, restore } = redactTogether(originals);
+    expect(texts).toEqual(['[REDACTED:PHONE#1]/비번 [REDACTED:PASSWORD]', '[REDACTED:PHONE#2]/비번 [REDACTED:PASSWORD]']);
+    expect(texts.map(restore)).toEqual(originals);
+  });
+
   it('빈칸이 다른 번호는 다른 값으로 센다', () => {
     const { texts } = redactTogether(['010 1234 5678', '010\u00a01234\u00a05678', '010 1234 5678']);
     expect(texts).toEqual(['[REDACTED:PHONE#1]', '[REDACTED:PHONE#2]', '[REDACTED:PHONE#1]']);

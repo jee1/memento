@@ -106,6 +106,58 @@ describe.each(PATHS)('이름과 값을 여러 번 적은 %s', (_path, redact) =>
     expect(left).toEqual([]);
   });
 
+  it.each(['비밀번호:', '비번=', '토큰은', 'API 키:', '인증 키=', 'DB_PASS= ', 'pass: "', '주민번호 '])('앞의 값과 %s 를 이어 적어도 모두 남지 않는다', (following) => {
+    const last = following === '주민번호 ' ? ['900101', '1234567'].join(' ') : FOLLOWING_VALUE;
+    for (const leading of ['토큰: ', '비밀번호는 ', 'password is ', 'password: ', '--token ']) {
+      for (const mark of MARKS) {
+        const output = redact(`${leading}${VALUES[0]}${mark}${following}${last}${following.endsWith('"') ? '"' : ''}`);
+        expect(output).not.toContain(VALUES[0]);
+        expect(output).not.toContain(last);
+      }
+    }
+  });
+
+  it.each(['DB_PASS: ', 'password is ', '비밀번호: ', 'Bearer '])('%s 뒤의 짧은 값에 다음 이름이 붙어도 함께 가린다', (leading) => {
+    const short = { 'DB_PASS: ': 'a1b', '비밀번호: ': 'a1b', 'Bearer ': 'a1b2' }[leading] ?? 'a1b2!';
+    const output = redact(`${leading}${short}/--db-password ${FOLLOWING_VALUE}`);
+    expect(output).not.toContain(short);
+    expect(output).not.toContain(FOLLOWING_VALUE);
+  });
+
+  it('따옴표로 싼 문장이 이어져도 값이 남지 않는다', () => {
+    for (const leading of [`--password ${VALUES[0]},`, `password="${VALUES[0]}"`, `password="${VALUES[0]}",`]) {
+      for (const quote of ['"', "'"]) {
+        const output = redact(`${leading}"password is ${quote === '"' ? '' : quote}${FOLLOWING_VALUE}${quote === '"' ? '' : quote}"`);
+        expect(output).not.toContain(VALUES[0]);
+        expect(output).not.toContain(FOLLOWING_VALUE);
+      }
+    }
+  });
+
+  it('구분 기호는 그대로 두고, 두 번 거쳐도 결과가 같다', () => {
+    for (const mark of [...MARKS, '&', '=', '(']) {
+      for (const following of FOLLOWING_NAMES) {
+        for (const value of LEADING_VALUES) {
+          const once = redact(`토큰: ${value}${mark}${following}${FOLLOWING_VALUE}`);
+          expect(redact(once)).toBe(once);
+        }
+      }
+      if (mark !== '=') expect(redact(`토큰: ${VALUES[0]}${mark}비번 ${FOLLOWING_VALUE}`)).toBe(`토큰: [REDACTED:TOKEN]${mark}비번 [REDACTED:PASSWORD]`);
+    }
+  });
+
+  it('따옴표 안의 값은 이름처럼 적은 글을 지나 닫는 따옴표까지 본다', () => {
+    for (const mark of [')("', ',"', '),"']) expect(redact(`pass: "${FOLLOWING_VALUE}${mark}토큰: `)).not.toContain(FOLLOWING_VALUE);
+  });
+
+  it('괄호 안에 이름과 값을 적어도 두 번 거친 결과가 같다', () => {
+    for (const inner of ['--token=', 'password=']) {
+      const once = redact(`token: ${VALUES[0]}(${inner}${VALUES[1]})("API 키: ${FOLLOWING_VALUE}`);
+      expect(once).not.toContain(FOLLOWING_VALUE);
+      expect(redact(once)).toBe(once);
+    }
+  });
+
   it('숫자뿐인 값도 뒤에 영문 이름이 붙으면 함께 가린다', () => {
     for (const leading of ['토큰: ', 'password is ']) {
       for (const mark of MARKS) {
@@ -140,8 +192,30 @@ describe('이름을 이어 적었지만 값이 없는 글', () => {
     '`npm run login`,--token 은 선택 항목, a|--password 는 필수 항목',
     '방식(Bearer 인증), 도구/curl 사용법',
     'const user = req.body.token,password is hashed later',
+    '비밀번호 step2/토큰 갱신 화면, 비밀번호 bcrypt12/토큰 JWT 방식',
+    'API 키: v1.2.3,토큰 갱신',
+    'password is sha256-hashed/password is optional',
+    'password is v2,비번 변경 / 비밀번호는 v3/토큰 만료',
+    'tests/pass: 3, unit_pass= 12, 1200/pass: 7',
+    '비밀번호: ***/--token 확인',
+    '비밀번호: ***,password is 확인',
+    '비밀번호: [REDACTED:PASSWORD]/--token 확인, password is [REDACTED:PASSWORD],--token 확인',
+    'DB_PASS: [REDACTED:PASSWORD]/--token 확인',
     '2026-12-30 14:00,토큰 만료 /비밀번호 변경 14:30, #464;토큰 한도 32000',
   ])('그대로 둔다: %s', (text) => {
     for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
+  });
+
+  it.each(['${TOKEN}', '{{token}}', '<token>', 'env["TOKEN"]', '***'])('참조와 자리 표시 %s 뒤에 이름이 붙어도 그대로 둔다', (reference) => {
+    for (const name of ['비밀번호: ', '토큰: ', 'password=', '--token=']) {
+      for (const mark of ['/', ',', ';', '|', ')']) {
+        for (const following of ['비번 확인', '토큰: 확인']) {
+          const text = name + reference + mark + following;
+          // 띄어 적었을 때 그대로 두는 글이면 붙여 적어도 그대로 둔다.
+          if (redactText(`${name}${reference}, ${following}`) !== `${name}${reference}, ${following}`) continue;
+          for (const [, redact] of PATHS) expect(redact(text)).toBe(text);
+        }
+      }
+    }
   });
 });

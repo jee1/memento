@@ -3,6 +3,7 @@
  *
  * 타입, 참조, 코드, 개수처럼 값 자리에 와도 그대로 두는 형태는 여기에만 더한다.
  */
+import { withoutRareSpaces } from './next-names.js';
 import type { RedactionRule } from './types.js';
 
 /** 예외인 값은 안쪽을 다시 훑으므로, 한 번에 읽는 길이를 막아 입력 길이에 비례하게 둔다. */
@@ -180,6 +181,16 @@ export function isAlreadyMasked(value: string): boolean {
   return /^[=>]{0,2}(?:\\{0,4}["']){0,3}(?:Bearer\s+)?\[REDACTED:[A-Z_]+\][)}\]"':\\]*$/.test(value);
 }
 
+/** 가린 자리의 표식이나 `***` 뿐인 글인지. 두 번 가려도 결과가 같다. */
+export function isMarkOnly(value: string): boolean {
+  return /^(?:\[REDACTED:[A-Z_]+\]\W*|\*+)$/.test(value);
+}
+
+/** 문장 규칙이 한 낱말로 읽는 글인지 */
+export function isAsciiWord(value: string | undefined): value is string {
+  return value !== undefined && /^[^\s"'`가-힣]+$/.test(value);
+}
+
 /** 이름 붙은 값 자리에서 그대로 두는 글. 한글은 상태나 종류를 적은 낱말만 그대로 둔다. */
 function isPlainAssigned(value: string, separator: string): boolean {
   return isAssignedReference(value)
@@ -206,7 +217,7 @@ export function hasMixedCharacters(value: string): boolean {
 }
 
 export function looksLikePassword(value: string): boolean {
-  return /^\S{4,}$/.test(value) && !isReference(value) && !isAlreadyMasked(value)
+  return /^\S{4,}$/.test(withoutRareSpaces(value)) && !isReference(value) && !isAlreadyMasked(value)
     && (value.length >= 8 || hasMixedCharacters(value));
 }
 

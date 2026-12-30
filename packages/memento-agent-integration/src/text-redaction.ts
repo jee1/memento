@@ -6,11 +6,11 @@
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
-import { gluedAfter, KOREAN_NAME, splitBeforeNames } from './next-names.js';
+import { CUT, GLUED_NAME, gluedAfter, KOREAN_NAME, separatorsAtEnd, splitBeforeNames } from './next-names.js';
 import { JOINER, joinNumbers, LONG_DASH, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
 import {
-  closesNameLiteral, CLOSING_BACKTICK, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
-  isCheckResult, isCliSecret, isCountPrefix, isEnglishPassword, isPlainField, isPlainLiteral, isPlainValue, isReference,
+  closesNameLiteral, CLOSING_BACKTICK, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAsciiWord, isAssignedReference,
+  isCheckResult, isCliSecret, isCountPrefix, isEnglishPassword, isMarkOnly, isPlainField, isPlainLiteral, isPlainValue, isReference,
   isSecretNameLabel, isSpokenSecret, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PLAIN_WORD, trailingMarks, withinClosedName,
 } from './text-redaction-exemptions.js';
 import type { RedactionRule } from './types.js';
@@ -124,24 +124,26 @@ const CURL_USER =
 const CURL_USER_INNER_QUOTED =
   /((?<=\s)(?:-[A-Za-z]{0,8}u|--user|--proxy-user)(?:\s{1,8}|=)?)()([^\s:"'[]{1,200}:(\\{0,4}["']))((?:(?!\4)[^\n]){1,300})(?=\4)/g;
 const CURL_LOOKBACK = 2_000;
-const BEARER_VALUE = pattern(String.raw`(${START}Bearer\s{1,8})([A-Za-z0-9._~+/${JOINER}-]{16,}=*)`, 'gi');
+const BEARER_CHARS = String.raw`[A-Za-z0-9._~+/${JOINER}-]`;
+const BEARER_VALUE = pattern(String.raw`(${START}Bearer\s{1,8})(${BEARER_CHARS}{16,}=*|${BEARER_CHARS}{1,15}=*${CUT})`, 'gi');
+const BEARER_TOKEN = pattern(`^${BEARER_CHARS}{16,}`, '');
 
 const KOREAN_SECRET = pattern(
   String.raw`(${KOREAN_NAME})`
   + String.raw`(\s?(?:는|은|가|이|를|을)\s{0,3}|\s{0,3}[:=]\s{0,3}|\s{1,3})`
   + '(["\'`「『*(]{0,3})'
-  + String.raw`([!#-&(-_a-~${JOINER}${LONG_DASH}]{4,128})`
+  + String.raw`([!#-&(-_a-~${JOINER}${LONG_DASH}]{4,128}|[!#-&(-_a-~]{1,3}${CUT})`
   + '(?=["\'`」』*).,!?]{0,3}(?:\\s{0,3}'
   + '(?:(입니다|이에요|예요|이야(?!기)|이다|임(?![가-힣])|이고|이며|이었|였|인데|이니까|에요|(?:야|고)(?![가-힣]))'
   + '|((?:으로|로)(?![가-힣])|라고|이라)'
   + '|(?<=[!-~])((?:를|을|이|가|은|는|도|만|와|과|랑|이랑|하고|(?:으)?로(?:만|도|는)|니까|요|거든|거든요|네|네요|다)(?![가-힣]))'
-  + '|(?=\\n|$))|[,.;]\\s|(\\s)))',
+  + `|(?=\\n|$))|[,.;]\\s|(\\s)|(${GLUED_NAME})))`,
   'gi',
 );
 const KOREAN_PASSWORD_LABEL = /^(?:비밀번호|비번|패스워드|암호)$/;
 const ENGLISH_PASSWORD = pattern(
-  String.raw`(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'\x60]?)((?:(?!["'\x60])[!-~${JOINER}${LONG_DASH}]){6,128})`
-  + String.raw`(?=["'\x60]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))`,
+  String.raw`(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'\x60]?)((?:(?!["'\x60])[!-~${JOINER}${LONG_DASH}]){6,128}|(?:(?!["'\x60])[!-~]){1,5}${CUT})`
+  + String.raw`(?=["'\x60]{0,2}(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)|(${GLUED_NAME})))`,
   'gim',
 );
 const LABELED_RESIDENT_NUMBER = /(주민(?:등록)?\s?번호[^\d\n]{0,12})\d{6}[\s-]{0,3}\d{7}(?!\d)/g;
@@ -313,10 +315,13 @@ function redactCredentialsInCommands(text: string, mark: Mark): string {
       const rule = assignedRule(flag.replace(/^.*?(?=password|passwd|token|secret|api)/i, ''));
       return `${flag}${quoted?.open ?? ''}${mark({ rule, value: quoted ? inner : inner.slice(0, inner.length - tail.length) })}${tail}`;
     })
-    .replace(ENV_PASS, (match: string, name: string, value: string) => {
+    .replace(ENV_PASS, (match: string, name: string, value: string, offset: number, whole: string) => {
       const quoted = unquote(value);
       const inner = quoted?.inner ?? value;
-      if (isPlainLiteral(inner) || isCheckResult(inner.replace(CLOSING_BACKTICK, '')) || (name !== 'PASS=' && !(looksLikePassword(inner) && hasMixedCharacters(inner)))) return match;
+      const isSecret = (word: string): boolean => !isPlainLiteral(word) && !isCheckResult(word.replace(CLOSING_BACKTICK, ''))
+        && (name === 'PASS=' || (looksLikePassword(word) && hasMixedCharacters(word)));
+      const glued = gluedAfter(whole, offset + match.length)?.split(/[,;]/)[0];
+      if (!isSecret(inner) && !(glued && !isMarkOnly(value) && isSecret(value + glued))) return match;
       const tail = quoted ? '' : CLOSING_BACKTICK.exec(inner)?.[0] ?? '';
       return `${name}${quoted?.open ?? ''}${mark({ rule: 'PASSWORD', value: inner.slice(0, inner.length - tail.length) })}${quoted?.close ?? tail}`;
     })
@@ -332,28 +337,33 @@ function redactSentences(text: string, mark: Mark): string {
   return text
     .replace(KOREAN_SECRET, (
       match: string, label: string, separator: string, wrapper: string, value: string,
-      copula: string | undefined, direction: string | undefined, particle: string | undefined, open: string | undefined, offset: number, whole: string,
+      copula: string | undefined, direction: string | undefined, particle: string | undefined, open: string | undefined, next: string | undefined, offset: number, whole: string,
     ) => {
       const isPassword = KOREAN_PASSWORD_LABEL.test(label);
       const isNamed = /[:=]/.test(separator);
       const isStated = isNamed || (copula !== undefined && direction === undefined);
-      // 다음 이름이 바로 붙었으면 값은 거기서 끝난다. 이은 낱말로 보아 비밀인 글도 가린다.
-      const glued = gluedAfter(whole, offset + match.length, open);
-      const runsOn = open !== undefined && glued === undefined && !/[.,;]$/.test(value);
+      // 다음 이름이 바로 붙었으면 값은 거기서 끝난다. 짧게 잘린 값과 비밀로 보이지 않는 값은 이은 낱말로 다시 본다.
+      const glued = gluedAfter(whole, offset + match.length);
+      const isCut = glued !== undefined || next !== undefined;
+      const runsOn = open !== undefined && !isCut && !/[.,;]$/.test(value);
       // 뒤에 다른 말이 이어지면 `비밀번호: 값 (임시)` 처럼 이름 뒤에 `:` 나 `=` 가 있을 때만 값으로 본다.
       if (runsOn && !isNamed) return match;
-      const isSecret = isSpokenSecret(value, isPassword, isStated, runsOn || particle !== undefined)
-        || (glued !== undefined && isNamed && isSpokenSecret(value + glued, isPassword, isStated, true));
+      const isAside = runsOn || particle !== undefined || (isCut && !isNamed);
+      const isSecret = (value.length >= 4 && isSpokenSecret(value, isPassword, isStated, isAside))
+        || (isNamed && isAsciiWord(glued) && !isMarkOnly(value) && isSpokenSecret(value + glued, isPassword, isStated, true));
       if (!isSecret) return match;
       const rule: RedactionRule = isPassword ? 'PASSWORD' : label === '토큰' ? 'TOKEN' : 'CREDENTIAL';
-      const trailing = trailingMarks(value);
+      const trailing = isCut ? separatorsAtEnd(value) : trailingMarks(value);
       return `${label}${separator}${wrapper}${mark({ rule, value: value.slice(0, value.length - trailing.length) })}${trailing}`;
     })
-    .replace(ENGLISH_PASSWORD, (match: string, prefix: string, quote: string, value: string, open: string | undefined, offset: number, whole: string) => {
-      const glued = gluedAfter(whole, offset + match.length, open);
-      const runsOn = open !== undefined && glued === undefined && !/[.,;!]$/.test(value);
-      if (!isEnglishPassword(value, runsOn) && (glued === undefined || !isEnglishPassword(value + glued, true))) return match;
-      const tail = /[.,;)]+$/.exec(value)?.[0] ?? '';
+    .replace(ENGLISH_PASSWORD, (match: string, prefix: string, quote: string, value: string, open: string | undefined, next: string | undefined, offset: number, whole: string) => {
+      const glued = gluedAfter(whole, offset + match.length);
+      const isCut = glued !== undefined || next !== undefined;
+      const isAside = isCut ? !prefix.includes(':') : open !== undefined && !/[.,;!]$/.test(value);
+      const isSecret = (value.length >= 6 && isEnglishPassword(value, isAside))
+        || (isAsciiWord(glued) && !isMarkOnly(value) && isEnglishPassword(value + glued, true));
+      if (!isSecret) return match;
+      const tail = isCut ? separatorsAtEnd(value) : /[.,;)]+$/.exec(value)?.[0] ?? '';
       return `${prefix}${quote}${mark({ rule: 'PASSWORD', value: value.slice(0, value.length - tail.length) })}${tail}`;
     });
 }
@@ -391,7 +401,7 @@ const noMore: ReplaceNumbers = (text) => text;
 export function redactWith(value: string, mark: Mark, replaceMore = noMore): string {
   const spaced = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK]], mark);
   const joined = joinNumbers(spaced, replaceMore);
-  const { text: split, space } = splitBeforeNames(joined);
+  const { text: split, space } = splitBeforeNames(joined, spaced);
   const isJoined = joined !== spaced;
   const withoutSpace = (part: string): string => space ? part.replaceAll(space, '') : part;
   const markSplit: Mark = isJoined || space ? (found) => mark({ ...found, value: withoutSpace(splitNumbers(found.value)) }) : mark;
@@ -404,8 +414,8 @@ function redactJoined(value: string, mark: Mark): string {
   text = redactAssignments(text, mark);
   text = redactCredentialsInCommands(text, mark);
   text = redactSentences(text, mark);
-  text = text.replace(BEARER_VALUE, (match: string, prefix: string, token: string) =>
-    /\d/.test(token) ? `${prefix}${mark({ rule: 'TOKEN', value: token })}` : match);
+  text = text.replace(BEARER_VALUE, (match: string, prefix: string, token: string, offset: number, whole: string) =>
+    /\d/.test(BEARER_TOKEN.exec(token + (gluedAfter(whole, offset + match.length) ?? ''))?.[0] ?? '') ? `${prefix}${mark({ rule: 'TOKEN', value: token })}` : match);
   text = text.replace(LABELED_RESIDENT_NUMBER, (match: string, label: string) =>
     `${label}${mark({ rule: 'CREDENTIAL', value: match.slice(label.length) })}`);
   return redactShapes(text, mark);
