@@ -561,6 +561,82 @@ describe('AgentMemoryPromotionService', () => {
     });
   });
 
+  describe('same-content lookup shared with remember', () => {
+    const decision = 'Use bounded exponential retry for transient API failures.';
+    const earlier = '2026-06-06T00:00:00.000Z';
+    const later = '2026-06-06T00:00:05.000Z';
+
+    function insertMemory(id: string, privacyScope: string, createdAt = earlier): void {
+      db.prepare(`
+        INSERT INTO memory_item (
+          id, type, content, privacy_scope, owner_id, project_id, process_id, created_at
+        ) VALUES (?, 'semantic', ?, ?, 'owner-1', 'project-1', 'issue-465', ?)
+      `).run(id, decision, privacyScope, createdAt);
+    }
+
+    function extract() {
+      addObservation('observation-decision', { decision }, 1);
+      finishAndSummarize();
+      service.extractCandidates(startEvent.sessionId);
+      return service.listCandidates({ sessionId: startEvent.sessionId })[0]!;
+    }
+
+    function expectUntouched(id: string, before: unknown): void {
+      expect(db.prepare('SELECT * FROM memory_item WHERE id = ?').get(id)).toEqual(before);
+      expect(db.prepare('SELECT source_id FROM memory_link WHERE source_id = ?').all(id)).toEqual([]);
+      expect(repository.listProvenance({ memoryId: id })).toEqual([]);
+    }
+
+    const row = (id: string): unknown => db.prepare('SELECT * FROM memory_item WHERE id = ?').get(id);
+
+    it.each(['team', 'public'])('creates a new memory when no match is in the same scope (%#)', (scope) => {
+      insertMemory('other', scope);
+      const before = row('other');
+
+      const candidate = extract();
+      const approved = service.approveCandidate(candidate.id);
+
+      expect(candidate.mergeTargetMemoryId).toBeNull();
+      expect(approved.mergeTargetMemoryId).toBeNull();
+      expect(approved.memoryId).not.toBe('other');
+      expectUntouched('other', before);
+    });
+
+    it.each(['team', 'public'])('picks the match in the same scope over a newer one outside it (%#)', (scope) => {
+      insertMemory('same', 'private', earlier);
+      insertMemory('other', scope, later);
+      const before = row('other');
+
+      const candidate = extract();
+
+      expect(candidate.mergeTargetMemoryId).toBe('same');
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('same');
+      expectUntouched('other', before);
+    });
+
+    it('merges into a match in the same scope', () => {
+      insertMemory('same', 'private');
+
+      const candidate = extract();
+
+      expect(candidate.mergeTargetMemoryId).toBe('same');
+      expect(service.approveCandidate(candidate.id).memoryId).toBe('same');
+    });
+
+    it.each(['team', 'public'])('applies the same criterion to the suggested target (%#)', (scope) => {
+      insertMemory('suggested', 'private');
+      const candidate = extract();
+      db.prepare('UPDATE memory_item SET privacy_scope = ? WHERE id = ?').run(scope, 'suggested');
+      const before = row('suggested');
+
+      const approved = service.approveCandidate(candidate.id);
+
+      expect(approved.memoryId).not.toBe('suggested');
+      expect(approved.mergeTargetMemoryId).toBeNull();
+      expectUntouched('suggested', before);
+    });
+  });
+
   it('persists only approved candidates with promotion provenance and derived_from links', () => {
     addObservation('observation-decision', {
       decision: 'Keep capture hooks non-throwing.',
