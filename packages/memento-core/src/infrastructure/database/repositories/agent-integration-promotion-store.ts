@@ -15,7 +15,7 @@ import {
   type PromotionCandidateRow,
 } from './agent-integration-row-utils.js';
 
-/** 승격이 만드는 기억의 공개 범위. 저장처럼 같은 범위의 기억에만 합친다. */
+/** 승격과 저장이 같은 기준으로 같은 본문을 찾는다 */
 const PROMOTION_PRIVACY_SCOPE = 'private';
 
 /** 승격을 합칠 수 있는 기억: 지우지 않았고 살아 있는 기억으로 대체되지 않았다. */

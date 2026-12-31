@@ -589,7 +589,7 @@ describe('AgentMemoryPromotionService', () => {
 
     const row = (id: string): unknown => db.prepare('SELECT * FROM memory_item WHERE id = ?').get(id);
 
-    it.each(['team', 'public'])('creates a new memory when no match is in the same scope (%#)', (scope) => {
+    it.each(['team', 'public'])('creates a new memory when nothing meets the criterion (%#)', (scope) => {
       insertMemory('other', scope);
       const before = row('other');
 
@@ -602,7 +602,7 @@ describe('AgentMemoryPromotionService', () => {
       expectUntouched('other', before);
     });
 
-    it.each(['team', 'public'])('picks the match in the same scope over a newer one outside it (%#)', (scope) => {
+    it.each(['team', 'public'])('picks the match that meets the criterion over a newer one (%#)', (scope) => {
       insertMemory('same', 'private', earlier);
       insertMemory('other', scope, later);
       const before = row('other');
@@ -614,7 +614,7 @@ describe('AgentMemoryPromotionService', () => {
       expectUntouched('other', before);
     });
 
-    it('merges into a match in the same scope', () => {
+    it('merges into a match that meets the criterion', () => {
       insertMemory('same', 'private');
 
       const candidate = extract();
