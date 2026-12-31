@@ -14,7 +14,9 @@
 
 ## 저장 전 마스킹
 
-규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
+규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 다음 이름이 시작하는 자리는 `src/next-names.ts` 에, 가린 자리를 받은 글의 자리로 찾는 방법은 `src/masked-ranges.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
+
+이름과 값을 이어 적은 글은 두 번 읽는다. 그대로 한 번, 다음 이름 앞에서 줄을 나눠 한 번 읽고 가릴 자리를 합친다. 나눠 읽은 글은 자리를 찾는 데만 쓰고 결과에는 남기지 않는다. 번호의 끝을 정하는 방법을 한 곳에 모았다.
 
 판정기로 보내는 글에는 여기에 `src/outbound-patterns.ts` 의 번호 모양을 더해 쓴다. 저장된 글을 바꾸지 않는 자리라 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다. 날짜, 커밋, 기억 ID 처럼 번호와 구별되는 숫자는 그대로 둔다. 한 요청에 여러 글을 실을 때는 `prepareRedaction` 과 `combineRedactions` 가 서로 다른 값에 `[REDACTED:<RULE>#1]`, `[REDACTED:<RULE>#2]` 처럼 번호를 붙인다. 뒤에 붙은 문장 부호만 다른 값이 함께 있으면 같은 번호를 쓰고 부호는 글에 남긴다.
 
@@ -35,7 +37,7 @@ JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으�
 - 선언이나 인자처럼 코드 안에 있는 호출과 멤버 참조: `const password = readPassword()`, `login(password=form.password)`. 숫자나 대문자로 시작하는 낱말이 섞이면 가리고, `이름=값` 만 있는 줄에서도 가린다
 - 아래나 옆에 값이 따로 이어지는 이름: `credentials:` 다음 줄의 `password:`. 이름으로 읽기 애매한 `db2.password:` 는 이름과 값을 함께 가린다
 - 개수와 결과: `--max-token 4096`, `E2E_PASS=1`, `"pass": "approved"`
-- `pass` 로 끝나는 이름에 적은, `/` 와 확장자가 있는 파일 경로: `"pass": "tests/a.spec.ts"`
+- `pass` 로 끝나는 이름에 적은, `/` 와 확장자가 있는 파일 경로: `"pass": "tests/<이름>.spec.ts"`
 - 「비밀번호:」 뒤에 온, 마디가 소문자 낱말인 주소: `https://example.test/reset`
 - 개수나 순서를 뜻하는 이름에 숫자 없이 적은 낱말: `"nextToken": "abc"`
 - 커밋이나 커밋 주소라고 적힌 40자 sha

@@ -6,17 +6,19 @@
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
-import { JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
+import { hasSeparatedNumber, JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
 import {
   CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
   isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainField, isPlainLiteral, isPlainValue, isReference,
   isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_URL, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH, withinClosedName,
 } from './text-redaction-exemptions.js';
+import { coverNumbers, maskedRanges } from './masked-ranges.js';
+import { splitBeforeNames } from './next-names.js';
 import type { RedactionRule } from './types.js';
 
 export type RedactionCounts = Map<RedactionRule, number>;
-/** 가린 값 자리에 넣을 표식을 만든다. value 는 표식으로 바뀌는 글 그대로다. */
-export type Mark = (found: { rule: RedactionRule; value: string }) => string;
+/** 가린 값 자리에 넣을 표식을 만든다. value 는 표식으로 바뀌는 글 그대로, added 는 표식 뒤에 새로 적는 따옴표다. */
+export type Mark = (found: { rule: RedactionRule; value: string; added?: string }) => string;
 
 const KEY_RULES: Array<[RegExp, RedactionRule]> = [
   [/(?:^|_)api_?key(?:$|_)/i, 'API_KEY'],
@@ -387,8 +389,20 @@ function redactJwt(text: string, mark: Mark): string {
 
 const noMore: ReplaceNumbers = (text) => text;
 
-/** 글 하나를 가린다. 가린 자리에 무엇을 적을지는 mark 가, 더 가릴 번호는 replaceMore 가 정한다. */
+/**
+ * 글 하나를 가린다. 가린 자리에 무엇을 적을지는 mark 가, 더 가릴 번호는 replaceMore 가 정한다.
+ * 이름과 값을 이어 적은 글은 그대로 읽은 자리와 다음 이름 앞에서 나눠 읽은 자리를 합쳐 가린다. 나눠 읽어 덜 가리는 자리는 없다.
+ */
 export function redactWith(value: string, mark: Mark, replaceMore = noMore): string {
+  const split = splitBeforeNames(value);
+  if (!split && !hasSeparatedNumber(value)) return redactOnce(value, mark, replaceMore);
+  const [whole, parted] = [value, split?.text ?? ''].map((text) => maskedRanges(text, (one, unique) => redactOnce(one, unique, replaceMore)));
+  if (!whole || !parted) return redactOnce(value, mark, replaceMore);
+  return applyRanges(value, coverNumbers(value, whole, split?.toOriginal(parted) ?? []), mark);
+}
+
+/** 글을 나누지 않고 규칙을 한 번씩 차례로 쓴다. */
+export function redactOnce(value: string, mark: Mark, replaceMore = noMore): string {
   const spaced = redactMatches(value, [['PRIVATE_KEY_MATERIAL', PRIVATE_KEY_BLOCK]], mark);
   const joined = joinNumbers(spaced, replaceMore);
   const isJoined = joined !== spaced;

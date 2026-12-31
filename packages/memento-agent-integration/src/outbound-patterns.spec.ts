@@ -183,8 +183,18 @@ describe('redactOutboundText', () => {
     }
   });
 
-  it('전각 점으로 이어 적은 번호를 찾는다', () => {
-    expect(redactOutboundText(fullWidth(['02', '010', '2468', '1357'].join('.')))).toContain(M);
+  it('전각으로 적어도 반각과 같은 자리를 가린다', () => {
+    const written = ['02', '010', '2468', '1357'].join('.');
+    expect(redactOutboundText(fullWidth(written))).toBe(fullWidth(redactOutboundText(written)));
+  });
+
+  it('이어 적은 번호가 겹치면 한 자리로 가린다', () => {
+    const [mobile, service, internet] = ['010', '0505', '070'];
+    for (const written of [
+      `${internet}  ${mobile}  1357 ${service} 2461357`,
+      `${internet}-${mobile}/1030-1357`,
+      `${mobile} ${internet}  1357) ${service} ${mobile}  2012`,
+    ]) expect(redactOutboundText(written)).toBe(M);
   });
 
   it('주소 뒤에 이어 적은 번호는 가린다', () => {

@@ -3,7 +3,7 @@
  *
  * 저장된 글은 바뀌지 않으므로, 앞뒤에 글자나 기호가 붙은 모양까지 넓게 본다.
  */
-import { JOINER, NOT_AFTER_JOB_ID, type ReplaceNumbers } from './number-patterns.js';
+import { JOINER, NOT_AFTER_JOB_ID, numberEnds, type ReplaceNumbers } from './number-patterns.js';
 import { mapEntries, plainMark, redactValue, redactWith, type Mark } from './text-redaction.js';
 import type { RedactionRule } from './types.js';
 
@@ -60,9 +60,11 @@ const SEPARATED = separatedNumber({ gap: GAP, beside: `${GAP}?`, afterMonth: `(?
 
 const DAY = String.raw`${YEAR}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])`;
 const GAPS = `${GAP}{1,2}`;
-/** 날짜나 시각에 이어진 숫자는 번호로 보지 않는다. 다른 번호에 빗금으로 이어지거나 `본사1:` 뒤에 적은 숫자는 날짜나 시각이 아니다. */
+/** 앞선 규칙이 남긴 표식 */
+const MASKED = String.raw`\[REDACTED:[A-Z_]{1,40}(?:#\d{1,9})?\]`;
+/** 날짜나 시각에 이어진 숫자는 번호로 보지 않는다. 다른 번호나 표식에 빗금으로 이어지거나 `본사1:` 뒤에 적은 숫자는 날짜나 시각이 아니다. */
 const NOT_AFTER_DATE = String.raw`(?:(?<!\d[-/:])|(?<=[a-z가-힣](?<!\dt|오[전후]|새벽|아침|저녁|밤|낮)\d{1,3}:)|(?<=\d:)(?=0\d{8})`
-  + String.raw`|(?<=(?:\d{3}[${HYPHEN}.) \t\u00a0${JOINER}]{1,3}|\d{5})\d{4}\/)|(?<=[${HYPHEN}.) \t\u00a0${JOINER}](?!${DAY})\d{8}\/))`;
+  + String.raw`|(?<=(?:(?:\d{3}|${MASKED}\d{0,2})[${HYPHEN}.) \t\u00a0${JOINER}]{1,3}\d{4}|\d{9}|${MASKED}\d{1,8})\/)|(?<=[${HYPHEN}.) \t\u00a0${JOINER}](?!${DAY})\d{8}\/))`;
 /** 표에서 옮긴 글처럼 빈칸을 넓게 두고 적은 번호 */
 const WIDE = separatedNumber({ gap: GAPS, beside: `${GAP}{0,2}`, afterMonth: `(?<=(?:${MONTH})${GAP}?)`, notAfterDate: NOT_AFTER_DATE, abroad: SERVICE_ABROAD });
 /** 휴대전화 앞의 두세 자리는 목록 번호다. 뒤의 번호를 따로 찾는다. 소수점처럼 붙은 점 뒤에서는 번호가 시작하지 않으므로 함께 본다. */
@@ -101,16 +103,27 @@ const SEPARATED_NUMBER = numberPattern(SEPARATED.source);
 const WIDE_NUMBER = numberPattern(`${NOT_ITEM}(?:${WIDE.source})|${SPACED_SERVICE}`);
 const LOOSE_NUMBER = numberPattern(`${GLUED}|${SLASHED}`);
 
-/** view 에서 찾은 자리를 text 에서 바꾼다. 두 글의 길이는 같다. */
-function replaceMatches(text: string, view: string, numbers: RegExp, change: Parameters<ReplaceNumbers>[1]): string {
-  let result = '';
-  let end = 0;
-  for (const { 0: { length }, index, groups } of view.matchAll(numbers)) {
-    if (groups?.id !== undefined || (numbers === LOOSE_NUMBER && isInUrl(view, index))) continue;
-    result += text.slice(end, index) + change(text.slice(index, index + length), groups?.resident === undefined ? 'PHONE' : 'CREDENTIAL');
-    end = index + length;
+/**
+ * view 에서 찾은 자리를 text 에서 바꾼다. 두 글의 길이는 같다.
+ * @param endsIn 찾은 자리를 넓힐 끝을 주는 함수를 글에서 만든다. 바꿀 자리가 있을 때만 부른다.
+ */
+function replaceMatches(text: string, view: string, numbers: RegExp, change: Parameters<ReplaceNumbers>[1], endsIn?: typeof numberEnds): string {
+  const ranges: Array<{ start: number; end: number; rule: RedactionRule }> = [];
+  let endOf: ReturnType<typeof numberEnds> | undefined;
+  for (const { 0: { length }, index: start, groups } of view.matchAll(numbers)) {
+    if (groups?.id !== undefined || (numbers === LOOSE_NUMBER && isInUrl(view, start))) continue;
+    endOf ??= endsIn?.(view);
+    const [end, last] = [endOf?.(start + length) ?? start + length, ranges.at(-1)];
+    if (last && start < last.end) last.end = Math.max(last.end, end);
+    else ranges.push({ start, end, rule: groups?.resident === undefined ? 'PHONE' : 'CREDENTIAL' });
   }
-  return result + text.slice(end);
+  let result = '';
+  let done = 0;
+  for (const { start, end, rule } of ranges) {
+    result += text.slice(done, start) + change(text.slice(start, end), rule);
+    done = end;
+  }
+  return result + text.slice(done);
 }
 
 const FULL_WIDTH = /[\uff08\uff09\uff0b\uff0e-\uff19\uff3f]/g;
@@ -126,10 +139,10 @@ const replaceNumbers: ReplaceNumbers = (text, change) => replaceMatches(text, te
 
 /** 다른 규칙이 모두 끝난 글에서 나머지 모양의 번호를 찾는다. 앞선 규칙의 판정을 바꾸지 않는다. */
 const replaceRest: ReplaceNumbers = (text, change) => {
-  const written = replaceMatches(text, text, WIDE_NUMBER, change);
+  const written = replaceMatches(text, text, WIDE_NUMBER, change, numberEnds);
   const view = halfWidth(written);
-  const separated = view === written ? written : replaceMatches(written, view, WIDE_NUMBER, change);
-  return replaceMatches(separated, halfWidth(separated), LOOSE_NUMBER, change);
+  const separated = view === written ? written : replaceMatches(written, view, WIDE_NUMBER, change, numberEnds);
+  return replaceMatches(separated, halfWidth(separated), LOOSE_NUMBER, change, numberEnds);
 };
 
 const maskNumbers = (text: string): string => {
