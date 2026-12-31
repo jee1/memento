@@ -398,7 +398,7 @@ export function redactWith(value: string, mark: Mark, replaceMore = noMore): str
   if (!split && !hasSeparatedNumber(value)) return redactOnce(value, mark, replaceMore);
   const [whole, parted] = [value, split?.text ?? ''].map((text) => maskedRanges(text, (one, unique) => redactOnce(one, unique, replaceMore)));
   if (!whole || !parted) return redactOnce(value, mark, replaceMore);
-  return applyRanges(value, coverNumbers(value, [...whole, ...(split?.toOriginal(parted) ?? [])]), mark);
+  return applyRanges(value, coverNumbers(value, whole, split?.toOriginal(parted) ?? []), mark);
 }
 
 /** 글을 나누지 않고 규칙을 한 번씩 차례로 쓴다. */

@@ -5,7 +5,7 @@
 import type { MaskedRange } from './assigned-ranges.js';
 
 const KEY_KIND = '(?:API|인증|접속|비밀|액세스|보안)';
-const KOREAN_NAME = String.raw`비밀번호|비번|패스워드|암호|토큰|시크릿|${KEY_KIND}\s?키|주민(?:등록)?\s?번호`;
+const KOREAN_NAME = String.raw`비밀번호|비번|패스워드|암호(?!화)|토큰(?!화)|시크릿|${KEY_KIND}\s?키|주민(?:등록)?\s?번호`;
 const FLAG = String.raw`--(?:[a-z0-9]{1,20}-){0,3}(?:password|passwd|token|secret(?:-(?:access-)?key)?|access-key|api-?key)\s`;
 const FIELD = String.raw`(?:password|passwd|passphrase|pwd|pw|token|secret|api[_-]?key|credentials?|authorization)["']?\s{0,3}[:=]`;
 const DASH = String.raw`[\u2010-\u2015\u2212\uFF0D]`;
@@ -21,6 +21,11 @@ const NEXT_NAME = new RegExp([
   // 긴 줄표로 나눈 번호. 값의 글자로 이어 읽지 않게 한다.
   String.raw`(?<![\d-])0\d{1,2}${DASH}\d{3,4}${DASH}\d{4}(?!\d)`,
 ].join('|'), 'gi');
+
+// eslint-disable-next-line security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다
+const NAME_OR_MARKER = new RegExp(String.raw`\[REDACTED:|${KOREAN_NAME}|${FIELD}`, 'i');
+/** 값 하나로 가린 자리에 다른 이름이나 앞서 적은 표식이 들었는지 */
+export const holdsAnotherValue = (value: string): boolean => NAME_OR_MARKER.test(value);
 
 /** 이름 바로 앞의 구분 기호. 여는 따옴표와 괄호는 뒤의 이름에, 닫는 괄호는 앞의 값에 붙는다. */
 const SEPARATORS = /(?:(?:<br\s?\/?>|[,;/|([{.&+*]){1,6}(?:\\{0,4}["'`])?|(?<=["'`\s:=]\\{0,4})["'`])$/i;

@@ -39,6 +39,14 @@ const FOLLOWING = [
 ];
 const FIELDS = ['password: ', 'token: ', 'api_key=', 'pwd=', 'authorization: '];
 
+const NAMES = ['password: ', 'token=', '비밀번호: '];
+/** 토막 사이에 구분을 차례로 넣는다. */
+const written = (parts: string[], ...between: string[]): string => parts.map((part, at) => part + (between[at] ?? '')).join('');
+const [MOBILE, LOCAL, SHORT, ABROAD] = [['010', '2468', '1357'], ['031', '2468', '1357'], ['(02)', '524', '6366'], ['+82', '10', '2468', '1357']] as const;
+/** 구조를 적은 글에서도 줄바꿈을 글자 그대로 견준다. */
+const lines = (masked: string): string => masked.replaceAll('\\n', '\n');
+const twoDigits = Array.from({ length: 100 }, (_, number) => String(number).padStart(2, '0'));
+
 function* composed(following: string[]): Generator<{ text: string; first: string }> {
   for (const [name, values] of LEADING) {
     for (const first of values) {
@@ -79,6 +87,52 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
       [`SECRETS={"a":"djNjZ,비번\u2005rA4RW"}'token=',${MIXED}`, ['djNjZ', MIXED]],
     ] as Array<[string, string[]]>) {
       for (const value of values) expect(redact(text)).not.toContain(value);
+    }
+  });
+
+  it('가린 값 뒤에 적은 날짜와 금액은 그대로 둔다', () => {
+    const [day, iso] = [['2026', '12', '31'].join('.'), ['2026', '12', '31'].join('-')];
+    const dates = [` ${iso} 배포`, ` (${iso})`, ` ${['2026', '12월'].join('년 ')}`, ` ${['2026', '12', '31'].join('. ')}. 변경`];
+    const nextLine = [`\n${day} 변경`, `\n\n${iso} 배포`, `\n${iso}T14:30:00Z INFO start`, '\n3033929원 입금', '\n2415418원'];
+    const besides = [...dates, ' 3033929원 입금'];
+    for (const [at, last] of twoDigits.entries()) {
+      const name = NAMES[at % NAMES.length] ?? '';
+      for (const word of ['minji0704', 'Summer', 'kim!8601', '8601']) {
+        for (const after of word === '8601' ? nextLine : [...nextLine, ...besides]) {
+          const text = name + word + last + after;
+          expect(lines(redact(text)), text).toContain(`]${after}`);
+        }
+      }
+      for (const after of dates) expect(lines(redact(`${name}0212${last}${after}`)), last).toContain(after);
+      for (const after of [...nextLine, ...dates, ' 2415418원', ' / 2415418원']) {
+        for (const front of after.includes('원') ? ['8601'] : ['8601', '0102']) {
+          const text = `token=${MIXED}/${name}kim!${front}${last}${after}`;
+          expect(lines(redact(text)), text).toContain(after);
+        }
+      }
+    }
+  });
+
+  it('같은 줄에 나눠 적은 번호로 읽히는 숫자만 함께 가린다', () => {
+    const [front, back] = ['8601', '2415418'];
+    for (const name of ['password: ', 'token=']) {
+      for (const [at, last] of twoDigits.entries()) {
+        const isDay = at >= 1 && at <= 31;
+        expect(lines(redact(`${name}${front}${last} ${back} 끝`)), last).toContain(isDay ? '] 끝' : `] ${back} 끝`);
+        expect(lines(redact(`${name}${front}${last}\n${back} 끝`)), last).toContain(`]\n${back} 끝`);
+      }
+      const [area, middle, last] = ['02', ...MOBILE.slice(1)];
+      expect(redact(`${name}${written([area, middle, last], ' ', ' ')} 끝`)).not.toMatch(new RegExp(`${middle}|${last}`));
+      expect(lines(redact(`${name}${area}\n${middle} ${last} 끝`))).toContain(`]\n${middle} ${last} 끝`);
+      expect(redact(`${name}${area}12 ${middle} ${last} 끝`)).toContain(`] ${middle} ${last} 끝`);
+    }
+  });
+
+  it('암호화 방식의 이름은 그대로 둔다', () => {
+    for (const method of ['TLS1.3', 'bcrypt2b', 'SHA256', 'AES-256']) {
+      for (const name of ['DB 암호 ', '비밀번호 ']) {
+        for (const word of ['암호화', '토큰화']) expect(redact(`${name}${method}${word} 설정`)).toContain(`${name}${method}${word} 설정`);
+      }
     }
   });
 
@@ -162,16 +216,15 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
   });
 
   it('값 뒤에 번호나 다른 숫자를 이어 적어도 값과 번호의 끝을 섞지 않는다', () => {
-    const [phone, area] = [['010', '2468', '1357'], ['031', '2468', '1357']];
-    for (const name of ['password: ', 'token=', '비밀번호: ']) {
+    for (const name of NAMES) {
       for (const value of ['0412', '02', 'ab0412', '+82', '0101']) {
         for (const gap of [' ', '\n', '\u3000', ' / ']) {
-          for (const [head, middle, last] of [phone, area]) {
+          for (const [head, middle, last] of [MOBILE, LOCAL]) {
             for (const [first, second] of [['-', '-'], ['\u2013', ' '], [' ', '  '], ['\u2013', '  ']]) {
-              const text = [name, value, gap, head, first, middle, second, last].join('');
+              const text = name + value + gap + written([head, middle, last], first, second);
               const [once, twice] = [redactOutboundText(text), redactOutboundText(redactText(text))];
               // 번호를 통째로 두거나 통째로 가린다.
-              for (const masked of [once, twice]) expect(masked.includes(last ?? ''), text).toBe(masked.includes(middle ?? ''));
+              for (const masked of [once, twice]) expect(masked.includes(last), text).toBe(masked.includes(middle));
             }
           }
         }
@@ -229,7 +282,7 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
 
   it('저장한 글을 보낼 때 번호의 한 토막도 남지 않는다', () => {
     for (const [name] of LEADING) {
-      for (const number of ['010-2468-1357', '010\u20132468\u20131357', '(02) 524 6366', '+82 10 2468 1357']) {
+      for (const number of [written([...MOBILE], '-', '-'), written([...MOBILE], '\u2013', '\u2013'), written([...SHORT], ' ', ' '), written([...ABROAD], ' ', ' ', ' ')]) {
         const stored = redactText(`token: ${MIXED})${name}${number}/비번: ${number}`);
         for (const part of number.split(/\D+/).slice(-2)) {
           expect(redactOutboundText(stored), name).not.toContain(part);
@@ -239,11 +292,32 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     }
   });
 
+  it('날짜의 연도는 번호의 끝으로 보지 않는다', () => {
+    for (const name of NAMES) {
+      for (const area of ['02', MOBILE[0]]) {
+        const after = ` ${MOBILE[1]} ${['2026', '12', '31'].join('-')} 끝`;
+        expect(redactText(name + area + after), name).toContain(after);
+      }
+    }
+  });
+
+  it('이어 적은 이름 뒤의 번호는 자리가 하나다', () => {
+    const [, middle, last] = MOBILE;
+    const iso = ['2026', '12', '31'].join('-');
+    for (const number of [`02 ${middle} ${iso}`, `010${middle} ${iso}`, `008210 ${middle}${last}`]) {
+      const text = `token=${MIXED}/비밀번호: Summer${number}`;
+      for (const masked of [redactText(text), redactOutboundText(text), redactOutboundText(redactText(text))]) {
+        expect(masked, text).not.toMatch(new RegExp(`${middle}|${last}|2026`));
+      }
+    }
+  });
+
   it('이름 뒤에 적은 번호는 나누는 기호가 달라도 자리가 하나다', () => {
+    const [, middle, last] = MOBILE;
     for (const name of ['pw: ', 'token=', 'password: ']) {
       for (const [first, second] of [['-', '-'], [' ', ' '], ['  ', '  '], ['/', '/'], [' - ', '  '], ['  -  ', '  -  ']]) {
-        for (const head of ['02', '010', '+82 10']) {
-          const text = `${name}${head}${first}2468${second}1357`;
+        for (const head of ['02', MOBILE[0], ABROAD.slice(0, 2).join(' ')]) {
+          const text = name + written([head, middle, last], first, second);
           for (const masked of [redactText(text), redactOutboundText(text), JSON.stringify(redactOutboundStructured({ note: text }))]) {
             expect(masked.replace(/\[REDACTED:\w+\]/g, ''), text).not.toMatch(/\d/);
           }

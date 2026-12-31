@@ -57,8 +57,10 @@ export function splitNumbers(text: string): string {
   return text.replace(/[\uFDD0-\uFDEF]/g, (joiner) => SPACES.charAt(joiner.charCodeAt(0) - FIRST_JOINER));
 }
 
-const SEPARATORS = String.raw`\s().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f\uff3f`;
-const BETWEEN = String.raw`\)?\s{0,2}[${SEPARATORS}]{0,3}\s{0,2}`;
+/** 줄을 바꾸지 않는 빈칸. 번호는 다음 줄로 이어지지 않는다. */
+const BLANK = String.raw` \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff`;
+const SEPARATORS = String.raw`${BLANK}().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f\uff3f`;
+const BETWEEN = String.raw`\)?[${BLANK}]{0,2}[${SEPARATORS}]{0,3}[${BLANK}]{0,2}`;
 /** 0 이나 국가번호 뒤의 지역번호, 이동전화와 서비스 번호 */
 const AREA = String.raw`(?:2|[3-6][1-5]|1[016789]|[3678]0|50\d)`;
 /** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. 한 자리에서 여러 꼴로 읽히므로 따로 찾는다. */

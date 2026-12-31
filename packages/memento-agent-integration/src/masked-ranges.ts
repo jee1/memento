@@ -1,4 +1,5 @@
 import type { MaskedRange } from './assigned-ranges.js';
+import { holdsAnotherValue } from './next-names.js';
 import { numberEnds } from './number-patterns.js';
 import type { Mark } from './text-redaction.js';
 import type { RedactionRule } from './types.js';
@@ -54,8 +55,36 @@ export function maskedRanges(text: string, redact: (text: string, mark: Mark) =>
   return original === text ? ranges : undefined;
 }
 
-/** 번호의 가운데에서 끝난 자리를 번호의 끝까지 넓힌다. */
-export function coverNumbers(text: string, ranges: MaskedRange[]): MaskedRange[] {
+/** 번호의 앞부분만으로 된 값 */
+const NUMBER_FRONT = /^[\d\uff10-\uff19\s()+\-._/:,;|"'`\u2010-\u2015\u2212\uff08\uff09\uff0b\uff0d-\uff0f\uff3f]*$/;
+const DATE = String.raw`(?:19|20)\d\d(?:[-./]\s?\d|\s?년)`;
+const SIX_DIGITS = String.raw`(?<!\d)\d{6}`;
+/* eslint-disable security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다 */
+const DATE_AT = new RegExp(DATE, 'y');
+const DATE_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=${SIX_DIGITS}[\s(]{1,3})${DATE}`, 'y');
+/** 여섯 자리와 빈칸이나 빗금으로 떨어뜨려 적은 일곱 자리 */
+const SEVEN_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=${SIX_DIGITS})[\s(/]{1,3}\d{7}(?!\d)`, 'y');
+/* eslint-enable security/detect-non-literal-regexp */
+const YEAR_LENGTH = 4;
+
+const matchesAt = (pattern: RegExp, text: string, at: number): boolean => {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+};
+
+/**
+ * 번호의 가운데에서 끝난 자리를 번호의 끝까지 넓힌다. 날짜의 연도에서 끝나는 자리는 넓히지 않는다.
+ * @param whole 그대로 읽어 찾은 자리. 값 하나를 가린 자리는 그 값이 번호의 앞부분일 때만 넓힌다.
+ * @param parted 나눠 읽어 찾은 자리
+ */
+export function coverNumbers(text: string, whole: MaskedRange[], parted: MaskedRange[]): MaskedRange[] {
   const endOf = numberEnds(text);
-  return ranges.map((range) => ({ ...range, end: endOf(range.end) }));
+  const valueOf = ({ start, end }: MaskedRange): string => text.slice(start, end);
+  const singleEnds = new Set(whole.filter((range) => !holdsAnotherValue(valueOf(range))).map(({ end }) => end));
+  return [...whole, ...parted].map((range) => {
+    const isSingle = singleEnds.has(range.end);
+    if (!NUMBER_FRONT.test(valueOf(range)) && (isSingle || matchesAt(SEVEN_AFTER_SIX_DIGITS, text, range.end))) return range;
+    const end = endOf(range.end);
+    return matchesAt(isSingle ? DATE_AT : DATE_AFTER_SIX_DIGITS, text, end - YEAR_LENGTH) ? range : { ...range, end };
+  });
 }
