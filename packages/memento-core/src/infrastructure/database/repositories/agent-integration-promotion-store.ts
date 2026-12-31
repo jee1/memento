@@ -15,6 +15,9 @@ import {
   type PromotionCandidateRow,
 } from './agent-integration-row-utils.js';
 
+/** 승격과 저장이 같은 기준으로 같은 본문을 찾는다 */
+const PROMOTION_PRIVACY_SCOPE = 'private';
+
 /** 승격을 합칠 수 있는 기억: 지우지 않았고 살아 있는 기억으로 대체되지 않았다. */
 const CURRENT_MEMORY_SQL =
   `COALESCE(m.is_deleted, 0) = 0 AND NOT ${supersedeByActiveTargetSql('m')}`;
@@ -107,9 +110,10 @@ export class AgentIntegrationPromotionStore {
         AND m.owner_id IS ?
         AND m.project_id IS ?
         AND m.process_id IS ?
+        AND m.privacy_scope = ?
         AND ${CURRENT_MEMORY_SQL}
     `;
-    const scope = [input.targetType, input.ownerId, input.projectId, input.processId];
+    const scope = [input.targetType, input.ownerId, input.projectId, input.processId, PROMOTION_PRIVACY_SCOPE];
     type Row = { id: string; content: string; createdAt: string };
     const normalized = comparablePromotionContent(input.content);
     const sameContent = (row: Row): boolean => comparablePromotionContent(row.content) === normalized;
@@ -157,12 +161,13 @@ export class AgentIntegrationPromotionStore {
             id, type, content, importance, privacy_scope, tags, source, origin_source,
             owner_id, process_id, session_id, project_id, source_session_id,
             confidence, created_at
-          ) VALUES (?, ?, ?, ?, 'private', ?, 'agent_memory_promotion', ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, 'agent_memory_promotion', ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           approvedMemoryId,
           candidate.targetType,
           toNfc(candidate.content),
           candidate.confidence,
+          PROMOTION_PRIVACY_SCOPE,
           JSON.stringify(['agent-memory', 'promotion', candidate.category]),
           // 후보 본문은 세션 요약과 같은 기록에서 나온 글이다. 기록이 정리된 뒤에는 요약에 적힌 표시로 안다
           inheritAttachmentSources(this.db, candidate.summaryMemoryId, sessionRecordOrigin(this.db, session.id, {
