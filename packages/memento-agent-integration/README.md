@@ -37,7 +37,7 @@ JSON 의 이름과 식별자 칸(`*_id`, `*_hash`, `*_sha256`)에는 모양으�
 - 선언이나 인자처럼 코드 안에 있는 호출과 멤버 참조: `const password = readPassword()`, `login(password=form.password)`. 숫자나 대문자로 시작하는 낱말이 섞이면 가리고, `이름=값` 만 있는 줄에서도 가린다
 - 아래나 옆에 값이 따로 이어지는 이름: `credentials:` 다음 줄의 `password:`. 이름으로 읽기 애매한 `db2.password:` 는 이름과 값을 함께 가린다
 - 개수와 결과: `--max-token 4096`, `E2E_PASS=1`, `"pass": "approved"`
-- `pass` 로 끝나는 이름에 적은, `/` 와 확장자가 있는 파일 경로: `"pass": "tests/a.spec.ts"`
+- `pass` 로 끝나는 이름에 적은, `/` 와 확장자가 있는 파일 경로: `"pass": "tests/<이름>.spec.ts"`
 - 「비밀번호:」 뒤에 온, 마디가 소문자 낱말인 주소: `https://example.test/reset`
 - 개수나 순서를 뜻하는 이름에 숫자 없이 적은 낱말: `"nextToken": "abc"`
 - 커밋이나 커밋 주소라고 적힌 40자 sha
