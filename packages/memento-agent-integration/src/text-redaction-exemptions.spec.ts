@@ -18,7 +18,7 @@ describe('isCodeReference', () => {
     expect(judge('f(a,token=', '"req.token"')).toBe(false);
   });
 
-  it('값의 끝이 받은 자리의 끝과 다르면 참조로 보지 않는다', () => {
+  it('읽은 값이 받은 자리보다 짧으면 참조로 보지 않고, 더 길면 닫는 괄호를 여덟 자까지 받는다', () => {
     expect(judge('f(a,token=', 'req.token 다른 글')).toBe(false);
     expect(judge('f(a,token=', 'req.token', ')'.repeat(8))).toBe(true);
     expect(judge('f(a,token=', 'req.token', ')'.repeat(9))).toBe(false);

@@ -163,7 +163,7 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
       expect(redact(`${name}020628234 1234567 끝`)).not.toContain('1234567');
       for (const number of [LOCAL, MOBILE]) {
         for (const mark of [' ', '/', '_', '.']) expect(redact(`${name}02 ${number.join(mark)} 끝`)).not.toMatch(/\d{3}/);
-        for (const mark of ['-', '/', ':']) expect(redact(`${name}020628 5000${mark}${number.join('-')} 끝`)).not.toContain('5000');
+        for (const mark of ['-', '/', ':', '：']) expect(redact(`${name}020628 5000${mark}${number.join('-')} 끝`)).not.toContain('5000');
         expect(redact(`${name}020628 5000원 ${number.join('-')} 끝`)).toContain('] 5000원 ');
       }
     }
@@ -229,6 +229,11 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468', '0412 1024 2048', '123456 1024000', '1202 2468 1024', '02 2468 10240']) expect(numberEnds(text)(4)).toBe(4);
     const joined = ['415', '010', '2468', '1357'].join(' ');
     expect([5, 12].map(numberEnds(joined))).toEqual([joined.length, joined.length]);
+    const [front, next] = ['020628 5000', LOCAL.join('-')];
+    for (const mark of [':', '：']) {
+      const endAfter = (count: number): number => numberEnds(front + mark.repeat(count) + next)(4);
+      expect([1, 8, 9].map(endAfter), mark).toEqual([front.length, front.length, 4]);
+    }
   });
 
   it('한 자리에서 여러 꼴로 읽히는 번호는 온전하게 끝나는 꼴의 끝을 쓴다', () => {

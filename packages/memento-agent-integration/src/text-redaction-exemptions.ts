@@ -305,7 +305,10 @@ function isReferenceInCode(before: string, name: string, separator: string, valu
     && (isArrowBody(name, separator, value) || MEMBER_REFERENCE.test(withoutClosers(value)) || isCall(value, separator, after));
 }
 
-/** 이미 찾은 값의 자리가 코드에 적은 참조나 호출인지. 값의 끝이 그 자리와 다르면 참조로 보지 않는다. */
+/**
+ * 이미 찾은 값의 자리가 코드에 적은 참조나 호출인지. 빈칸, 쉼표, `;` 앞까지를 한 값으로 읽는다.
+ * 읽은 값이 받은 자리보다 짧으면 참조로 보지 않는다. 더 길면 끝에 남은 닫는 기호를 MAX_CLOSERS 글자까지 떼고 판정한다.
+ */
 export function isCodeReference(text: string, start: number, end: number): boolean {
   REFERENCE_FRONT.lastIndex = start;
   if (end - start >= MAX_JUDGED_VALUE || !REFERENCE_FRONT.test(text)) return false;
