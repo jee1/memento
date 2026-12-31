@@ -681,6 +681,45 @@ describe('remember near-duplicate write path (#730, #997)', () => {
       host,
     ));
 
+    const saveOver = async (oldText: string, newText: string) => {
+      insertMemory(db, { id: 'mem_old', type: 'semantic', content: oldText, owner_id: 'owner-a', project_id: 'proj-a' });
+      searchMock.mockResolvedValue([hit('mem_old', 0.95)]);
+      const data = parsePayload(await handleMemoryItem(
+        { type: 'semantic', content: newText, update_mode: 'incremental' }, context, baseCtx('semantic'), host,
+      ));
+      const kept = DatabaseUtils.get(db, 'SELECT content FROM memory_item WHERE id = ?', ['mem_old']) as { content: string };
+      const history = DatabaseUtils.all(db, 'SELECT content FROM memory_content_history', []) as Array<{ content: string }>;
+      return { data, kept: kept.content, history: history.map((r) => r.content) };
+    };
+
+    it.each([
+      ['ja', '本番の設定: 分割数 12、同時数 40 で運用する', '本番の設定: 分割数 40、同時数 12 で運用する'],
+      ['zh', '生产环境设置: 分区 12，并发 40，重启后生效', '生产环境设置: 分区 40，并发 12，重启后生效'],
+      ['ru', 'настройка очереди: раздел 12 потоки 40 в проде', 'настройка очереди: раздел 40 потоки 12 в проде'],
+      ['hi', 'कतार की सेटिंग: विभाजन 12 धागे 40 पर चलाएं', 'कतार की सेटिंग: विभाजन 40 धागे 12 पर चलाएं'],
+      ['th', 'ตั้งค่าคิว: พาร์ติชัน 12 เธรด 40 ใช้งานจริง', 'ตั้งค่าคิว: พาร์ติชัน 40 เธรด 12 ใช้งานจริง'],
+    ])('수와 항목 이름의 짝이 바뀐 %s 글은 옛 기억을 덮지 않는다 (#2168)', async (_, oldText, newText) => {
+      const { data, kept, history } = await saveOver(oldText, newText);
+
+      expect(data.memory_id).not.toBe('mem_old');
+      expect(kept).toBe(oldText);
+      expect(history).toEqual([]);
+    });
+
+    it.each([
+      ['ja', '本番の設定は分割数は12、同時数は40で運用する', '。再起動後に反映する'],
+      ['zh', '生产环境的分区数量是12，并发数量是40', '，重启后生效'],
+      ['ru', 'настройка очереди: раздел 12 потоки 40', ', действует после перезапуска'],
+      ['hi', 'कतार की सेटिंग: विभाजन 12 धागे 40', ', पुनः आरंभ के बाद लागू'],
+      ['th', 'ตั้งค่าคิว: พาร์ติชัน 12 เธรด 40', ' มีผลหลังรีสตาร์ท'],
+    ])('같은 사실에 말을 더한 %s 글은 병합하고 옛 글을 이력에 남긴다 (#2168)', async (_, oldText, added) => {
+      const { data, kept, history } = await saveOver(oldText, oldText + added);
+
+      expect(data.memory_id).toBe('mem_old');
+      expect(kept).toBe(oldText + added);
+      expect(history).toEqual([oldText]);
+    });
+
     it('merges into the first candidate that passes the judge, not the vector top-1', async () => {
       seedPair();
       const data = await save('incremental');
