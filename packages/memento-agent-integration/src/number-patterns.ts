@@ -60,12 +60,14 @@ export function splitNumbers(text: string): string {
 /** 줄을 바꾸지 않는 빈칸. 번호는 다음 줄로 이어지지 않는다. */
 export const BLANK = String.raw` \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff`;
 export const SEPARATORS = String.raw`${BLANK}().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f\uff3f`;
+// eslint-disable-next-line security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다
+const ONLY_SEPARATORS = new RegExp(String.raw`^[${SEPARATORS}:\uff1a]{0,8}$`);
 const BETWEEN = String.raw`\)?[${BLANK}]{0,2}[${SEPARATORS}]{0,3}[${BLANK}]{0,2}`;
 /** 0 이나 국가번호 뒤의 지역번호, 이동전화와 서비스 번호 */
 const AREA = String.raw`(?:2|[3-6][1-5]|1[016789]|[3678]0|50\d)`;
 /** 지역번호나 국가번호로 시작하는 전화번호와 주민등록번호. 구분 기호를 넓게 본다. 한 자리에서 여러 꼴로 읽히므로 따로 찾는다. */
 const WHOLE_NUMBERS = [
-  ...['3', '4'].map((digits) => String.raw`\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?|0)${AREA}${BETWEEN}(?<exchange>\d{${digits}})${BETWEEN}\d{4}`),
+  ...['3', '4'].map((digits) => String.raw`\(?(?:(?:\+|00)?82${BETWEEN}(?:\(?0\)${BETWEEN})?0?|0)${AREA}(?<gap>${BETWEEN})(?<exchange>\d{${digits}})${BETWEEN}\d{4}`),
   String.raw`\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])${BETWEEN}[1-8]\d{6}`,
 ];
 
@@ -78,10 +80,12 @@ export function numberEnds(text: string): (at: number) => number {
   /** 이어진 숫자의 가운데인지. 전각과 반각이 맞붙은 자리에서는 번호가 갈린다. */
   const isInDigits = (at: number): boolean =>
     /^\d\d$/.test(plain.slice(Math.max(0, at - 1), at + 1)) && (text[at - 1] === plain[at - 1]) === (text[at] === plain[at]);
-  /** 온전한 번호가 끝나는 자리. 국번은 0 으로 시작하지 않는다. 0 으로 시작하면 그 자리부터가 번호다. */
+  /** 국번은 0 으로 시작하지 않는다. 0 으로 시작하면 그 자리부터가 번호다. */
+  const isComplete = (groups: RegExpExecArray['groups']): boolean => !groups?.exchange?.startsWith('0');
+  /** 온전한 번호가 끝나는 자리 */
   const complete = new Set<number>();
   const addComplete = ({ 0: { length }, index, groups }: RegExpExecArray): void => {
-    if (!groups?.exchange?.startsWith('0')) complete.add(index + length);
+    if (isComplete(groups)) complete.add(index + length);
   };
   for (const found of plain.matchAll(THREE_THREE_FOUR)) addComplete(found);
   const candidates: RegExpExecArray[] = [];
@@ -93,8 +97,11 @@ export function numberEnds(text: string): (at: number) => number {
     }
   }
   candidates.sort((a, b) => a.index - b.index || b[0].length - a[0].length);
-  /** tail 은 번호의 마지막 토막이 시작하는 자리다. 전화번호는 네 자리, 주민등록번호는 일곱 자리다. */
-  const numbers: Array<{ start: number; end: number; tail: number }> = [];
+  /**
+   * tail 은 번호의 마지막 토막이 시작하는 자리다. 전화번호는 네 자리, 주민등록번호는 일곱 자리다.
+   * isNumber 는 번호로 볼지다. 온전한 번호와 겹치거나 이어 적은 것도 번호로 본다.
+   */
+  const numbers: Array<{ start: number; end: number; tail: number; isNumber: boolean }> = [];
   let seen = -1;
   for (const found of candidates) {
     const [start, end, last] = [found.index, found.index + found[0].length, numbers.at(-1)];
@@ -104,8 +111,16 @@ export function numberEnds(text: string): (at: number) => number {
     seen = start;
     addComplete(found);
     const tail = end - (found.groups?.exchange ? 4 : 7);
-    if (!overlaps) numbers.push({ start, end, tail });
-    else if (end > last.end) Object.assign(last, { end, tail });
+    const isNumber = isComplete(found.groups) || found.groups?.gap !== '';
+    if (!overlaps) numbers.push({ start, end, tail, isNumber });
+    else {
+      last.isNumber ||= isNumber;
+      if (end > last.end) Object.assign(last, { end, tail });
+    }
+  }
+  for (let index = numbers.length - 2; index >= 0; index -= 1) {
+    const [number, next] = [numbers[index]!, numbers[index + 1]!];
+    number.isNumber ||= next.isNumber && ONLY_SEPARATORS.test(plain.slice(number.end, next.start));
   }
   return (at) => {
     if (complete.has(at)) return at;
@@ -116,7 +131,7 @@ export function numberEnds(text: string): (at: number) => number {
       else high = middle;
     }
     const number = numbers[low];
-    return number && number.start < at ? number.end : at;
+    return number?.isNumber && number.start < at ? number.end : at;
   };
 }
 

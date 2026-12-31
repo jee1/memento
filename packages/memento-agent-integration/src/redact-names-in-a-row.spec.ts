@@ -131,6 +131,44 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
     }
   });
 
+  it('코드에 적은 참조는 앞에 다른 인자가 있어도 그대로 둔다', () => {
+    for (const gap of [',', ', ']) {
+      for (const [open, close] of [['login(user', ')'], ['connect(host=h', `${gap}port=5432)`], ['const next = {id:user.id', '}'], ['save({id:user.id', '})'], ['f(암호화', ')']] as const) {
+        for (const argument of ['password=form.password', 'token=req.token', 'token:session.token', 'api_key=readKey()', 'secret=vault.read(a,b)']) {
+          const text = open + gap + argument + close;
+          expect(lines(redact(text)), text).toContain(text);
+        }
+      }
+    }
+  });
+
+  it('코드의 인자 자리에 적은 값은 앞에 다른 인자가 있어도 남지 않는다', () => {
+    for (const front of ['login(user', `f(token=${MIXED}`, `f(비번 ${MIXED}`, 'const next = {id:user.id']) {
+      for (const name of ['password=', 'token:', 'api_key=']) {
+        for (const value of [LAST, DOTTED, LETTERS, SNAKE, `${LAST}.token`, `form.password/pwd=${LAST}`, `form.password|${LAST}`]) {
+          const text = `${front},${name}${value})`;
+          for (const secret of [MIXED, LAST, DOTTED, LETTERS, SNAKE]) expect(redact(text), text).not.toContain(secret);
+        }
+      }
+    }
+  });
+
+  it('값 뒤에 이어 적은 숫자는 번호로 읽힐 때만 함께 가린다', () => {
+    for (const name of ['password: ', 'token=', `token=${MIXED}/password: `]) {
+      for (const birth of ['020628', '020101', '020930', '0310']) {
+        for (const after of [' 5000원', ' 2026 12 31', ' 1234 건', ' (3000)']) expect(lines(redact(name + birth + after)), birth).toContain(`]${after}`);
+      }
+      for (const parted of ['02 0123 4567', '031-0123-4567', '010 / 0123 / 4567']) expect(redact(name + parted), parted).not.toMatch(/\d{3}/);
+      expect(lines(redact(`${name}021231 5000원`))).toMatch(/\]원/);
+      expect(redact(`${name}020628234 1234567 끝`)).not.toContain('1234567');
+      for (const number of [LOCAL, MOBILE]) {
+        for (const mark of [' ', '/', '_', '.']) expect(redact(`${name}02 ${number.join(mark)} 끝`)).not.toMatch(/\d{3}/);
+        for (const mark of ['-', '/', ':', '：']) expect(redact(`${name}020628 5000${mark}${number.join('-')} 끝`)).not.toContain('5000');
+        expect(redact(`${name}020628 5000원 ${number.join('-')} 끝`)).toContain('] 5000원 ');
+      }
+    }
+  });
+
   it('암호화 방식의 이름은 그대로 둔다', () => {
     for (const method of ['TLS1.3', 'bcrypt2b', 'SHA256', 'AES-256']) {
       for (const name of ['DB 암호 ', '비밀번호 ']) {
@@ -191,6 +229,11 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     for (const text of ['2026-12-30 14:00:05', '4096 8192 1024', 'v1.2.3 2468', '0412 1024 2048', '123456 1024000', '1202 2468 1024', '02 2468 10240']) expect(numberEnds(text)(4)).toBe(4);
     const joined = ['415', '010', '2468', '1357'].join(' ');
     expect([5, 12].map(numberEnds(joined))).toEqual([joined.length, joined.length]);
+    const [front, next] = ['020628 5000', LOCAL.join('-')];
+    for (const mark of [':', '：']) {
+      const endAfter = (count: number): number => numberEnds(front + mark.repeat(count) + next)(4);
+      expect([1, 8, 9].map(endAfter), mark).toEqual([front.length, front.length, 4]);
+    }
   });
 
   it('한 자리에서 여러 꼴로 읽히는 번호는 온전하게 끝나는 꼴의 끝을 쓴다', () => {
