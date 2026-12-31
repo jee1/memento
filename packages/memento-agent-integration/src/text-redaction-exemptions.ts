@@ -307,7 +307,8 @@ function isReferenceInCode(before: string, name: string, separator: string, valu
 
 /**
  * 이미 찾은 값의 자리가 코드에 적은 참조나 호출인지. 빈칸, 쉼표, `;` 앞까지를 한 값으로 읽는다.
- * 읽은 값이 받은 자리보다 짧으면 참조로 보지 않는다. 더 길면 끝에 남은 닫는 기호를 MAX_CLOSERS 글자까지 떼고 판정한다.
+ * 읽은 값이 받은 자리보다 짧으면 참조로 보지 않는다. 받은 자리 뒤로는 MAX_CLOSERS + 1 글자까지만 더 읽고,
+ * 멤버 참조는 끝에 남은 닫는 기호를 떼고 본다.
  */
 export function isCodeReference(text: string, start: number, end: number): boolean {
   REFERENCE_FRONT.lastIndex = start;
