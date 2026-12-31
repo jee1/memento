@@ -58,13 +58,12 @@ export function maskedRanges(text: string, redact: (text: string, mark: Mark) =>
 /** 번호의 앞부분만으로 된 값 */
 const NUMBER_FRONT = /^[\d\uff10-\uff19\s()+\-._/:,;|"'`\u2010-\u2015\u2212\uff08\uff09\uff0b\uff0d-\uff0f\uff3f]*$/;
 const DATE = String.raw`(?:19|20)\d\d(?:[-./][${BLANK}]?\d|[${BLANK}]?년)`;
-/** 앞에 다른 숫자 토막이 이어지지 않은 여섯 자리 */
-const SIX_DIGITS = String.raw`(?<![\d\uff10-\uff19+\uff0b][${SEPARATORS}]{0,8})\d{6}`;
 /* eslint-disable security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다 */
 const DATE_AT = new RegExp(DATE, 'y');
-const DATE_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=${SIX_DIGITS}[\s(]{1,3})${DATE}`, 'y');
+/** 여섯 자리 뒤의 날짜. 여섯 자리 앞에 다른 숫자 토막이 이어지면 번호로 본다. */
+const DATE_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=(?<![\d\uff10-\uff19+\uff0b][${SEPARATORS}]{0,8})\d{6}[\s(]{1,3})${DATE}`, 'y');
 /** 여섯 자리와 빈칸이나 빗금으로 떨어뜨려 적은 일곱 자리 */
-const SEVEN_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=${SIX_DIGITS})[\s(/]{1,3}\d{7}(?!\d)`, 'y');
+const SEVEN_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=\d{6})[\s(/]{1,3}\d{7}(?!\d)`, 'y');
 /* eslint-enable security/detect-non-literal-regexp */
 const YEAR_LENGTH = 4;
 

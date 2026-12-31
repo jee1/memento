@@ -107,7 +107,7 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
         for (const after of dates) expect(lines(redact(`${digits}0212${last}${after}`)), last).toContain(`]${after}`);
       }
       for (const after of [...nextLine, ...dates, ' 2415418원', ' / 2415418원']) {
-        for (const front of after.includes('원') ? ['8601'] : ['8601', '0102']) {
+        for (const front of after.includes('원') ? ['8601', '2024-8601'] : ['8601', '0102']) {
           const text = `token=${MIXED}/${name}kim!${front}${last}${after}`;
           expect(lines(redact(text)), text).toContain(after);
         }
@@ -126,6 +126,7 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
       const [area, middle, last] = ['02', ...MOBILE.slice(1)];
       expect(redact(`${name}${written([area, middle, last], ' ', ' ')} 끝`)).not.toMatch(new RegExp(`${middle}|${last}`));
       expect(lines(redact(`${name}${area}\n${middle} ${last} 끝`))).toContain(`]\n${middle} ${last} 끝`);
+      expect(lines(redact(`${name}${area} ${middle} 2013.\n1. 끝`))).toMatch(/^\D*\n1\. 끝/);
       expect(redact(`${name}${area}12 ${middle} ${last} 끝`)).toContain(`] ${middle} ${last} 끝`);
     }
   });
