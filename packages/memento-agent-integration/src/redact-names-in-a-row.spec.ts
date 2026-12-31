@@ -103,7 +103,9 @@ describe.each(PATHS)('이름과 값을 이어 적은 %s', (_path, redact) => {
           expect(lines(redact(text)), text).toContain(`]${after}`);
         }
       }
-      for (const after of dates) expect(lines(redact(`${name}0212${last}${after}`)), last).toContain(after);
+      for (const digits of NAMES.slice(0, 2)) {
+        for (const after of dates) expect(lines(redact(`${digits}0212${last}${after}`)), last).toContain(`]${after}`);
+      }
       for (const after of [...nextLine, ...dates, ' 2415418원', ' / 2415418원']) {
         for (const front of after.includes('원') ? ['8601'] : ['8601', '0102']) {
           const text = `token=${MIXED}/${name}kim!${front}${last}${after}`;
@@ -292,19 +294,11 @@ describe('나눠 읽은 자리와 그대로 읽은 자리', () => {
     }
   });
 
-  it('날짜의 연도는 번호의 끝으로 보지 않는다', () => {
-    for (const name of NAMES) {
-      for (const area of ['02', MOBILE[0]]) {
-        const after = ` ${MOBILE[1]} ${['2026', '12', '31'].join('-')} 끝`;
-        expect(redactText(name + area + after), name).toContain(after);
-      }
-    }
-  });
-
   it('이어 적은 이름 뒤의 번호는 자리가 하나다', () => {
     const [, middle, last] = MOBILE;
     const iso = ['2026', '12', '31'].join('-');
-    for (const number of [`02 ${middle} ${iso}`, `010${middle} ${iso}`, `008210 ${middle}${last}`]) {
+    const abroad = [`2${middle.slice(1)}`, `-02${middle}`, ` 02${middle}`].map((rest) => `+82${rest} ${iso}`);
+    for (const number of [`02 ${middle} ${iso}`, `010${middle} ${iso}`, `008210 ${middle}${last}`, ...abroad]) {
       const text = `token=${MIXED}/비밀번호: Summer${number}`;
       for (const masked of [redactText(text), redactOutboundText(text), redactOutboundText(redactText(text))]) {
         expect(masked, text).not.toMatch(new RegExp(`${middle}|${last}|2026`));

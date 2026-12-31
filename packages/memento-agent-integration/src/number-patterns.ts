@@ -58,8 +58,8 @@ export function splitNumbers(text: string): string {
 }
 
 /** 줄을 바꾸지 않는 빈칸. 번호는 다음 줄로 이어지지 않는다. */
-const BLANK = String.raw` \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff`;
-const SEPARATORS = String.raw`${BLANK}().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f\uff3f`;
+export const BLANK = String.raw` \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff`;
+export const SEPARATORS = String.raw`${BLANK}().\-_/\u2010-\u2015\u2212\uff08\uff09\uff0d-\uff0f\uff3f`;
 const BETWEEN = String.raw`\)?[${BLANK}]{0,2}[${SEPARATORS}]{0,3}[${BLANK}]{0,2}`;
 /** 0 이나 국가번호 뒤의 지역번호, 이동전화와 서비스 번호 */
 const AREA = String.raw`(?:2|[3-6][1-5]|1[016789]|[3678]0|50\d)`;

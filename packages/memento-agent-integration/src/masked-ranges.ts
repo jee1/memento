@@ -1,6 +1,6 @@
 import type { MaskedRange } from './assigned-ranges.js';
 import { holdsAnotherValue } from './next-names.js';
-import { numberEnds } from './number-patterns.js';
+import { BLANK, numberEnds, SEPARATORS } from './number-patterns.js';
 import type { Mark } from './text-redaction.js';
 import type { RedactionRule } from './types.js';
 
@@ -57,8 +57,9 @@ export function maskedRanges(text: string, redact: (text: string, mark: Mark) =>
 
 /** 번호의 앞부분만으로 된 값 */
 const NUMBER_FRONT = /^[\d\uff10-\uff19\s()+\-._/:,;|"'`\u2010-\u2015\u2212\uff08\uff09\uff0b\uff0d-\uff0f\uff3f]*$/;
-const DATE = String.raw`(?:19|20)\d\d(?:[-./]\s?\d|\s?년)`;
-const SIX_DIGITS = String.raw`(?<!\d)\d{6}`;
+const DATE = String.raw`(?:19|20)\d\d(?:[-./][${BLANK}]?\d|[${BLANK}]?년)`;
+/** 앞에 다른 숫자 토막이 이어지지 않은 여섯 자리 */
+const SIX_DIGITS = String.raw`(?<![\d\uff10-\uff19+\uff0b][${SEPARATORS}]{0,8})\d{6}`;
 /* eslint-disable security/detect-non-literal-regexp -- 이 파일의 고정 상수 조각만 잇는다 */
 const DATE_AT = new RegExp(DATE, 'y');
 const DATE_AFTER_SIX_DIGITS = new RegExp(String.raw`(?<=${SIX_DIGITS}[\s(]{1,3})${DATE}`, 'y');
