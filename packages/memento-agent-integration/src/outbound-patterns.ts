@@ -156,12 +156,12 @@ export function redactOutboundText(text: string): string {
 }
 
 export function redactOutboundWith(text: string, mark: Mark): string {
-  return replaceRest(redactWith(text, mark, replaceNumbers), (value, rule) => mark({ rule, value }));
+  return redactWith(text, mark, replaceNumbers, replaceRest);
 }
 
 /** 보낼 JSON 값을 이름과 글 규칙으로 함께 가린다. 모양과 순서는 그대로다. */
 export function redactOutboundStructured(value: unknown): unknown {
-  return redactNumbersIn(redactValue(value, new Map(), undefined, replaceNumbers));
+  return redactNumbersIn(redactValue(value, new Map(), undefined, replaceNumbers, replaceRest));
 }
 
 /** 식별자 칸과 칸의 이름은 글 규칙을 거치지 않으므로 번호를 따로 본다. */
