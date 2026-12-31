@@ -185,6 +185,7 @@ describe('redactOutboundText', () => {
 
   it('전각으로 적어도 반각과 같은 자리를 가린다', () => {
     const written = ['02', '010', '2468', '1357'].join('.');
+    expect(redactOutboundText(written)).toContain(M);
     expect(redactOutboundText(fullWidth(written))).toBe(fullWidth(redactOutboundText(written)));
   });
 

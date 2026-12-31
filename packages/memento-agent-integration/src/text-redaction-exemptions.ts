@@ -57,6 +57,13 @@ const TYPE_ANNOTATION =
 const NAMED_ARGUMENT_CALL = /^[a-z_$][A-Za-z_$.]{0,60}\((?:password|passwd|token|secret|api_?key)=(["'])[^"'\s]{1,200}\1\)+$/i;
 
 const CONTEXT_LOOKBACK = 200;
+/** 값 바로 앞의 이름과 구분: `password=` */
+const NAME_BEFORE_VALUE = /([A-Za-z_$][\w$-]{0,60})["']?(\s{0,3}[:=]{1,2}>?\s{0,3})$/;
+const MAX_NAME_AND_SEPARATOR = 72;
+/** 가린 자리 뒤에 남은 닫는 괄호의 길이 */
+const MAX_CLOSERS = 8;
+/** 참조나 호출의 첫머리: `req.`, `load(` */
+const REFERENCE_FRONT = /[A-Za-z_$][\w$]*[?.(]/y;
 const DECLARATION = /(?:^|[^\w$-])(?:const|let|var|return)\s(?:\s*[\w$]{0,40}|[^;]*[{(,]\s*[\w$]{0,40})$/;
 const CALL_ARGUMENT = /[\w$]\((?:[^()]*,)?\s*[\w$]{0,40}$/;
 const MEMBER_TARGET = /[\w$]\.[\w$]{0,40}$/;
@@ -268,6 +275,12 @@ function isOpenedObject(value: string, separator: string, keyQuote: string | und
     || (OBJECT_LITERAL.test(value) && (keyQuote !== undefined || NESTED_SECRET_NAME.test(value)));
 }
 
+/** 이름 앞의 같은 줄 글 */
+function lineBefore(text: string, nameStart: number): string {
+  const line = text.slice(Math.max(0, nameStart - CONTEXT_LOOKBACK), nameStart);
+  return line.slice(line.lastIndexOf('\n') + 1);
+}
+
 /** 따옴표 없는 값이 이름, 비교, 코드, 개수처럼 비밀이 아닌 글인지 */
 export function isPlainValue(text: string, found: RegExpExecArray, value: string, rule: RedactionRule): boolean {
   if (value.length >= MAX_JUDGED_VALUE) return false;
@@ -279,16 +292,29 @@ export function isPlainValue(text: string, found: RegExpExecArray, value: string
   if (NAMED_ARGUMENT_CALL.test(value) || /(?:==|=>)\s+$/.test(separator)) return true;
   // `key:value` 는 짝의 모양을 말하는 글이다.
   if (name.toLowerCase() === 'key' && /^values?$/.test(withoutClosers(value))) return true;
-  const line = text.slice(Math.max(0, found.index - CONTEXT_LOOKBACK), found.index);
-  const before = line.slice(line.lastIndexOf('\n') + 1);
+  const before = lineBefore(text, found.index);
   if (rule === 'TOKEN' && isTokenCount(before.slice(-16), value)) return true;
   if (hasLiteralWord(value)) return false;
   if (isOpenedObject(value, separator, keyQuote)) return true;
   if (/:\s*$/.test(separator) && TYPE_ANNOTATION.test(value)) return true;
-  if (!isInCode(before, separator, value, after)) return false;
-  return isArrowBody(name, separator, value)
-    || MEMBER_REFERENCE.test(withoutClosers(value))
-    || isCall(value, separator, after);
+  return isReferenceInCode(before, name, separator, value, after);
+}
+
+function isReferenceInCode(before: string, name: string, separator: string, value: string, after: string): boolean {
+  return isInCode(before, separator, value, after)
+    && (isArrowBody(name, separator, value) || MEMBER_REFERENCE.test(withoutClosers(value)) || isCall(value, separator, after));
+}
+
+/** 이미 찾은 값의 자리가 코드에 적은 참조나 호출인지. 값의 끝이 그 자리와 다르면 참조로 보지 않는다. */
+export function isCodeReference(text: string, start: number, end: number): boolean {
+  REFERENCE_FRONT.lastIndex = start;
+  if (end - start >= MAX_JUDGED_VALUE || !REFERENCE_FRONT.test(text)) return false;
+  const value = /^[^\s,;]*/.exec(text.slice(start, end + MAX_CLOSERS + 1))?.[0] ?? '';
+  if (value.length < end - start || hasLiteralWord(value)) return false;
+  const [head, name = '', separator = ''] = NAME_BEFORE_VALUE.exec(text.slice(Math.max(0, start - MAX_NAME_AND_SEPARATOR), start)) ?? [];
+  if (head === undefined) return false;
+  const after = start + value.length;
+  return isReferenceInCode(lineBefore(text, start - head.length), name, separator, value, text.slice(after, after + 80));
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { MaskedRange } from './assigned-ranges.js';
 import { holdsAnotherValue } from './next-names.js';
 import { BLANK, numberEnds, SEPARATORS } from './number-patterns.js';
+import { isCodeReference } from './text-redaction-exemptions.js';
 import type { Mark } from './text-redaction.js';
 import type { RedactionRule } from './types.js';
 
@@ -75,13 +76,15 @@ const matchesAt = (pattern: RegExp, text: string, at: number): boolean => {
 /**
  * 번호의 가운데에서 끝난 자리를 번호의 끝까지 넓힌다. 날짜의 연도에서 끝나는 자리는 넓히지 않는다.
  * @param whole 그대로 읽어 찾은 자리. 값 하나를 가린 자리는 그 값이 번호의 앞부분일 때만 넓힌다.
- * @param parted 나눠 읽어 찾은 자리
+ * @param parted 나눠 읽어 찾은 자리. 나눈 줄에는 앞에 적은 `f(` 가 없어, 코드에 적은 참조는 나누기 전의 줄에서 다시 보고 뺀다.
  */
 export function coverNumbers(text: string, whole: MaskedRange[], parted: MaskedRange[]): MaskedRange[] {
   const endOf = numberEnds(text);
   const valueOf = ({ start, end }: MaskedRange): string => text.slice(start, end);
   const singleEnds = new Set(whole.filter((range) => !holdsAnotherValue(valueOf(range))).map(({ end }) => end));
-  return [...whole, ...parted].map((range) => {
+  const wholeEnds = new Map(whole.map(({ start, end }) => [start, end]));
+  const added = parted.filter(({ start, end }) => wholeEnds.get(start) !== end && !isCodeReference(text, start, end));
+  return [...whole, ...added].map((range) => {
     const isSingle = singleEnds.has(range.end);
     if (!NUMBER_FRONT.test(valueOf(range)) && (isSingle || matchesAt(SEVEN_AFTER_SIX_DIGITS, text, range.end))) return range;
     const end = endOf(range.end);
