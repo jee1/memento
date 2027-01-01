@@ -45,6 +45,8 @@ interface Cell extends CellSummary {
   round: number;
   level: number;
   mode: Mode;
+  /** 측정 시작 시각(epoch ms). 밖의 부하 기록과 맞춰 본다. */
+  startedAt: number;
   wallMs: number;
   /** 잰 구간의 서버 CPU 초 / 경과 초. /proc 이 없으면 null */
   serverCores: number | null;
@@ -220,12 +222,14 @@ async function measure(sessions: Recall[], workload: readonly string[], pid: num
   const loadBefore = loadavg()[0]!;
   const serverBefore = cpuSeconds(pid);
   const clientBefore = process.cpuUsage();
+  const startedAt = Date.now();
   const started = performance.now();
   const records = await drive(sessions, workload);
   const wallMs = performance.now() - started;
   const client = process.cpuUsage(clientBefore);
   const serverAfter = cpuSeconds(pid);
   return {
+    startedAt,
     records,
     wallMs,
     serverCores:
