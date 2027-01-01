@@ -62,6 +62,8 @@ const children = new Set<ChildProcess>();
 function isolatedEnv(home: string, extra: Record<string, string>): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
+    // 자식의 임시 폴더 검사가 부모와 같은 tmpdir() 를 보게 한다.
+    ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
     HOME: home,
     MEMENTO_CONFIG_DIR: home,
     NODE_ENV: 'production',
