@@ -10,7 +10,6 @@ import { redactOutboundText, redactOutboundWith } from './outbound-patterns.js';
 import type { Mark } from './text-redaction.js';
 
 const MARKER = /\[REDACTED:([A-Z_]+)(?:#(\d{1,9}))?\]/g;
-const MARKER_PIECE = /(\[REDACTED:[A-Z_]+(?:#\d{1,9})?\])/;
 /** 임시 표식의 이름과 번호에 쓰는 글자. 낱말이 되지 않아 규칙의 판정을 바꾸지 않는다. */
 const TAG = '_ZQZ';
 const DIGITS = 'QXZJVWKHFB';
@@ -31,10 +30,11 @@ export interface MaskedSpan {
   marker: string;
 }
 
-/** value 는 표식으로 바뀔 원래 글이다. */
+/** value 는 표식으로 바뀔 원래 글, around 는 표식 앞뒤에 새로 적은 따옴표다. */
 interface Masked {
   rule: string;
   value: string;
+  around: string;
 }
 
 /** 가릴 자리를 찾아 둔 글 */
@@ -53,13 +53,13 @@ class TemporaryMarks {
   /** value 에는 앞선 규칙이 남긴 임시 표식이 들어 있기도 하다. */
   private readonly masked: Masked[] = [];
 
-  readonly mark: Mark = ({ rule, value }) => {
+  readonly mark: Mark = ({ rule, value, around = '' }) => {
     // 이미 같은 규칙으로 가린 자리는 그 표식을 그대로 둔다.
     if (value === `[REDACTED:${rule}]` || (value.startsWith(`[REDACTED:${rule}${TAG}`) && value.indexOf(']') === value.length - 1)) {
       return value;
     }
     const id = String(this.masked.length).replace(/\d/g, (digit) => DIGITS.charAt(Number(digit)));
-    this.masked.push({ rule, value });
+    this.masked.push({ rule, value, around });
     return `[REDACTED:${rule}${TAG}${id}]`;
   };
 
@@ -71,15 +71,16 @@ class TemporaryMarks {
       const at = name.indexOf(TAG);
       if (at < 0) continue;
       const id = name.slice(at + TAG.length).replace(/[A-Z]/g, (letter) => String(DIGITS.indexOf(letter)));
-      const { rule, value } = this.masked[Number(id)]!;
-      parts.push(draft.slice(done, index), { rule, value: this.split(value).map(valueOf).join('') });
-      done = index + marker.length;
+      const { rule, value, around } = this.masked[Number(id)]!;
+      parts.push(draft.slice(done, index - around.length), { rule, value: this.split(value).map(valueOf).join(''), around });
+      done = index + marker.length + around.length;
     }
     return [...parts, draft.slice(done)];
   }
 }
 
 const valueOf = (part: string | Masked): string => (typeof part === 'string' ? part : part.value);
+const plainOf = (part: string | Masked): string => (typeof part === 'string' ? part : `${part.around}[REDACTED:${part.rule}]${part.around}`);
 
 export function prepareRedaction(text: string): PreparedText {
   const alone = redactOutboundText(text);
@@ -88,7 +89,7 @@ export function prepareRedaction(text: string): PreparedText {
   const parts = marks.split(redactOutboundWith(text, marks.mark));
   // 가리는 자리는 글 하나를 가릴 때와 같고, 되돌리면 원문이다. 둘 중 하나라도 어긋나면 번호 없이 보낸다.
   const isExact = parts.map(valueOf).join('') === text
-    && parts.map((part) => (typeof part === 'string' ? part : `[REDACTED:${part.rule}]`)).join('') === alone;
+    && parts.map(plainOf).join('') === alone;
   return prepared(isExact ? parts : [alone]);
 }
 
@@ -157,8 +158,7 @@ function sharedValues(texts: readonly PreparedText[]): (found: Masked) => string
 function startOf({ parts, written }: PreparedText, chars: number): PreparedText {
   let count = 0;
   for (let length = 0; count < parts.length && length < chars; count += 1) {
-    const part = parts[count]!;
-    length += typeof part === 'string' ? part.length : `[REDACTED:${part.rule}]`.length;
+    length += plainOf(parts[count]!).length;
   }
   return { parts: parts.slice(0, count | 1), written };
 }
@@ -186,21 +186,45 @@ export function combineRedactions(whole: readonly PreparedText[], chars = Infini
     for (const [value, name] of names) originalOf.set(name, value);
   }
 
-  const restore = (text: string): string => text.replace(MARKER, (marker) => originalOf.get(marker) ?? marker);
+  // 따옴표를 새로 적은 표식. 받은 글에도 따옴표가 있던 값은 뺀다.
+  const aroundOf = new Map<string, string>();
+  for (const part of texts.flatMap(({ parts }) => parts)) {
+    if (typeof part === 'string') continue;
+    const marker = markerOf.get(part.rule)!.get(shared(part))!;
+    aroundOf.set(marker, (aroundOf.get(marker) ?? part.around) === part.around ? part.around : '');
+  }
+
+  /** 표식과 표식에 새로 적은 따옴표의 자리 */
+  const markersIn = (text: string): Array<{ marker: string; original: string; start: number; end: number }> =>
+    [...text.matchAll(MARKER)].flatMap(({ 0: marker, index }) => {
+      const original = originalOf.get(marker);
+      if (original === undefined) return [];
+      const around = aroundOf.get(marker) ?? '';
+      const [start, end] = [index - around.length, index + marker.length];
+      const isAround = start >= 0 && text.startsWith(around, start) && text.startsWith(around, end);
+      return [{ marker, original, start: isAround ? start : index, end: isAround ? end + around.length : end }];
+    });
+  const restore = (text: string): string => {
+    let [restored, done] = ['', 0];
+    for (const { original, start, end } of markersIn(text)) {
+      restored += text.slice(done, start) + original;
+      done = end;
+    }
+    return restored + text.slice(done);
+  };
   return {
     texts: texts.map(({ parts }) => parts.map((part) => {
       if (typeof part === 'string') return part;
       const value = shared(part);
-      return markerOf.get(part.rule)!.get(value)! + part.value.slice(value.length);
+      return part.around + markerOf.get(part.rule)!.get(value)! + part.around + part.value.slice(value.length);
     }).join('').slice(0, chars)),
     restore,
     spans: (text) => {
-      let end = 0;
-      return text.split(MARKER_PIECE).flatMap((piece) => {
-        const original = restore(piece);
-        const start = end;
-        end += original.length;
-        return original === piece ? [] : [{ start, end, marker: piece }];
+      let shift = 0; // 되돌린 글의 자리와 가린 글의 자리의 차이
+      return markersIn(text).map(({ marker, original, start, end }) => {
+        const from = start + shift;
+        shift += original.length - (end - start);
+        return { start: from, end: from + original.length, marker };
       });
     },
   };

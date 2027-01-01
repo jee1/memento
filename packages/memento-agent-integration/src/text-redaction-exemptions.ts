@@ -32,7 +32,7 @@ const SECRET_COMMAND =
 const NUMBERED_TERM = /(?:base|sha|md|utf|oauth|aes)[-_]?\d{1,3}(?!\d)/gi;
 const KNOWN_TYPE = /^(?:Promise|Map|Set|Array|ReadonlyArray|Record|Partial|Readonly|Optional|List|Dict|Buffer|Date|Object|JSON|Math|Number|String|Boolean|Bearer|Uint|REDACTED)$/;
 const UPPER_NAME = /^(?!\w*\d{3})[A-Z][A-Z0-9_]*$/;
-const PLACEHOLDER = /^\{\{[^{}]*\}\}$|^<[^<>\n]{1,60}>$/;
+export const PLACEHOLDER = /^\{\{[^{}]*\}\}$|^<[^<>\n]{1,60}>$/;
 /** 환경 변수를 이름으로 읽는 글: `process.env.API_KEY`, `os.environ["DB_PASSWORD"]` */
 const ENV_LOOKUP =
   /^(?:(?:process\.env|import\.meta\.env|env)\.(?!\w*\d{3})[A-Z][A-Z0-9_]*|(?:process\.env|import\.meta\.env|os\.environ|env)\[(["'])(?!\w*\d{3})[A-Z][A-Z0-9_]*\1\]|os\.(?:getenv|environ\.get)\((["'])(?!\w*\d{3})[A-Z][A-Z0-9_]*\2\)?)[)\]}!?.]{0,4}$/;
@@ -74,7 +74,7 @@ const HANGUL_STATE = /^(?:없음|있음|필수|선택|생략|미정|미설정|�
 /** `/etc/app`, `~/keys`, `C:\work` */
 export const ROOTED_PATH = /^(?:~|\.{1,2}|[A-Za-z]:)?[/\\][\w.\\/-]*$/;
 export const RELATIVE_PATH = /^[\w.-]+(?:[/\\][\w.-]+)+$/;
-const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|html?|css|py|sh|txt|log|xml|csv|png|jpe?g|svg|pdf|sql|toml)$/;
+export const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|html?|css|py|sh|txt|log|xml|csv|png|jpe?g|svg|pdf|sql|toml)$/;
 /** 마디가 낱말로만 된 주소: `https://example.test/reset`. 질의나 긴 무작위 글이 든 주소는 아니다. */
 export const PLAIN_URL = /^https?:\/\/[a-z0-9.-]{1,100}(?::\d{1,5})?(?:\/[a-z_.-]{0,40}\d{0,3}){0,10}$/;
 const COUNT_WORD =

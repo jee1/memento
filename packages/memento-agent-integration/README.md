@@ -14,7 +14,7 @@
 
 ## 저장 전 마스킹
 
-규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 다음 이름이 시작하는 자리는 `src/next-names.ts` 에, 가린 자리를 받은 글의 자리로 찾는 방법은 `src/masked-ranges.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
+규칙은 `src/text-redaction.ts` 에, 이름이 붙은 값의 자리는 `src/assigned-ranges.ts` 에, 전화번호와 주민등록번호의 모양은 `src/number-patterns.ts` 에, 다음 이름이 시작하는 자리는 `src/next-names.ts` 에, 문장에 적은 값은 `src/sentence-values.ts` 에, 한글 이름의 칸은 `src/korean-fields.ts` 에, 가린 자리를 받은 글의 자리로 찾는 방법은 `src/masked-ranges.ts` 에, 그대로 두는 값의 판정은 `src/text-redaction-exemptions.ts` 에 있다. 훅 수집, 서버 수집, 세션 요약, 판정기로 보내는 글이 함께 쓴다. 가린 자리는 `[REDACTED:<RULE>]` 로 바뀐다.
 
 이름과 값을 이어 적은 글은 두 번 읽는다. 그대로 한 번, 다음 이름 앞에서 줄을 나눠 한 번 읽고 가릴 자리를 합친다. 나눠 읽은 글은 자리를 찾는 데만 쓰고 결과에는 남기지 않는다. 번호의 끝을 정하는 방법을 한 곳에 모았다.
 
@@ -22,7 +22,8 @@
 
 - 이름이 붙은 값: `password=`, `token:`, `"api_key": "..."`, `DB_SECRET=`, `REDIS_PASS=`, `pass: "..."`, `--password <값>`, 숫자가 든 `--token <값>` 과 `--api-key <값>`, `curl -u user:<값>`, `scheme://user:<값>@host`, `Authorization` 과 `Bearer` 뒤의 값. `credential` 은 앞에 다른 낱말이 붙으면(`db_credential=`) 보지 않는다
 - 여러 겹으로 적은 값: `credentials:` 아래 줄의 `password:`, `password: |` 아래 들여 쓴 글, `APP_SECRETS={"이름":"<값>"}`, `"$(echo <값>)"` 처럼 글자 값이 든 명령 치환, `process.env.DB_PASSWORD || "<값>"` 처럼 이름이 비밀을 가리키는 환경 변수의 기본값
-- 문장 속 값: 「비밀번호는 <값>」, 「API 키: <값>」, `password is <값>`. 값은 영문, 숫자, 기호로 된 것만 본다
+- 문장 속 값: 「비밀번호는 <값>」, 「API 키: <값>」, 「시크릿 키: <값>」, `password is <값>`. 값은 영문, 숫자, 기호로 된 것만 본다
+- 한글 이름의 칸: `"비밀번호": "<값>"`, `{'토큰': '<값>'}`. `Password` 처럼 이름을 옮긴 화면 문구, 규칙 설명, `password_hash` 처럼 흔한 코드 낱말로 이은 이름과 호출, 변수, 코드 파일의 줄, 참/거짓, 천 단위로 떨어지거나 앞에 「최대」 같은 말이 붙은 토큰 개수는 그대로 둔다. 그 밖의 번역 문구와 이름, 모델 이름, 여섯 자리부터의 개수는 가리기도 한다
 - 모양으로 아는 값: AWS, GitHub, GitLab, npm, Hugging Face, Slack, Google, `sk-`/`pk-` 계열 키, JWT, PEM 개인 키, 32자 이상 16진수, 대소문자와 숫자가 섞인 32자 이상 문자열
 - 개인정보: 이메일, 전화번호, 주민등록번호
 

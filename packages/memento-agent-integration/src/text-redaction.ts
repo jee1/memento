@@ -1,24 +1,26 @@
 /**
  * 글에서 비밀 값과 개인정보를 `[REDACTED:<RULE>]` 로 바꾸는 규칙.
  *
- * 훅 수집, 서버 수집, 세션 요약, 밖으로 보내는 글이 이 파일 하나를 쓴다. 가리는 형태는 여기에, 그대로 두는 형태는
- * `text-redaction-exemptions.ts` 에 더한다.
+ * 훅 수집, 서버 수집, 세션 요약, 밖으로 보내는 글이 이 파일 하나를 쓴다. 가리는 형태는 여기에, 문장에 적은 값은
+ * `sentence-values.ts` 에, 한글 이름의 칸은 `korean-fields.ts` 에, 그대로 두는 형태는 `text-redaction-exemptions.ts` 에 더한다.
  * 규칙은 입력 길이에 비례해 끝나야 한다. 반복은 상한을 두고, 겹치는 반복을 만들지 않는다.
  */
 import { applyRanges, assignedRanges, closingTail, endAfterName, gluedText, hasQuotedName, matchAt, unquote, type AssignedValue, type MaskedRange } from './assigned-ranges.js';
 import { hasSeparatedNumber, JOINER, joinNumbers, PART_OF_NUMBER, PHONE_NUMBERS, RESIDENT_NUMBER, splitNumbers, type ReplaceNumbers } from './number-patterns.js';
 import {
-  CLOSING_BACKTICK, closesNameLiteral, FILE_OR_NAME, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
-  isCheckResult, isCliSecret, isCountPrefix, isNamedHolder, isPlainField, isPlainLiteral, isPlainValue, isReference,
-  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PASSWORD_PROPERTY, PLAIN_URL, PLAIN_WORD, RELATIVE_PATH, ROOTED_PATH, withinClosedName,
+  CLOSING_BACKTICK, closesNameLiteral, hasMixedCharacters, hasNamedSecret, INDENTED, isAlreadyMasked, isAssignedReference,
+  isCheckResult, isCliSecret, isCountPrefix, isPlainField, isPlainLiteral, isPlainValue, isReference,
+  isSecretNameLabel, looksLikePassword, MAX_JUDGED_VALUE, NESTED_NAME, PLAIN_WORD, withinClosedName,
 } from './text-redaction-exemptions.js';
 import { coverNumbers, maskedRanges } from './masked-ranges.js';
+import { innerKey, koreanFieldRule, redactKoreanFields } from './korean-fields.js';
 import { splitBeforeNames } from './next-names.js';
+import { redactSentences, redactWholeValues } from './sentence-values.js';
 import type { RedactionRule } from './types.js';
 
 export type RedactionCounts = Map<RedactionRule, number>;
-/** 가린 값 자리에 넣을 표식을 만든다. value 는 표식으로 바뀌는 글 그대로, added 는 표식 뒤에 새로 적는 따옴표다. */
-export type Mark = (found: { rule: RedactionRule; value: string; added?: string }) => string;
+/** 가린 값 자리에 넣을 표식을 만든다. value 는 표식으로 바뀌는 글 그대로, added 는 표식 뒤에, around 는 표식 앞뒤에 새로 적는 따옴표다. */
+export type Mark = (found: { rule: RedactionRule; value: string; added?: string; around?: string }) => string;
 
 const KEY_RULES: Array<[RegExp, RedactionRule]> = [
   [/(?:^|_)api_?key(?:$|_)/i, 'API_KEY'],
@@ -127,21 +129,6 @@ const CURL_USER_INNER_QUOTED =
 const CURL_LOOKBACK = 2_000;
 const BEARER_VALUE = pattern(String.raw`(${START}Bearer\s{1,8})([A-Za-z0-9._~+/${JOINER}-]{16,}=*)`, 'gi');
 
-const KOREAN_SECRET = pattern(
-  String.raw`(비밀번호|비번|패스워드|암호|토큰|시크릿|(?:API|인증|접속|비밀|액세스|보안)\s?키)`
-  + String.raw`(\s?(?:는|은|가|이|를|을)\s{0,3}|\s{0,3}[:=]\s{0,3}|\s{1,3})`
-  + '(["\'`「『*(]{0,3})'
-  + String.raw`([!#-&(-_a-~${JOINER}]{4,128})`
-  + '(?=["\'`」』*).,!?]{0,3}(?:\\s{0,3}'
-  + '(?:(입니다|이에요|예요|이야(?!기)|이다|임(?![가-힣])|이고|이며|이었|였|인데|이니까|에요|(?:야|고)(?![가-힣]))'
-  + '|((?:으로|로)(?![가-힣])|라고|이라)'
-  + '|(?<=[!-~])((?:를|을|이|가|은|는|도|만|와|과|랑|이랑|하고|(?:으)?로(?:만|도|는)|니까|요|거든|거든요|네|네요|다)(?![가-힣]))'
-  + '|(?=\\n|$))|[,.;]\\s|(\\s)))',
-  'gi',
-);
-const KOREAN_PASSWORD_LABEL = /^(?:비밀번호|비번|패스워드|암호)$/;
-const ENGLISH_PASSWORD =
-  /(\bpass(?:word|code|phrase)\s{1,3}is(?:\s?:)?\s{1,3})(["'`]?)((?:(?!["'`])[!-~\uFDD0-\uFDEF]){6,128})(?=["'`]?(?:[.,;!)]{0,2}(?:\s*$|\s*\n)|[.,;!]\s|(\s)))/gim;
 const LABELED_RESIDENT_NUMBER = /(주민(?:등록)?\s?번호[^\d\n]{0,12})\d{6}[\s-]{0,3}\d{7}(?!\d)/g;
 
 const COMMIT_CONTEXT = /(?:\b(?:commit|HEAD|tree|parent|merge)\s{1,3}|\/(?:commit|commits|blob|tree)\/|커밋\s{1,3})$/i;
@@ -326,40 +313,6 @@ function redactCredentialsInCommands(text: string, mark: Mark): string {
       looksLikePassword(value) && !isCheckResult(value) ? `${head}${mark({ rule: 'PASSWORD', value })}` : match);
 }
 
-function redactSentences(text: string, mark: Mark): string {
-  return text
-    .replace(KOREAN_SECRET, (
-      match: string, label: string, separator: string, wrapper: string, value: string,
-      copula: string | undefined, direction: string | undefined, particle: string | undefined, open: string | undefined,
-    ) => {
-      const isPassword = KOREAN_PASSWORD_LABEL.test(label);
-      const trailing = /[.,;)*]+$/.exec(value)?.[0] ?? '';
-      const secret = trailing.length < value.length ? value.slice(0, value.length - trailing.length) : value;
-      const stated = /[:=]/.test(separator) || (copula !== undefined && direction === undefined);
-      // 뒤에 다른 말이 이어지면 `비밀번호: 값 (임시)` 처럼 이름 뒤에 `:` 나 `=` 가 있을 때만 값으로 본다.
-      const runsOn = open !== undefined && !/[.,;]$/.test(value);
-      if (runsOn && !/[:=]/.test(separator)) return match;
-      if ((runsOn || particle !== undefined)
-        && (secret.length < 8 || !hasMixedCharacters(secret) || PASSWORD_PROPERTY.test(secret))) {
-        return match;
-      }
-      const isPath = ROOTED_PATH.test(secret) || (RELATIVE_PATH.test(secret) && !(stated && /\d/.test(secret)));
-      if (isReference(secret) || isNamedHolder(secret) || PLAIN_WORD.test(secret) || PLAIN_URL.test(secret) || FILE_OR_NAME.test(secret) || isPath) return match;
-      if (isPassword ? !stated && !hasMixedCharacters(secret) : secret.length < 8 || !hasMixedCharacters(secret)) {
-        return match;
-      }
-      const rule: RedactionRule = isPassword ? 'PASSWORD' : label === '토큰' ? 'TOKEN' : 'CREDENTIAL';
-      return `${label}${separator}${wrapper}${mark({ rule, value: secret })}${secret === value ? '' : trailing}`;
-    })
-    .replace(ENGLISH_PASSWORD, (match: string, prefix: string, quote: string, value: string, open: string | undefined) => {
-      if (!hasMixedCharacters(value) || PLAIN_WORD.test(value)) return match;
-      const runsOn = open !== undefined && !/[.,;!]$/.test(value);
-      if (runsOn && (value.length < 8 || !/\d/.test(value) || PASSWORD_PROPERTY.test(value))) return match;
-      const tail = /[.,;)]+$/.exec(value)?.[0] ?? '';
-      return `${prefix}${quote}${mark({ rule: 'PASSWORD', value: value.slice(0, value.length - tail.length) })}${tail}`;
-    });
-}
-
 export function redactMatches(text: string, rules: Array<[RedactionRule, RegExp]>, mark: Mark): string {
   return rules.reduce((current, [rule, pattern]) => current.replace(pattern, (...args: unknown[]) => {
     const groups = args.at(-1);
@@ -392,8 +345,14 @@ const noMore: ReplaceNumbers = (text) => text;
 /**
  * 글 하나를 가린다. 가린 자리에 무엇을 적을지는 mark 가, 더 가릴 번호는 replaceMore 가 정한다.
  * 이름과 값을 이어 적은 글은 그대로 읽은 자리와 다음 이름 앞에서 나눠 읽은 자리를 합쳐 가린다. 나눠 읽어 덜 가리는 자리는 없다.
+ * @param replaceRest 이름과 값을 다 읽은 글에서 더 가릴 번호
  */
-export function redactWith(value: string, mark: Mark, replaceMore = noMore): string {
+export function redactWith(value: string, mark: Mark, replaceMore = noMore, replaceRest = noMore): string {
+  const text = replaceRest(redactParts(value, mark, replaceMore), (number, rule) => mark({ rule, value: number }));
+  return redactKoreanFields(redactWholeValues(text, mark), mark);
+}
+
+function redactParts(value: string, mark: Mark, replaceMore: ReplaceNumbers): string {
   const split = splitBeforeNames(value);
   if (!split && !hasSeparatedNumber(value)) return redactOnce(value, mark, replaceMore);
   const [whole, parted] = [value, split?.text ?? ''].map((text) => maskedRanges(text, (one, unique) => redactOnce(one, unique, replaceMore)));
@@ -432,8 +391,8 @@ function redactShapes(value: string, mark: Mark): string {
   return redactMatches(redactJwt(redactMatches(text, [['API_KEY', KEY_BY_PREFIX]], mark), mark), TRAILING_RULES, mark);
 }
 
-export function redactString(value: string, counts: RedactionCounts, replaceMore = noMore): string {
-  return redactWith(value, countingMark(counts), replaceMore);
+export function redactString(value: string, counts: RedactionCounts, replaceMore = noMore, replaceRest = noMore): string {
+  return redactWith(value, countingMark(counts), replaceMore, replaceRest);
 }
 
 /** 이름과 식별자에 쓰는 규칙. 모양만으로 토큰인 줄 아는 값과 `password=값` 처럼 이름을 함께 적은 값만 바꾼다. */
@@ -443,7 +402,7 @@ export function redactIdentifier(value: string, counts: RedactionCounts = new Ma
   // `sk-learn-platform-demo`, `pk_table_index` 처럼 낱말을 이은 이름은 키가 아니다.
   const text = (hasNamedSecret(known) ? redactAssignments(known, mark) : known).replace(KEY_BY_PREFIX, (match: string) =>
     /[A-Za-z0-9]{16}/.test(match) && /\d/.test(match) ? mark({ rule: 'API_KEY', value: match }) : match);
-  return redactJwt(text, mark);
+  return redactKoreanFields(redactJwt(text, mark), mark);
 }
 
 /** 칸의 이름과 값을 바꾼다. 바꾼 이름이 겹치면 순서를 붙여 칸을 잃지 않는다. */
@@ -474,17 +433,17 @@ function keyRuleFor(key: string, value: unknown): RedactionRule | undefined {
   return rule;
 }
 
-export function redactValue(value: unknown, counts: RedactionCounts, key?: string, replaceMore = noMore): unknown {
-  const keyRule = key ? keyRuleFor(key, value) : undefined;
+export function redactValue(value: unknown, counts: RedactionCounts, key?: string, replaceMore = noMore, replaceRest = noMore): unknown {
+  const keyRule = key ? keyRuleFor(key, value) ?? koreanFieldRule(key, value) : undefined;
   if (keyRule) {
     return countingMark(counts)({ rule: keyRule, value: '' });
   }
   if (typeof value === 'string') {
-    return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts, replaceMore);
+    return key && IDENTIFIER_KEY.test(key) ? redactIdentifier(value, counts) : redactString(value, counts, replaceMore, replaceRest);
   }
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts, undefined, replaceMore));
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, counts, innerKey(key), replaceMore, replaceRest));
   if (typeof value === 'object' && value !== null) {
-    return mapEntries(value, (name) => redactIdentifier(name, counts), (item, name) => redactValue(item, counts, name, replaceMore));
+    return mapEntries(value, (name) => redactIdentifier(name, counts), (item, name) => redactValue(item, counts, innerKey(key, name), replaceMore, replaceRest));
   }
   return value;
 }
