@@ -4,13 +4,15 @@
  *
  *   concurrent-recall-seed.ts <db> <건수> <seed>
  */
-import { renameSync } from 'node:fs';
+import { renameSync, rmSync } from 'node:fs';
 import { closeDatabase, initializeDatabase, MemoryEmbeddingService } from '@memento/core';
 import { seedOneCorpusRow } from './benchmark-search-database.js';
 import { generateMemories } from './concurrent-recall-corpus.js';
 
 const [dbPath, count, seed] = process.argv.slice(2);
 const partial = `${dbPath}.partial`;
+// 중단된 시드가 남긴 파일에 이어 쓰지 않는다.
+for (const suffix of ['', '-wal', '-shm']) rmSync(`${partial}${suffix}`, { force: true });
 const db = await initializeDatabase(partial);
 const embeddings = new MemoryEmbeddingService();
 const memories = generateMemories(Number(count), Number(seed));

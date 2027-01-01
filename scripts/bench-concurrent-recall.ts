@@ -8,7 +8,7 @@
  *   npm run build
  *   npx tsx scripts/bench-concurrent-recall.ts [--count 18000] [--levels 1,4,8,16] [--requests 128]
  *     [--rounds 5] [--mixed-queries 16] [--seed 42] [--timeout-ms 30000]
- *     [--db <임시 폴더 안 seed DB, 없으면 만들고 남긴다>] [--port <번호>] [--out <json>] [--cpu-prof-dir <dir>]
+ *     [--db <임시 폴더 안 seed DB, 없으면 만들고 남긴다>] [--out <json>] [--cpu-prof-dir <dir>]
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -18,6 +18,7 @@ import { createServer } from 'node:net';
 import { cpus, homedir, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import { isMain, parseArgs } from './lib/cli.js';
 import { buildWorkload, generateQueries } from './lib/concurrent-recall-corpus.js';
 import {
@@ -89,6 +90,21 @@ async function seed(dbPath: string, home: string, count: number, seedValue: numb
   );
   const [code] = await once(child, 'exit');
   if (code !== 0) throw new Error(`시드 실패 (exit ${code})`);
+}
+
+/** 재사용한 DB 는 --count 와 다를 수 있어 실제 값을 읽는다. 벡터가 빠진 DB 는 재지 않는다. */
+function describeCorpus(dbPath: string): { count: number; meanChars: number } {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    const { count, meanChars } = db
+      .prepare('SELECT COUNT(*) AS count, ROUND(AVG(LENGTH(content))) AS meanChars FROM memory_item')
+      .get() as { count: number; meanChars: number };
+    const { embedded } = db.prepare('SELECT COUNT(*) AS embedded FROM memory_embedding').get() as { embedded: number };
+    if (embedded !== count) throw new Error(`임베딩 수가 기억 수와 다릅니다: ${embedded}/${count}`);
+    return { count, meanChars };
+  } finally {
+    db.close();
+  }
 }
 
 async function freePort(): Promise<number> {
@@ -265,7 +281,6 @@ async function main(): Promise<void> {
       seed: { type: 'string', default: '42' },
       'timeout-ms': { type: 'string', default: '30000' },
       db: { type: 'string' },
-      port: { type: 'string' },
       out: { type: 'string' },
       'cpu-prof-dir': { type: 'string' },
     },
@@ -281,8 +296,6 @@ async function main(): Promise<void> {
   const levels = option('levels')!
     .split(',')
     .map((level) => intOption('levels', level, 1)!);
-  const fixedPort = option('port') === undefined ? undefined : int('port');
-  if (fixedPort !== undefined) assertSafePort(fixedPort);
   const givenDb = option('db') === undefined ? undefined : assertTempDbPath(option('db')!, homedir());
   if (!existsSync(SERVER)) throw new Error('빌드가 없습니다. npm run build 를 먼저 실행하세요');
 
@@ -301,6 +314,8 @@ async function main(): Promise<void> {
   try {
     const seedDb = givenDb ?? join(work, 'seed.db');
     if (!existsSync(seedDb)) await seed(seedDb, work, count, seedValue);
+    const corpus = describeCorpus(seedDb);
+    process.stderr.write(`[corpus] ${JSON.stringify(corpus)}\n`);
 
     // 측정 질문과 데우기 질문은 겹치지 않는다.
     const distinct = Math.max(requests, mixedQueries);
@@ -316,11 +331,14 @@ async function main(): Promise<void> {
     const cells: Cell[] = [];
     for (let round = 0; round < rounds; round++) {
       for (const level of rotatedOrder(levels, round)) {
-        for (const mode of rotatedOrder<Mode>(['distinct', 'mixed'], round)) {
+        // 항목이 둘이면 rotatedOrder 는 순서가 그대로라 홀짝 회차로 따로 바꾼다.
+        const modes: Mode[] = round % 2 === 0 ? ['distinct', 'mixed'] : ['mixed', 'distinct'];
+        for (const mode of modes) {
           const dir = join(work, 'cell');
           mkdirSync(dir);
           copyFileSync(seedDb, join(dir, 'memory.db'));
-          const port = fixedPort ?? (await freePort());
+          // 포트는 고르게 두지 않는다. 이미 떠 있는 서버에 붙으면 다른 DB 를 재게 된다.
+          const port = await freePort();
           assertSafePort(port);
           const token = randomBytes(32).toString('hex');
           const { child, url } = await startServer(dir, port, token, nodeArgs);
@@ -342,7 +360,7 @@ async function main(): Promise<void> {
     }
 
     if (option('out') !== undefined) {
-      const meta = { count, requests, rounds, seed: seedValue, timeoutMs, levels, node: process.version, cpus: cpus().length };
+      const meta = { ...corpus, requests, rounds, seed: seedValue, timeoutMs, levels, node: process.version, cpus: cpus().length };
       writeFileSync(option('out')!, JSON.stringify({ meta, cells }));
     }
     console.log(toTable(cells, levels));
