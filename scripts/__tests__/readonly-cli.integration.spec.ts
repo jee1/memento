@@ -336,6 +336,7 @@ const MAY_CHANGE_THE_DB = [
   'scripts/bench-supersede-off.ts',
   'scripts/compare-db-schema.ts', // 정답 임시 DB 만 만든다. 대상 DB 는 읽기 전용 (#1883)
   'scripts/lib/benchmark-search-database.ts',
+  'scripts/lib/concurrent-recall-seed.ts', // 임시 폴더 안 DB 만 만든다 (assertTempDbPath)
   'scripts/lib/postinstall-db-init.js',
   'scripts/lib/quarantine-gates.ts',
   'scripts/lib/rejection-baseline-database.ts',
