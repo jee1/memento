@@ -13,7 +13,17 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { cpus, homedir, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -304,13 +314,15 @@ async function main(): Promise<void> {
     .map((level) => intOption('levels', level, 1)!);
   const givenDb = option('db') === undefined ? undefined : assertTempDbPath(option('db')!, homedir());
   if (!existsSync(SERVER)) throw new Error('빌드가 없습니다. npm run build 를 먼저 실행하세요');
+  // 다 잰 뒤에야 못 쓰는 것을 알지 않게 먼저 연다. 'a' 라 있던 내용은 그대로고 폴더는 만들지 않는다.
+  if (option('out') !== undefined) closeSync(openSync(option('out')!, 'a'));
 
   const work = mkdtempSync(join(tmpdir(), 'memento-concurrent-recall-'));
   const cleanup = () => {
     for (const child of children) child.kill('SIGKILL');
     rmSync(work, { recursive: true, force: true });
   };
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.once(signal, () => {
       cleanup();
       process.exit(1);
